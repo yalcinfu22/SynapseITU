@@ -1,7 +1,6 @@
-"""The two baselines the AI search must beat (WBS-15.4; NFR-26).
+"""The two baselines and the AI search that must beat them (WBS-15.4, WBS-8.2; NFR-26).
 
-A *system* ranks a query's candidate documents. The AI search of WBS-8.2 will be added as a
-third system with the same ``rank`` signature.
+A *system* ranks a query's candidate documents.
 """
 
 import math
@@ -10,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.eligibility.models import Opportunity
 from app.text import tokenize
 from evaluation.embedders import cosine
 
@@ -74,3 +74,20 @@ class EmbeddingBaseline:
         vecs = await self.embedder.embed([d.text for d in candidates], "document")
         scores = {d.id: cosine(q, v) for d, v in zip(candidates, vecs, strict=True)}
         return sorted(scores, key=lambda i: (-scores[i], i))
+
+
+class AISearchSystem:
+    """The AI search of WBS-8.2 as a third system (NFR-26: it must beat both baselines).
+
+    It uses the same Ranker as the product, so the harness measures the real pipeline.
+    """
+
+    name = "ai_search"
+
+    def __init__(self, ranker) -> None:  # app.ai_search.ranking.Ranker
+        self.ranker = ranker
+
+    async def rank(self, query: str, candidates: Sequence[Doc]) -> list[str]:
+        pool = [Opportunity(id=d.id, title="", description=d.text) for d in candidates]
+        ranking = await self.ranker.rank(query, pool)
+        return [r.opportunity.id for r in ranking.items]
