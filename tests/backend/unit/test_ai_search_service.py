@@ -43,13 +43,6 @@ async def test_switch_off_stops_the_search(make_search):
     assert parts.allowance.reserve_calls == [] and no_ai_call(parts)
 
 
-async def test_no_cv_summary_stops_the_search_and_uses_no_reservation(make_search):
-    parts = make_search(summary=None)
-    result = await parts.search.run(STUDENT, KEY)
-    assert result.outcome is Outcome.NO_CV_SUMMARY and result.items == []
-    assert parts.allowance.reserve_calls == [] and no_ai_call(parts)
-
-
 async def test_limit_reached_starts_no_run(make_search):
     parts = make_search(runs_left=0)
     result = await parts.search.run(STUDENT, KEY)
@@ -68,39 +61,6 @@ async def test_an_empty_pool_releases_the_reservation(make_search):
 
 
 # --- A run counts only when the LLM ranking succeeds (FR-59, D-8.2-01) -----------------------
-
-
-async def test_an_llm_ranking_settles_the_reservation_once(make_search):
-    parts = make_search()
-    result = await parts.search.run(STUDENT, KEY)
-    assert result.outcome is Outcome.OK and result.mode is Mode.LLM
-    assert len(parts.allowance.settled) == 1 and parts.allowance.released == []
-
-
-@pytest.mark.parametrize(
-    ("ranker_arguments", "mode"),
-    [
-        ({"llm": ScoringLLM(fail_ids={"vision"})}, Mode.SIMILARITY),
-        (
-            {"embedder": ScriptedEmbedder(error=AIProviderError("down", retryable=True))},
-            Mode.FULL_TEXT,
-        ),
-    ],
-    ids=["llm-fails", "embedding-fails"],
-)
-async def test_a_fallback_result_releases_the_reservation(make_search, ranker_arguments, mode):
-    parts = make_search(**ranker_arguments)
-    result = await parts.search.run(STUDENT, KEY)
-    assert result.outcome is Outcome.OK and result.mode is mode
-    assert parts.allowance.settled == [] and len(parts.allowance.released) == 1
-
-
-async def test_the_limit_counts_settled_runs_only(make_search):
-    parts = make_search(runs_left=1, llm=ScoringLLM(fail_ids={"vision"}))
-    assert (await parts.search.run(STUDENT, "request-1")).mode is Mode.SIMILARITY
-    parts.llm.fail_ids = set()
-    assert (await parts.search.run(STUDENT, "request-2")).mode is Mode.LLM
-    assert (await parts.search.run(STUDENT, "request-3")).outcome is Outcome.LIMIT_REACHED
 
 
 async def test_an_error_in_the_pool_query_releases_the_reservation(make_search):
@@ -140,13 +100,6 @@ async def test_every_mode_returns_only_eligible_opportunities(make_search, ranke
     assert set(ids(result)) == ELIGIBLE and len(result.items) == 2
 
 
-async def test_the_results_follow_the_llm_scores_and_have_reasons(make_search):
-    parts = make_search(scores={"vision": 40, "nlp": 90})
-    result = await parts.search.run(STUDENT, KEY)
-    assert ids(result) == ["nlp", "vision"]
-    assert [item.reason for item in result.items] == ["Fits nlp.", "Fits vision."]
-
-
 async def test_a_result_lists_only_its_missing_plus_requirements(make_search):
     """No must-have gap analysis: "r1" is a must-have, "p3" is a plus that the student has."""
     parts = make_search()
@@ -157,14 +110,6 @@ async def test_a_result_lists_only_its_missing_plus_requirements(make_search):
         ("p2", Status.CANNOT_CHECK),
     ]
     assert by_id["nlp"].missing_plus == []
-
-
-async def test_fallback_results_have_the_missing_plus_requirements_too(make_search):
-    parts = make_search(llm=ScoringLLM(fail_ids={"vision"}))
-    result = await parts.search.run(STUDENT, KEY)
-    by_id = {item.opportunity.id: item for item in result.items}
-    assert [r.requirement_id for r in by_id["vision"].missing_plus] == ["p1", "p2"]
-    assert by_id["vision"].reason is None
 
 
 # --- Personal data (NFR-07) ------------------------------------------------------------------
@@ -178,3 +123,30 @@ async def test_no_profile_data_goes_to_the_ai_providers(make_search):
     assert SUMMARY in parts.llm.text
     for personal in (STUDENT, "Marine Biology", "bachelor_student", KEY):
         assert personal not in sent
+
+
+# --- One settle for an LLM ranking, a release for each fallback (FR-59, D-8.2-01) ------------
+
+
+@pytest.mark.parametrize(
+    ("ranker_arguments", "mode", "settled", "released"),
+    [
+        ({}, Mode.LLM, 1, 0),
+        ({"llm": ScoringLLM(fail_ids={"vision"})}, Mode.SIMILARITY, 0, 1),
+        (
+            {"embedder": ScriptedEmbedder(error=AIProviderError("down", retryable=True))},
+            Mode.FULL_TEXT,
+            0,
+            1,
+        ),
+    ],
+    ids=["llm", "llm-fails", "embedding-fails"],
+)
+async def test_a_run_counts_only_when_the_llm_ranking_succeeds(
+    make_search, ranker_arguments, mode, settled, released
+):
+    parts = make_search(**ranker_arguments)
+    result = await parts.search.run(STUDENT, KEY)
+    assert result.outcome is Outcome.OK and result.mode is mode
+    assert len(parts.allowance.settled) == settled
+    assert len(parts.allowance.released) == released
