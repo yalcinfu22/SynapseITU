@@ -119,14 +119,27 @@ class Evaluation:
         return [r for r in self.results if not r.must_have and r.status is not Status.MET]
 
 
-def evaluate(opportunity: Opportunity, profile: Profile, today: date) -> Evaluation:
-    """Plus requirements never change the verdict."""
-    results = [check(r, profile) for r in opportunity.requirements]
+def _blockers(opportunity: Opportunity, today: date) -> list[str]:
     blockers = []
     if opportunity.status != "open":
         blockers.append("not_open")
-    if opportunity.deadline and opportunity.deadline < today:
+    if opportunity.deadline and opportunity.deadline < today:  # the deadline day still counts
         blockers.append("deadline_passed")
+    return blockers
+
+
+def accepts_applications(opportunity: Opportunity, today: date) -> bool:
+    """Open status, and no deadline or a deadline that has not passed (D-10.3-06).
+
+    The one rule for the blockers of the verdict and for the chatbot tools.
+    """
+    return not _blockers(opportunity, today)
+
+
+def evaluate(opportunity: Opportunity, profile: Profile, today: date) -> Evaluation:
+    """Plus requirements never change the verdict."""
+    results = [check(r, profile) for r in opportunity.requirements]
+    blockers = _blockers(opportunity, today)
 
     evaluation = Evaluation(opportunity, Verdict.ELIGIBLE, results, blockers)
     if blockers or evaluation.unmet:
