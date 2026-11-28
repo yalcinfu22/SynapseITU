@@ -4,7 +4,7 @@
 
 Use **SQLAlchemy 2.0 (async)** with the **asyncpg** driver to read and write PostgreSQL from the FastAPI backend.
 
-- SQL migrations stay as reviewed `.up.sql` and `.down.sql` files in `backend/migrations/` (WBS-14.3). SQLAlchemy does not create or change tables.
+- Tables are created and changed only by reviewed migrations (WBS-14.7 migration plan, WBS-14.3). The application's SQLAlchemy models never create or change tables.
 - Every module reads and writes through a **repository**: a small interface with one in-memory version for unit tests and one SQLAlchemy version for the real database.
 - One request uses one database session. A service method that changes data runs in one transaction.
 
@@ -29,4 +29,5 @@ Use **SQLAlchemy 2.0 (async)** with the **asyncpg** driver to read and write Pos
 
 - `sqlalchemy[asyncio]`, `asyncpg` and `pgvector` are added to `backend/pyproject.toml` in the first pull request that reads the database (the database part of WBS-5.1, after WBS-14.3 is merged).
 - Unit tests use the in-memory repositories and never need a database. Database tests are integration tests that run only with `SYNAPSEITU_TEST_POSTGRES=1`, as in WBS-14.3.
-- Alembic is not used for now. If the team adopts it later, the existing SQL files become its first revisions.
+- The migration tool follows the WBS-14.7 migration plan: one Alembic revision chain, set up by WBS-14.3, with explicit reviewed SQL for PostgreSQL-specific objects. Until it exists, migrations are the paired `.up.sql` and `.down.sql` files in `backend/migrations/`, and each becomes an Alembic revision when the chain is set up.
+- The service writes an opportunity and creates its board in one transaction (WBS-14.7), so the database repository and the board creation of WBS-9.1 share one session.
