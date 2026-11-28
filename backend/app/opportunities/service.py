@@ -1,0 +1,199 @@
+"""The rules of opportunity management (WBS-5.1: FR-25, FR-26, FR-27; FR-08 for ownership).
+
+Status changes:
+
+    draft --publish--> open <--reopen-- closed
+      |                 |  --close-->     |
+      +-----------------+---archive-------+--> archived (final; no edits)
+
+Reopening needs a deadline in the future, as publishing does. It does not emit the
+"published" event again: the opportunity's board already exists.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Protocol
+from uuid import UUID, uuid4
+
+from app.auth.current_user import CurrentUser
+from app.errors import ApiError, FieldError, validation_error
+from app.opportunities.models import Opportunity, Requirement, Status
+from app.opportunities.repository import OpportunityRepository
+from app.opportunities.schemas import OpportunityCreate, OpportunityUpdate, RequirementIn
+
+
+class OpportunityEvents(Protocol):
+    """What other modules hear about. WBS-9.1 creates the opportunity's board (FR-27)."""
+
+    async def opportunity_published(self, opportunity: Opportunity) -> None: ...
+
+
+class NoOpportunityEvents:
+    async def opportunity_published(self, opportunity: Opportunity) -> None:
+        return None
+
+
+# action -> (statuses it starts from, status it ends in)
+TRANSITIONS: dict[str, tuple[frozenset[Status], Status]] = {
+    "publish": (frozenset({"draft"}), "open"),
+    "close": (frozenset({"open"}), "closed"),
+    "reopen": (frozenset({"closed"}), "open"),
+    "archive": (frozenset({"draft", "open", "closed"}), "archived"),
+}
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _requirements(items: list[RequirementIn]) -> list[Requirement]:
+    return [
+        Requirement(
+            id=uuid4(),
+            rule_type=r.rule_type,
+            threshold=r.threshold,
+            must_have=r.must_have,
+            weight=r.weight,
+        )
+        for r in items
+    ]
+
+
+class OpportunityService:
+    def __init__(
+        self,
+        repository: OpportunityRepository,
+        events: OpportunityEvents | None = None,
+        clock: Callable[[], datetime] = _utc_now,
+    ) -> None:
+        self.repository = repository
+        self.events = events or NoOpportunityEvents()
+        self.clock = clock
+
+    # --- Reading ---
+
+    async def get(self, user: CurrentUser | None, opportunity_id: UUID) -> Opportunity:
+        opportunity = await self.repository.get(opportunity_id)
+        if opportunity is None or not opportunity.visible_to(user):
+            raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.")
+        return opportunity
+
+    async def list_mine(self, user: CurrentUser) -> list[Opportunity]:
+        return await self.repository.list_by_owner(user.id)
+
+    # --- Creating and editing ---
+
+    async def create(self, user: CurrentUser, data: OpportunityCreate) -> Opportunity:
+        self._check_can_publish_opportunities(user)
+        now = self.clock()
+        status: Status = "open" if data.publish else "draft"
+        opportunity = Opportunity(
+            id=uuid4(),
+            owner_id=user.id,
+            institution_id=data.institution_id,
+            title=data.title,
+            description=data.description,
+            deadline=data.deadline,
+            status=status,
+            created_at=now,
+            updated_at=now,
+            published_at=now if data.publish else None,
+            requirements=_requirements(data.requirements),
+        )
+        await self._check_fields(opportunity)
+        await self.repository.add(opportunity)
+        if data.publish:
+            await self.events.opportunity_published(opportunity)
+        return opportunity
+
+    async def update(
+        self, user: CurrentUser, opportunity_id: UUID, data: OpportunityUpdate
+    ) -> Opportunity:
+        opportunity = await self._own(user, opportunity_id)
+        if opportunity.status == "archived":
+            raise ApiError(409, "opportunity_archived", "An archived opportunity cannot be edited.")
+        sent = data.model_fields_set
+        for name in ("title", "description", "institution_id", "deadline"):
+            if name in sent:
+                setattr(opportunity, name, getattr(data, name))
+        if "requirements" in sent and data.requirements is not None:
+            opportunity.requirements = _requirements(data.requirements)
+        await self._check_fields(opportunity)
+        opportunity.updated_at = self.clock()
+        await self.repository.update(opportunity)
+        return opportunity
+
+    # --- Status changes ---
+
+    async def publish(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
+        return await self._change_status(user, opportunity_id, "publish")
+
+    async def close(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
+        return await self._change_status(user, opportunity_id, "close")
+
+    async def reopen(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
+        return await self._change_status(user, opportunity_id, "reopen")
+
+    async def archive(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
+        return await self._change_status(user, opportunity_id, "archive")
+
+    async def _change_status(
+        self, user: CurrentUser, opportunity_id: UUID, action: str
+    ) -> Opportunity:
+        opportunity = await self._own(user, opportunity_id)
+        sources, target = TRANSITIONS[action]
+        if opportunity.status not in sources:
+            raise ApiError(
+                409,
+                "invalid_status_change",
+                f"A {opportunity.status} opportunity cannot be changed with '{action}'.",
+            )
+        now = self.clock()
+        opportunity.status = target
+        opportunity.updated_at = now
+        if target == "open":  # publish or reopen: the deadline must be in the future
+            await self._check_fields(opportunity)
+        if action == "publish":
+            opportunity.published_at = opportunity.published_at or now
+        await self.repository.update(opportunity)
+        if action == "publish":
+            await self.events.opportunity_published(opportunity)
+        return opportunity
+
+    # --- Checks ---
+
+    def _check_can_publish_opportunities(self, user: CurrentUser) -> None:
+        if user.role != "owner" or user.suspended:
+            raise ApiError(403, "forbidden", "Only opportunity owners can do this.")
+        if not user.verified:
+            raise ApiError(403, "not_verified", "Verify your institutional e-mail first.")
+
+    async def _own(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
+        """The opportunity, if the user is its owner (FR-08)."""
+        self._check_can_publish_opportunities(user)
+        opportunity = await self.get(user, opportunity_id)
+        if opportunity.owner_id != user.id:
+            raise ApiError(403, "not_owner", "Only the owner of this opportunity can change it.")
+        return opportunity
+
+    async def _check_fields(self, opportunity: Opportunity) -> None:
+        """Checks that need the database or the clock; all errors are returned together."""
+        errors: list[FieldError] = []
+        if not await self.repository.institution_exists(opportunity.institution_id):
+            errors.append(
+                FieldError(
+                    field="institution_id",
+                    code="unknown_institution",
+                    message="This institution does not exist.",
+                )
+            )
+        if opportunity.status == "open" and opportunity.deadline <= self.clock():
+            errors.append(
+                FieldError(
+                    field="deadline",
+                    code="deadline_in_past",
+                    message="The deadline must be in the future.",
+                )
+            )
+        if errors:
+            raise validation_error(errors)
