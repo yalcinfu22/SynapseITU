@@ -212,6 +212,32 @@ def test_an_unknown_route_uses_the_unified_format(s):
     assert resp.json()["error"]["code"] == "not_found"
 
 
+CHANGE = {"401", "403", "404", "409", "422"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "errors"),
+    [
+        ("post", "/opportunities", {"401", "403", "422"}),
+        ("get", "/opportunities/mine", {"401"}),
+        ("get", "/opportunities/{opportunity_id}", {"404", "422"}),
+        ("patch", "/opportunities/{opportunity_id}", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/publish", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/close", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/reopen", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/archive", CHANGE),
+    ],
+)
+def test_each_route_documents_only_the_errors_it_returns(s, method, path, errors):
+    """The same lists as the Design Specification, Section 6.2."""
+    responses = s.client.get("/openapi.json").json()["paths"][path][method]["responses"]
+    documented = {code for code in responses if code[0] in "45"}
+    assert documented == errors
+    for code in documented:
+        schema = responses[code]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/ErrorBody"}
+
+
 def test_the_openapi_document_shows_the_error_body(s):
     spec = s.client.get("/openapi.json").json()
     create_op = spec["paths"]["/opportunities"]["post"]

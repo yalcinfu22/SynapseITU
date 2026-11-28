@@ -124,14 +124,19 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(Exception, _unexpected_error)
 
 
-# For the `responses` argument of routers, so that the OpenAPI document shows the error body.
-ERROR_RESPONSES: dict[int | str, dict] = {
-    status: {"model": ErrorBody, "description": description}
-    for status, description in {
-        401: "Not logged in",
-        403: "Not allowed",
-        404: "Not found",
-        409: "The record's state does not allow this",
-        422: "A field is not valid",
-    }.items()
+_DESCRIPTIONS = {
+    401: "Not logged in",
+    403: "Not allowed",
+    404: "Not found",
+    409: "The record's state does not allow this",
+    422: "A field is not valid",
 }
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict]:
+    """The ``responses`` argument of a route: the errors it can return, with the error body.
+
+    List only the statuses the route really returns, so that ``/openapi.json`` (the API
+    specification of the Design Specification) is correct.
+    """
+    return {s: {"model": ErrorBody, "description": _DESCRIPTIONS[s]} for s in statuses}
