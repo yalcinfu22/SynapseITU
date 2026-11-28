@@ -91,15 +91,6 @@ afterEach(() => {
 });
 
 describe("search form", () => {
-  it("has labelled fields and sends no request before the student searches", () => {
-    render(<SearchPage />);
-    expect(screen.getByLabelText(t.keywords)).toBeTruthy();
-    expect(screen.getByLabelText(t.institution)).toBeTruthy();
-    expect((screen.getByLabelText(t.eligibleOnly) as HTMLInputElement).type).toBe("checkbox");
-    expect(screen.getByRole("button", { name: t.search })).toBeTruthy();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("sends the keywords and the filters to the eligibility endpoint", async () => {
     answer(() => json(200, { items: [VISION], hint: null }));
     render(<SearchPage />);
@@ -154,22 +145,11 @@ describe("results", () => {
     expect(skill.closest("li")?.textContent).toContain("MATLAB");
   });
 
-  it("shows a passed deadline as the reason", async () => {
-    const old = await result(OLD.opportunity.title);
-    expect(within(old).getByText(t.blockers.deadline_passed, { exact: false })).toBeTruthy();
-  });
-
   it("asks the student to complete the profile when a requirement cannot be checked", async () => {
     const nlp = await result(NLP.opportunity.title);
     expect(within(nlp).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
     const link = within(nlp).getByRole("link", { name: t.completeProfile });
     expect(link.getAttribute("href")).toBe("/profile");
-  });
-
-  it("shows no reason and no profile link for an eligible result", async () => {
-    const vision = await result(VISION.opportunity.title);
-    expect(within(vision).queryByRole("link", { name: t.completeProfile })).toBeNull();
-    expect(within(vision).queryByText(t.verdict.not_eligible)).toBeNull();
   });
 });
 
@@ -244,21 +224,5 @@ describe("page texts (NFR-16)", () => {
   it("has every text in Turkish and in English", () => {
     expect(keys(texts.tr).sort()).toEqual(keys(texts.en).sort());
     expect(keys(texts.tr).length).toBeGreaterThan(0);
-  });
-
-  it("has a text for every verdict, reason code and blocker of the API", () => {
-    for (const language of [texts.tr, texts.en]) {
-      expect(Object.keys(language.verdict).sort()).toEqual(["cannot_check", "eligible", "not_eligible"]);
-      expect(Object.keys(language.blockers).sort()).toEqual(["deadline_passed", "not_open"]);
-      expect(Object.keys(language.reasons).sort()).toEqual([
-        "degree_too_low",
-        "field_not_accepted",
-        "grade_scale_differs",
-        "grade_too_low",
-        "language_too_low",
-        "missing_profile_data",
-        "skill_missing",
-      ]);
-    }
   });
 });

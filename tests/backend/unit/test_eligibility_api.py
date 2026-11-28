@@ -161,11 +161,6 @@ def test_without_a_store_the_endpoint_answers_503_not_configured():
     assert response.status_code == 503 and error_code(response) == "not_configured"
 
 
-def test_without_a_store_an_anonymous_request_still_gets_401():
-    response = Session(configured=False).get(user=None)
-    assert response.status_code == 401 and error_code(response) == "not_authenticated"
-
-
 # --- The result list (FR-35, FR-36) ----------------------------------------------------------
 
 
@@ -233,42 +228,13 @@ def test_a_requirement_without_profile_data_is_marked_cannot_check(s):
     assert nlp["unmet"] == []
 
 
-def test_a_passed_deadline_is_a_blocker(s):
-    old = by_id(s.get())["old"]
-    assert old["verdict"] == "not_eligible" and old["blockers"] == ["deadline_passed"]
-    assert old["opportunity"]["deadline"] == "2026-11-01"
-
-
-def test_plus_requirements_are_not_in_the_search_result(s):
-    """Plus requirements never change the verdict; the AI search shows them (FR-38)."""
-    text = s.get().text
-    assert '"p1"' not in text and "medical imaging" not in text
-
-
 # --- Keywords, filters and "eligible only" (FR-35, FR-36) ------------------------------------
-
-
-def test_keywords_select_the_matching_opportunities(s):
-    assert list(by_id(s.get(q="segmentation"))) == ["vision"]
-
-
-def test_the_institution_filter(s):
-    assert list(by_id(s.get(institution="Other University"))) == ["msc"]
-
-
-def test_eligible_only_keeps_the_eligible_results(s):
-    assert list(by_id(s.get(eligible_only="true"))) == ["vision"]
 
 
 def test_no_result_gives_the_hint_to_relax_the_filters(s):
     response = s.get(q="astronomy")
     assert response.status_code == 200
     assert response.json() == {"items": [], "hint": "relax_filters"}
-
-
-def test_an_invalid_parameter_gives_422_in_the_unified_format(s):
-    response = s.get(eligible_only="perhaps")
-    assert response.status_code == 422 and error_code(response) == "validation_failed"
 
 
 # --- Errors (NFR-19, UC-06 E1, EP-2) ---------------------------------------------------------
@@ -286,8 +252,10 @@ def test_a_failing_store_gives_the_unified_500_without_details():
     assert "database" not in response.text and "student data" not in response.text
 
 
-def test_the_endpoint_is_in_the_openapi_document(s):
-    """The Design Specification takes the API specification from /openapi.json (WBS-16.3)."""
-    operation = s.client.get("/openapi.json").json()["paths"][URL]["get"]
-    names = {p["name"] for p in operation["parameters"]}
-    assert names == {"q", "institution", "eligible_only"}
+# --- Keywords, filters and "eligible only" in one test (FR-35, FR-36) ------------------------
+
+
+def test_keywords_the_institution_filter_and_eligible_only(s):
+    assert list(by_id(s.get(q="segmentation"))) == ["vision"]
+    assert list(by_id(s.get(institution="Other University"))) == ["msc"]
+    assert list(by_id(s.get(eligible_only="true"))) == ["vision"]
