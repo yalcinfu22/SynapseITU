@@ -1,0 +1,43 @@
+"""Request and response bodies of the AI search (WBS-8.2, D-EP-4; ADR-0004)."""
+
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.ai_search.service import Item, Result
+from app.eligibility.schemas import OpportunityOut, RequirementOut
+
+
+class RunIn(BaseModel):
+    key: UUID  # one key for one run: the reservation is unique on (user, feature, key)
+
+
+class ItemOut(BaseModel):
+    opportunity: OpportunityOut
+    reason: str | None  # None in a fallback: the page shows the note of the mode
+    missing_plus: list[RequirementOut]  # plus requirements only, with their status
+
+    @classmethod
+    def of(cls, item: Item) -> "ItemOut":
+        requirements = {r.id: r for r in item.opportunity.requirements}
+        return cls(
+            opportunity=OpportunityOut.of(item.opportunity),
+            reason=item.reason,
+            missing_plus=[
+                RequirementOut.of(r, requirements[r.requirement_id]) for r in item.missing_plus
+            ],
+        )
+
+
+class RunOut(BaseModel):
+    outcome: str
+    mode: str | None
+    items: list[ItemOut]
+
+    @classmethod
+    def of(cls, result: Result) -> "RunOut":
+        return cls(
+            outcome=result.outcome,
+            mode=result.mode,
+            items=[ItemOut.of(i) for i in result.items],
+        )
