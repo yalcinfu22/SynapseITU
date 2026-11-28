@@ -1,0 +1,20 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: synapseitu
+      POSTGRES_USER: synapseitu
+      POSTGRES_PASSWORD: ${SYNAPSEITU_LOCAL_DB_PASSWORD:-synapseitu-local}
+    ports:
+      - "127.0.0.1:${SYNAPSEITU_LOCAL_DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./backend/migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "synapseitu", "-d", "synapseitu"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
