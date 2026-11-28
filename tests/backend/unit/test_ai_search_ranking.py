@@ -30,15 +30,6 @@ def ids(ranking) -> list[str]:
 # --- Shortlist and batches (FR-38, D-8.2-04) -------------------------------------------------
 
 
-async def test_the_shortlist_has_the_20_most_similar_opportunities(make_ranker):
-    pool = numbered_pool(25)
-    parts = make_ranker(similarity=descending(pool))
-    ranking = await parts.ranker.rank(SUMMARY, list(reversed(pool)))
-    sent = sorted(i for batch in parts.llm.batches for i in batch)
-    assert sent == [o.id for o in pool[:20]]
-    assert ranking.mode is Mode.LLM and len(ranking.items) == 20
-
-
 async def test_batches_are_striped_over_the_similarity_order(make_ranker):
     """Each call gets a similar mix of strong and weak candidates."""
     pool = numbered_pool(7)
@@ -158,13 +149,6 @@ async def test_an_embedding_failure_gives_the_full_text_order(make_ranker, embed
     assert parts.llm.calls == []
 
 
-async def test_the_full_text_order_has_at_most_20_results(make_ranker):
-    embedder = ScriptedEmbedder(error=AIProviderError("server error", retryable=True))
-    parts = make_ranker(embedder=embedder)
-    ranking = await parts.ranker.rank(SUMMARY, numbered_pool(25))
-    assert ranking.mode is Mode.FULL_TEXT and len(ranking.items) == 20
-
-
 # --- Vector cache (D-8.2-05, condition C3) ---------------------------------------------------
 
 
@@ -198,3 +182,42 @@ async def test_the_prompt_has_the_summary_and_the_opportunity_fields(make_ranker
     for part in (SUMMARY, "lab-7", "Robotics intern", "ITU Robotics Lab", "d" * 1000):
         assert part in sent
     assert "TAIL-OF-THE-DESCRIPTION" not in sent  # first 1,000 characters only
+
+
+# --- At most 20 results in every mode (FR-38 shortlist, D-8.2-09) ----------------------------
+
+
+async def test_the_shortlist_and_the_full_text_order_are_cut_at_20(make_ranker):
+    pool = numbered_pool(25)
+    # The 20 most similar opportunities go to the LLM.
+    parts = make_ranker(similarity=descending(pool))
+    ranking = await parts.ranker.rank(SUMMARY, list(reversed(pool)))
+    sent = sorted(i for batch in parts.llm.batches for i in batch)
+    assert sent == [o.id for o in pool[:20]]
+    assert ranking.mode is Mode.LLM and len(ranking.items) == 20
+
+    # The full-text fallback has the same cut.
+    embedder = ScriptedEmbedder(error=AIProviderError("server error", retryable=True))
+    parts = make_ranker(embedder=embedder)
+    ranking = await parts.ranker.rank(SUMMARY, pool)
+    assert ranking.mode is Mode.FULL_TEXT and len(ranking.items) == 20
+
+
+# --- A cold cache fills over the requests (D-8.2-05, NFR-17) ---------------------------------
+
+
+async def test_a_failed_chunk_is_the_only_one_embedded_in_the_next_search(make_ranker):
+    pool = numbered_pool(20)
+    embedder = ScriptedEmbedder(descending(pool), fail_on="Position 00")
+    parts = make_ranker(embedder=embedder)
+
+    first = await parts.ranker.rank(SUMMARY, pool)
+    assert first.mode is Mode.FULL_TEXT and parts.llm.calls == []
+    [failed] = embedder.failed_calls
+
+    embedder.fail_on = None
+    calls_before = len(embedder.calls)
+    second = await parts.ranker.rank(SUMMARY, pool)
+    assert second.mode is Mode.LLM
+    new_texts = [t for call in embedder.calls[calls_before:] for t in call]
+    assert sorted(t for t in new_texts if not t.startswith(QUERY_PREFIX)) == sorted(failed)
