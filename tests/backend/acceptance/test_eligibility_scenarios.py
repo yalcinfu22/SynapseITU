@@ -102,4 +102,5 @@ async def test_scfr37_eligible_pool_for_the_ai_search(service):
     # When the AI search requests the student's eligible pool through the interface
     pool = await service.eligible_pool("ayse")
     # Then only the eligible opportunities are returned
-    assert [o.id for o in pool] == ["vision"]
+    assert [e.opportunity.id for e in pool] == ["vision"]
+    assert all(e.verdict is Verdict.ELIGIBLE for e in pool)

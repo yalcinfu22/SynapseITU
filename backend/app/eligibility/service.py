@@ -75,12 +75,13 @@ class EligibilityService:
             items = [e for e in items if e.verdict is Verdict.ELIGIBLE]
         return SearchResult(items, None if items else "relax_filters")
 
-    async def eligible_pool(self, student_id: str) -> list[Opportunity]:
-        """The one interface for the AI search (FR-37). Only eligible opportunities."""
+    async def eligible_pool(self, student_id: str) -> list[Evaluation]:
+        """The one interface for the AI search (FR-37).
+
+        Only eligible opportunities. Each evaluation has the opportunity and the
+        missing plus requirements, with their status (not met or cannot be checked).
+        """
         profile = await self._profile(student_id)
         today = self._today()
-        return [
-            o
-            for o in await self._store.open_opportunities()
-            if evaluate(o, profile, today).verdict is Verdict.ELIGIBLE
-        ]
+        evaluations = [evaluate(o, profile, today) for o in await self._store.open_opportunities()]
+        return [e for e in evaluations if e.verdict is Verdict.ELIGIBLE]
