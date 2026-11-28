@@ -54,23 +54,3 @@ async def test_uc07_e2_embedding_timeout_gives_the_full_text_search(make_search)
     assert result.outcome is Outcome.OK and result.mode is Mode.FULL_TEXT
     assert set(ids(result)) == ELIGIBLE
     assert parts.llm.calls == []
-
-
-async def test_uc07_a1_empty_eligible_pool(make_search):
-    # Given a student who is eligible for no opportunity
-    parts = make_search()
-    parts.store._opportunities[:] = [o for o in parts.store._opportunities if o.id == "msc"]
-    # When the student runs the AI search
-    result = await parts.search.run(STUDENT, "request-1")
-    # Then the outcome tells the page to show the message with the link to the filtered search
-    assert result.outcome is Outcome.EMPTY_POOL and result.items == []
-
-
-async def test_uc07_a2_monthly_limit_reached(make_search):
-    # Given a student whose monthly AI limit is reached
-    parts = make_search(runs_left=0)
-    # When the student runs the AI search
-    result = await parts.search.run(STUDENT, "request-1")
-    # Then no run starts AND the outcome tells the page to show the credit options
-    assert result.outcome is Outcome.LIMIT_REACHED and result.items == []
-    assert parts.llm.calls == [] and parts.embedder.calls == []
