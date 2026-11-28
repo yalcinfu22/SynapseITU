@@ -1,0 +1,220 @@
+"""HTTP behaviour of the opportunity endpoints and the unified error format (WBS-5.1, ADR-0004)."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
+from app.main import create_app
+from app.opportunities.repository import InMemoryOpportunityRepository
+from app.opportunities.service import OpportunityService
+
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+ITU = uuid4()
+OWNER = CurrentUser(id=uuid4(), role="owner", verified=True)
+OTHER_OWNER = CurrentUser(id=uuid4(), role="owner", verified=True)
+STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
+
+
+class Session:
+    """A test client whose logged-in user can be changed (None = anonymous)."""
+
+    def __init__(self):
+        service = OpportunityService(
+            InMemoryOpportunityRepository(institutions=[ITU]), clock=lambda: NOW
+        )
+        self.app = create_app(opportunity_service=service)
+        self.user = OWNER
+        self.app.dependency_overrides[get_current_user] = self._current
+        self.app.dependency_overrides[get_optional_user] = lambda: self.user
+        self.client = TestClient(self.app)
+
+    async def _current(self):
+        if self.user is None:
+            return await get_current_user()  # the real dependency: 401
+        return self.user
+
+    def as_(self, user):
+        self.user = user
+        return self.client
+
+
+def body(**overrides):
+    data = {
+        "title": "Research assistant, computer vision lab",
+        "description": "Segmentation models for MRI scans.",
+        "institution_id": str(ITU),
+        "deadline": (NOW + timedelta(days=30)).isoformat(),
+        "requirements": [
+            {"rule_type": "skill", "threshold": {"skill": "PyTorch"}},
+            {"rule_type": "language", "threshold": {"code": "en", "min": "B2"}, "must_have": False},
+        ],
+    }
+    return {**data, **overrides}
+
+
+@pytest.fixture
+def s():
+    return Session()
+
+
+def create(s, **overrides):
+    resp = s.as_(OWNER).post("/opportunities", json=body(**overrides))
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def test_create_returns_201_with_the_stored_opportunity(s):
+    o = create(s, publish=True)
+    assert o["status"] == "open"
+    assert o["owner_id"] == str(OWNER.id)
+    assert o["institution_id"] == str(ITU)
+    assert [r["rule_type"] for r in o["requirements"]] == ["skill", "language"]
+    assert o["requirements"][1] == {
+        "id": o["requirements"][1]["id"],
+        "rule_type": "language",
+        "threshold": {"code": "en", "min": "B2"},
+        "must_have": False,
+        "weight": 1.0,
+    }
+
+
+def test_without_login_the_real_dependency_answers_401_in_the_unified_format():
+    resp = TestClient(create_app()).post("/opportunities", json=body())
+    assert resp.status_code == 401
+    assert resp.json() == {"error": {"code": "not_authenticated", "message": "Log in to continue."}}
+
+
+def test_validation_errors_name_each_field(s):
+    resp = s.as_(OWNER).post(
+        "/opportunities",
+        json=body(
+            title="  ",
+            deadline="2026-12-20T23:59:00",  # no time zone
+            requirements=[
+                {"rule_type": "skill", "threshold": {"skill": "SQL"}},
+                {"rule_type": "language", "threshold": {"code": "tr", "min": "native"}},
+            ],
+        ),
+    )
+    assert resp.status_code == 422
+    error = resp.json()["error"]
+    assert error["code"] == "validation_failed"
+    fields = {f["field"]: f["code"] for f in error["fields"]}
+    assert fields == {
+        "title": "string_too_short",
+        "deadline": "timezone_aware",
+        "requirements.1.threshold": "invalid_threshold",
+    }
+
+
+def test_service_field_errors_use_the_same_format(s):
+    resp = s.as_(OWNER).post("/opportunities", json=body(institution_id=str(uuid4())))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["fields"] == [
+        {
+            "field": "institution_id",
+            "code": "unknown_institution",
+            "message": "This institution does not exist.",
+        }
+    ]
+
+
+def test_unknown_fields_are_rejected(s):
+    resp = s.as_(OWNER).post("/opportunities", json=body(status="open"))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["fields"][0]["field"] == "status"
+
+
+def test_a_student_gets_403(s):
+    resp = s.as_(STUDENT).post("/opportunities", json=body())
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "forbidden"
+
+
+def test_get_an_open_opportunity_without_login(s):
+    o = create(s, publish=True)
+    resp = s.as_(None).get(f"/opportunities/{o['id']}")
+    assert resp.status_code == 200
+    assert resp.json()["id"] == o["id"]
+
+
+def test_a_draft_is_404_for_others(s):
+    o = create(s)
+    assert s.as_(OWNER).get(f"/opportunities/{o['id']}").status_code == 200
+    resp = s.as_(STUDENT).get(f"/opportunities/{o['id']}")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "opportunity_not_found"
+
+
+def test_a_malformed_id_is_a_field_error(s):
+    resp = s.as_(None).get("/opportunities/not-a-uuid")
+    assert resp.status_code == 422
+    assert resp.json()["error"]["fields"][0]["field"] == "opportunity_id"
+
+
+def test_patch_changes_only_the_sent_fields(s):
+    o = create(s)
+    resp = s.as_(OWNER).patch(f"/opportunities/{o['id']}", json={"title": "New title"})
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "New title"
+    assert resp.json()["description"] == o["description"]
+
+
+def test_patch_rejects_null_for_a_required_field(s):
+    o = create(s)
+    resp = s.as_(OWNER).patch(f"/opportunities/{o['id']}", json={"title": None})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["fields"][0]["field"] == "title"
+
+
+def test_patch_by_another_owner_is_403(s):
+    o = create(s, publish=True)
+    resp = s.as_(OTHER_OWNER).patch(f"/opportunities/{o['id']}", json={"title": "x"})
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "not_owner"
+
+
+def test_status_actions(s):
+    o = create(s)
+    for action, status in [
+        ("publish", "open"),
+        ("close", "closed"),
+        ("reopen", "open"),
+        ("close", "closed"),
+        ("archive", "archived"),
+    ]:
+        resp = s.as_(OWNER).post(f"/opportunities/{o['id']}/{action}")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == status
+
+
+def test_a_status_change_that_is_not_allowed_is_409(s):
+    o = create(s)
+    resp = s.as_(OWNER).post(f"/opportunities/{o['id']}/close")
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "invalid_status_change"
+
+
+def test_mine_lists_the_owners_opportunities_with_drafts(s):
+    draft = create(s)
+    s.as_(OTHER_OWNER).post("/opportunities", json=body())
+    resp = s.as_(OWNER).get("/opportunities/mine")
+    assert resp.status_code == 200
+    assert [o["id"] for o in resp.json()["items"]] == [draft["id"]]
+
+
+def test_an_unknown_route_uses_the_unified_format(s):
+    resp = s.as_(None).get("/no-such-route")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "not_found"
+
+
+def test_the_openapi_document_shows_the_error_body(s):
+    spec = s.client.get("/openapi.json").json()
+    create_op = spec["paths"]["/opportunities"]["post"]
+    assert create_op["responses"]["422"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ErrorBody"
+    }
