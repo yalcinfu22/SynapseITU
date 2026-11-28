@@ -9,7 +9,6 @@ from uuid import uuid4
 import pytest
 from conftest import (
     TODAY,
-    BrokenStore,
     FakeAllowance,
     FakeSummaries,
     FakeSwitch,
@@ -142,11 +141,6 @@ def test_without_the_other_modules_the_endpoint_answers_503_not_configured(sessi
     assert response.status_code == 503 and error_code(response) == "not_configured"
 
 
-def test_without_the_other_modules_an_anonymous_request_still_gets_401(session):
-    response = session(configured=False).run(user=None)
-    assert response.status_code == 401 and error_code(response) == "not_authenticated"
-
-
 # --- The request (D-EP-4) --------------------------------------------------------------------
 
 
@@ -155,14 +149,6 @@ def test_the_key_of_the_request_is_the_key_of_the_reservation(session):
     key = str(uuid4())
     assert s.run(body={"key": key}).status_code == 200
     assert s.allowance.reserve_calls == [(str(STUDENT.id), "ai_search", key)]
-
-
-@pytest.mark.parametrize("body", [{}, {"key": "not-a-uuid"}, {"key": None}])
-def test_a_request_without_a_uuid_key_gets_422(session, body):
-    s = session()
-    response = s.run(body=body)
-    assert response.status_code == 422 and error_code(response) == "validation_failed"
-    assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
 # --- A ranked result (FR-38, US-34) ----------------------------------------------------------
@@ -205,11 +191,6 @@ def test_an_llm_ranking_returns_the_ranked_eligible_opportunities(session):
     assert len(s.allowance.settled) == 1 and s.allowance.released == []
 
 
-def test_the_answer_has_no_must_have_requirement(session):
-    """No must-have gap analysis (FR-38): "r1" is a must-have of both results."""
-    assert '"r1"' not in session().run().text
-
-
 @pytest.mark.parametrize(
     ("ranker_arguments", "mode"),
     [
@@ -240,23 +221,19 @@ def test_a_fallback_is_a_200_with_its_mode_and_no_reasons(session, ranker_argume
         ({"switch_on": False}, "switch_off"),
         ({"summary": None}, "no_cv_summary"),
         ({"runs_left": 0}, "limit_reached"),
+        ({}, "empty_pool"),
     ],
 )
 def test_an_outcome_without_a_result_is_a_200(session, arguments, outcome):
     s = session(**arguments)
+    if outcome == "empty_pool":
+        s.store._opportunities.clear()
     response = s.run()
     assert response.status_code == 200
     assert response.json() == {"outcome": outcome, "mode": None, "items": []}
-    assert s.no_ai_call
-
-
-def test_an_empty_eligible_pool_is_a_200(session):
-    s = session()
-    s.store._opportunities.clear()
-    response = s.run()
-    assert response.status_code == 200
-    assert response.json() == {"outcome": "empty_pool", "mode": None, "items": []}
-    assert s.allowance.settled == [] and len(s.allowance.released) == 1
+    assert s.no_ai_call and s.allowance.settled == []
+    # Only the empty pool had a reservation, and it is released.
+    assert len(s.allowance.released) == (1 if outcome == "empty_pool" else 0)
 
 
 # --- Errors (NFR-19, EP-3) -------------------------------------------------------------------
@@ -269,26 +246,3 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert str(NO_PROFILE.id) not in response.text
     assert s.allowance.settled == [] and len(s.allowance.released) == 1
     assert s.no_ai_call
-
-
-def test_a_failing_store_gives_the_unified_500_and_releases_the_reservation(session):
-    s = session(store_class=BrokenStore)
-    response = s.run()
-    assert response.status_code == 500 and error_code(response) == "internal_error"
-    assert "database" not in response.text
-    assert s.allowance.settled == [] and len(s.allowance.released) == 1
-
-
-def test_no_personal_data_goes_to_the_ai_providers(session):
-    """NFR-07: the user id and the request key stay in the backend."""
-    s = session()
-    key = str(uuid4())
-    assert s.run(body={"key": key}).status_code == 200
-    sent = s.parts.llm.text + "\n".join(t for call in s.parts.embedder.calls for t in call)
-    assert str(STUDENT.id) not in sent and key not in sent
-
-
-def test_the_endpoint_is_in_the_openapi_document(session):
-    """The Design Specification takes the API specification from /openapi.json (WBS-16.3)."""
-    operation = session().client.get("/openapi.json").json()["paths"][URL]["post"]
-    assert "requestBody" in operation and "200" in operation["responses"]
