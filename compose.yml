@@ -22,14 +22,28 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-synapseitu}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-synapseitu-local}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./backend/migrations:/migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  migrate:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: backend/migrations/Dockerfile
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-synapseitu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-synapseitu-local}
+      POSTGRES_DB: ${POSTGRES_DB:-synapseitu}
+    depends_on:
+      db:
+        condition: service_healthy
 
   backend:
     build:
