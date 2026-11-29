@@ -41,6 +41,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-synapseitu}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-synapseitu-local}
       POSTGRES_DB: ${POSTGRES_DB:-synapseitu}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
