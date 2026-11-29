@@ -13,7 +13,6 @@ from app.university_import import agent
 from app.university_import.postgres import CatalogueResult
 from app.university_import.public_page import MIT_EECS_PROGRAM_URL, fetch_public_program
 
-
 pytestmark = pytest.mark.anyio
 
 
@@ -62,11 +61,7 @@ async def test_agent_retries_and_continues_after_one_source_fails():
     assert [call.args for call in sleep.await_args_list] == [(1,), (2,), (4,), (1,)]
     success = [args for sql, args in connection.commands if "records_seen = $4" in sql]
     assert [args[1:] for args in success] == [(recovering, 2, 6, 2, 1)]
-    failures = [
-        args
-        for sql, args in connection.commands
-        if "attempts = $3, error_reason" in sql
-    ]
+    failures = [args for sql, args in connection.commands if "attempts = $3, error_reason" in sql]
     assert [args[1:] for args in failures] == [(failing, 4, "ConnectError")]
     assert connection.commands[-2][1][-1] == "partial"
     assert "pg_advisory_unlock" in connection.commands[-1][0]
@@ -111,9 +106,7 @@ def page_response(request):
 
 async def test_public_program_keeps_configured_identity_and_source_url():
     backend = FakeLLM([json.dumps({"description": PAGE_TEXT})])
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(page_response)
-    ) as client:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(page_response)) as client:
         program = await fetch_public_program(
             client, LLMGateway(backend), MIT_EECS_PROGRAM_URL, "test-university"
         )
@@ -137,13 +130,9 @@ async def test_public_program_keeps_configured_identity_and_source_url():
 )
 async def test_public_program_rejects_unsupported_extraction(answer, error):
     gateway = LLMGateway(FakeLLM([json.dumps(answer)]), max_retries=0)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(page_response)
-    ) as client:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(page_response)) as client:
         with pytest.raises(error):
-            await fetch_public_program(
-                client, gateway, MIT_EECS_PROGRAM_URL, "test-university"
-            )
+            await fetch_public_program(client, gateway, MIT_EECS_PROGRAM_URL, "test-university")
 
 
 async def test_public_program_rejects_unknown_urls_before_fetching():

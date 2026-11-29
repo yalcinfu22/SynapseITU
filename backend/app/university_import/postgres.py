@@ -146,3 +146,24 @@ async def sync_catalogue(
 
 async def store_catalogue(connection, source_id: UUID, catalogue: Catalogue) -> int:
     return (await sync_catalogue(connection, source_id, catalogue)).changed
+
+
+async def search_active_records(connection, query: str, *, limit: int = 10):
+    """Return active catalogue matches with their source and institution."""
+    if limit < 1:
+        raise ValueError("Search limit must be positive")
+    return await connection.fetch(
+        """
+        SELECT record.id, record.record_type, record.name, record.description,
+               record.source_url, institution.name AS institution
+        FROM university_records AS record
+        JOIN import_sources AS source ON source.id = record.source_id
+        JOIN institutions AS institution ON institution.id = source.institution_id
+        CROSS JOIN plainto_tsquery('simple'::regconfig, $1) AS terms(query)
+        WHERE record.archived_at IS NULL AND record.search_document @@ terms.query
+        ORDER BY ts_rank(record.search_document, terms.query) DESC, record.id
+        LIMIT $2::integer
+        """,
+        query,
+        limit,
+    )

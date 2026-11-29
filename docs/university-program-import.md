@@ -97,6 +97,11 @@ Check `import_runs` and `import_source_runs` for outcomes, attempts, counts and
 errors. The source's `last_success_at` changes only after a successful import.
 
 The smoke test also runs the agent twice and checks updates, archival and
-persisted outcomes. Register the draft catalogue SQL in Alembic after revision
-002 is available. The Admin status API and search re-indexing are separate
-integration steps.
+persisted outcomes. Catalogue keyword search uses a PostgreSQL-generated
+document based on the record name and description. PostgreSQL refreshes the
+document on write and indexes only active records. The smoke test searches
+before and after the agent runs to verify that changed text becomes searchable
+and archived records disappear from results.
+
+Register the draft catalogue SQL in Alembic after revision 002 is available.
+The Admin status API and chatbot adapter are separate integration steps.

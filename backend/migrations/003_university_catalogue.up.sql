@@ -24,8 +24,14 @@ CREATE TABLE university_records (
     payload_hash text NOT NULL,
     payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
     archived_at timestamptz,
+    search_document tsvector GENERATED ALWAYS AS (
+        to_tsvector('simple'::regconfig, name || ' ' || description)
+    ) STORED,
     UNIQUE (source_id, record_type, external_id)
 );
+CREATE INDEX university_records_active_search_idx
+    ON university_records USING gin (search_document)
+    WHERE archived_at IS NULL;
 
 CREATE TABLE university_record_links (
     from_record_id uuid NOT NULL REFERENCES university_records (id) ON DELETE CASCADE,

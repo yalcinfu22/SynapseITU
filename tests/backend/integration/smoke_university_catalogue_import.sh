@@ -86,8 +86,42 @@ INSERT INTO university_records (id, source_id, record_type, external_id, name, d
 VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002',
         'program', 'retired-program', 'Retired', '', 'http://dummy.test/retired', 'retired', '{}');
 SQL
+
+check_search() {
+  docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" \
+    --entrypoint python migrate - "$1" <<'PYTHON'
+import asyncio
+import sys
+
+from app.university_import.postgres import connect_database, search_active_records
+
+
+async def main():
+    connection = await connect_database()
+    try:
+        old = await search_active_records(connection, "old description")
+        retired = await search_active_records(connection, "retired")
+        updated = await search_active_records(connection, "graduate study computing")
+        if sys.argv[1] == "before":
+            assert len(old) == len(retired) == 1 and not updated
+        else:
+            assert not old and not retired and len(updated) == 1
+            assert updated[0]["institution"] == "Demo University"
+            assert updated[0]["record_type"] == "program"
+            assert updated[0]["source_url"].endswith("/programs/prog-cs-msc")
+    finally:
+        await connection.close()
+
+
+asyncio.run(main())
+PYTHON
+}
+
+check_search before
 run_agent
 run_agent
+check_search after
+echo "PASS: catalogue search picked up changed text and hid the archived record"
 agent_results="$(psql_db -d "$database" <<'SQL'
 SELECT outcome, status, attempts, records_seen, records_changed, records_archived,
        last_success_at IS NOT NULL
