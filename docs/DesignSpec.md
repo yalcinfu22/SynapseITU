@@ -365,7 +365,7 @@ Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/
 | Methods | `POST` creates (201), `GET` reads (200), `PATCH` changes only the fields that are sent (200), `DELETE` removes (204). |
 | JSON | `snake_case` names, UUID IDs made by the backend, ISO 8601 times with a time zone. A list is `{"items": [...]}`. |
 | Errors | One body for every error: `{"error": {"code", "message", "fields"}}` (NFR-19). `code` is stable; the frontend shows the Turkish or English text for it. `fields` lists each invalid field by its path in the request, for example `requirements.1.threshold`, so the form shows the error next to the field (FR-25). |
-| Status codes | 401 not logged in, 403 not allowed (FR-08), 404 not found or not visible to this user, 409 the record's state does not allow the action, 422 invalid field, 500 unexpected error. |
+| Status codes | 401 not logged in, 403 not allowed (FR-08), 404 not found or not visible to this user, 409 the record's state does not allow the action, 422 invalid field, 500 unexpected error, 503 a service the endpoint needs is not configured or not available (`not_configured`). |
 | Current user | Routes get the user from `get_current_user` (login required) or `get_optional_user` (login optional). The Auth system (WBS-1.1) implements both; routes do not change. |
 | Code structure | One package for each module in `backend/app/<module>/`: `schemas.py` (API contract), `models.py`, `service.py` (rules), `repository.py` (storage, ADR-0003), `api.py` (routes). |
 
