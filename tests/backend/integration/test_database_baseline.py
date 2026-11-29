@@ -12,10 +12,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-UP = "/migrations/001_baseline.up.sql"
-DOWN = "/migrations/001_baseline.down.sql"
+BASELINE_SQL = REPO_ROOT / "backend/migrations/001_baseline.up.sql"
 TABLES_SQL = """
-SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename
+SELECT tablename FROM pg_tables
+WHERE schemaname = 'public' AND tablename <> 'alembic_version'
+ORDER BY tablename
 """
 TABLES = [
     "institution_domains",
@@ -30,7 +31,7 @@ USER_ID = "00000000-0000-0000-0000-000000000002"
 OPPORTUNITY_ID = "00000000-0000-0000-0000-000000000003"
 
 
-def psql(database, *args, check=True):
+def psql(database, *args, check=True, sql_input=None):
     result = subprocess.run(
         [
             "docker",
@@ -53,6 +54,7 @@ def psql(database, *args, check=True):
             *args,
         ],
         cwd=REPO_ROOT,
+        input=sql_input,
         capture_output=True,
         text=True,
         timeout=30,
@@ -63,19 +65,40 @@ def psql(database, *args, check=True):
     return result
 
 
+def alembic(database, *args, baseline_override: Path | None = None):
+    options = ["--rm", "-T", "--no-deps", "-e", f"POSTGRES_DB={database}"]
+    if baseline_override is not None:
+        options.extend(
+            ["-v", f"{baseline_override}:/app/backend/migrations/001_baseline.up.sql:ro"]
+        )
+    result = subprocess.run(
+        ["docker", "compose", "run", *options, "migrate", *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.fixture
-def database():
+def database_name():
     name = f"synapseitu_test_{uuid4().hex}"
     psql("postgres", "-c", f"CREATE DATABASE {name} TEMPLATE template0")
     try:
-        yield partial(psql, name)
+        yield name
     finally:
         psql("postgres", "-c", f"DROP DATABASE {name} WITH (FORCE)")
 
 
 @pytest.fixture
-def migrated(database):
-    database("--single-transaction", "-f", UP)
+def database(database_name):
+    return partial(psql, database_name)
+
+
+@pytest.fixture
+def migrated(database_name, database):
+    alembic(database_name, "upgrade", "001")
     return database
 
 
@@ -95,12 +118,44 @@ def test_migration_creates_tables_and_pgvector(migrated):
     )
 
 
-def test_migration_can_downgrade_and_upgrade(migrated):
-    migrated("--single-transaction", "-f", DOWN)
+def test_migration_can_downgrade_and_upgrade(database_name, migrated):
+    assert migrated("-c", "SELECT version_num FROM alembic_version") == "001"
+    alembic(database_name, "downgrade", "base")
     assert migrated("-c", TABLES_SQL) == ""
+    assert migrated("-c", "SELECT version_num FROM alembic_version") == ""
 
-    migrated("--single-transaction", "-f", UP)
+    alembic(database_name, "upgrade", "001")
     assert migrated("-c", TABLES_SQL).splitlines() == TABLES
+    assert migrated("-c", "SELECT version_num FROM alembic_version") == "001"
+
+
+def test_stamp_existing_sql_baseline_preserves_data(database_name, database):
+    database("--single-transaction", "-f", "-", sql_input=BASELINE_SQL.read_text(encoding="utf-8"))
+    database(
+        "-c",
+        f"INSERT INTO institutions (id, name) VALUES ('{INSTITUTION_ID}', 'Existing University')",
+    )
+
+    alembic(database_name, "stamp", "001")
+    alembic(database_name, "upgrade", "001")
+
+    assert database("-c", "SELECT version_num FROM alembic_version") == "001"
+    assert database("-c", "SELECT name FROM institutions") == "Existing University"
+
+
+def test_alembic_executes_script_with_semicolons_in_comments(database_name, database, tmp_path):
+    script = tmp_path / BASELINE_SQL.name
+    script.write_text(
+        "-- This comment contains a semicolon; the following text is still a comment.\n"
+        + BASELINE_SQL.read_text(encoding="utf-8")
+        + f"\nINSERT INTO institutions (id, name) VALUES ('{INSTITUTION_ID}', 'Demo; University');\n",
+        encoding="utf-8",
+    )
+
+    alembic(database_name, "upgrade", "001", baseline_override=script)
+
+    assert database("-c", "SELECT version_num FROM alembic_version") == "001"
+    assert database("-c", "SELECT name FROM institutions") == "Demo; University"
 
 
 def test_full_text_search_and_embedding_storage(migrated):

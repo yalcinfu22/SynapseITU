@@ -1,44 +1,54 @@
-# WBS-14.3 database baseline
+# WBS-14.3 database migrations
 
-Start PostgreSQL 17 with pgvector from the repository root:
+From the repository root, start PostgreSQL and build the Alembic tools image:
 
 ```bash
 docker compose up -d --wait db
+docker compose build migrate
 ```
 
-Apply revision 001 to a fresh database:
+## Fresh database
+
+Apply the revision chain and verify the recorded revision:
 
 ```bash
-docker compose exec -T db sh -c \
-  'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --single-transaction -f /migrations/001_baseline.up.sql'
+docker compose run --rm migrate upgrade head
+docker compose run --rm migrate current
 ```
 
-The database listens on `127.0.0.1:5432`. Set
-`DB_PORT` to use another host port and `POSTGRES_PASSWORD` to set the initial
-password of a new local volume.
+The baseline is revision `001` and its reviewed SQL lives next to this README.
+Later revisions extend the same chain. Reuse `migrations.sql.execute_script`
+for file-based SQL. The helper sends the complete file to PostgreSQL, including
+semicolons in comments and string literals. For migration 002, set
+`down_revision = "001"` in its Alembic revision.
 
-For a disposable development database, downgrade revision 001 with the same
-command and `001_baseline.down.sql`. This drops the baseline tables and their
-data. The downgrade preserves the vector extension so it also works with
-databases where the extension was installed before this revision.
+## Local database already initialized by the original SQL script
 
-The SQL is an initial implementation of the WBS-14.7 proposal for review.
-It covers institutions, identity, student profiles, opportunities, full-text
-search and 1024-dimensional opportunity embeddings with model provenance.
-Run the paired scripts once per direction. Register revision 001 in the
-shared Alembic chain in a follow-up PR before revision 002 (PR #54) merges.
+Use this only if you already applied `001_baseline.up.sql` successfully to
+this database and it has no other schema migrations or Alembic history:
+
+```bash
+docker compose run --rm migrate stamp 001
+docker compose run --rm migrate upgrade head
+docker compose run --rm migrate current
+```
+
+Stamping records the current revision without replaying the SQL. Run
+`upgrade head` directly on a fresh database.
+
+Use `docker compose run --rm migrate downgrade base` only on a disposable
+database. It drops the baseline tables and their data. The downgrade leaves
+pgvector installed because it may have existed before revision 001.
 
 ## Integration tests
 
-With the Compose database running, run this from the repository root:
+With the `db` service running and the migration image built:
 
 ```bash
-(cd backend && SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest -q \
+(cd backend && SYNAPSEITU_TEST_POSTGRES=1 python -m pytest -q \
   ../tests/backend/integration/test_database_baseline.py)
 ```
 
-Use `python -m pytest` in place of `uv run --locked --all-groups python -m pytest`
-if pytest is already installed in your active environment. Each test creates
-and drops its own temporary database in the local `db` container. The tests
-leave the development database and its data intact. The regular
-backend test suite skips these tests without `SYNAPSEITU_TEST_POSTGRES=1`.
+The tests use separate temporary databases, verify upgrade/downgrade/upgrade,
+and cover stamping a manually initialized database with existing data. Without
+the flag, the regular backend suite skips these Docker-backed tests.
