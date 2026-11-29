@@ -12,6 +12,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+BASELINE_SQL = REPO_ROOT / "backend/migrations/001_baseline.up.sql"
 TABLES_SQL = """
 SELECT tablename FROM pg_tables
 WHERE schemaname = 'public' AND tablename <> 'alembic_version'
@@ -64,20 +65,14 @@ def psql(database, *args, check=True, sql_input=None):
     return result
 
 
-def alembic(database, *args):
+def alembic(database, *args, baseline_override: Path | None = None):
+    options = ["--rm", "-T", "--no-deps", "-e", f"POSTGRES_DB={database}"]
+    if baseline_override is not None:
+        options.extend(
+            ["-v", f"{baseline_override}:/app/backend/migrations/001_baseline.up.sql:ro"]
+        )
     result = subprocess.run(
-        [
-            "docker",
-            "compose",
-            "run",
-            "--rm",
-            "-T",
-            "--no-deps",
-            "-e",
-            f"POSTGRES_DB={database}",
-            "migrate",
-            *args,
-        ],
+        ["docker", "compose", "run", *options, "migrate", *args],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -135,8 +130,7 @@ def test_migration_can_downgrade_and_upgrade(database_name, migrated):
 
 
 def test_stamp_existing_sql_baseline_preserves_data(database_name, database):
-    baseline = REPO_ROOT / "backend/migrations/001_baseline.up.sql"
-    database("--single-transaction", "-f", "-", sql_input=baseline.read_text(encoding="utf-8"))
+    database("--single-transaction", "-f", "-", sql_input=BASELINE_SQL.read_text(encoding="utf-8"))
     database(
         "-c",
         f"INSERT INTO institutions (id, name) VALUES ('{INSTITUTION_ID}', 'Existing University')",
@@ -147,6 +141,21 @@ def test_stamp_existing_sql_baseline_preserves_data(database_name, database):
 
     assert database("-c", "SELECT version_num FROM alembic_version") == "001"
     assert database("-c", "SELECT name FROM institutions") == "Existing University"
+
+
+def test_alembic_executes_script_with_semicolons_in_comments(database_name, database, tmp_path):
+    script = tmp_path / BASELINE_SQL.name
+    script.write_text(
+        "-- This comment contains a semicolon; the following text is still a comment.\n"
+        + BASELINE_SQL.read_text(encoding="utf-8")
+        + f"\nINSERT INTO institutions (id, name) VALUES ('{INSTITUTION_ID}', 'Demo; University');\n",
+        encoding="utf-8",
+    )
+
+    alembic(database_name, "upgrade", "001", baseline_override=script)
+
+    assert database("-c", "SELECT version_num FROM alembic_version") == "001"
+    assert database("-c", "SELECT name FROM institutions") == "Demo; University"
 
 
 def test_full_text_search_and_embedding_storage(migrated):
