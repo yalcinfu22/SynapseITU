@@ -1,0 +1,46 @@
+flowchart TB
+  V["👤 Visitor"]:::actor
+  S["👤 Student"]:::actor
+  O["👤 Opportunity Owner"]:::actor
+  A["👤 Admin"]:::actor
+  subgraph SYS["SynapseITU"]
+    direction LR
+    subgraph G1["D-01 Access, admin"]
+      direction TB
+      U01(["UC-01 Register and verify"]) ~~~ U02(["UC-02 Log in, reset password"]) ~~~ U20(["UC-20 Delete account"]) ~~~ U13(["UC-13 Report and moderate"]) ~~~ U19(["UC-19 AI limit and switches"]) ~~~ U22(["UC-22 Manage users"]) ~~~ U23(["UC-23 Audit log"]) ~~~ U25(["UC-25 Import failures"])
+    end
+    subgraph G2["D-02 Profile and CV"]
+      direction TB
+      U21(["UC-21 Manage profile"]) ~~~ U03(["UC-03 Upload CV, summary"]) ~~~ U04(["UC-04 Adapt CV"])
+    end
+    subgraph G3["D-03 Opportunities"]
+      direction TB
+      U05(["UC-05 Publish opportunity"]) ~~~ U09(["UC-09 Apply and track"]) ~~~ U10(["UC-10 Interest requests"]) ~~~ U11(["UC-11 Rank candidates"]) ~~~ U12(["UC-12 Ask, answer, vote"])
+    end
+    subgraph G4["D-04 AI search"]
+      direction TB
+      U06(["UC-06 Eligible search"]) ~~~ U07(["UC-07 Most fitting"]) ~~~ U08(["UC-08 Discover by interest"])
+    end
+    subgraph G5["D-05 Knowledge, chat"]
+      direction TB
+      U14(["UC-14 Search past answers"]) ~~~ U15(["UC-15 Chatbot"]) ~~~ U17(["UC-17 Notifications"])
+    end
+    subgraph G6["D-06 Data, credits"]
+      direction TB
+      U16(["UC-16 Boost a question"]) ~~~ U24(["UC-24 Extra run for credits"]) ~~~ U18(["UC-18 Update university data"])
+    end
+  end
+  L["⚙ LLM provider"]:::ext
+  E["⚙ Embedding provider"]:::ext
+  M["⚙ E-mail service"]:::ext
+  US["⚙ University sources"]:::ext
+  V --- G1 & G3 & G5
+  S --- G1 & G2 & G3 & G4 & G5 & G6
+  O --- G1 & G3 & G5 & G6
+  A --- G1 & G6
+  G2 & G3 & G4 & G5 & G6 --- L
+  G4 & G5 --- E
+  G1 --- M
+  G6 --- US
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3

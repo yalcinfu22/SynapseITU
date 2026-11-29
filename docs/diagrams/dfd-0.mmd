@@ -1,0 +1,28 @@
+flowchart LR
+  V["Visitor"]:::ent
+  S["Student"]:::ent
+  O["Opportunity Owner"]:::ent
+  A["Admin"]:::ent
+  P0(("0<br/>SynapseITU")):::proc
+  L["LLM provider"]:::ent
+  E["Embedding provider"]:::ent
+  T["Tracing service"]:::ent
+  M["E-mail service"]:::ent
+  U["University sources"]:::ent
+  V -- "registration, board questions" --> P0
+  P0 -- "board posts, answer snippets" --> V
+  S -- "profile, CV, searches, applications, chat messages" --> P0
+  P0 -- "eligible and ranked results, chat answers, notifications" --> S
+  O -- "opportunities, status decisions" --> P0
+  P0 -- "applicants, AI ranking" --> O
+  A -- "settings, moderation actions" --> P0
+  P0 -- "reports, audit log, import status" --> A
+  P0 -- "prompts with schema" --> L
+  L -- "structured answers" --> P0
+  P0 -- "texts" --> E
+  E -- "vectors" --> P0
+  P0 -- "masked traces" --> T
+  P0 -- "verification and reset e-mails" --> M
+  U -- "programs, labs, positions" --> P0
+  classDef ent fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef proc fill:#e8f0fb,stroke:#2b4c7e,stroke-width:2px

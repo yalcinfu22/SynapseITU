@@ -1,0 +1,19 @@
+flowchart LR
+  V["👤 Visitor"]:::actor
+  S["👤 Student"]:::actor
+  O["👤 Opportunity Owner"]:::actor
+  subgraph SYS["Knowledge search, chatbot and notifications (D-05)"]
+    direction TB
+    U14(["UC-14 Search past answers"])
+    U15(["UC-15 Chat with the chatbot"])
+    U17(["UC-17 Receive notifications"])
+  end
+  E["⚙ Embedding provider"]:::ext
+  L["⚙ LLM provider"]:::ext
+  V --- U14
+  S --- U14 & U15 & U17
+  O --- U14 & U17
+  U14 --- E
+  U15 --- L
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3
