@@ -52,6 +52,7 @@ Every error has the same body (NFR-19, unified error format):
 | 409 | The record is in a state that does not allow the action | `invalid_status_change` |
 | 422 | A field is not valid | `validation_failed` |
 | 500 | Unexpected error; the details are only in the log | `internal_error` |
+| 503 | A service the endpoint needs is not configured or not available; trying again later can work | `not_configured` |
 
 A draft of another owner returns 404, not 403, so that the API does not show that it exists.
 
