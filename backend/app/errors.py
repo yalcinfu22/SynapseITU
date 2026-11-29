@@ -130,7 +130,8 @@ _DESCRIPTIONS = {
     404: "Not found",
     409: "The record's state does not allow this",
     422: "A field is not valid",
-    503: "Service unavailable",
+    500: "Unexpected error",
+    503: "The service is not configured or not available",
 }
 
 
@@ -140,8 +141,7 @@ def error_responses(*statuses: int) -> dict[int | str, dict]:
     List only the statuses the route really returns, so that ``/openapi.json`` (the API
     specification of the Design Specification) is correct.
     """
+    unknown = sorted(set(statuses) - _DESCRIPTIONS.keys())
+    if unknown:
+        raise ValueError(f"no description for status {unknown}; add it to _DESCRIPTIONS")
     return {s: {"model": ErrorBody, "description": _DESCRIPTIONS[s]} for s in statuses}
-
-
-# Compatibility for routers in the current AI-search base branch.
-ERROR_RESPONSES = error_responses(401, 403, 404, 409, 422)
