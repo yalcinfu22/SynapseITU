@@ -133,4 +133,15 @@ before and after the agent runs to verify that changed text becomes searchable
 and archived records disappear from results.
 
 Register the draft catalogue SQL in Alembic after revision 002 is available.
-The Admin status API and chatbot adapter are separate integration steps.
+
+## Admin dashboard API (FR-69)
+
+The router in `app.university_import.admin_api` provides these read-only routes:
+
+- `GET /admin/university-import/runs?limit=20` lists recent runs and their source counts.
+- `GET /admin/university-import/runs/{run_id}` includes each source's status,
+  failure reason, source link, last successful update and record counts.
+
+Mount the router with the shared current-user and request-scoped PostgreSQL
+dependencies when they are available. Only signed-in, active admins can read
+these routes. The chatbot adapter is a separate integration step.
