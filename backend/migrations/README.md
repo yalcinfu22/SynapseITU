@@ -17,7 +17,9 @@ docker compose run --rm migrate current
 ```
 
 The baseline is revision `001` and its reviewed SQL lives next to this README.
-Later revisions extend the same chain. For migration 002, set
+Later revisions extend the same chain. Reuse `migrations.sql.execute_script`
+for file-based SQL. The helper sends the complete file to PostgreSQL, including
+semicolons in comments and string literals. For migration 002, set
 `down_revision = "001"` in its Alembic revision.
 
 ## Local database already initialized by the original SQL script
