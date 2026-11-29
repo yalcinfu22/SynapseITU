@@ -1,0 +1,61 @@
+flowchart TB
+  V["Visitor"]:::ent
+  S["Student"]:::ent
+  O["Opportunity Owner"]:::ent
+  A["Admin"]:::ent
+  L["LLM provider"]:::ent
+  E["Embedding provider"]:::ent
+  M["E-mail service"]:::ent
+  U["University sources"]:::ent
+  P1(["P1 Manage accounts"]):::proc
+  P2(["P2 Manage profiles and CVs"]):::proc
+  P3(["P3 Manage opportunities and applications"]):::proc
+  P4(["P4 Search and match"]):::proc
+  P5(["P5 Run boards and knowledge search"]):::proc
+  P6(["P6 Answer chat questions"]):::proc
+  P7(["P7 Manage credits and notifications"]):::proc
+  P8(["P8 Import university data"]):::proc
+  P9(["P9 Administer platform"]):::proc
+  D1[("D1 Users and audit log")]:::store
+  D2[("D2 Profiles and CVs")]:::store
+  D3[("D3 Opportunities and applications")]:::store
+  D4[("D4 Posts")]:::store
+  D5[("D5 Credits, AI usage, settings")]:::store
+  D6[("D6 Notifications")]:::store
+  D7[("D7 University records")]:::store
+  D8[("D8 Vector index")]:::store
+  V & S & O -- "registration, login" --> P1
+  P1 <--> D1
+  P1 -- "e-mails" --> M
+  S -- "profile, CV" --> P2
+  P2 <--> D2
+  P2 <-- "CV text / summary" --> L
+  O -- "opportunities, decisions" --> P3
+  S -- "applications" --> P3
+  P3 <--> D3
+  S -- "search request" --> P4
+  D2 & D3 & D8 --> P4
+  P4 <-- "texts / vectors" --> E
+  P4 <-- "shortlist / ranking" --> L
+  P4 -- "ranked results" --> S
+  P4 -- "usage" --> D5
+  V & S & O -- "posts, questions" --> P5
+  P5 <--> D4
+  D8 --> P5
+  S -- "chat message" --> P6
+  D3 & D7 --> P6
+  P6 <-- "tool results / answer" --> L
+  P6 -- "answer with links" --> S
+  P3 & P5 -- "events" --> P7
+  P7 <--> D5
+  P7 --> D6
+  D6 -- "notifications" --> S & O
+  U -- "records" --> P8
+  P8 <-- "page text / records" --> L
+  P8 --> D7 & D8
+  A -- "settings, actions" --> P9
+  P9 <--> D1 & D5
+  P9 -- "reports, import status" --> A
+  classDef ent fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef proc fill:#e8f0fb,stroke:#2b4c7e,stroke-width:1.5px
+  classDef store fill:#fdf6e3,stroke:#8a6d1d

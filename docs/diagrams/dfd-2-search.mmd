@@ -1,0 +1,35 @@
+flowchart TB
+  S["Student"]:::ent
+  E["Embedding provider"]:::ent
+  L["LLM provider"]:::ent
+  D2[("D2 Profiles and CVs")]:::store
+  D3[("D3 Opportunities and applications")]:::store
+  D5[("D5 Credits, AI usage, settings")]:::store
+  D8[("D8 Vector index")]:::store
+  P41(["P4.1 Check eligibility"]):::proc
+  P42(["P4.2 Check AI allowance"]):::proc
+  P43(["P4.3 Shortlist by similarity"]):::proc
+  P44(["P4.4 Rank with LLM"]):::proc
+  P45(["P4.5 Validate and fall back"]):::proc
+  P46(["P4.6 Discover by interest"]):::proc
+  S -- "search request" --> P42
+  D5 -- "allowance, switches" --> P42
+  P42 -- "allowed request" --> P41
+  D2 -- "profile" --> P41
+  D3 -- "requirements" --> P41
+  P41 -- "eligible pool" --> P43
+  D2 -- "CV summary" --> P43
+  P43 <-- "summary text / vector" --> E
+  D8 -- "opportunity vectors" --> P43
+  P43 -- "shortlist (≤ 20)" --> P44
+  P44 <-- "prompt / ranking" --> L
+  P44 -- "raw ranking" --> P45
+  P43 -- "similarity order" --> P45
+  P45 -- "ranked results with reasons" --> S
+  P45 -- "usage record" --> D5
+  D2 -- "interests" --> P46
+  D8 -- "all opportunity vectors" --> P46
+  P46 -- "discovery results" --> S
+  classDef ent fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef proc fill:#e8f0fb,stroke:#2b4c7e,stroke-width:1.5px
+  classDef store fill:#fdf6e3,stroke:#8a6d1d

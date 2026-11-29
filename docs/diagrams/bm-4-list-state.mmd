@@ -1,0 +1,15 @@
+stateDiagram-v2
+    state "Full-text order" as FullText
+    state "Similarity order" as Similarity
+    state "Ranked by AI" as Ranked
+    [*] --> Checking
+    Checking --> Stopped: limit reached or pool empty
+    Checking --> Comparing: pool has opportunities
+    Comparing --> FullText: similarity fails
+    Comparing --> Ranking: shortlist ready
+    Ranking --> Similarity: ranking fails
+    Ranking --> Ranked: valid ranking
+    Stopped --> [*]
+    FullText --> [*]
+    Similarity --> [*]
+    Ranked --> [*]

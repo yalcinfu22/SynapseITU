@@ -1,0 +1,20 @@
+flowchart TD
+    A([Start]) --> B{"Open for applications?<br/>(open, deadline not passed)"}
+    B -- No --> X["Not eligible,<br/>with the reason"]
+    B -- Yes --> C{"Must-have requirement<br/>left to check?"}
+    C -- Yes --> D{"Profile has<br/>the data?"}
+    D -- No --> E["Mark: cannot be checked"]
+    D -- Yes --> F{"Requirement met?"}
+    F -- No --> G["Mark: not met,<br/>with one reason"]
+    F -- Yes --> H["Mark: met"]
+    E --> C
+    G --> C
+    H --> C
+    C -- No --> J{"Any not met?"}
+    J -- Yes --> X
+    J -- No --> K{"Any cannot<br/>be checked?"}
+    K -- Yes --> L["Cannot be checked:<br/>complete the profile"]
+    K -- No --> M["Eligible"]
+    X --> Z([End])
+    L --> Z
+    M --> Z
