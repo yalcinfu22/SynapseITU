@@ -130,6 +130,7 @@ check_search() {
 import asyncio
 import sys
 
+from app.university_import.chatbot_store import PostgresUniversityRecords
 from app.university_import.postgres import connect_database, search_active_records
 
 
@@ -146,6 +147,19 @@ async def main():
             assert updated[0]["institution"] == "Demo University"
             assert updated[0]["record_type"] == "program"
             assert updated[0]["source_url"].endswith("/programs/prog-cs-msc")
+
+            catalogue = PostgresUniversityRecords(connection, dict, dict)
+            assert len(await catalogue.active()) == 6
+            assert await catalogue.get("00000000-0000-0000-0000-000000000003") is None
+            program = await catalogue.get(str(updated[0]["id"]))
+            assert program["details"]["degree_level"] == "MSc"
+            positions = await catalogue.active("position")
+            position = next(p for p in positions if p["source_url"].endswith("/pos-wireless-ra"))
+            links = await catalogue.links(position["id"])
+            assert [(link["relation"], link["record"]["kind"]) for link in links] == [
+                ("position_lab", "lab"),
+                ("position_program", "program"),
+            ]
     finally:
         await connection.close()
 
@@ -159,6 +173,7 @@ run_agent
 run_agent
 check_search after
 echo "PASS: catalogue search picked up changed text and hid the archived record"
+echo "PASS: chatbot catalogue reads returned active records, source URLs, and position links"
 agent_results="$(psql_db -d "$database" <<'SQL'
 SELECT outcome, status, attempts, records_seen, records_changed, records_archived,
        last_success_at IS NOT NULL

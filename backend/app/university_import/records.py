@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, BaseModel, HttpUrl, StringConstraints
 
 RecordId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+$")]
 Nonblank = Annotated[str, StringConstraints(pattern=r"\S")]
+RecordKind = Literal["program", "lab", "position"]
 
 
 class UniversityRecord(BaseModel):

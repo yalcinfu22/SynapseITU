@@ -144,4 +144,24 @@ The router in `app.university_import.admin_api` provides these read-only routes:
 
 Mount the router with the shared current-user and request-scoped PostgreSQL
 dependencies when they are available. Only signed-in, active admins can read
-these routes. The chatbot adapter is a separate integration step.
+these routes.
+
+## Chatbot catalogue reads (WBS-10.3)
+
+When the chatbot tools are wired into the backend, pass the PostgreSQL catalogue
+adapter as their university records store. The adapter accepts the shared
+PostgreSQL pool and the validators from the chatbot port:
+
+```python
+from app.chatbot_tools.ports import RecordLink, UniversityRecord
+from app.university_import.chatbot_store import PostgresUniversityRecords
+
+records = PostgresUniversityRecords(
+    pool, UniversityRecord.model_validate, RecordLink.model_validate
+)
+```
+
+The adapter provides `active`, `get`, and `links`. It filters archived records
+and linked targets, returns source URLs, and exposes only the detail fields
+used by the chatbot. The catalogue smoke test checks these reads against
+PostgreSQL after an import and archive operation.
