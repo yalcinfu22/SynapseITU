@@ -23,3 +23,10 @@ The in-memory adapter scopes runs by calendar month in UTC and is for
 development and tests. Production needs a shared PostgreSQL implementation,
 the admin settings and credit ledger adapters, and the auth integration.
 The application returns 503 for the read route until a reader is configured.
+
+For PostgreSQL, create the student's `ai_monthly_usage` row for the calendar
+month if needed, then lock that row with `SELECT ... FOR UPDATE` in the
+reservation transaction. Check settled plus reserved runs against the limit
+while holding the lock, then reserve capacity before committing. Settlement
+moves one reserved run to used. Release returns the reserved capacity. Both
+operations must update the same monthly row and be idempotent.

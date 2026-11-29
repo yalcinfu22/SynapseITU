@@ -62,3 +62,8 @@ def test_credit_options_reports_unconfigured_service():
     app.dependency_overrides[get_current_user] = lambda: student
     with TestClient(app) as client:
         assert client.get(URL).status_code == 503
+
+
+def test_credit_options_documents_only_its_error_responses():
+    responses = create_app().openapi()["paths"][URL]["get"]["responses"]
+    assert set(responses) == {"200", "401", "403", "503"}
