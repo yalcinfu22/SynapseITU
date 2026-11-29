@@ -1,0 +1,273 @@
+{
+  "documents": [
+    {
+      "id": "wireless-ota",
+      "text": "Wireless testbed research assistant. Collect over-the-air measurements with USRP and GNU Radio and analyze packet loss in Python. Requires SDR lab experience."
+    },
+    {
+      "id": "radio-simulation",
+      "text": "Radio propagation modelling internship. Model indoor wireless links, simulate OFDM channels and validate coverage predictions with Python. Requires signal processing."
+    },
+    {
+      "id": "network-telemetry",
+      "text": "Network telemetry internship. Build packet-level metrics and investigate latency from network traces. Requires Python and computer networks."
+    },
+    {
+      "id": "rf-hardware",
+      "text": "Millimeter-wave RF hardware intern. Design matching networks and characterize antenna boards with a vector network analyzer. Requires RF PCB design."
+    },
+    {
+      "id": "embedded-sensors",
+      "text": "Embedded environmental sensing intern. Write C firmware for STM32 sensor nodes, calibrate ADC inputs and profile sleep current. Requires microcontroller C."
+    },
+    {
+      "id": "robotics-firmware",
+      "text": "Robot controller intern. Implement real-time motor control, CAN telemetry and watchdogs on a microcontroller. Requires C and embedded debugging."
+    },
+    {
+      "id": "industrial-iot",
+      "text": "Industrial IoT intern. Integrate low-power sensor gateways, MQTT and device monitoring. Requires experience with networked embedded devices."
+    },
+    {
+      "id": "vision-segmentation",
+      "text": "Biomedical image segmentation research intern. Train PyTorch models for cell boundary extraction from fluorescence microscopy. Requires image processing and Python."
+    },
+    {
+      "id": "vision-inspection",
+      "text": "Visual quality inspection intern. Detect defects on manufactured parts with convolutional models and evaluate detection precision. Requires computer vision."
+    },
+    {
+      "id": "remote-sensing",
+      "text": "Environmental remote sensing internship. Segment land cover on satellite images and validate maps in GIS. Requires Python and geospatial analysis."
+    },
+    {
+      "id": "turkish-nlp",
+      "text": "Türkçe doğal dil işleme stajı. Türkçe metin sınıflandırma, veri etiketleme ve transformer değerlendirmesi. Python ve ileri Türkçe gereklidir."
+    },
+    {
+      "id": "retrieval",
+      "text": "Information retrieval research intern. Build sparse and dense text retrieval systems and label search results for relevance. Requires Python and text modelling."
+    },
+    {
+      "id": "speech-processing",
+      "text": "Speech processing intern. Evaluate audio denoising and speech recognition on noisy Turkish recordings. Requires digital signal processing and Python."
+    },
+    {
+      "id": "cloud-pipelines",
+      "text": "Data engineering intern. Build batch ingestion and quality checks for a PostgreSQL warehouse using SQL and Python. Requires relational databases."
+    },
+    {
+      "id": "product-analytics",
+      "text": "Product analytics internship. Define funnel metrics and evaluate experiments using SQL, statistics and dashboards. Requires SQL and basic statistics."
+    },
+    {
+      "id": "web-backend",
+      "text": "Web backend engineering intern. Design FastAPI endpoints, relational schema and transactional tests. Requires Python and SQL."
+    },
+    {
+      "id": "software-qa",
+      "text": "Web application quality intern. Automate browser and API regression tests and reproduce functional defects. Requires basic Git and programming."
+    },
+    {
+      "id": "grid-forecast",
+      "text": "Renewable energy forecasting internship. Predict solar power output from weather and historical readings. Requires regression and time-series analysis."
+    },
+    {
+      "id": "grid-optimization",
+      "text": "Energy systems optimization intern. Build mixed-integer schedules for batteries and flexible power demand. Requires operations research and Python."
+    },
+    {
+      "id": "urban-mobility",
+      "text": "Urban mobility modelling research intern. Calibrate simulated bus routes and traffic with SUMO and analyze travel delays. Requires Python and statistics."
+    },
+    {
+      "id": "structural-monitoring",
+      "text": "Structural health monitoring intern. Process accelerometer data and identify bridge vibration modes. Requires signal processing and mechanics."
+    },
+    {
+      "id": "bioinformatics",
+      "text": "Genomics data research intern. Analyze RNA sequencing counts and test differential expression. Requires R and molecular biology."
+    },
+    {
+      "id": "accessibility",
+      "text": "Digital accessibility testing intern. Evaluate keyboard workflows and screen-reader behavior in a university portal. Requires basic web development."
+    },
+    {
+      "id": "power-electronics",
+      "text": "Power electronics laboratory intern. Test DC converters and tune embedded control loops. Requires circuit design and control fundamentals."
+    }
+  ],
+  "queries": [
+    {
+      "id": "student-01",
+      "text": "Built a GNU Radio and USRP link for packet transmission. Interested in wireless channel simulation, OFDM and over-the-air performance.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "speech-processing",
+        "web-backend",
+        "software-qa",
+        "urban-mobility"
+      ],
+      "relevant": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry"
+      ]
+    },
+    {
+      "id": "student-02",
+      "text": "Wrote C for STM32 sensor devices and debugged real-time scheduling, ADC sampling and low-power wireless telemetry.",
+      "candidates": [
+        "embedded-sensors",
+        "robotics-firmware",
+        "industrial-iot",
+        "network-telemetry",
+        "software-qa",
+        "web-backend",
+        "accessibility"
+      ],
+      "relevant": [
+        "embedded-sensors",
+        "robotics-firmware",
+        "industrial-iot"
+      ]
+    },
+    {
+      "id": "student-03",
+      "text": "Trained a microscopy segmentation model in PyTorch and compared visual defect detectors. Wants biomedical imaging and pixel-level evaluation.",
+      "candidates": [
+        "vision-segmentation",
+        "vision-inspection",
+        "retrieval",
+        "product-analytics",
+        "software-qa",
+        "grid-forecast",
+        "accessibility"
+      ],
+      "relevant": [
+        "vision-segmentation",
+        "vision-inspection"
+      ]
+    },
+    {
+      "id": "student-04",
+      "text": "Türkçe metin sınıflandırma ve anlamsal arama projeleri yaptı. Python ile transformer modelleri ve arama sonuçlarının değerlendirilmesiyle ilgileniyor.",
+      "candidates": [
+        "turkish-nlp",
+        "retrieval",
+        "cloud-pipelines",
+        "web-backend",
+        "product-analytics",
+        "software-qa",
+        "network-telemetry"
+      ],
+      "relevant": [
+        "turkish-nlp",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "student-05",
+      "text": "Builds SQL transformations, validates warehouse data and analyzes conversion funnels. Uses Python to automate data-quality checks.",
+      "candidates": [
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "retrieval",
+        "urban-mobility"
+      ],
+      "relevant": [
+        "cloud-pipelines",
+        "product-analytics"
+      ]
+    },
+    {
+      "id": "student-06",
+      "text": "Designed PostgreSQL schemas and FastAPI endpoints. Interested in testing API transactions, browser regressions and accessibility with real users.",
+      "candidates": [
+        "web-backend",
+        "software-qa",
+        "accessibility",
+        "cloud-pipelines",
+        "product-analytics",
+        "retrieval",
+        "network-telemetry"
+      ],
+      "relevant": [
+        "web-backend",
+        "software-qa",
+        "accessibility"
+      ]
+    },
+    {
+      "id": "student-07",
+      "text": "Forecasted photovoltaic output and built a linear optimization model for battery scheduling. Python and statistics for renewable energy.",
+      "candidates": [
+        "grid-forecast",
+        "grid-optimization",
+        "product-analytics",
+        "cloud-pipelines",
+        "urban-mobility",
+        "radio-simulation",
+        "software-qa"
+      ],
+      "relevant": [
+        "grid-forecast",
+        "grid-optimization"
+      ]
+    },
+    {
+      "id": "student-08",
+      "text": "Used GIS and Python to classify land cover with satellite imagery. Interested in environmental mapping and practical image segmentation.",
+      "candidates": [
+        "remote-sensing",
+        "vision-inspection",
+        "urban-mobility",
+        "grid-forecast",
+        "cloud-pipelines",
+        "product-analytics",
+        "software-qa"
+      ],
+      "relevant": [
+        "remote-sensing",
+        "vision-inspection"
+      ]
+    },
+    {
+      "id": "student-09",
+      "text": "Works on speech denoising, audio spectral analysis and evaluation of speech recognition on noisy recordings. Uses Python and DSP.",
+      "candidates": [
+        "speech-processing",
+        "radio-simulation",
+        "network-telemetry",
+        "retrieval",
+        "grid-forecast",
+        "cloud-pipelines",
+        "software-qa"
+      ],
+      "relevant": [
+        "speech-processing"
+      ]
+    },
+    {
+      "id": "student-10",
+      "text": "Built SUMO experiments for bus delays and analyzed traffic sensor time series in Python. Wants to calibrate and evaluate transport simulation.",
+      "candidates": [
+        "urban-mobility",
+        "grid-forecast",
+        "grid-optimization",
+        "product-analytics",
+        "network-telemetry",
+        "remote-sensing",
+        "cloud-pipelines"
+      ],
+      "relevant": [
+        "urban-mobility"
+      ]
+    }
+  ]
+}

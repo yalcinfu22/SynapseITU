@@ -5,7 +5,7 @@ The harness measures two simple search methods. The AI search (WBS-8.2) must get
 | Part of WBS-15.4 | Owner | Status |
 |---|---|---|
 | Baselines and metrics (code in `backend/evaluation/`) | Furkan | Done |
-| Labelled set and the CI job | Amr | Not started |
+| Labelled set and the CI job | Amr | Starter set available. Hosted CI run pending. |
 
 ## What it measures
 
@@ -43,6 +43,15 @@ The labelled set is a JSON file:
 - If you do not give `candidates`, the harness uses all documents.
 - If an id in `candidates` or `relevant` is not in `documents`, the harness stops with an error.
 
+## Starter set
+
+[Version 1](../backend/evaluation/data/labelled_set_v1.json) contains 10 fictional
+student CV summaries and 24 fictional opportunities. The candidate lists are
+assigned eligible pools for ranking evaluation. Relevance labels were assigned
+from the work each student described and the duties of each opportunity, before
+running the harness. The set includes English and Turkish text, near matches, and
+opportunities omitted from a pool because of eligibility.
+
 ## How to run it
 
 Run the commands in `backend/`. Keep the API key in a secret, not in a file.
@@ -52,7 +61,7 @@ EVAL_EMBEDDER=openai \
 EVAL_EMBEDDING_BASE_URL=https://api.deepinfra.com/v1/openai \
 EVAL_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B \
 EVAL_EMBEDDING_API_KEY=$KEY \
-  uv run --locked python -m evaluation.harness --data <labelled_set.json> --out report.json
+  uv run --locked python -m evaluation.harness --data evaluation/data/labelled_set_v1.json --out report.json
 ```
 
 - `EVAL_EMBEDDER=openai` works with all providers that use the OpenAI format (DeepInfra, Ollama, vLLM). Use `voyage` for Voyage AI.
