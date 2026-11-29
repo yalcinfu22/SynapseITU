@@ -1,16 +1,17 @@
-"""Store imported programs by source, record type and external ID."""
+"""Store imported university records by source, record type and external ID."""
 
 import hashlib
 import json
 from uuid import UUID, uuid4
 
-from app.university_import.programs import Program
+from app.university_import.catalogue import Catalogue
+from app.university_import.records import Position, Program, UniversityRecord
 
-UPSERT_PROGRAM = """
+UPSERT_RECORD = """
 INSERT INTO university_records (
     id, source_id, record_type, external_id, name, description,
     source_url, source_updated_at, payload_hash, payload
-) VALUES ($1, $2, 'program', $3, $4, $5, $6, $7, $8, $9::jsonb)
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
 ON CONFLICT (source_id, record_type, external_id) DO UPDATE
 SET name = EXCLUDED.name,
     description = EXCLUDED.description,
@@ -27,20 +28,73 @@ RETURNING id
 """
 
 
-async def store_program(connection, source_id: UUID, program: Program) -> str:
+async def _store_record(
+    connection, source_id: UUID, kind: str, record: UniversityRecord
+) -> UUID | None:
     payload = json.dumps(
-        program.model_dump(mode="json"), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+        record.model_dump(mode="json"), sort_keys=True, ensure_ascii=False, separators=(",", ":")
     )
-    stored_id = await connection.fetchval(
-        UPSERT_PROGRAM,
+    return await connection.fetchval(
+        UPSERT_RECORD,
         uuid4(),
         source_id,
-        program.id,
-        program.name,
-        program.description,
-        str(program.source_url),
-        program.updated_at,
+        kind,
+        record.id,
+        record.name,
+        record.description,
+        str(record.source_url),
+        record.updated_at,
         hashlib.sha256(payload.encode("utf-8")).hexdigest(),
         payload,
     )
+
+
+async def store_program(connection, source_id: UUID, program: Program) -> str:
+    stored_id = await _store_record(connection, source_id, "program", program)
     return "stored" if stored_id is not None else "unchanged"
+
+
+async def _replace_position_links(connection, source_id: UUID, stored_id: UUID, position: Position):
+    await connection.execute(
+        "DELETE FROM university_record_links WHERE from_record_id = $1", stored_id
+    )
+    for kind, external_id in (("lab", position.lab_id), ("program", position.program_id)):
+        if external_id is None:
+            continue
+        target_id = await connection.fetchval(
+            """
+            SELECT id FROM university_records
+            WHERE source_id = $1 AND record_type = $2 AND external_id = $3
+            """,
+            source_id,
+            kind,
+            external_id,
+        )
+        if target_id is None:
+            raise ValueError(f"Position {position.id!r} references a missing {kind}")
+        await connection.execute(
+            "INSERT INTO university_record_links (from_record_id, relation, to_record_id) "
+            "VALUES ($1, $2, $3)",
+            stored_id,
+            f"position_{kind}",
+            target_id,
+        )
+
+
+async def store_catalogue(connection, source_id: UUID, catalogue: Catalogue) -> int:
+    """Store one validated snapshot atomically and return the number of changed rows."""
+    changed = 0
+    async with connection.transaction():
+        await connection.fetchval(
+            "SELECT id FROM import_sources WHERE id = $1 FOR UPDATE", source_id
+        )
+        for kind, records in (("program", catalogue.programs), ("lab", catalogue.labs)):
+            for record in records:
+                stored_id = await _store_record(connection, source_id, kind, record)
+                changed += stored_id is not None
+        for position in catalogue.positions:
+            stored_id = await _store_record(connection, source_id, "position", position)
+            if stored_id is not None:
+                await _replace_position_links(connection, source_id, stored_id, position)
+                changed += 1
+    return changed

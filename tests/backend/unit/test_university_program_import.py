@@ -1,12 +1,15 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import httpx
 import pytest
 
-from app.university_import.postgres import UPSERT_PROGRAM, store_program
-from app.university_import.programs import Program, fetch_program
+from app.university_import.catalogue import fetch_catalogue
+from app.university_import.postgres import UPSERT_RECORD, store_catalogue, store_program
+from app.university_import.programs import fetch_program
+from app.university_import.records import Program
 
 PROGRAM = {
     "id": "prog-cs-msc",
@@ -76,9 +79,131 @@ def test_store_passes_stable_identity_and_payload_to_postgres():
         assert await store_program(connection, source_id, program) == "unchanged"
 
         (statement, first), (_, second) = connection.queries
-        assert statement == UPSERT_PROGRAM
+        assert statement == UPSERT_RECORD
         assert first[1:] == second[1:]
-        assert first[1:3] == (source_id, PROGRAM["id"])
+        assert first[1:4] == (source_id, "program", PROGRAM["id"])
         assert json.loads(first[-1])["source_url"] == PROGRAM["source_url"]
+
+    asyncio.run(run())
+
+
+LAB = {
+    "id": "lab-wireless",
+    "university_id": PROGRAM["university_id"],
+    "name": "Wireless Systems Lab",
+    "description": "Research in wireless systems.",
+    "updated_at": PROGRAM["updated_at"],
+    "source_url": "http://dummy.test/labs/lab-wireless",
+    "research_areas": ["Wireless"],
+}
+POSITION = {
+    "id": "pos-wireless-ra",
+    "university_id": PROGRAM["university_id"],
+    "name": "Research Assistant",
+    "description": "Help evaluate wireless systems.",
+    "updated_at": PROGRAM["updated_at"],
+    "source_url": "http://dummy.test/positions/pos-wireless-ra",
+    "lab_id": LAB["id"],
+    "program_id": PROGRAM["id"],
+    "position_type": "Research Assistant",
+    "status": "open",
+    "application_deadline": "2027-03-01",
+}
+
+
+async def get_catalogue(**overrides):
+    records = {"programs": [PROGRAM], "labs": [LAB], "positions": [POSITION]} | overrides
+
+    def handler(request):
+        return httpx.Response(200, json=records[request.url.path.removeprefix("/")])
+
+    async with httpx.AsyncClient(
+        base_url="http://dummy.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        return await fetch_catalogue(client, "demo-uni")
+
+
+def test_fetch_catalogue_validates_cross_references():
+    catalogue = asyncio.run(
+        get_catalogue(
+            positions=[
+                POSITION,
+                POSITION
+                | {
+                    "id": "pos-without-program",
+                    "program_id": None,
+                },
+            ]
+        )
+    )
+    assert [program.id for program in catalogue.programs] == [PROGRAM["id"]]
+    assert [lab.id for lab in catalogue.labs] == [LAB["id"]]
+    assert catalogue.positions[0].lab_id == LAB["id"]
+    assert catalogue.positions[0].program_id == PROGRAM["id"]
+    assert catalogue.positions[1].program_id is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"labs": [LAB, LAB]}, "duplicate record IDs"),
+        ({"labs": [LAB | {"university_id": "different"}]}, "different university"),
+        ({"positions": [POSITION | {"lab_id": "missing"}]}, "unknown lab"),
+        ({"positions": [POSITION | {"program_id": "missing"}]}, "unknown program"),
+    ],
+)
+def test_fetch_catalogue_rejects_an_invalid_snapshot(overrides, message):
+    with pytest.raises(ValueError, match=message):
+        asyncio.run(get_catalogue(**overrides))
+
+
+def test_store_catalogue_imports_parents_before_positions_and_reuses_links():
+    class Connection:
+        def __init__(self):
+            self.rows = {}
+            self.writes = []
+            self.links = []
+            self.in_transaction = False
+
+        @asynccontextmanager
+        async def transaction(self):
+            self.in_transaction = True
+            try:
+                yield
+            finally:
+                self.in_transaction = False
+
+        async def fetchval(self, query, *parameters):
+            assert self.in_transaction
+            if query == UPSERT_RECORD:
+                row_id, source_id, kind, external_id, *_ = parameters
+                key = (source_id, kind, external_id)
+                if key in self.rows:
+                    return None
+                self.rows[key] = row_id
+                self.writes.append(kind)
+                return row_id
+            if "FROM university_records" in query:
+                return self.rows.get(parameters)
+            return parameters[0]
+
+        async def execute(self, query, *parameters):
+            assert self.in_transaction
+            if query.startswith("INSERT"):
+                self.links.append(parameters)
+
+    async def run():
+        catalogue = await get_catalogue()
+        source_id = uuid4()
+        connection = Connection()
+        assert await store_catalogue(connection, source_id, catalogue) == 3
+        assert connection.writes == ["program", "lab", "position"]
+        position_id = connection.rows[source_id, "position", POSITION["id"]]
+        assert connection.links == [
+            (position_id, "position_lab", connection.rows[source_id, "lab", LAB["id"]]),
+            (position_id, "position_program", connection.rows[source_id, "program", PROGRAM["id"]]),
+        ]
+        assert await store_catalogue(connection, source_id, catalogue) == 0
+        assert len(connection.links) == 2
 
     asyncio.run(run())

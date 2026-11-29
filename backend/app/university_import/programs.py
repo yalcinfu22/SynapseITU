@@ -1,21 +1,10 @@
 """Read and validate one program from the Dummy University API."""
 
 import re
-from typing import Literal
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, HttpUrl
 
-
-class Program(BaseModel):
-    id: str
-    university_id: str
-    name: str
-    description: str
-    updated_at: AwareDatetime
-    source_url: HttpUrl
-    department: str
-    degree_level: Literal["BSc", "MSc", "PhD"]
+from app.university_import.records import Program
 
 
 async def fetch_program(client: httpx.AsyncClient, program_id: str, university_id: str) -> Program:
@@ -27,6 +16,4 @@ async def fetch_program(client: httpx.AsyncClient, program_id: str, university_i
     program = Program.model_validate(response.json())
     if program.id != program_id or program.university_id != university_id:
         raise ValueError("Program identity does not match the configured Dummy University source")
-    if not program.name.strip() or not program.department.strip():
-        raise ValueError("Program name and department must be nonblank")
     return program

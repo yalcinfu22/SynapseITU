@@ -26,3 +26,11 @@ CREATE TABLE university_records (
     archived_at timestamptz,
     UNIQUE (source_id, record_type, external_id)
 );
+
+CREATE TABLE university_record_links (
+    from_record_id uuid NOT NULL REFERENCES university_records (id) ON DELETE CASCADE,
+    relation text NOT NULL CHECK (relation IN ('position_lab', 'position_program')),
+    to_record_id uuid NOT NULL REFERENCES university_records (id),
+    PRIMARY KEY (from_record_id, relation)
+);
+CREATE INDEX university_record_links_target_idx ON university_record_links (to_record_id);
