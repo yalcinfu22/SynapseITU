@@ -1,0 +1,159 @@
+import json
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app.ai.errors import AIResponseError
+from app.ai.llm import LLMGateway
+from app.ai.testing import FakeLLM
+from app.university_import import agent
+from app.university_import.postgres import CatalogueResult
+from app.university_import.public_page import MIT_EECS_PROGRAM_URL, fetch_public_program
+
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+class RunConnection:
+    def __init__(self, sources, *, locked=True):
+        self.sources = sources
+        self.locked = locked
+        self.commands = []
+
+    async def fetchval(self, query, *_):
+        assert "pg_try_advisory_lock" in query
+        return self.locked
+
+    async def fetch(self, query):
+        assert "WHERE enabled" in query
+        return self.sources
+
+    async def execute(self, query, *parameters):
+        self.commands.append((query, parameters))
+
+    @asynccontextmanager
+    async def transaction(self):
+        yield
+
+
+async def test_agent_retries_and_continues_after_one_source_fails():
+    failing, recovering = uuid4(), uuid4()
+    connection = RunConnection([{"id": failing}, {"id": recovering}])
+    sleep = AsyncMock()
+    calls = []
+
+    async def importer(_, source):
+        source_id = source["id"]
+        calls.append(source_id)
+        if source_id == failing or calls.count(recovering) == 1:
+            raise httpx.ConnectError("Upstream is unavailable")
+        return CatalogueResult(seen=6, changed=2, archived=1)
+
+    assert await agent.run_all(connection, importer, sleep=sleep) == "partial"
+    assert calls == [failing] * 4 + [recovering] * 2
+    assert [call.args for call in sleep.await_args_list] == [(1,), (2,), (4,), (1,)]
+    success = [args for sql, args in connection.commands if "records_seen = $4" in sql]
+    assert [args[1:] for args in success] == [(recovering, 2, 6, 2, 1)]
+    failures = [
+        args
+        for sql, args in connection.commands
+        if "attempts = $3, error_reason" in sql
+    ]
+    assert [args[1:] for args in failures] == [(failing, 4, "ConnectError")]
+    assert connection.commands[-2][1][-1] == "partial"
+    assert "pg_advisory_unlock" in connection.commands[-1][0]
+
+
+async def test_agent_skips_when_another_run_holds_the_lock():
+    connection = RunConnection([], locked=False)
+    importer = AsyncMock()
+    assert await agent.run_all(connection, importer) == "skipped"
+    importer.assert_not_awaited()
+    assert not connection.commands
+
+
+async def test_scheduler_waits_between_runs_and_closes_each_connection(monkeypatch):
+    connections = [AsyncMock(), AsyncMock()]
+    connect = AsyncMock(side_effect=connections)
+    run_all = AsyncMock(side_effect=["succeeded", "partial"])
+    sleep = AsyncMock(side_effect=[None, InterruptedError])
+    monkeypatch.setattr(agent, "connect_database", connect)
+    monkeypatch.setattr(agent, "run_all", run_all)
+    monkeypatch.setattr(agent.asyncio, "sleep", sleep)
+
+    with pytest.raises(InterruptedError):
+        await agent.run_agent(3600)
+
+    assert [call.args for call in sleep.await_args_list] == [(3600,), (3600,)]
+    for connection in connections:
+        connection.close.assert_awaited_once()
+
+
+PAGE_TEXT = "The EECS doctoral programme includes supervised research."
+
+
+def page_response(request):
+    assert str(request.url) == MIT_EECS_PROGRAM_URL
+    return httpx.Response(
+        200,
+        text=f"<main><script>invisible text</script><p>{PAGE_TEXT}</p></main>",
+        headers={"Content-Type": "text/html; charset=utf-8"},
+    )
+
+
+async def test_public_program_keeps_configured_identity_and_source_url():
+    backend = FakeLLM([json.dumps({"description": PAGE_TEXT})])
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(page_response)
+    ) as client:
+        program = await fetch_public_program(
+            client, LLMGateway(backend), MIT_EECS_PROGRAM_URL, "test-university"
+        )
+
+    assert program.id == "mit-eecs-phd"
+    assert program.updated_at is None
+    assert str(program.source_url) == MIT_EECS_PROGRAM_URL
+    assert program.description == PAGE_TEXT
+    assert backend.calls[0]["messages"][-1]["content"] == PAGE_TEXT
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [
+        ({"description": "An invented description not on the page."}, ValueError),
+        (
+            {"description": PAGE_TEXT, "source_url": "https://untrusted.example"},
+            AIResponseError,
+        ),
+    ],
+)
+async def test_public_program_rejects_unsupported_extraction(answer, error):
+    gateway = LLMGateway(FakeLLM([json.dumps(answer)]), max_retries=0)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(page_response)
+    ) as client:
+        with pytest.raises(error):
+            await fetch_public_program(
+                client, gateway, MIT_EECS_PROGRAM_URL, "test-university"
+            )
+
+
+async def test_public_program_rejects_unknown_urls_before_fetching():
+    handler = AsyncMock()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="No public-page extractor"):
+            await fetch_public_program(
+                client,
+                LLMGateway(FakeLLM([])),
+                "https://other.example/",
+                "test-university",
+            )
+    handler.assert_not_called()

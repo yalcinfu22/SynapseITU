@@ -70,3 +70,36 @@ echo "$second"
 [[ "$(snapshot)" == "$before" ]]
 [[ "$(run_import prog-cs-msc)" == "prog-cs-msc: unchanged" ]]
 echo "PASS: repeated import preserved all 6 records, their source URLs, and all 3 position links"
+
+run_agent() {
+  docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" \
+    --entrypoint python migrate -m app.university_import.agent
+}
+
+# Simulate an outdated local record and a record no longer present upstream.
+psql_db -d "$database" <<'SQL'
+UPDATE university_records SET description = 'Old description', payload_hash = 'stale'
+WHERE external_id = 'prog-cs-msc';
+
+INSERT INTO university_records (id, source_id, record_type, external_id, name, description,
+                                source_url, payload_hash, payload)
+VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002',
+        'program', 'retired-program', 'Retired', '', 'http://dummy.test/retired', 'retired', '{}');
+SQL
+run_agent
+run_agent
+agent_results="$(psql_db -d "$database" <<'SQL'
+SELECT outcome, status, attempts, records_seen, records_changed, records_archived,
+       last_success_at IS NOT NULL
+FROM import_runs JOIN import_source_runs ON run_id = import_runs.id
+JOIN import_sources ON source_id = import_sources.id
+ORDER BY import_runs.started_at;
+
+SELECT count(*) FILTER (WHERE archived_at IS NULL),
+       count(*) FILTER (WHERE archived_at IS NOT NULL),
+       bool_or(external_id = 'prog-cs-msc' AND description <> 'Old description')
+FROM university_records;
+SQL
+)"
+[[ "$agent_results" == $'succeeded|succeeded|1|6|1|1|t\nsucceeded|succeeded|1|6|0|0|t\n6|1|t' ]]
+echo "PASS: agent updated one record, archived one missing record, and logged two runs"

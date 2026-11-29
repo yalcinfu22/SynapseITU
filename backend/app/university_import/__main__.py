@@ -2,23 +2,16 @@
 
 import argparse
 import asyncio
-import os
 
-import asyncpg
 import httpx
 
 from app.university_import.catalogue import fetch_catalogue
-from app.university_import.postgres import store_catalogue, store_program
+from app.university_import.postgres import connect_database, store_catalogue, store_program
 from app.university_import.programs import fetch_program
 
 
 async def run_import(source_key: str, program_id: str | None) -> str:
-    connection = await asyncpg.connect(
-        host=os.environ.get("POSTGRES_HOST", "db"),
-        user=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-        database=os.environ["POSTGRES_DB"],
-    )
+    connection = await connect_database()
     try:
         source = await connection.fetchrow(
             """

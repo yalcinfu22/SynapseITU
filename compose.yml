@@ -47,6 +47,19 @@ services:
       db:
         condition: service_healthy
 
+  university-agent:
+    extends:
+      service: migrate
+    profiles: ["university-agent"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+    entrypoint: ["python", "-m", "app.university_import.agent"]
+    command: ["--interval-seconds", "${UNIVERSITY_IMPORT_INTERVAL_SECONDS:-3600}"]
+    restart: unless-stopped
+
   backend:
     build:
       context: .

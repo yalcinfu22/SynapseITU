@@ -52,6 +52,51 @@ revision 001 and the draft catalogue SQL, imports the catalogue twice and
 checks that all six seeded records, their source URLs and all three position
 links are preserved. It also checks that the single-program command still works.
 
-Register the draft catalogue SQL in Alembic after revision 002 is available.
-Scheduling, retries, public-page extraction, archival and the Admin status API
-are later WBS-13.2 steps.
+## Run the background agent
+
+The agent runs once at startup and then waits one hour between runs by default.
+It imports all enabled sources in source-key order. A failed source gets up to
+three retries with backoff, and other sources still run. Only complete Dummy
+University snapshots can archive records missing from the source.
+
+Register your sources before starting the worker. The smoke test shows how to
+register a Dummy University API source. For the MIT EECS public page, use an
+existing MIT institution ID and register this source:
+
+```sql
+INSERT INTO import_sources (id, institution_id, source_key, source_type, base_url)
+SELECT gen_random_uuid(), id, 'mit-eecs-phd', 'public_page',
+       'https://www.eecs.mit.edu/academics/graduate-programs/'
+FROM institutions
+WHERE id = '<MIT institution UUID>'
+ON CONFLICT (source_key) DO NOTHING;
+```
+
+Set the LLM provider settings in the root `.env` as for the main app. The
+public-page source uses the existing LLM gateway to select an exact passage
+for the programme description and rejects passages absent from the page.
+The programme ID and provenance come from the configured source. This
+checkpoint supports the MIT EECS page only.
+
+After applying the catalogue schema, start the scheduler:
+
+```bash
+docker compose up -d --build university-agent
+docker compose logs -f university-agent
+```
+
+For a one-off run, override the service's interval argument by invoking the
+module through the tools image:
+
+```bash
+docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
+```
+
+Set `UNIVERSITY_IMPORT_INTERVAL_SECONDS` to change the recurring interval.
+Check `import_runs` and `import_source_runs` for outcomes, attempts, counts and
+errors. The source's `last_success_at` changes only after a successful import.
+
+The smoke test also runs the agent twice and checks updates, archival and
+persisted outcomes. Register the draft catalogue SQL in Alembic after revision
+002 is available. The Admin status API and search re-indexing are separate
+integration steps.

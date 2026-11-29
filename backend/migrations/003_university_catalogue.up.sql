@@ -34,3 +34,24 @@ CREATE TABLE university_record_links (
     PRIMARY KEY (from_record_id, relation)
 );
 CREATE INDEX university_record_links_target_idx ON university_record_links (to_record_id);
+
+CREATE TABLE import_runs (
+    id uuid PRIMARY KEY,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    outcome text NOT NULL CHECK (outcome IN ('running', 'succeeded', 'partial', 'failed'))
+);
+
+CREATE TABLE import_source_runs (
+    run_id uuid NOT NULL REFERENCES import_runs (id),
+    source_id uuid NOT NULL REFERENCES import_sources (id),
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    status text NOT NULL CHECK (status IN ('running', 'succeeded', 'partial', 'failed')),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    records_seen integer NOT NULL DEFAULT 0 CHECK (records_seen >= 0),
+    records_changed integer NOT NULL DEFAULT 0 CHECK (records_changed >= 0),
+    records_archived integer NOT NULL DEFAULT 0 CHECK (records_archived >= 0),
+    error_reason text,
+    PRIMARY KEY (run_id, source_id)
+);

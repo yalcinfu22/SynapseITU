@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from app.university_import.catalogue import Catalogue
@@ -26,6 +28,17 @@ WHERE (university_records.source_updated_at IS NULL
        OR university_records.archived_at IS NOT NULL)
 RETURNING id
 """
+
+
+async def connect_database():
+    import asyncpg
+
+    return await asyncpg.connect(
+        host=os.environ.get("POSTGRES_HOST", "db"),
+        user=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        database=os.environ["POSTGRES_DB"],
+    )
 
 
 async def _store_record(
@@ -81,8 +94,17 @@ async def _replace_position_links(connection, source_id: UUID, stored_id: UUID, 
         )
 
 
-async def store_catalogue(connection, source_id: UUID, catalogue: Catalogue) -> int:
-    """Store one validated snapshot atomically and return the number of changed rows."""
+@dataclass(frozen=True)
+class CatalogueResult:
+    seen: int
+    changed: int
+    archived: int
+
+
+async def sync_catalogue(
+    connection, source_id: UUID, catalogue: Catalogue, *, archive_missing: bool = False
+) -> CatalogueResult:
+    """Store one validated snapshot atomically and return the record counts."""
     changed = 0
     async with connection.transaction():
         await connection.fetchval(
@@ -97,4 +119,30 @@ async def store_catalogue(connection, source_id: UUID, catalogue: Catalogue) -> 
             if stored_id is not None:
                 await _replace_position_links(connection, source_id, stored_id, position)
                 changed += 1
-    return changed
+        archived = 0
+        if archive_missing:
+            for kind, records in (
+                ("program", catalogue.programs),
+                ("lab", catalogue.labs),
+                ("position", catalogue.positions),
+            ):
+                archived += await connection.fetchval(
+                    """
+                    WITH archived AS (
+                        UPDATE university_records SET archived_at = now()
+                        WHERE source_id = $1 AND record_type = $2 AND archived_at IS NULL
+                          AND NOT (external_id = ANY($3::text[]))
+                        RETURNING 1
+                    )
+                    SELECT count(*) FROM archived
+                    """,
+                    source_id,
+                    kind,
+                    [record.id for record in records],
+                )
+    seen = len(catalogue.programs) + len(catalogue.labs) + len(catalogue.positions)
+    return CatalogueResult(seen, changed, archived)
+
+
+async def store_catalogue(connection, source_id: UUID, catalogue: Catalogue) -> int:
+    return (await sync_catalogue(connection, source_id, catalogue)).changed
