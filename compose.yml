@@ -56,6 +56,8 @@ services:
         required: false
     environment:
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.5:4b-q4_K_M}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-12}
     entrypoint: ["python", "-m", "app.university_import.agent"]
     command: ["--interval-seconds", "${UNIVERSITY_IMPORT_INTERVAL_SECONDS:-3600}"]
     restart: unless-stopped

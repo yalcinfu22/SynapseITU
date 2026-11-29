@@ -17,6 +17,43 @@ docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" migrate upgrade 
 psql_db -d "$database" --single-transaction -f - \
   < backend/migrations/003_university_catalogue.up.sql
 
+if [[ "$source_url" == "--public-page-only" ]]; then
+  psql_db -d "$database" <<'SQL'
+INSERT INTO institutions (id, name)
+VALUES ('00000000-0000-0000-0000-000000000001', 'MIT');
+
+INSERT INTO import_sources (id, institution_id, source_key, source_type, base_url)
+VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
+        'mit-eecs-phd', 'public_page',
+        'https://catalog.mit.edu/schools/engineering/electrical-engineering-computer-science/');
+SQL
+
+  docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" \
+    --entrypoint python university-agent -m app.university_import.agent
+
+  public_result="$(psql_db -d "$database" <<'SQL'
+SELECT count(*), coalesce(bool_and(
+    record_type = 'program' AND external_id = 'mit-eecs-phd'
+    AND record.source_url = source.base_url AND archived_at IS NULL
+    AND length(trim(description)) >= 20 AND record.payload->>'degree_level' = 'PhD'
+    AND source.last_success_at IS NOT NULL AND source_run.status = 'succeeded'
+    AND source_run.records_seen = 1 AND source_run.records_changed = 1
+    AND run.outcome = 'succeeded'
+), false)
+FROM university_records AS record
+JOIN import_sources AS source ON source.id = record.source_id
+JOIN import_source_runs AS source_run ON source_run.source_id = source.id
+JOIN import_runs AS run ON run.id = source_run.run_id;
+SQL
+)"
+  if [[ "$public_result" != '1|t' ]]; then
+    printf 'FAIL: expected one valid MIT record and a successful run, got %s\n' "$public_result" >&2
+    exit 1
+  fi
+  echo "PASS: live MIT extraction stored one PhD programme with its source URL"
+  exit 0
+fi
+
 psql_db -d "$database" -v "source_url=$source_url" <<'SQL'
 INSERT INTO institutions (id, name)
 VALUES ('00000000-0000-0000-0000-000000000001', 'Demo University');

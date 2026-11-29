@@ -60,23 +60,52 @@ three retries with backoff, and other sources still run. Only complete Dummy
 University snapshots can archive records missing from the source.
 
 Register your sources before starting the worker. The smoke test shows how to
-register a Dummy University API source. For the MIT EECS public page, use an
-existing MIT institution ID and register this source:
+register a Dummy University API source. For the MIT Course Catalog's EECS
+page, use an existing MIT institution ID and register this source:
 
 ```sql
 INSERT INTO import_sources (id, institution_id, source_key, source_type, base_url)
 SELECT gen_random_uuid(), id, 'mit-eecs-phd', 'public_page',
-       'https://www.eecs.mit.edu/academics/graduate-programs/'
+       'https://catalog.mit.edu/schools/engineering/electrical-engineering-computer-science/'
 FROM institutions
 WHERE id = '<MIT institution UUID>'
-ON CONFLICT (source_key) DO NOTHING;
+ON CONFLICT (source_key) DO UPDATE SET base_url = EXCLUDED.base_url
+WHERE import_sources.source_type = 'public_page'
+  AND import_sources.institution_id = EXCLUDED.institution_id;
 ```
 
 Set the LLM provider settings in the root `.env` as for the main app. The
-public-page source uses the existing LLM gateway to select an exact passage
-for the programme description and rejects passages absent from the page.
+public-page source uses the existing LLM gateway to select a numbered passage
+about doctoral study. The importer stores the selected source text and rejects
+out-of-range selections.
 The programme ID and provenance come from the configured source. This
 checkpoint supports the MIT EECS page only.
+
+### Verify the live public-page import
+
+Start the configured model provider first. From the repository root, run:
+
+```bash
+docker compose up -d --wait db
+docker compose build migrate university-agent
+bash tests/backend/integration/smoke_university_catalogue_import.sh --public-page-only
+```
+
+This mode imports the live MIT page into a temporary PostgreSQL database. It
+checks the stored programme, source URL and successful run status, then drops
+the temporary database. It does not need the Dummy University service.
+
+If the MIT page returns HTTP 200 and the agent reports `AIProviderError`,
+start the bundled Ollama service and pull the model before retrying:
+
+```bash
+OLLAMA_PORT=127.0.0.1:11434 docker compose --profile ollama up -d ollama
+docker compose --profile ollama exec ollama ollama pull qwen3.5:4b-q4_K_M
+LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen3.5:4b-q4_K_M LLM_TIMEOUT_SECONDS=180 \
+  bash tests/backend/integration/smoke_university_catalogue_import.sh --public-page-only
+```
+
+### Start the scheduler
 
 After applying the catalogue schema, start the scheduler:
 

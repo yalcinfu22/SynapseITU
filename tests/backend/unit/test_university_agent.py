@@ -99,13 +99,18 @@ def page_response(request):
     assert str(request.url) == MIT_EECS_PROGRAM_URL
     return httpx.Response(
         200,
-        text=f"<main><script>invisible text</script><p>{PAGE_TEXT}</p></main>",
+        text=(
+            "<main><script>hidden doctoral text</script>"
+            f"<p>{'Undergraduate information. ' * 1000}</p>"
+            "<p>The EECS <strong>doctoral</strong> programme includes supervised research.</p>"
+            "<p>Doctoral applicants should review the admissions requirements.</p></main>"
+        ),
         headers={"Content-Type": "text/html; charset=utf-8"},
     )
 
 
 async def test_public_program_keeps_configured_identity_and_source_url():
-    backend = FakeLLM([json.dumps({"description": PAGE_TEXT})])
+    backend = FakeLLM([json.dumps({"passage_id": 1})])
     async with httpx.AsyncClient(transport=httpx.MockTransport(page_response)) as client:
         program = await fetch_public_program(
             client, LLMGateway(backend), MIT_EECS_PROGRAM_URL, "test-university"
@@ -115,15 +120,17 @@ async def test_public_program_keeps_configured_identity_and_source_url():
     assert program.updated_at is None
     assert str(program.source_url) == MIT_EECS_PROGRAM_URL
     assert program.description == PAGE_TEXT
-    assert backend.calls[0]["messages"][-1]["content"] == PAGE_TEXT
+    assert backend.calls[0]["messages"][-1]["content"] == (
+        f"1: {PAGE_TEXT}\n2: Doctoral applicants should review the admissions requirements."
+    )
 
 
 @pytest.mark.parametrize(
     ("answer", "error"),
     [
-        ({"description": "An invented description not on the page."}, ValueError),
+        ({"passage_id": 3}, ValueError),
         (
-            {"description": PAGE_TEXT, "source_url": "https://untrusted.example"},
+            {"passage_id": 1, "description": "An invented description"},
             AIResponseError,
         ),
     ],
