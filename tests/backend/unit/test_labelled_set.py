@@ -23,9 +23,29 @@ def test_labelled_set_has_ten_students_with_valid_labels():
         candidates = set(query["candidates"])
         relevant = set(query["relevant"])
         assert query["id"].strip() and query["text"].strip(), query["id"]
-        assert len(candidates) == len(query["candidates"]) >= 5, query["id"]
+        assert len(candidates) == len(query["candidates"]) == 18, query["id"]
         assert len(relevant) == len(query["relevant"]), query["id"]
         assert relevant and relevant < candidates <= documents.keys(), query["id"]
+
+
+def test_labelled_set_covers_both_cross_language_directions():
+    turkish_letters = set("çğıöşüÇĞİÖŞÜ")
+    documents, queries = load(DATASET)
+    turkish_documents = {
+        doc.id for doc in documents.values() if turkish_letters.intersection(doc.text)
+    }
+    turkish_queries = {
+        query["id"] for query in queries if turkish_letters.intersection(query["text"])
+    }
+
+    assert len(turkish_documents) == 12
+    assert len(turkish_queries) == 5
+    language_pairs = {
+        (query["id"] in turkish_queries, relevant in turkish_documents)
+        for query in queries
+        for relevant in query["relevant"]
+    }
+    assert {(False, True), (True, False)} <= language_pairs
 
 
 def test_keyword_baseline_scores_every_student():

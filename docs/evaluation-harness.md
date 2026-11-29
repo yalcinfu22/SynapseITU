@@ -46,11 +46,14 @@ The labelled set is a JSON file:
 ## Starter set
 
 [Version 1](../backend/evaluation/data/labelled_set_v1.json) contains 10 fictional
-student CV summaries and 24 fictional opportunities. The candidate lists are
-assigned eligible pools for ranking evaluation. Relevance labels were assigned
-from the work each student described and the duties of each opportunity, before
-running the harness. The set includes English and Turkish text, near matches, and
-opportunities omitted from a pool because of eligibility.
+student CV summaries (5 English, 5 Turkish) and 24 fictional opportunities
+(12 English, 12 Turkish). Every student has 18 synthetic eligible
+candidates, with 1–3 relevant matches. Labels describe fit for the role
+and include paraphrases and relevant matches in both language directions.
+The larger pools include eligible distractors. A uniformly random ranking
+has expected precision@5 of `5/18` (about 0.278) under the harness's
+normalization. MRR@10 is reported alongside precision@5 to show where the
+first relevant result appears. Precision@5 remains the NFR-26 criterion.
 
 ## How to run it
 
