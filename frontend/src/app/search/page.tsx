@@ -64,7 +64,8 @@ function Result({ item }: { item: SearchItem }) {
           ))}
         </ul>
       )}
-      {item.cannot_check.length > 0 && (
+      {/* Only a gap in the profile can be fixed on the profile page (not invalid_requirement). */}
+      {item.cannot_check.some((r) => r.reason === "missing_profile_data") && (
         <Link href="/profile" className="mt-2 inline-block text-sm underline">
           {t.completeProfile}
         </Link>
