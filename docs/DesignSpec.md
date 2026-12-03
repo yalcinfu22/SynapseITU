@@ -33,7 +33,7 @@ Rules:
 - Write what the system is and how it is built. Do not repeat the Requirements Specification; refer to its IDs (FR-##, NFR-##, UC-##).
 - Use short sentences and small tables. Explain each term when it first appears.
 - Diagrams are Mermaid, so GitHub draws them.
-- The API tables must match the OpenAPI document that the backend generates (`/openapi.json`). Describe only code that is in `dev`.
+- The API tables must match the OpenAPI document that the backend generates (`/openapi.json`). Describe code that is in `dev` or in an open PR, and give the PR number until it merges.
 
 ## 1. Introduction
 
@@ -53,12 +53,12 @@ One rule applies to the whole document: a part is **built** only when its code i
 |---|---|---|
 | Project Plan | v1.1 with the Issue 3 amendment | `docs/ProjectPlan.md` on `docs/project-plan` |
 | Requirements Specification | v1.0 | release `requirements-spec-v1.0` |
-| Requirements Analysis | v2.0, after its release | WBS-16.2 |
+| Requirements Analysis | v1.0 | release `requirements-analysis-v1.0` |
 | Database design (WBS-14.7) | in `dev` | `docs/database-design/` |
 | Decision records | see 2.7 | `docs/adr/` |
 | BLG411E Project Submission and Tracking Guide | course document | — |
 
-The IDs (FR, NFR, UC, UT) are the IDs of Requirements Specification v1.0. Requirements Analysis v2.0 keeps the FR and NFR IDs, but some UT IDs are different.
+The IDs (FR, NFR, UC, UT) are the IDs of Requirements Specification v1.0 and Requirements Analysis v1.0. Where the IDs differ (UT), this document uses the IDs of the Requirements Analysis.
 
 ### 1.4 Terms
 
@@ -89,23 +89,22 @@ flowchart LR
     V(["Visitor (UT-01)"]) --> S
     ST(["Student (UT-02)"]) --> S
     O(["Opportunity Owner (UT-03)"]) --> S
-    A(["Admin (UT-05)"]) --> S
+    A(["Admin (UT-04)"]) --> S
     S["SynapseITU"]
-    S --> LLM["LLM provider (UT-07)<br/>ADR-0001"]
-    S --> EMB["Embedding provider (UT-08)<br/>ADR-0002"]
-    S -.-> TR["Tracing service (UT-09)<br/>planned"]
-    S --> MAIL["E-mail service (UT-10)"]
-    S --> DU["Dummy university API (UT-11)"]
-    S --> PUB["Public university pages (UT-12)"]
+    S --> LLM["LLM provider (UT-05)<br/>ADR-0001"]
+    S --> EMB["Embedding provider (UT-06)<br/>ADR-0002"]
+    S -.-> TR["Tracing service (UT-07)<br/>planned"]
+    S --> MAIL["E-mail service (UT-08)"]
+    S --> UNI["University sources (UT-09)<br/>dummy university API, public pages"]
 ```
 
-- A verified user (UT-04) is a Student or an Opportunity Owner with a verified institutional e-mail.
-- ADR-0001 and ADR-0002 replace the Claude API and Voyage row of Plan Section 4.4 (approved decision change). The names of UT-07 and UT-08 in Requirements Specification v1.0 are from before this change.
+- Students and Opportunity Owners are read-only until their institutional e-mail is verified.
+- ADR-0001 and ADR-0002 replace the Claude API and Voyage row of Plan Section 4.4 (approved decision change).
 - A dashed line is a planned part. The tracing service is planned; today `app/ai` keeps one usage record for each AI call.
 
 ### 2.2 Parts of the system
 
-SynapseITU has one FastAPI backend with one package for each module, one Next.js frontend, and one PostgreSQL database with pgvector and full-text search. Two parts run apart from the backend, as the Plan says: the discovery service (WBS-8.3, UT-13), with its own API, and the dummy university service (WBS-13.1, UT-11). The data agent (WBS-13.2) is a scheduled background job.
+SynapseITU has one FastAPI backend with one package for each module, one Next.js frontend, and one PostgreSQL database with pgvector and full-text search. Two parts run apart from the backend, as the Plan says: the discovery service (WBS-8.3), with its own API, and the dummy university service (WBS-13.1, one of the university sources, UT-09). The data agent (WBS-13.2) is a scheduled background job.
 
 ```mermaid
 flowchart LR
@@ -231,7 +230,7 @@ One section for each module, with this template:
 | 4.1 | Access, roles and administration | Najib |
 | 4.2 | Profiles, CV summary, CV Adaptor and discovery | Ahmet Yusuf |
 | 4.3 | Opportunities, applications, boards and knowledge search | Yavuz |
-| 4.4 | Eligibility and AI search | Furkan |
+| 4.4 | Eligibility, AI search and chatbot tools | Furkan |
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
 | 4.6 | University data agent, credits and notifications | Amr, Najib |
 
