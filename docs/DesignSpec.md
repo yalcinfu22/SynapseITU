@@ -234,6 +234,244 @@ One section for each module, with this template:
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
 | 4.6 | University data agent, credits and notifications | Amr, Najib |
 
+### 4.4 Eligibility, AI search and chatbot tools
+
+*(Furkan)* Status on 2026-12-03. The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
+
+| Part | WBS | Package | Page | Status |
+|---|---|---|---|---|
+| Eligibility search | 7.1 | `eligibility` | `/search` | In review (PR #47 engine, #55 endpoint and page) |
+| AI search "Most fitting for me" | 8.2 | `ai_search` | `/most-fitting` | In review (PR #52 ranking, #56 endpoint and page) |
+| Chatbot tools | 10.3 (tools) | `chatbot_tools` | — | In review (PR #59) |
+
+#### 4.4.1 Responsibility
+
+The eligibility part compares a student's profile with the structured requirements of each open opportunity and gives one verdict: eligible, not eligible or cannot be checked, with one reason for each requirement that is not met (FR-35, FR-36). It also gives the eligible pool to the AI search (FR-37). The AI search ranks the eligible pool by the fit with the student's CV summary and gives one reason for each result (FR-38); when an AI call fails, it gives a simpler order and says so (FR-39). The chatbot tools are five read-only functions over the open opportunities and the university records; the LLM of the chatbot reads platform data only through them (FR-53). The module does not store opportunities or profiles (Sections 4.3, 4.2), does not make the CV summary (4.2), does not count AI runs (4.6) and does not run the conversation (4.5).
+
+#### 4.4.2 Class diagram
+
+```mermaid
+classDiagram
+    direction LR
+    class EligibilityService {
+        search(student_id, query, filters, eligible_only) SearchResult
+        eligible_pool(student_id) Evaluation[]
+    }
+    class Store {
+        <<port>>
+        open_opportunities()
+        profile(student_id)
+    }
+    class Evaluation {
+        opportunity
+        verdict
+        blockers
+        unmet
+        cannot_check
+        missing_plus
+    }
+    class AISearchService {
+        run(student_id, key) Result
+    }
+    class Ranker {
+        rank(summary, pool) Ranking
+    }
+    class CvSummaries {
+        <<port, 4.2>>
+        text(student_id)
+    }
+    class FeatureSwitch {
+        <<port, 4.1>>
+        is_on(feature)
+    }
+    class Allowance {
+        <<port, 4.6>>
+        reserve(student_id, feature, key)
+        settle(reservation)
+        release(reservation)
+    }
+    class EmbeddingClient {
+        <<Section 5>>
+    }
+    class LLMGateway {
+        <<Section 5>>
+    }
+    class ChatbotTools {
+        definitions
+        call(name, arguments) dict
+    }
+    class Opportunities {
+        <<port>>
+        open_opportunities()
+        opportunity(id)
+    }
+    class UniversityRecords {
+        <<port, 4.6>>
+        active(kind)
+        get(id)
+        links(id)
+    }
+
+    EligibilityService --> Store
+    EligibilityService ..> Evaluation : rules.evaluate
+    AISearchService --> EligibilityService : eligible pool
+    AISearchService --> CvSummaries
+    AISearchService --> FeatureSwitch
+    AISearchService --> Allowance
+    AISearchService --> Ranker
+    Ranker --> EmbeddingClient
+    Ranker --> LLMGateway
+    ChatbotTools --> Opportunities
+    ChatbotTools --> UniversityRecords
+    ChatbotTools ..> Evaluation : accepts_applications
+```
+
+A class with `<<port>>` is an interface that this module defines (Section 1.4). The owner of the data writes the adapter (R3). `Store` and `Opportunities` have the same method names, so one adapter of WBS-5.1 serves the three parts.
+
+#### 4.4.3 Detailed design
+
+**Verdict (FR-36).** The rules are pure functions in `eligibility/rules.py`: one function for each rule type of the data contract (WBS-14.7): `degree_level`, `field_of_study`, `skill`, `language`, `grade`. Each function returns met, not met or cannot be checked. `evaluate(opportunity, profile, today)` puts the results together:
+
+```mermaid
+flowchart TD
+    A["Opportunity and profile"] --> B{"Open, and the deadline has not passed?"}
+    B -- no --> N["Not eligible<br/>blocker: not_open or deadline_passed"]
+    B -- yes --> C{"A must-have requirement is not met?"}
+    C -- yes --> N2["Not eligible<br/>one reason for each unmet requirement"]
+    C -- no --> D{"A must-have requirement cannot be checked?"}
+    D -- yes --> X["Cannot be checked<br/>reason: missing_profile_data or invalid_requirement"]
+    D -- no --> E["Eligible"]
+```
+
+- Plus requirements (`must_have = false`) never change the verdict. The results that are not met are kept as `missing_plus` for the AI search page.
+- Text values are compared in one normal form: the Turkish letters are folded, the case does not matter, and the word order does not matter. A skill is met when all words of the required skill are in one skill of the student. A field of study must have the same words: a wrong "met" would put an opportunity into the eligible pool.
+- A profile entry with an unknown level is not used. A requirement with an invalid threshold gives cannot be checked with the reason `invalid_requirement` and one warning in the log, with no profile data (NFR-19).
+- The search keeps opportunities that share a term with the keywords, most shared terms first, and applies the institution filter. With no result, it returns the hint `relax_filters` (UC-06 A1).
+
+**One AI search run (UC-07).** The page sends a new key for each run. The service reserves one run before the work, settles it only after an LLM ranking, and releases it in every other case, so a fallback does not use a run (FR-59, data contract of WBS-14.7).
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant API as ai_search/api.py
+    participant S as AISearchService
+    participant AL as Allowance (4.6)
+    participant ES as EligibilityService
+    participant R as Ranker
+    participant AI as app/ai (5)
+    Student->>API: POST /ai-search/runs with a key
+    API->>S: run(student_id, key)
+    S->>S: switch on? CV summary ready?
+    S->>AL: reserve(student_id, "ai_search", key)
+    alt limit reached
+        S-->>Student: outcome limit_reached
+    else reserved
+        S->>ES: eligible_pool(student_id)
+        alt empty pool
+            S->>AL: release
+            S-->>Student: outcome empty_pool
+        else pool has opportunities
+            S->>R: rank(summary, pool)
+            R->>AI: embed the CV summary and the new opportunity texts (4 s)
+            R->>R: shortlist: the 20 most similar
+            R->>AI: score batches of 5 in parallel, schema checked (12 s)
+            alt LLM ranking
+                S->>AL: settle
+                S-->>Student: outcome ok, mode llm, a reason for each item
+            else LLM failed
+                S->>AL: release
+                S-->>Student: outcome ok, mode similarity
+            else embedding failed
+                S->>AL: release
+                S-->>Student: outcome ok, mode full_text
+            end
+        end
+    end
+```
+
+| Design point | How | Why |
+|---|---|---|
+| Shortlist | Cosine similarity between the CV summary vector and the opportunity vectors; the best 20 go to the LLM | NFR-09: the LLM reads a fixed, small number of texts |
+| Batches | The shortlist is cut into batches of 5 with a similar mix; one LLM call for each batch, all in parallel; the first error stops the others | NFR-09; one bad batch must not give a half ranking |
+| Output check | Each batch has its own schema: only the ids of the batch, each exactly once, score 0–100, a reason of 1–400 characters | NFR-22 |
+| Order | By score; equal scores keep the similarity order | The same input gives the same order |
+| What the LLM gets | The CV summary; for each opportunity the id, title, institution and the first 1000 characters of the description. No user record | NFR-07, R6 |
+| Vector cache | Opportunity vectors are kept in memory by model and text hash (at most 5000). The CV summary vector is never kept | NFR-09. NFR-06: no copy of personal data outside the private storage |
+| Fallbacks | LLM fails: similarity order, no reasons. Embedding fails: order by shared terms. The response gives the mode, and the page shows a note | FR-39, NFR-17, R5 |
+
+The page runs the search when it opens, shows the missing plus requirements of each result, and has a "Run again" button. It keeps a result in the session storage of the tab for 15 minutes, by user, and uses it only on a reload or on "back", so a reload does not use a second run.
+
+**One tool call (FR-53, FR-54).** The conversation flow (Section 4.5) gives the tool definitions to the LLM and calls `ChatbotTools.call(name, arguments)` for each tool call of the LLM.
+
+```mermaid
+sequenceDiagram
+    participant F as Conversation flow (4.5)
+    participant T as ChatbotTools
+    participant P as Opportunities or UniversityRecords
+    F->>T: call(name, arguments)
+    alt unknown tool or invalid arguments
+        T-->>F: found false, error unknown_tool or invalid_arguments
+    else valid call
+        T->>P: read
+        alt the store fails
+            P--xT: exception
+            T--xF: exception (not "no data")
+        else data read
+            T->>T: keep the allowed fields
+            T-->>F: found, results, sources
+        end
+    end
+```
+
+| Tool | Input | Result |
+|---|---|---|
+| `search_opportunities` | `query`, `institution`, `deadline_from`, `limit` (1–10) | Open opportunities: id, title, institution, deadline, summary |
+| `get_opportunity` | `id` | One open opportunity with its description and requirements |
+| `compare_opportunities` | `ids` (2–5, different) | The same fields for each id; `not_found` lists the other ids |
+| `search_university_records` | `query`, `kind`, `institution`, `limit` | Programs, labs and positions: id, kind, name, institution, summary, source URL |
+| `get_university_record` | `id` | One record with its allowed details and its links (a position to its lab and program) |
+
+- Every answer has the same frame: `found`, `results`, `sources`. `sources` names each record that the answer used (type, id, title, source URL), so the chat can link to it (NFR-24). `found: false` means that no record matches; the chat then says "not in our data" (FR-54).
+- The tools take no user data and return no personal data. `details` of a university record has only the allowed fields of its kind: program (`department`, `degree_level`), lab (`research_areas`), position (`position_type`, `status`, `application_deadline`). All other keys are dropped (NFR-07, R6).
+- The tools search by keywords only and make no AI call. They show only opportunities that accept applications, by the same rule as the blockers of the verdict (`accepts_applications`).
+
+#### 4.4.4 Interfaces
+
+| Direction | Interface | With | Purpose |
+|---|---|---|---|
+| Gives | `EligibilityService.eligible_pool(student_id)` | AI search (inside 4.4) | The one way to the eligible pool (FR-37) |
+| Gives | `rules.evaluate(opportunity, profile, today)` | 4.3 applications | The verdict before applying (FR-30) |
+| Gives | `ChatbotTools.definitions` and `call(name, arguments)` | 4.5 chatbot | Fixed read-only tools (FR-53) |
+| Gives | `GET /eligibility/opportunities`, `POST /ai-search/runs` | Frontend | Section 6.2 |
+| Uses | `Store` / `Opportunities`: open opportunities with requirements; the student's profile | 4.3 (WBS-5.1), 4.2 (WBS-3.1) | Input of the rules |
+| Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | The ready CV summary |
+| Uses | `FeatureSwitch.is_on("ai_search")` | 4.1 (WBS-2.2) | The admin switch (FR-15) |
+| Uses | `Allowance.reserve`, `settle`, `release` | 4.6 (WBS-11.1) | The monthly AI limit (FR-59) |
+| Uses | `UniversityRecords.active`, `get`, `links` | 4.6 (WBS-13.2) | Active university records |
+| Uses | `EmbeddingClient`, `LLMGateway` | Section 5 (WBS-14.5) | Every AI call (R4) |
+| Uses | `get_current_user`, `ApiError` | 4.1; Section 6.1 | Current user and error format (R8) |
+
+The discovery section of the AI search page (FR-42) is planned. The adapters of the ports are planned too; until they exist, both endpoints answer 503 `not_configured` (R3).
+
+#### 4.4.5 Errors
+
+| What fails | What the module does |
+|---|---|
+| Not logged in; not a student, or suspended; AI search without a verified e-mail | 401; 403 `forbidden`; 403 `not_verified` |
+| The student has no profile | 404 `profile_not_found`; the page links to the profile page |
+| A port has no adapter yet | 503 `not_configured` |
+| The profile does not have the data for a requirement | Cannot be checked, reason `missing_profile_data`; the page asks the student to complete the profile |
+| A requirement has an invalid threshold | Cannot be checked, reason `invalid_requirement`; one warning in the log; the search continues |
+| The AI switch is off, no CV summary, the limit is reached, or the pool is empty | 200 with the outcome `switch_off`, `no_cv_summary`, `limit_reached` or `empty_pool`. These are the alternative flows of UC-07, not errors |
+| The LLM call fails, times out (12 s) or returns an invalid output | Similarity order with a note; the run is released (FR-39) |
+| The embedding call fails or times out (4 s) | Order by shared terms with a note; the run is released (FR-39) |
+| The LLM calls a tool that does not exist, or with invalid arguments | The answer has `error` with `unknown_tool` or `invalid_arguments`, so the LLM can correct the call |
+| A store fails | The exception goes up: 500 `internal_error` with no details for an endpoint; an exception to the conversation flow for a tool. It is never an empty result (R5) |
+
+#### 4.4.6 Coupling and cohesion
+
+Each part is one package with one task. The rules are pure functions with no database, no HTTP and no AI call, so they are tested alone and used again by the search, the eligible pool, applications and the tools. The three parts get all data of other modules through small ports and have no table of their own, so they were built and tested before the modules that own the data. The AI search knows the eligibility part only through `eligible_pool`, and the provider only through `app/ai`. One coupling is deliberate: the AI search and the tools use the read models of the eligibility part (`Opportunity`, `Requirement`), so one adapter serves all three.
+
 ## 5. AI pipeline design
 
 *(Ahmed Said)* LLM gateway, embeddings, prompts and schemas, fallbacks, tracing and the personal-data rules.
@@ -241,6 +479,56 @@ One section for each module, with this template:
 ## 6. API specification
 
 *(Yavuz: conventions; module owners: their endpoints)* The conventions of ADR-0004, one table for each endpoint generated from `/openapi.json`, and the discovery API contract (FR-42).
+
+### 6.2 Endpoints
+
+#### Eligibility search (WBS-7.1)
+
+Code: `backend/app/eligibility/` (PR #47, #55). Design: Section 4.4.
+
+| Method | Path | What it does | Login | Request | Success | Errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/eligibility/opportunities` | Search the open opportunities; each result has its verdict and reasons (FR-35, FR-36) | Student, not suspended (verification not needed) | Query: `q` (at most 200 characters), `institution`, `eligible_only` (default false) | 200 `SearchOut` | 401, 403, 404, 422, 503 |
+
+`SearchOut` has `items` and `hint`. `hint` is `relax_filters` when there is no result, otherwise `null`. Each item has:
+
+| Field | Content |
+|---|---|
+| `opportunity` | `id`, `title`, `description`, `institution`, `deadline` (a date or `null`) |
+| `verdict` | `eligible`, `not_eligible` or `cannot_check` |
+| `blockers` | `not_open`, `deadline_passed`; empty for an opportunity that accepts applications |
+| `unmet` | Must-have requirements that are not met |
+| `cannot_check` | Must-have requirements that cannot be checked |
+
+Each requirement in `unmet` and `cannot_check` has `requirement_id`, `rule_type`, `threshold`, `status` (`not_met` or `cannot_check`) and `reason`. The page builds the text from these fields in Turkish or English.
+
+**Reason codes:** `degree_too_low`, `field_not_accepted`, `skill_missing`, `language_missing`, `language_too_low`, `grade_too_low` (not met); `grade_scale_differs`, `missing_profile_data`, `invalid_requirement` (cannot be checked).
+
+**Module error codes:** `forbidden` (403: not a student, or suspended), `profile_not_found` (404), `not_configured` (503).
+
+#### AI search (WBS-8.2)
+
+Code: `backend/app/ai_search/` (PR #52, #56). Design: Section 4.4.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/ai-search/runs` | Run "Most fitting for me" once (FR-38, FR-39) | Verified student, not suspended | `RunIn` | 200 `RunOut` | 401, 403, 404, 422, 503 |
+
+`RunIn` has `key`: a UUID that the page makes new for each run. `RunOut` has `outcome`, `mode` and `items`.
+
+| `outcome` | Meaning | `mode` and `items` |
+|---|---|---|
+| `ok` | A ranked list | `mode` is `llm` (AI ranking), `similarity` or `full_text` (fallbacks, FR-39); `items` in rank order |
+| `switch_off` | An admin turned the feature off (FR-15) | `null`, empty |
+| `no_cv_summary` | The student has no ready CV summary | `null`, empty |
+| `limit_reached` | The monthly limit is reached (FR-59) | `null`, empty |
+| `empty_pool` | The student is eligible for no open opportunity | `null`, empty |
+
+Every outcome is a 200: the last four are the alternative flows of UC-07, not errors. Each item has `opportunity` (the fields of the eligibility search), `reason` (text of the LLM; `null` in a fallback) and `missing_plus` (plus requirements that are not met or cannot be checked, in the requirement form of the eligibility search). Only an `ok` with the mode `llm` uses one run of the monthly limit.
+
+**Module error codes:** `forbidden` and `not_verified` (403), `profile_not_found` (404), `not_configured` (503).
+
+The chatbot tools (WBS-10.3) have no HTTP endpoint: the conversation flow calls them in the process (Section 4.4).
 
 ## 7. User interface design
 
