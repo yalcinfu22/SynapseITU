@@ -5,7 +5,7 @@ The harness measures two simple search methods. The AI search (WBS-8.2) must get
 | Part of WBS-15.4 | Owner | Status |
 |---|---|---|
 | Baselines and metrics (code in `backend/evaluation/`) | Furkan | Done |
-| Labelled set and the CI job | Amr | Not started |
+| Labelled set and the CI job | Amr | Starter set available. Hosted CI run pending. |
 
 ## What it measures
 
@@ -43,12 +43,27 @@ The labelled set is a JSON file:
 - If you do not give `candidates`, the harness uses all documents.
 - If an id in `candidates` or `relevant` is not in `documents`, the harness stops with an error.
 
+## Starter set
+
+[Version 1](../backend/evaluation/data/labelled_set_v1.json) contains 10 fictional
+student CV summaries (5 English, 5 Turkish) and 24 fictional opportunities
+(12 English, 12 Turkish). Every student has 18 synthetic eligible
+candidates, with 1–3 relevant matches. Labels describe fit for the role
+and include paraphrases and relevant matches in both language directions.
+The larger pools include eligible distractors. A uniformly random ranking
+has expected precision@5 of `5/18` (about 0.278) under the harness's
+normalization. MRR@10 is reported alongside precision@5 to show where the
+first relevant result appears. Precision@5 remains the NFR-26 criterion.
+
 ## How to run it
 
-Run the command in `backend/`. The harness uses the embedding client of the product (`app.ai`), so it reads the same settings: `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` and `EMBEDDING_API_KEY` (see `backend/.env.example`). The defaults use Ollama on your computer.
+Run the command in `backend/`. The harness uses the embedding client of the product (`app.ai`), so it reads the same settings: `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` and `EMBEDDING_API_KEY` (see `backend/.env.example`). The defaults use Ollama on your computer. Keep the API key in a secret, not in a file. The example below uses DeepInfra (ADR-0002).
 
 ```bash
-uv run --locked python -m evaluation.harness --data <labelled_set.json> --out report.json
+EMBEDDING_BASE_URL=https://api.deepinfra.com/v1/openai \
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B \
+EMBEDDING_API_KEY=$KEY \
+  uv run --locked python -m evaluation.harness --data evaluation/data/labelled_set_v1.json --out report.json
 ```
 
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
