@@ -161,8 +161,12 @@ def test_without_a_store_the_endpoint_answers_503_not_configured():
     response = session.get()
     assert response.status_code == 503 and error_code(response) == "not_configured"
     # The API specification lists the statuses that the route really returns, 503 included.
-    documented = session.app.openapi()["paths"][URL]["get"]["responses"]
-    assert set(documented) == {"200", "401", "403", "404", "422", "503"}
+    spec = session.app.openapi()
+    assert set(spec["paths"][URL]["get"]["responses"]) == {"200", "401", "403", "404", "422", "503"}
+    # Each schema of this module has one name of its own in the specification.
+    item = spec["components"]["schemas"]["SearchItemOut"]["properties"]
+    assert item["opportunity"]["$ref"] == "#/components/schemas/OpportunityBrief"
+    assert item["unmet"]["items"]["$ref"] == "#/components/schemas/RequirementResult"
 
 
 # --- The result list (FR-35, FR-36) ----------------------------------------------------------
