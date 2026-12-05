@@ -149,6 +149,7 @@ When your task intentionally adds a dependency, use `uv add PACKAGE` (or `uv add
 ```bash
 cp .env.example .env          # once; all values have defaults
 docker compose up --build -d  # build and start in the background
+docker compose run --rm --build migrate upgrade head   # create or update the tables
 docker compose ps             # all services should be "healthy"
 docker compose logs -f backend
 docker compose down           # stop; the data stays
