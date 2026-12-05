@@ -23,6 +23,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
+| `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
 | `tests/` | All tests (course rule): `tests/backend/` (pytest) and `tests/frontend/` (Vitest). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
