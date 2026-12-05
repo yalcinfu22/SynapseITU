@@ -1,0 +1,12 @@
+[
+  {"id":"CV01","text":"Skills: Python, SQL.\nInterests: Machine learning.","skills":["Python","SQL"],"interests":["Machine learning"]},
+  {"id":"CV02","text":"Skills: JavaScript, TypeScript, Node.js.\nInterests: Web development.","skills":["JavaScript","TypeScript","Node.js"],"interests":["Web development"]},
+  {"id":"CV03","text":"Skills: C++, C#, .NET.\nInterests: Game development.","skills":["C++","C#",".NET"],"interests":["Game development"]},
+  {"id":"CV04","text":"Skills: PostgreSQL, Git.\nInterests: Database systems.","skills":["PostgreSQL","Git"],"interests":["Database systems"]},
+  {"id":"CV05","text":"Skills: Python, Data\nanalysis.\nInterests: Natural language processing.","skills":["Python","Data analysis"],"interests":["Natural language processing"]},
+  {"id":"CV06","text":"Beceriler: Python, MATLAB.\nİlgi alanları: Robotik, görüntü işleme.","skills":["Python","MATLAB"],"interests":["Robotik","görüntü işleme"]},
+  {"id":"CV07","text":"Beceriler: Java, Git.\nİlgi alanları: Yazılım testi.","skills":["Java","Git"],"interests":["Yazılım testi"]},
+  {"id":"CV08","text":"Skills: Linux, Bash.\nNo experience with Docker.\nInterests: Distributed systems.","skills":["Linux","Bash"],"interests":["Distributed systems"]},
+  {"id":"CV09","text":"Name: Synthetic Student\nEmail: demo@example.invalid\nSkills: HTML, CSS.\nInterests: Accessibility.","skills":["HTML","CSS"],"interests":["Accessibility"]},
+  {"id":"CV10","text":"Skills: Excel, R.\nEducation: Undergraduate student.","skills":["Excel","R"],"interests":[]}
+]
