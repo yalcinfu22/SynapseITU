@@ -24,7 +24,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
-| `tests/` | All tests (course rule): `tests/backend/` (pytest) and `tests/frontend/` (Vitest). |
+| `tests/` | All tests (course rule): `tests/backend/` (pytest, pytest-bdd) and `tests/frontend/` (Vitest, Playwright). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
 | `.github/workflows/` | `ci.yml` (lint and tests on every PR) and `deploy.yml` (staging and production). |
 
@@ -142,6 +142,15 @@ After pulling someone else's dependency changes, the normal `uv run --locked ...
 
 When your task intentionally adds a dependency, use `uv add PACKAGE` (or `uv add --group test PACKAGE` for a test dependency), replacing `PACKAGE` with the actual package name. If you edit dependencies in `pyproject.toml` manually, run `uv lock`. Review and commit both files when they change, then rerun the tests. Do not edit `uv.lock` by hand.
 
+See the [test plan](docs/test-plan.md) for requirements, test levels and how to record evidence. The backend pytest command includes Gherkin tests. To run the separate browser smoke test from the frontend directory:
+
+```sh
+npm exec -- playwright install --only-shell chromium
+npm run test:e2e
+```
+
+Playwright starts and stops Next.js on 127.0.0.1:3100 and needs no backend services. The browser check runs in its own CI job.
+
 ## Run the whole app with Docker Compose
 
 `compose.yml` starts the backend, the frontend, PostgreSQL with pgvector and Mailpit (it catches the e-mails the app sends in development). We use it for development and for the demo (WBS-14.6). Start Docker Desktop first. From the repository root:
@@ -198,7 +207,7 @@ Once local tests and the Docker check pass:
 
 CI runs when a PR targeting `dev` or `main` is opened, reopened, or updated with new commits. Pushing a branch without an open PR does not trigger this workflow. No manual CI command is needed.
 
-GitHub Actions checks out the PR code and runs three jobs: **Backend lint and tests** and **Frontend lint, typecheck and tests** build the `test` stages (the same commands as the local check), then **Production images build** builds both production images. Any failure fails the check.
+GitHub Actions checks out the PR code and runs four jobs: **Backend lint and tests** and **Frontend lint, typecheck and tests** build the `test` stages (the same commands as the local check). **Production images build** builds both production images after those jobs. **Playwright Chromium smoke** runs independently. Any failure fails the check.
 
 ### Deployment
 
