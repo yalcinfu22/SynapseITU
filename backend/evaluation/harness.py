@@ -104,13 +104,18 @@ def main(argv: list[str] | None = None) -> int:
     embedder = DiskCache(build_embedding_client(), args.cache)
     docs, queries = load(args.data)
     systems: list[System] = [KeywordBaseline(), EmbeddingBaseline(embedder)]
+    ai_search = None
     if args.ai_search:
-        systems.append(AISearchSystem(Ranker(build_embedding_client(), build_llm_gateway())))
+        ai_search = AISearchSystem(Ranker(build_embedding_client(), build_llm_gateway()))
+        systems.append(ai_search)
     report = asyncio.run(evaluate(docs, queries, systems))
     embedder.save()
     report["embedding_model"] = embedder.model
     report["embedding_cache_misses"] = embedder.misses
     print(to_markdown(report))
+    if ai_search is not None:
+        report["ai_search_modes"] = dict(ai_search.modes)
+        print(f"\nAI search modes: {dict(ai_search.modes)} (NFR-26 counts only all llm)")
     if args.out:
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0

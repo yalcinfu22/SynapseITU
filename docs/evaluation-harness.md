@@ -66,7 +66,7 @@ EMBEDDING_API_KEY=$KEY \
   uv run --locked python -m evaluation.harness --data evaluation/data/labelled_set_v1.json --out report.json
 ```
 
-Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It needs the LLM (`LLM_BASE_URL`, `LLM_MODEL`). NFR-26 passes when its precision@5 is higher than both baselines.
+Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It needs the LLM (`LLM_BASE_URL`, `LLM_MODEL`). NFR-26 passes when its precision@5 is higher than both baselines. The report also gives the mode of each AI search query (`ai_search_modes`). If the LLM fails, the AI search uses the similarity order, which is the order of the embedding baseline. Thus a run counts for NFR-26 only when all queries have the mode `llm`.
 
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
 - For CI: keep this folder with `actions/cache`. Use the hash of the labelled set as the key.

@@ -7,6 +7,7 @@ All backend endpoints follow the rules below. The first module that uses them is
 | Status | Date | Activity | Owner |
 |---|---|---|---|
 | Proposed | 2026-11-28 | WBS-5.1, WBS-14.7 (API conventions) | Yavuz (Backend & API Manager) |
+| Accepted | 2026-12-05 | WBS-5.1 (review of PR #54) | The team (architecture review: Furkan) |
 
 ## 1. URLs and methods
 
@@ -47,11 +48,12 @@ Every error has the same body (NFR-19, unified error format):
 | Status | When | Example `code` |
 |---|---|---|
 | 401 | No user, or the login is not valid | `not_authenticated` |
-| 403 | The user is logged in but may not do this (FR-08) | `forbidden`, `not_owner`, `not_verified` |
+| 403 | The user is logged in but may not do this (FR-08), or the account is suspended (FR-05) | `forbidden`, `not_owner`, `not_verified`, `account_suspended` |
 | 404 | The record does not exist, or the user may not know that it exists | `opportunity_not_found` |
 | 409 | The record is in a state that does not allow the action | `invalid_status_change` |
 | 422 | A field is not valid | `validation_failed` |
 | 500 | Unexpected error; the details are only in the log | `internal_error` |
+| 503 | A service the endpoint needs is not configured or not available; trying again later can work | `not_configured` |
 
 A draft of another owner returns 404, not 403, so that the API does not show that it exists.
 
@@ -73,7 +75,15 @@ Each module is a package in `backend/app/<module>/`:
 
 Routes get the user from `get_current_user` (login required) or `get_optional_user` (login optional) in `backend/app/auth/current_user.py`. Both return a `CurrentUser` with `id`, `role` (`student`, `owner`, `admin`), `verified` and `suspended`.
 
-Until the Auth system (WBS-1.1) exists, `get_current_user` always answers 401 and `get_optional_user` returns no user. WBS-1.1 replaces the body of these two functions; the routes do not change. Tests replace them with `app.dependency_overrides`.
+The file has two layers:
+
+| Function | What it does | Who changes it |
+|---|---|---|
+| `authenticate` | Finds out who sends the request, or returns no user | WBS-1.1 replaces its body. Until then nobody is logged in. Tests replace it with `app.dependency_overrides`. |
+| `get_current_user` | No user: 401 `not_authenticated`. Suspended account: 403 `account_suspended` (FR-05). | Nobody: every route gets these rules, so no route can forget them (NFR-03). |
+| `get_optional_user` | No user or a suspended account: no user, so the request is handled as a visitor's | Nobody |
+
+Routes never check `suspended` themselves. Tests replace `authenticate`, not the two functions above, so that the rules also run in tests.
 
 ## Consequences
 

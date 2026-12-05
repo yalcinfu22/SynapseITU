@@ -86,8 +86,12 @@ class AISearchSystem:
 
     def __init__(self, ranker) -> None:  # app.ai_search.ranking.Ranker
         self.ranker = ranker
+        # One count for each ranked query: "llm", or a fallback mode. A fallback gives the
+        # order of a baseline, so a run counts for NFR-26 only when every query is "llm".
+        self.modes: Counter[str] = Counter()
 
     async def rank(self, query: str, candidates: Sequence[Doc]) -> list[str]:
         pool = [Opportunity(id=d.id, title="", description=d.text) for d in candidates]
         ranking = await self.ranker.rank(query, pool)
+        self.modes[ranking.mode.value] += 1
         return [r.opportunity.id for r in ranking.items]
