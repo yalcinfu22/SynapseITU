@@ -10,16 +10,22 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
 from app.boards.models import ThreadKind
 from app.boards.schemas import (
+    AcceptedAnswerOut,
+    AnswerAccept,
     BoardOut,
     PostOut,
     ReplyCreate,
+    ReportCreate,
+    ReportOut,
     ThreadCreate,
     ThreadList,
     ThreadOut,
     ThreadSummaryOut,
+    VoteCreate,
+    VoteOut,
 )
 from app.boards.service import BoardService
 from app.errors import ApiError, error_responses
@@ -36,6 +42,7 @@ def get_board_service(request: Request) -> BoardService:
 
 Service = Annotated[BoardService, Depends(get_board_service)]
 User = Annotated[CurrentUser, Depends(get_current_user)]
+OptionalUser = Annotated[CurrentUser | None, Depends(get_optional_user)]
 
 
 # --- Boards: anyone can read them, without an account (FR-46) ---
@@ -71,9 +78,10 @@ async def list_threads(
 
 
 @router.get("/posts/{post_id}", responses=error_responses(404, 422, 503))
-async def get_thread(post_id: UUID, service: Service) -> ThreadOut:
-    """The thread that contains the post (a question or discussion, or one of its replies)."""
-    return ThreadOut.of(await service.get_thread(post_id))
+async def get_thread(post_id: UUID, user: OptionalUser, service: Service) -> ThreadOut:
+    """The thread that contains the post (a question or discussion, or one of its replies).
+    A logged-in reader also sees their own vote on each post."""
+    return ThreadOut.of(await service.get_thread(post_id, user))
 
 
 # --- Posting: verified users, published without an AI check (FR-47) ---
@@ -99,3 +107,34 @@ async def create_thread(
 async def reply(post_id: UUID, data: ReplyCreate, user: User, service: Service) -> PostOut:
     """Reply to a question or discussion (one level: not to a reply)."""
     return PostOut.of(await service.reply(user, post_id, data))
+
+
+# --- Votes, best answers and reports (FR-48, FR-49, FR-51) ---
+
+
+@router.post("/posts/{post_id}/votes", responses=error_responses(401, 403, 404, 422, 503))
+async def vote(post_id: UUID, data: VoteCreate, user: User, service: Service) -> VoteOut:
+    """Vote +1 or -1. The same value again withdraws the vote; not on one's own post."""
+    result = await service.vote(user, post_id, data)
+    return VoteOut(post_id=result.post_id, score=result.score, my_vote=result.my_vote)
+
+
+@router.post(
+    "/posts/{post_id}/accepted-answer", responses=error_responses(401, 403, 404, 409, 422, 503)
+)
+async def accept_answer(
+    post_id: UUID, data: AnswerAccept, user: User, service: Service
+) -> AcceptedAnswerOut:
+    """The asker chooses the best answer of their question, once."""
+    question, answer = await service.accept_answer(user, post_id, data)
+    return AcceptedAnswerOut(question_id=question.id, answer_id=answer.id)
+
+
+@router.post(
+    "/posts/{post_id}/reports",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(401, 403, 404, 409, 422, 503),
+)
+async def report(post_id: UUID, data: ReportCreate, user: User, service: Service) -> ReportOut:
+    """Report a post to the admin queue, once per reporter and post."""
+    return ReportOut.of(await service.report(user, post_id, data))
