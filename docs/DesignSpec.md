@@ -75,10 +75,10 @@ One section for each module, with this template:
 
 | Part | WBS | Package | State |
 |---|---|---|---|
-| Opportunities | 5.1 | `opportunities` | Built: API (PR #54), PostgreSQL storage (PR #68) |
-| Applications and interest requests | 6.1 | `applications` | Designed; built in WBS-6.1 |
-| Questions & Discussions boards | 9.1 | `boards` | Designed; built in WBS-9.1 |
-| Knowledge search | 10.1 | `knowledge_search` | Designed; built in WBS-10.1 |
+| Opportunities | 5.1 | `opportunities` | In review (PR #54, PR #68) |
+| Applications and interest requests | 6.1 | `applications` | Planned (WBS-6.1) |
+| Questions & Discussions boards | 9.1 | `boards` | In review (PR #70, part 1 of 2) |
+| Knowledge search | 10.1 | `knowledge_search` | Planned (WBS-10.1) |
 
 #### 4.3.1 Responsibility
 
@@ -272,7 +272,7 @@ sequenceDiagram
     alt already applied
         AS-->>Student: 200 the existing application
     else new
-        AS->>ES: evaluate(opportunity, profile)
+        AS->>ES: rules.evaluate(opportunity, profile, today)
         alt not eligible or cannot be checked
             AS-->>Student: 409 not_eligible, one field error per unmet requirement
         else eligible
@@ -330,7 +330,7 @@ sequenceDiagram
 | Gives | Outbox events: `post.upvoted`, `answer.accepted` | 4.6 credits | Credit for upvoted and accepted answers, and the boost (FR-56, FR-57) |
 | Gives | Reports | 4.1 admin panel | The admin queue (FR-11) |
 | Uses | `get_current_user`, `get_optional_user` | 4.1 (WBS-1.1) | The current user, role and verification; a suspended account is refused before any route (Section 6.1) |
-| Uses | The eligibility verdict | 4.4 | The eligibility check before applying (FR-30) |
+| Uses | `rules.evaluate(opportunity, profile, today)` | 4.4 | The eligibility verdict before applying (FR-30) |
 | Uses | `EmbeddingClient` | Section 5 | Embeddings of posts and questions |
 
 The event names are a proposal; they are agreed with the owners of notifications and credits before WBS-6.1 and WBS-9.1 are built.
@@ -367,7 +367,7 @@ Each part is cohesive: one package for one group of requirements, and its servic
 
 ### 6.1 Conventions
 
-Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/adr/0004-api-conventions.md) (status: *Accepted* in PR #54). The main rules:
+Every endpoint follows ADR-0004, API conventions (status: *Accepted*; added by [PR #54](https://github.com/yalcinfu22/SynapseITU/pull/54), file `docs/adr/0004-api-conventions.md`). The main rules:
 
 | Topic | Rule |
 |---|---|
