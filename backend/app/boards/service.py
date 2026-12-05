@@ -1,22 +1,23 @@
 """The rules of the Questions & Discussions boards (WBS-9.1).
 
 FR-46 anyone reads the boards; FR-47 verified users post questions, discussions and replies,
-without an AI check; FR-50 every post shows its author's role; FR-49 replies by the
-opportunity's owner are marked; FR-27 publishing an opportunity creates its board, in the
-same transaction (``opportunity_published``).
-
-Votes, best answers, member labels and reports come in the next part of WBS-9.1.
+without an AI check; FR-48 one vote per user and post, never on one's own post; FR-49 only
+the asker marks the best answer, and replies by the opportunity's owner are marked; FR-50 every
+post shows its author's role and, for recorded members, a member label; FR-51 a verified user
+reports a post once; FR-27 publishing an opportunity creates its board, in the same
+transaction (``opportunity_published``).
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.auth.current_user import CurrentUser
-from app.boards.models import Board, Post, Thread, ThreadKind, ThreadSummary
+from app.boards.models import Board, Post, Report, Thread, ThreadKind, ThreadSummary
 from app.boards.repository import BoardRepository
-from app.boards.schemas import ReplyCreate, ThreadCreate
+from app.boards.schemas import AnswerAccept, ReplyCreate, ReportCreate, ThreadCreate, VoteCreate
 from app.errors import ApiError
 from app.opportunities.models import Opportunity
 
@@ -28,14 +29,44 @@ class OpportunityReader(Protocol):
 
 
 class BoardEvents(Protocol):
-    """What other modules hear about: notifications (WBS-12.1) and credits (WBS-11.1)."""
+    """What other modules hear about, in the same transaction as the change: notifications
+    (WBS-12.1: new answers) and credits (WBS-11.1: FR-56 post and upvote rewards, FR-57 boosts).
+    The admin queue (WBS-2.2) reads the reports table itself."""
 
     async def post_created(self, post: Post) -> None: ...
+
+    async def vote_changed(
+        self, post: Post, voter_id: UUID, previous: int | None, current: int | None
+    ) -> None:
+        """``None`` means no vote: a new vote has ``previous`` None, a withdrawn one
+        ``current`` None. Credits decide what a change is worth (WBS-14.7: confirm the
+        vote-toggle reward policy)."""
+        ...
+
+    async def answer_accepted(self, question: Post, answer: Post) -> None: ...
+
+    async def report_created(self, report: Report) -> None: ...
 
 
 class NoBoardEvents:
     async def post_created(self, post: Post) -> None:
         return None
+
+    async def vote_changed(self, post, voter_id, previous, current) -> None:
+        return None
+
+    async def answer_accepted(self, question: Post, answer: Post) -> None:
+        return None
+
+    async def report_created(self, report: Report) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class VoteResult:
+    post_id: UUID
+    score: int
+    my_vote: int | None
 
 
 def _utc_now() -> datetime:
@@ -106,17 +137,49 @@ class BoardService:
     ) -> list[ThreadSummary]:
         async with self.repository.transaction():
             await self._existing_board(board_id)
-            return await self.repository.list_threads(board_id, kind, limit=limit, offset=offset)
+            summaries = await self.repository.list_threads(
+                board_id, kind, limit=limit, offset=offset
+            )
+            scores = await self.repository.scores([s.thread.id for s in summaries])
+        for summary in summaries:
+            summary.score = scores[summary.thread.id]
+        return summaries
 
-    async def get_thread(self, post_id: UUID) -> Thread:
+    async def get_thread(self, post_id: UUID, viewer: CurrentUser | None = None) -> Thread:
         """The thread that contains the post, so that a link to any post (also a reply, as
-        the knowledge search of WBS-10.1 gives) opens it inside its thread."""
+        the knowledge search of WBS-10.1 gives) opens it inside its thread. With a viewer,
+        each post also shows the viewer's own vote."""
         async with self.repository.transaction():
             post = await self._visible_post(post_id)
             thread = post if post.is_thread else await self._visible_post(post.parent_id)
             board = await self._existing_board(thread.board_id)
             replies = await self.repository.list_replies(thread.id)
-        return Thread(thread, replies, await self._owner_answers(board, replies))
+            ids = [thread.id, *(r.id for r in replies)]
+            scores = await self.repository.scores(ids)
+            my_votes = await self.repository.votes_of(viewer.id, ids) if viewer else {}
+            accepted = await self.repository.accepted_answer(thread.id)
+            labels = await self._member_labels(board, [thread, *replies])
+        return Thread(
+            thread,
+            replies,
+            await self._owner_answers(board, replies),
+            accepted_answer_id=accepted if accepted in ids else None,  # a hidden answer: none
+            scores=scores,
+            my_votes=my_votes,
+            member_labels=labels,
+        )
+
+    async def _member_labels(self, board: Board, posts: list[Post]):
+        """Only on institution and opportunity boards, for recorded members (FR-50)."""
+        authors = list({p.author_id for p in posts if p.author_id is not None})
+        if board.scope == "general" or not authors:
+            return {}
+        return await self.repository.member_labels(
+            authors,
+            institution_id=board.institution_id,
+            opportunity_id=board.opportunity_id,
+            today=self.clock().date(),
+        )
 
     async def _owner_answers(self, board: Board, replies: list[Post]) -> set[UUID]:
         """Replies by the owner of the board's opportunity (FR-49)."""
@@ -172,6 +235,75 @@ class BoardService:
             **{"parent_id": None, "question_state": None, "title": None, **fields},
         )
 
+    # --- Votes (FR-48) ---
+
+    async def vote(self, user: CurrentUser, post_id: UUID, data: VoteCreate) -> VoteResult:
+        """The same vote again withdraws it; the other value changes it."""
+        self._check_can_post(user)
+        async with self.repository.transaction():
+            post = await self._visible_post(post_id)
+            if post.author_id == user.id:
+                raise ApiError(403, "self_vote", "You cannot vote on your own post.")
+            previous = await self.repository.get_vote(post.id, user.id)
+            if previous == data.value:
+                await self.repository.delete_vote(post.id, user.id)
+                current = None
+            else:
+                await self.repository.set_vote(post.id, user.id, data.value, self.clock())
+                current = data.value
+            await self.events.vote_changed(post, user.id, previous, current)
+            score = (await self.repository.scores([post.id]))[post.id]
+        return VoteResult(post.id, score, current)
+
+    # --- Best answer (FR-49) ---
+
+    async def accept_answer(
+        self, user: CurrentUser, question_id: UUID, data: AnswerAccept
+    ) -> tuple[Post, Post]:
+        """Only the asker, once, and only a reply by someone else to this question (data
+        contract of WBS-14.7). The question is locked, so two acceptances cannot both pass."""
+        self._check_can_post(user)
+        async with self.repository.transaction():
+            question = await self._visible_post(question_id, for_update=True)
+            if question.kind != "question":
+                raise ApiError(409, "not_a_question", "Only a question has a best answer.")
+            if question.author_id != user.id:
+                raise ApiError(403, "not_asker", "Only the person who asked can choose.")
+            if await self.repository.accepted_answer(question.id) is not None:
+                raise ApiError(
+                    409, "answer_already_accepted", "This question already has a best answer."
+                )
+            answer = await self._visible_post(data.answer_id)
+            if answer.parent_id != question.id:
+                raise ApiError(409, "not_an_answer", "This post is not a reply to the question.")
+            if answer.author_id == user.id:
+                raise ApiError(409, "own_answer", "You cannot choose your own reply.")
+            await self.repository.add_accepted_answer(question.id, answer.id, self.clock())
+            await self.events.answer_accepted(question, answer)
+        return question, answer
+
+    # --- Reports (FR-51) ---
+
+    async def report(self, user: CurrentUser, post_id: UUID, data: ReportCreate) -> Report:
+        """Verified users only (N-03); one open report per reporter and post."""
+        self._check_can_post(user)
+        async with self.repository.transaction():
+            post = await self._visible_post(post_id)
+            if await self.repository.has_open_report(user.id, post.id):
+                raise ApiError(409, "already_reported", "You have already reported this post.")
+            report = Report(
+                id=uuid4(),
+                reporter_id=user.id,
+                post_id=post.id,
+                target_user_id=None,
+                reason=data.reason,
+                status="open",
+                created_at=self.clock(),
+            )
+            await self.repository.add_report(report)
+            await self.events.report_created(report)
+        return report
+
     # --- Checks ---
 
     def _check_can_post(self, user: CurrentUser) -> None:
@@ -186,8 +318,8 @@ class BoardService:
             raise _board_not_found()
         return board
 
-    async def _visible_post(self, post_id: UUID | None) -> Post:
-        post = await self.repository.get_post(post_id) if post_id else None
+    async def _visible_post(self, post_id: UUID | None, *, for_update: bool = False) -> Post:
+        post = await self.repository.get_post(post_id, for_update=for_update) if post_id else None
         if post is None or post.visibility != "visible":
             raise ApiError(404, "post_not_found", "This post does not exist.")
         return post

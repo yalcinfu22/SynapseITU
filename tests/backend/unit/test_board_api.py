@@ -158,8 +158,82 @@ def test_without_storage_the_boards_answer_503():
         ("post", "/boards/{board_id}/threads", {"401", "403", "404", "422", "503"}),
         ("get", "/posts/{post_id}", {"404", "422", "503"}),
         ("post", "/posts/{post_id}/replies", {"401", "403", "404", "409", "422", "503"}),
+        ("post", "/posts/{post_id}/votes", {"401", "403", "404", "422", "503"}),
+        ("post", "/posts/{post_id}/accepted-answer", {"401", "403", "404", "409", "422", "503"}),
+        ("post", "/posts/{post_id}/reports", {"401", "403", "404", "409", "422", "503"}),
     ],
 )
 def test_each_route_documents_only_the_errors_it_returns(s, method, path, errors):
     responses = s.client.get("/openapi.json").json()["paths"][path][method]["responses"]
     assert {code for code in responses if code[0] in "45"} == errors
+
+
+# --- Votes, best answers and reports (part 2) ---
+
+OTHER = CurrentUser(id=uuid4(), role="student", verified=True)
+
+
+def answered(s):
+    thread = ask(s, general(s))
+    reply = s.as_(OTHER).post(f"/posts/{thread['id']}/replies", json={"body": "Yes."}).json()
+    return thread, reply
+
+
+def test_vote_change_and_withdraw(s):
+    thread, reply = answered(s)
+    first = s.as_(STUDENT).post(f"/posts/{reply['id']}/votes", json={"value": 1})
+    assert first.status_code == 200
+    assert first.json() == {"post_id": reply["id"], "score": 1, "my_vote": 1}
+    again = s.as_(STUDENT).post(f"/posts/{reply['id']}/votes", json={"value": 1}).json()
+    assert (again["score"], again["my_vote"]) == (0, None)
+
+
+def test_a_vote_must_be_plus_or_minus_one(s):
+    _, reply = answered(s)
+    resp = s.as_(STUDENT).post(f"/posts/{reply['id']}/votes", json={"value": 2})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["fields"][0]["field"] == "value"
+
+
+def test_voting_on_ones_own_post_is_403(s):
+    _, reply = answered(s)
+    resp = s.as_(OTHER).post(f"/posts/{reply['id']}/votes", json={"value": 1})
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "self_vote"
+
+
+def test_the_thread_shows_votes_and_the_accepted_answer(s):
+    thread, reply = answered(s)
+    s.as_(STUDENT).post(f"/posts/{reply['id']}/votes", json={"value": 1})
+    accepted = s.as_(STUDENT).post(
+        f"/posts/{thread['id']}/accepted-answer", json={"answer_id": reply["id"]}
+    )
+    assert accepted.status_code == 200
+    assert accepted.json() == {"question_id": thread["id"], "answer_id": reply["id"]}
+    as_reader = s.as_(STUDENT).get(f"/posts/{thread['id']}").json()["replies"][0]
+    assert (as_reader["score"], as_reader["my_vote"], as_reader["accepted"]) == (1, 1, True)
+    as_visitor = s.as_(None).get(f"/posts/{thread['id']}").json()["replies"][0]
+    assert as_visitor["my_vote"] is None
+    listed = s.as_(None).get(f"/boards/{thread['board_id']}/threads", params={"kind": "question"})
+    assert listed.json()["items"][0]["thread"]["score"] == 0
+
+
+def test_only_the_asker_accepts(s):
+    thread, reply = answered(s)
+    resp = s.as_(OTHER).post(
+        f"/posts/{thread['id']}/accepted-answer", json={"answer_id": reply["id"]}
+    )
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "not_asker"
+
+
+def test_report_once(s):
+    thread, _ = answered(s)
+    first = s.as_(OTHER).post(f"/posts/{thread['id']}/reports", json={"reason": "Spam"})
+    assert first.status_code == 201
+    assert (first.json()["status"], first.json()["post_id"]) == ("open", thread["id"])
+    second = s.as_(OTHER).post(f"/posts/{thread['id']}/reports", json={"reason": "Spam"})
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "already_reported"
+    visitor = s.as_(None).post(f"/posts/{thread['id']}/reports", json={"reason": "Spam"})
+    assert visitor.status_code == 401

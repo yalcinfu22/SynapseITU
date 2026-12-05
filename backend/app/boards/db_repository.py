@@ -1,25 +1,40 @@
 """PostgreSQL storage of boards and posts (ADR-0003; tables of migration 003)."""
 
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     Column,
+    Date,
     DateTime,
     MetaData,
+    SmallInteger,
     Table,
     Text,
     and_,
+    case,
+    delete,
     exists,
     func,
     insert,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.boards.models import Board, Post, ThreadKind, ThreadSummary
+from app.boards.models import (
+    Board,
+    MemberLabel,
+    Membership,
+    Post,
+    Report,
+    ThreadKind,
+    ThreadSummary,
+)
 from app.db import Database
 
 metadata = MetaData()
@@ -51,6 +66,47 @@ posts = Table(
     Column("visibility", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+post_votes = Table(
+    "post_votes",
+    metadata,
+    Column("post_id", PgUUID(as_uuid=True), primary_key=True),
+    Column("voter_id", PgUUID(as_uuid=True), primary_key=True),
+    Column("value", SmallInteger, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+accepted_answers = Table(
+    "accepted_answers",
+    metadata,
+    Column("question_id", PgUUID(as_uuid=True), primary_key=True),
+    Column("answer_id", PgUUID(as_uuid=True), nullable=False),
+    Column("accepted_at", DateTime(timezone=True), nullable=False),
+)
+
+memberships = Table(
+    "memberships",
+    metadata,
+    Column("id", PgUUID(as_uuid=True), primary_key=True),
+    Column("user_id", PgUUID(as_uuid=True), nullable=False),
+    Column("institution_id", PgUUID(as_uuid=True)),
+    Column("opportunity_id", PgUUID(as_uuid=True)),
+    Column("start_date", Date, nullable=False),
+    Column("end_date", Date),
+)
+
+reports = Table(
+    "reports",
+    metadata,
+    Column("id", PgUUID(as_uuid=True), primary_key=True),
+    Column("reporter_id", PgUUID(as_uuid=True)),
+    Column("post_id", PgUUID(as_uuid=True)),
+    Column("target_user_id", PgUUID(as_uuid=True)),
+    Column("reason", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("resolved_at", DateTime(timezone=True)),
 )
 
 _POST_FIELDS = (
@@ -135,12 +191,11 @@ class SqlBoardRepository:
         values = {name: getattr(post, name) for name in _POST_FIELDS}
         await self._database.session().execute(insert(posts).values(id=post.id, **values))
 
-    async def get_post(self, post_id: UUID) -> Post | None:
-        row = (
-            (await self._database.session().execute(select(posts).where(posts.c.id == post_id)))
-            .mappings()
-            .first()
-        )
+    async def get_post(self, post_id: UUID, *, for_update: bool = False) -> Post | None:
+        query = select(posts).where(posts.c.id == post_id)
+        if for_update:
+            query = query.with_for_update()
+        row = (await self._database.session().execute(query)).mappings().first()
         return Post(**row) if row else None
 
     async def list_threads(
@@ -180,3 +235,130 @@ class SqlBoardRepository:
         )
         rows = (await self._database.session().execute(query)).mappings().all()
         return [Post(**row) for row in rows]
+
+    # --- Votes (FR-48) ---
+
+    async def get_vote(self, post_id: UUID, voter_id: UUID) -> int | None:
+        query = select(post_votes.c.value).where(
+            post_votes.c.post_id == post_id, post_votes.c.voter_id == voter_id
+        )
+        return await self._database.session().scalar(query)
+
+    async def set_vote(self, post_id: UUID, voter_id: UUID, value: int, at: datetime) -> None:
+        upsert = pg_insert(post_votes).values(
+            post_id=post_id, voter_id=voter_id, value=value, updated_at=at
+        )
+        await self._database.session().execute(
+            upsert.on_conflict_do_update(
+                index_elements=[post_votes.c.post_id, post_votes.c.voter_id],
+                set_={"value": upsert.excluded.value, "updated_at": upsert.excluded.updated_at},
+            )
+        )
+
+    async def delete_vote(self, post_id: UUID, voter_id: UUID) -> None:
+        await self._database.session().execute(
+            delete(post_votes).where(
+                post_votes.c.post_id == post_id, post_votes.c.voter_id == voter_id
+            )
+        )
+
+    async def scores(self, post_ids: Sequence[UUID]) -> dict[UUID, int]:
+        result = dict.fromkeys(post_ids, 0)
+        if not post_ids:
+            return result
+        query = (
+            select(post_votes.c.post_id, func.sum(post_votes.c.value))
+            .where(post_votes.c.post_id.in_(post_ids))
+            .group_by(post_votes.c.post_id)
+        )
+        for post_id, score in await self._database.session().execute(query):
+            result[post_id] = int(score)
+        return result
+
+    async def votes_of(self, voter_id: UUID, post_ids: Sequence[UUID]) -> dict[UUID, int]:
+        if not post_ids:
+            return {}
+        query = select(post_votes.c.post_id, post_votes.c.value).where(
+            post_votes.c.voter_id == voter_id, post_votes.c.post_id.in_(post_ids)
+        )
+        return dict((await self._database.session().execute(query)).all())
+
+    # --- Accepted answers (FR-49) ---
+
+    async def accepted_answer(self, question_id: UUID) -> UUID | None:
+        query = select(accepted_answers.c.answer_id).where(
+            accepted_answers.c.question_id == question_id
+        )
+        return await self._database.session().scalar(query)
+
+    async def add_accepted_answer(self, question_id: UUID, answer_id: UUID, at: datetime) -> None:
+        await self._database.session().execute(
+            insert(accepted_answers).values(
+                question_id=question_id, answer_id=answer_id, accepted_at=at
+            )
+        )
+
+    # --- Members (FR-50) ---
+
+    async def add_membership(self, membership: Membership) -> None:
+        await self._database.session().execute(
+            insert(memberships).values(
+                id=membership.id,
+                user_id=membership.user_id,
+                institution_id=membership.institution_id,
+                opportunity_id=membership.opportunity_id,
+                start_date=membership.start_date,
+                end_date=membership.end_date,
+            )
+        )
+
+    async def member_labels(
+        self,
+        user_ids: Sequence[UUID],
+        *,
+        institution_id: UUID | None = None,
+        opportunity_id: UUID | None = None,
+        today: date,
+    ) -> dict[UUID, MemberLabel]:
+        if not user_ids or (institution_id is None and opportunity_id is None):
+            return {}
+        target = (
+            memberships.c.opportunity_id == opportunity_id
+            if opportunity_id is not None
+            else memberships.c.institution_id == institution_id
+        )
+        current = func.bool_or(
+            or_(memberships.c.end_date.is_(None), memberships.c.end_date >= today)
+        )
+        query = (
+            select(memberships.c.user_id, case((current, "current_member"), else_="former_member"))
+            .where(memberships.c.user_id.in_(user_ids), target, memberships.c.start_date <= today)
+            .group_by(memberships.c.user_id)
+        )
+        return dict((await self._database.session().execute(query)).all())
+
+    # --- Reports (FR-51) ---
+
+    async def has_open_report(self, reporter_id: UUID, post_id: UUID) -> bool:
+        query = select(
+            exists().where(
+                reports.c.reporter_id == reporter_id,
+                reports.c.post_id == post_id,
+                reports.c.status == "open",
+            )
+        )
+        return bool(await self._database.session().scalar(query))
+
+    async def add_report(self, report: Report) -> None:
+        await self._database.session().execute(
+            insert(reports).values(
+                id=report.id,
+                reporter_id=report.reporter_id,
+                post_id=report.post_id,
+                target_user_id=report.target_user_id,
+                reason=report.reason,
+                status=report.status,
+                created_at=report.created_at,
+                resolved_at=report.resolved_at,
+            )
+        )
