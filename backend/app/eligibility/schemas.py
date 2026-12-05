@@ -9,7 +9,7 @@ from app.eligibility.models import Opportunity, Requirement
 from app.eligibility.rules import Evaluation, RuleResult
 
 
-class OpportunityOut(BaseModel):
+class OpportunityBrief(BaseModel):
     id: str
     title: str
     description: str
@@ -17,7 +17,7 @@ class OpportunityOut(BaseModel):
     deadline: date | None
 
     @classmethod
-    def of(cls, o: Opportunity) -> "OpportunityOut":
+    def of(cls, o: Opportunity) -> "OpportunityBrief":
         return cls(
             id=o.id,
             title=o.title,
@@ -27,7 +27,7 @@ class OpportunityOut(BaseModel):
         )
 
 
-class RequirementOut(BaseModel):
+class RequirementResult(BaseModel):
     """One requirement and its result. The page builds the text from these fields."""
 
     requirement_id: str
@@ -37,7 +37,7 @@ class RequirementOut(BaseModel):
     reason: str | None
 
     @classmethod
-    def of(cls, result: RuleResult, requirement: Requirement) -> "RequirementOut":
+    def of(cls, result: RuleResult, requirement: Requirement) -> "RequirementResult":
         return cls(
             requirement_id=result.requirement_id,
             rule_type=requirement.rule_type,
@@ -48,22 +48,22 @@ class RequirementOut(BaseModel):
 
 
 class SearchItemOut(BaseModel):
-    opportunity: OpportunityOut
+    opportunity: OpportunityBrief
     verdict: str
     blockers: list[str]
-    unmet: list[RequirementOut]  # must-have requirements only
-    cannot_check: list[RequirementOut]
+    unmet: list[RequirementResult]  # must-have requirements only
+    cannot_check: list[RequirementResult]
 
     @classmethod
     def of(cls, e: Evaluation) -> "SearchItemOut":
         requirements = {r.id: r for r in e.opportunity.requirements}
         return cls(
-            opportunity=OpportunityOut.of(e.opportunity),
+            opportunity=OpportunityBrief.of(e.opportunity),
             verdict=e.verdict,
             blockers=e.blockers,
-            unmet=[RequirementOut.of(r, requirements[r.requirement_id]) for r in e.unmet],
+            unmet=[RequirementResult.of(r, requirements[r.requirement_id]) for r in e.unmet],
             cannot_check=[
-                RequirementOut.of(r, requirements[r.requirement_id]) for r in e.cannot_check
+                RequirementResult.of(r, requirements[r.requirement_id]) for r in e.cannot_check
             ],
         )
 
