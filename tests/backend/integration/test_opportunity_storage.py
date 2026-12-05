@@ -12,22 +12,17 @@ not find the settings (``asyncio_mode``) otherwise.
 Every test module creates and drops its own databases; the development database is untouched.
 """
 
-import asyncio
-import os
-import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import UUID, uuid4
 
-import asyncpg
 import pytest
 from fastapi.testclient import TestClient
+from postgres import add_user, alembic, drop_database, new_database, query, requires_postgres, url
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.current_user import CurrentUser, authenticate
-from app.db import create_engine, session_factory
+from app.db import Database, create_engine
 from app.errors import ApiError
 from app.main import create_app
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -35,67 +30,10 @@ from app.opportunities.models import Opportunity, Requirement
 from app.opportunities.schemas import OpportunityCreate
 from app.opportunities.service import OpportunityService
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("SYNAPSEITU_TEST_POSTGRES") != "1",
-    reason="Set SYNAPSEITU_TEST_POSTGRES=1 with the local Compose database running",
-)
+pytestmark = requires_postgres
 
 
-BACKEND = Path(__file__).resolve().parents[3] / "backend"
-USER = os.environ.get("POSTGRES_USER", "synapseitu")
-PASSWORD = os.environ.get("POSTGRES_PASSWORD", "synapseitu-local")
-PORT = os.environ.get("DB_PORT", "5432")
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
-
-
-def url(database: str) -> str:
-    return f"postgresql://{USER}:{PASSWORD}@127.0.0.1:{PORT}/{database}"
-
-
-def admin(sql: str) -> None:
-    async def run():
-        connection = await asyncpg.connect(url("postgres"))
-        try:
-            await connection.execute(sql)
-        finally:
-            await connection.close()
-
-    asyncio.run(run())
-
-
-def alembic(database: str, *args: str) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "alembic", *args],
-        cwd=BACKEND,
-        env={**os.environ, "DATABASE_URL": url(database)},
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def new_database(revision: str = "head") -> str:
-    name = f"synapseitu_test_{uuid4().hex}"
-    admin(f"CREATE DATABASE {name} TEMPLATE template0")
-    if revision:
-        alembic(name, "upgrade", revision)
-    return name
-
-
-def drop_database(name: str) -> None:
-    admin(f"DROP DATABASE {name} WITH (FORCE)")
-
-
-def query(database: str, sql: str, *args):
-    async def run():
-        connection = await asyncpg.connect(url(database))
-        try:
-            return await connection.fetch(sql, *args)
-        finally:
-            await connection.close()
-
-    return asyncio.run(run())
 
 
 @pytest.fixture(scope="module")
@@ -115,7 +53,7 @@ async def engine(database):
 
 @pytest.fixture
 def repository(engine):
-    return SqlOpportunityRepository(session_factory(engine))
+    return SqlOpportunityRepository(Database(engine))
 
 
 @pytest.fixture
@@ -185,7 +123,7 @@ def test_migration_002_upgrades_downgrades_and_upgrades_again():
         assert "opportunity_requirements" not in {r["tablename"] for r in query(name, tables)}
         assert not query(name, column)
 
-        alembic(name, "upgrade", "head")
+        alembic(name, "upgrade", "002")
         assert query(name, "SELECT version_num FROM alembic_version")[0][0] == "002"
     finally:
         drop_database(name)
@@ -386,13 +324,7 @@ def test_the_app_stores_opportunities_in_postgresql(database):
     institution_id = uuid4()
     query(database, "INSERT INTO institutions (id, name) VALUES ($1, 'Demo')", institution_id)
     user = owner()
-    query(
-        database,
-        "INSERT INTO users (id, email, name, password_hash, role) "
-        "VALUES ($1, $2, 'Owner', 'not-a-real-hash', 'owner')",
-        user.id,
-        f"{user.id}@demo.edu",
-    )
+    add_user(database, user.id)
     app = create_app(database_url=url(database))
     app.dependency_overrides[authenticate] = lambda: user
     body = {
