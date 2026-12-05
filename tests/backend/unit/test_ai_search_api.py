@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from app.ai.errors import AIProviderError
 from app.ai_search.api import get_ai_search_service
 from app.ai_search.service import AISearchService
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, authenticate
 from app.eligibility.service import EligibilityService, InMemoryStore
 from app.main import create_app
 
@@ -70,15 +70,10 @@ class Session:
         )
         self.app = create_app()
         self.user: CurrentUser | None = STUDENT
-        self.app.dependency_overrides[get_current_user] = self._current
+        self.app.dependency_overrides[authenticate] = lambda: self.user
         if configured:
             self.app.dependency_overrides[get_ai_search_service] = lambda: service
         self.client = TestClient(self.app, raise_server_exceptions=False)
-
-    async def _current(self) -> CurrentUser:
-        if self.user is None:
-            return await get_current_user()  # the real dependency: 401
-        return self.user
 
     def run(self, user: CurrentUser | None = STUDENT, body: dict | None = None):
         self.user = user
@@ -118,11 +113,16 @@ def test_no_user_gets_401(session):
     assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
-@pytest.mark.parametrize("user", [OWNER, ADMIN, SUSPENDED], ids=["owner", "admin", "suspended"])
-def test_only_an_active_student_may_run_the_search(session, user):
+@pytest.mark.parametrize(
+    ("user", "code"),
+    [(OWNER, "forbidden"), (ADMIN, "forbidden"), (SUSPENDED, "account_suspended")],
+    ids=["owner", "admin", "suspended"],
+)
+def test_only_an_active_student_may_run_the_search(session, user, code):
+    """A suspended account is refused by the current-user dependency (ADR-0004, FR-05)."""
     s = session()
     response = s.run(user=user)
-    assert response.status_code == 403 and error_code(response) == "forbidden"
+    assert response.status_code == 403 and error_code(response) == code
     assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
@@ -137,8 +137,12 @@ def test_an_unverified_student_gets_403_not_verified(session):
 
 
 def test_without_the_other_modules_the_endpoint_answers_503_not_configured(session):
-    response = session(configured=False).run()
+    s = session(configured=False)
+    response = s.run()
     assert response.status_code == 503 and error_code(response) == "not_configured"
+    # The API specification lists the statuses that the route really returns, 503 included.
+    documented = s.app.openapi()["paths"][URL]["post"]["responses"]
+    assert set(documented) == {"200", "401", "403", "404", "422", "503"}
 
 
 # --- The request (D-EP-4) --------------------------------------------------------------------
