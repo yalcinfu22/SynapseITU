@@ -24,6 +24,7 @@ Each revision runs reviewed SQL that lives next to this README:
 | `002` | `002_opportunity_requirements.*.sql` | Opportunity requirements, `opportunities.published_at` | 5.1 |
 | `003` | `003_boards_and_posts.*.sql` | Questions & Discussions boards and posts | 9.1 |
 | `004` | `004_votes_answers_memberships_reports.*.sql` | Votes, accepted answers, memberships, reports | 9.1 |
+| `005` | `005_applications.*.sql` | Applications and their history | 6.1 |
 
 A new revision sets `down_revision` to the previous one and reuses
 `migrations.sql.execute_script` for its SQL file. The helper sends the complete file to

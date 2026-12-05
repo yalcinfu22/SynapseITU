@@ -10,12 +10,20 @@ transaction (``opportunity_published``).
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.auth.current_user import CurrentUser
-from app.boards.models import Board, Post, Report, Thread, ThreadKind, ThreadSummary
+from app.boards.models import (
+    Board,
+    Membership,
+    Post,
+    Report,
+    Thread,
+    ThreadKind,
+    ThreadSummary,
+)
 from app.boards.repository import BoardRepository
 from app.boards.schemas import AnswerAccept, ReplyCreate, ReportCreate, ThreadCreate, VoteCreate
 from app.errors import ApiError
@@ -129,6 +137,22 @@ class BoardService:
             opportunity_id=opportunity_id,
             created_at=self.clock(),
         )
+
+    # --- Members (FR-50): the boards module owns memberships (Design Spec, Section 2, R2) ---
+
+    async def record_membership(self, user_id: UUID, opportunity_id: UUID, start: date) -> None:
+        """MembershipRecorder (WBS-6.1): an accepted student becomes a current member of the
+        opportunity, in the transaction of the acceptance."""
+        async with self.repository.transaction():
+            await self.repository.add_membership(
+                Membership(
+                    id=uuid4(),
+                    user_id=user_id,
+                    institution_id=None,
+                    opportunity_id=opportunity_id,
+                    start_date=start,
+                )
+            )
 
     # --- Reading (FR-46: anyone, without an account) ---
 
