@@ -7,16 +7,17 @@ from fastapi import APIRouter, Depends, Query
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import SearchItemOut, SearchOut
 from app.eligibility.service import EligibilityService
-from app.errors import ERROR_RESPONSES, ApiError
+from app.errors import ApiError, error_responses
 
-router = APIRouter(prefix="/eligibility", tags=["eligibility"], responses=ERROR_RESPONSES)
+router = APIRouter(prefix="/eligibility", tags=["eligibility"])
 
 
 async def require_student(
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> CurrentUser:
-    """An active Student. Verification is not needed: a search only reads (FR-03)."""
-    if user.role != "student" or user.suspended:
+    """A Student. get_current_user refuses a suspended account. Verification is not
+    needed: a search only reads (FR-03)."""
+    if user.role != "student":
         raise ApiError(403, "forbidden", "Only students can use this search.")
     return user
 
@@ -28,7 +29,9 @@ async def get_eligibility_service(
     raise ApiError(503, "not_configured", "The eligibility search is not available yet.")
 
 
-@router.get("/opportunities", response_model=SearchOut)
+@router.get(
+    "/opportunities", response_model=SearchOut, responses=error_responses(401, 403, 404, 422, 503)
+)
 async def search_opportunities(
     student: Annotated[CurrentUser, Depends(require_student)],
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],
