@@ -31,6 +31,23 @@ jobs:
       - name: ESLint, tsc and Vitest (Docker test stage)
         run: docker build -f frontend/Dockerfile --target test -t synapseitu-frontend:test .
 
+  browser:
+    name: Playwright Chromium smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:e2e
+
   images:
     name: Production images build
     runs-on: ubuntu-latest
