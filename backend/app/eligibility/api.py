@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, Query
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import SearchItemOut, SearchOut
 from app.eligibility.service import EligibilityService
-from app.errors import ApiError, error_responses
+from app.errors import ERROR_RESPONSES, ApiError
 
-router = APIRouter(prefix="/eligibility", tags=["eligibility"])
+router = APIRouter(prefix="/eligibility", tags=["eligibility"], responses=ERROR_RESPONSES)
 
 
 async def require_student(
@@ -28,9 +28,7 @@ async def get_eligibility_service(
     raise ApiError(503, "not_configured", "The eligibility search is not available yet.")
 
 
-@router.get(
-    "/opportunities", response_model=SearchOut, responses=error_responses(401, 403, 404, 422, 503)
-)
+@router.get("/opportunities", response_model=SearchOut)
 async def search_opportunities(
     student: Annotated[CurrentUser, Depends(require_student)],
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],

@@ -8,9 +8,9 @@ from app.ai_search.schemas import RunIn, RunOut
 from app.ai_search.service import AISearchService
 from app.auth.current_user import CurrentUser
 from app.eligibility.api import require_student
-from app.errors import ApiError, error_responses
+from app.errors import ERROR_RESPONSES, ApiError
 
-router = APIRouter(prefix="/ai-search", tags=["ai-search"])
+router = APIRouter(prefix="/ai-search", tags=["ai-search"], responses=ERROR_RESPONSES)
 
 
 async def require_verified_student(
@@ -29,12 +29,7 @@ async def get_ai_search_service(
     raise ApiError(503, "not_configured", "The AI search is not available yet.")
 
 
-@router.post(
-    "/runs",
-    response_model=RunOut,
-    status_code=200,
-    responses=error_responses(401, 403, 404, 422, 503),
-)
+@router.post("/runs", response_model=RunOut, status_code=200)
 async def run_ai_search(
     body: RunIn,
     student: Annotated[CurrentUser, Depends(require_verified_student)],
