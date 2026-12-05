@@ -11,6 +11,7 @@ Use **SQLAlchemy 2.0 (async)** with the **asyncpg** driver to read and write Pos
 | Status | Date | Activity | Owner |
 |---|---|---|---|
 | Proposed | 2026-11-28 | WBS-5.1, WBS-14.7 (API conventions) | Yavuz (Backend & API Manager) |
+| Accepted | 2026-12-05 | WBS-5.1 (review of PR #54) | The team (architecture review: Furkan) |
 
 ## Reasons
 
