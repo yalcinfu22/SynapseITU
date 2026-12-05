@@ -1,0 +1,21 @@
+"""Interest requests (WBS-6.1, part 2)."""
+
+from pathlib import Path
+
+from migrations.sql import execute_script
+
+revision = "006"
+down_revision = "005"
+branch_labels = None
+depends_on = None
+
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+
+
+def upgrade() -> None:
+    execute_script(SCRIPTS / "006_interest_requests.up.sql")
+
+
+def downgrade() -> None:
+    execute_script(SCRIPTS / "006_interest_requests.down.sql")
