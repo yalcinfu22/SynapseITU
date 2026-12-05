@@ -75,7 +75,7 @@ One section for each module, with this template:
 
 | Part | WBS | Package | State |
 |---|---|---|---|
-| Opportunities | 5.1 | `opportunities` | Built (PR #54) |
+| Opportunities | 5.1 | `opportunities` | Built: API (PR #54), PostgreSQL storage (PR #68) |
 | Applications and interest requests | 6.1 | `applications` | Designed; built in WBS-6.1 |
 | Questions & Discussions boards | 9.1 | `boards` | Designed; built in WBS-9.1 |
 | Knowledge search | 10.1 | `knowledge_search` | Designed; built in WBS-10.1 |
@@ -86,7 +86,7 @@ Owners publish opportunities with structured requirements and manage their statu
 
 #### 4.3.2 Class diagram
 
-Each service holds the rules of its part and reads and writes only through its repository (ADR-0003). Services do not import FastAPI; the routes in `api.py` call them.
+Each service holds the rules of its part and reads and writes only through its repository (ADR-0003). Services do not import FastAPI; the routes in `api.py` call them. Every public service method runs in one repository transaction (`transaction()`), and a change locks its record (`SELECT ... FOR UPDATE`) until the transaction ends. `SqlOpportunityRepository` stores opportunities in PostgreSQL (migrations 001 and 002). Without a database (`DATABASE_URL`), the endpoints answer 503 `not_configured`; the in-memory repository is for tests only (Section 2, R3).
 
 ```mermaid
 classDiagram
@@ -117,9 +117,16 @@ classDiagram
         reopen(user, id)
         archive(user, id)
         get(user, id)
+        list_open()
     }
     class OpportunityRepository {
         <<interface>>
+        transaction()
+        get(id, for_update)
+        list_open()
+    }
+    class SqlOpportunityRepository {
+        PostgreSQL
     }
     class OpportunityEvents {
         <<interface>>
@@ -178,6 +185,7 @@ classDiagram
 
     Opportunity "1" *-- "0..30" Requirement
     OpportunityService --> OpportunityRepository
+    SqlOpportunityRepository ..|> OpportunityRepository
     OpportunityService --> OpportunityEvents
     BoardService ..|> OpportunityEvents : creates the board
     ApplicationService --> OpportunityService : reads opportunity
@@ -193,7 +201,7 @@ classDiagram
 
 #### 4.3.3 Detailed design
 
-**Opportunity status (FR-25, FR-26).** An opportunity that was never published is visible only to its owner; after the first publication (`published_at`), anyone can read it, also when it is closed or archived, so that discovery still finds it. Only `open` before the deadline accepts applications (`accepts_applications`).
+**Opportunity status (FR-25, FR-26, FR-73).** An opportunity that was never published is visible only to its owner; after the first publication (`published_at`), anyone can read it, also when it is closed or archived, so that discovery still finds it. Only `open` before the deadline accepts applications (`accepts_applications`).
 
 ```mermaid
 stateDiagram-v2
@@ -201,7 +209,7 @@ stateDiagram-v2
     [*] --> open : create (publish = true)
     draft --> open : publish (deadline in the future)
     open --> closed : close
-    closed --> open : reopen (deadline in the future)
+    closed --> open : reopen (deadline in the future, FR-73)
     draft --> archived : archive
     open --> archived : archive
     closed --> archived : archive
@@ -221,12 +229,12 @@ sequenceDiagram
     participant BS as BoardService
     Owner->>API: POST /opportunities/{id}/publish
     API->>OS: publish(user, id)
-    OS->>Repo: get(id)
+    OS->>Repo: get(id, for_update) locks the opportunity
     OS->>OS: owner? draft? deadline in the future?
     OS->>Repo: update(status = open, published_at)
     OS->>BS: opportunity_published(opportunity)
     BS->>BS: create the opportunity board (scope = opportunity)
-    Note over OS,BS: one database transaction
+    Note over OS,BS: one database transaction (repository.transaction()); a failure undoes both
     API-->>Owner: 200 OpportunityOut
 ```
 
@@ -316,11 +324,12 @@ sequenceDiagram
 | Direction | Interface | With | Purpose |
 |---|---|---|---|
 | Gives | `OpportunityService.get` and `Opportunity.accepts_applications` | 4.4, 4.5, 4.2 (discovery) | Read opportunities and their requirements; know whether one accepts applications |
-| Gives | `OpportunityEvents.opportunity_published` | Boards (inside 4.3) | Create the opportunity's board (FR-27) |
+| Gives | `OpportunityService.list_open()` | 4.4 (eligibility, AI search), 4.5 (chatbot tools) | Every open opportunity with its requirements, newest first |
+| Gives | `OpportunityEvents.opportunity_published` | Boards (inside 4.3) | Create the opportunity's board (FR-27), in the same transaction as the publication |
 | Gives | Outbox events: `application.status_changed`, `interest_request.sent`, `interest_request.decided`, `post.reply_created` | 4.6 notifications | The four core notification types of FR-61 that come from this module |
 | Gives | Outbox events: `post.upvoted`, `answer.accepted` | 4.6 credits | Credit for upvoted and accepted answers, and the boost (FR-56, FR-57) |
 | Gives | Reports | 4.1 admin panel | The admin queue (FR-11) |
-| Uses | `get_current_user`, `get_optional_user` | 4.1 (WBS-1.1) | The current user, role and verification (Section 6.1) |
+| Uses | `get_current_user`, `get_optional_user` | 4.1 (WBS-1.1) | The current user, role and verification; a suspended account is refused before any route (Section 6.1) |
 | Uses | The eligibility verdict | 4.4 | The eligibility check before applying (FR-30) |
 | Uses | `EmbeddingClient` | Section 5 | Embeddings of posts and questions |
 
@@ -333,12 +342,13 @@ All errors use the format of Section 6.1.
 | What fails | What the module does |
 |---|---|
 | A field is invalid | 422 with one error per field, so the form shows it next to the field (FR-25) |
-| Not logged in, not verified, or not the owner | 401, 403 `not_verified`, 403 `not_owner` |
+| Not logged in, suspended, not verified, or not the owner | 401, 403 `account_suspended`, 403 `not_verified`, 403 `not_owner` |
 | An action that the current status does not allow | 409 `invalid_status_change`; nothing changes |
 | Applying to a closed opportunity, or when not eligible | 409 `opportunity_not_open`, or 409 `not_eligible` with the unmet requirements |
 | Applying twice, or a second pending interest request | 200 with the existing record, as FR-30 and FR-33 require |
 | Voting on one's own post, or reporting a post twice | 403 `self_vote`, 409 `already_reported` |
-| Two changes to the same application or question at the same time | Row lock; the second waits and then sees the new state |
+| Two changes to the same opportunity, application or question at the same time | Row lock; the second waits and then sees the new state |
+| No database configured (`DATABASE_URL` not set) | 503 `not_configured` on every endpoint; no stand-in data (Section 2, R3) |
 | The database fails during a change | The transaction rolls back: no half-saved opportunity, application or event; 500 `internal_error` |
 | The embedding call times out (4 s) or fails | The knowledge search uses full-text search only (FR-52, MC-12) |
 | An outbox event cannot be delivered | It stays in the outbox and a background job retries it (FR-61, MC-13) |
@@ -357,7 +367,7 @@ Each part is cohesive: one package for one group of requirements, and its servic
 
 ### 6.1 Conventions
 
-Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/adr/0004-api-conventions.md) (status: *Proposed*). The main rules:
+Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/adr/0004-api-conventions.md) (status: *Accepted* in PR #54). The main rules:
 
 | Topic | Rule |
 |---|---|
@@ -365,8 +375,8 @@ Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/
 | Methods | `POST` creates (201), `GET` reads (200), `PATCH` changes only the fields that are sent (200), `DELETE` removes (204). |
 | JSON | `snake_case` names, UUID IDs made by the backend, ISO 8601 times with a time zone. A list is `{"items": [...]}`. |
 | Errors | One body for every error: `{"error": {"code", "message", "fields"}}` (NFR-19). `code` is stable; the frontend shows the Turkish or English text for it. `fields` lists each invalid field by its path in the request, for example `requirements.1.threshold`, so the form shows the error next to the field (FR-25). |
-| Status codes | 401 not logged in, 403 not allowed (FR-08), 404 not found or not visible to this user, 409 the record's state does not allow the action, 422 invalid field, 500 unexpected error, 503 a service the endpoint needs is not configured or not available (`not_configured`). |
-| Current user | Routes get the user from `get_current_user` (login required) or `get_optional_user` (login optional). The Auth system (WBS-1.1) implements both; routes do not change. |
+| Status codes | 401 not logged in, 403 not allowed (FR-08) or account suspended (FR-05), 404 not found or not visible to this user, 409 the record's state does not allow the action, 422 invalid field, 500 unexpected error, 503 a service the endpoint needs is not configured or not available (`not_configured`). |
+| Current user | Two layers in `backend/app/auth/current_user.py`. `authenticate` finds out who sends the request; the Auth system (WBS-1.1) implements it, and tests replace it. On top of it, `get_current_user` (login required) answers 401 `not_authenticated` without a user and 403 `account_suspended` for a suspended account (FR-05, NFR-03); `get_optional_user` (login optional) treats a suspended account as a visitor. Routes use only these two and never check suspension themselves. |
 | Code structure | One package for each module in `backend/app/<module>/`: `schemas.py` (API contract), `models.py`, `service.py` (rules), `repository.py` (storage, ADR-0003), `api.py` (routes). |
 
 **API document.** FastAPI generates the OpenAPI document from the code at `/openapi.json` (interactive view: `/docs`). It is the reference; the tables below are taken from it. Every error response in it uses the `ErrorBody` schema above.
@@ -375,20 +385,20 @@ Every endpoint follows [ADR-0004](https://github.com/yalcinfu22/SynapseITU/blob/
 
 #### Opportunities (WBS-5.1)
 
-Code: `backend/app/opportunities/` (PR #54). Status changes: Section 4.3.
+Code: `backend/app/opportunities/` (API: PR #54; PostgreSQL storage: PR #68). Status changes: Section 4.3.
 
 | Method | Path | What it does | Login | Request body | Success | Errors |
 |---|---|---|---|---|---|---|
-| `POST` | `/opportunities` | Create a draft, or publish it as open (FR-25) | Verified owner | `OpportunityCreate` | 201 `OpportunityOut` | 401, 403, 422 |
-| `GET` | `/opportunities/mine` | The owner's opportunities, drafts included, newest first | Required | — | 200 `OpportunityList` | 401 |
-| `GET` | `/opportunities/{opportunity_id}` | Read one; a draft only by its owner | Optional | — | 200 `OpportunityOut` | 404, 422 |
-| `PATCH` | `/opportunities/{opportunity_id}` | Change the sent fields; `requirements` replaces the list (FR-26) | Owner of the record | `OpportunityUpdate` | 200 `OpportunityOut` | 401, 403, 404, 409, 422 |
-| `POST` | `/opportunities/{opportunity_id}/publish` | Draft → open; requests the board (FR-27) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422 |
-| `POST` | `/opportunities/{opportunity_id}/close` | Open → closed (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422 |
-| `POST` | `/opportunities/{opportunity_id}/reopen` | Closed → open; needs a future deadline (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422 |
-| `POST` | `/opportunities/{opportunity_id}/archive` | Draft, open or closed → archived; no more edits (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422 |
+| `POST` | `/opportunities` | Create a draft, or publish it as open (FR-25) | Verified owner | `OpportunityCreate` | 201 `OpportunityOut` | 401, 403, 422, 503 |
+| `GET` | `/opportunities/mine` | The owner's opportunities, drafts included, newest first | Required | — | 200 `OpportunityList` | 401, 403, 503 |
+| `GET` | `/opportunities/{opportunity_id}` | Read one; a draft only by its owner | Optional | — | 200 `OpportunityOut` | 404, 422, 503 |
+| `PATCH` | `/opportunities/{opportunity_id}` | Change the sent fields; `requirements` replaces the list (FR-26) | Owner of the record | `OpportunityUpdate` | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/publish` | Draft → open; requests the board (FR-27) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/close` | Open → closed (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/reopen` | Closed → open; needs a future deadline (FR-73) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/archive` | Draft, open or closed → archived; no more edits (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
 
-A 422 on a route with `{opportunity_id}` also covers an ID that is not a UUID.
+A 422 on a route with `{opportunity_id}` also covers an ID that is not a UUID. Every route answers 503 `not_configured` while no database is configured (Section 2, R3).
 
 **Request bodies.** `OpportunityCreate` has `title`, `description`, `institution_id`, `deadline` (with a time zone), `requirements` (at most 30) and `publish` (true: open; false: draft). `OpportunityUpdate` has the same fields except `publish`, all optional; a field that is sent cannot be `null`. Unknown fields are rejected.
 
@@ -402,7 +412,7 @@ Each requirement has `rule_type`, `threshold`, `must_have` (default true) and `w
 | `language` | `code` (ISO 639-1) and `min` (CEFR A1–C2) | `{"code": "tr", "min": "C1"}` |
 | `grade` | `min` and `scale`; `min` ≤ `scale` | `{"min": 3.0, "scale": 4.0}` |
 
-**Module error codes** (in addition to ADR-0004): `opportunity_not_found` (404), `not_owner` and `not_verified` (403), `invalid_status_change` and `opportunity_archived` (409), `invalid_threshold`, `unknown_institution` and `deadline_in_past` (422 field errors).
+**Module error codes** (in addition to ADR-0004 and the `account_suspended` and `not_configured` codes of Section 6.1): `opportunity_not_found` (404), `not_owner` and `not_verified` (403), `invalid_status_change` and `opportunity_archived` (409), `invalid_threshold`, `unknown_institution` and `deadline_in_past` (422 field errors).
 
 #### Other modules
 
