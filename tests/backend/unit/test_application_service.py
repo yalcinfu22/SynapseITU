@@ -31,12 +31,15 @@ class Profiles:
 class Recorder:
     def __init__(self):
         self.calls = []
+        self.events = []  # the history rows passed with each event
 
-    async def application_submitted(self, application):
+    async def application_submitted(self, application, event):
         self.calls.append(("submitted", application.id))
+        self.events.append(event)
 
-    async def application_status_changed(self, application, previous, actor_id):
-        self.calls.append(("changed", previous, application.status, actor_id))
+    async def application_status_changed(self, application, event):
+        self.calls.append(("changed", event.previous_status, event.new_status, event.actor_id))
+        self.events.append(event)
 
 
 def person(role="student", verified=True):
@@ -281,3 +284,24 @@ async def test_only_the_owner_lists_the_applicants():
     listed = await world.applications.applicants(world.owner, opportunity.id)
     assert [v.application.id for v in listed] == [application.id]
     await raises("not_owner", world.applications.applicants(student, opportunity.id))
+
+
+# --- Events carry their history row (notifications, #86) ---
+
+
+async def test_each_event_carries_the_history_row_it_describes():
+    """The notification of a change uses the history row's ID as its stable identity."""
+    world, student, _, application = await applied()
+    view = await world.applications.change_status(world.owner, application.id, "under_review")
+    submitted, reviewed = world.events.events
+    assert [e.id for e in view.history] == [submitted.id, reviewed.id]
+    assert (submitted.previous_status, submitted.new_status, submitted.actor_id) == (
+        None,
+        "submitted",
+        student.id,
+    )
+    assert (reviewed.previous_status, reviewed.new_status, reviewed.actor_id) == (
+        "submitted",
+        "under_review",
+        world.owner.id,
+    )
