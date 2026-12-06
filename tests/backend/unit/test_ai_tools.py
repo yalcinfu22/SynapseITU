@@ -212,6 +212,19 @@ async def test_http_backend_asks_for_the_schema_in_the_prompt_instead_of_forcing
     assert '"not_in_data"' in system["content"]
 
 
+async def test_http_backend_leaves_out_an_empty_tool_list():
+    """The chat flow sends no tools in its last round, so the model must answer."""
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": VALID}}], "usage": {}})
+
+    reply = await backend_with(handler).complete_with_tools(MESSAGES, [], Answer)
+    assert "tools" not in seen["body"]
+    assert reply.content == VALID
+
+
 async def test_http_backend_rejects_an_answer_with_neither_text_nor_tool_calls():
     reply = {"choices": [{"message": {"content": None}}], "usage": {}}
     backend = backend_with(lambda request: httpx.Response(200, json=reply))
