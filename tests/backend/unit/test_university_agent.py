@@ -1,5 +1,6 @@
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -65,6 +66,41 @@ async def test_agent_retries_and_continues_after_one_source_fails():
     assert [args[1:] for args in failures] == [(failing, 4, "ConnectError")]
     assert connection.commands[-2][1][-1] == "partial"
     assert "pg_advisory_unlock" in connection.commands[-1][0]
+
+
+async def test_incomplete_http_snapshot_is_never_written(monkeypatch):
+    source = {
+        "id": uuid4(),
+        "source_type": "dummy_api",
+        "base_url": "http://dummy-university:8000",
+        "external_university_id": "demo-uni",
+    }
+    connection = RunConnection([source])
+    paths = []
+
+    def respond(request):
+        paths.append(request.url.path)
+        status = 503 if request.url.path == "/positions" else 200
+        return httpx.Response(status, json=[])
+
+    client_factory = partial(httpx.AsyncClient, transport=httpx.MockTransport(respond))
+    sync = AsyncMock()
+    monkeypatch.setattr(agent.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(agent, "sync_catalogue", sync)
+    async with client_factory() as client:
+        gateway = LLMGateway(FakeLLM([]))
+
+        async def importer(conn, selected):
+            return await agent.import_source(conn, selected, client, gateway)
+
+        outcome = await agent.run_all(connection, importer, sleep=AsyncMock())
+
+    assert outcome == "failed"
+    assert paths == ["/programs", "/labs", "/positions"] * 4
+    sync.assert_not_awaited()
+    assert not any("SET last_success_at" in sql for sql, _ in connection.commands)
+    failures = [args for sql, args in connection.commands if "attempts = $3, error_reason" in sql]
+    assert [args[1:] for args in failures] == [(source["id"], 4, "HTTP 503")]
 
 
 async def test_agent_skips_when_another_run_holds_the_lock():

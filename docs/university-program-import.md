@@ -126,6 +126,9 @@ document based on the record name and description. PostgreSQL refreshes the
 document on write and indexes only active records. The smoke test searches
 before and after the agent runs to verify that changed text becomes searchable
 and archived records disappear from results.
+The same test simulates an HTTP 503 at the last catalogue endpoint and checks
+that the agent logs four failed attempts while preserving the stored records,
+their links and the last successful sync time.
 
 Register the draft catalogue SQL in Alembic after revision 002 is available.
 

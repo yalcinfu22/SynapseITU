@@ -189,3 +189,68 @@ SQL
 )"
 [[ "$agent_results" == $'succeeded|succeeded|1|6|1|1|t\nsucceeded|succeeded|1|6|0|0|t\n6|1|t' ]]
 echo "PASS: agent updated one record, archived one missing record, and logged two runs"
+
+# Return a partial snapshot followed by HTTP 503 without restarting the shared API.
+docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" \
+  --entrypoint python migrate - <<'PYTHON'
+import asyncio
+from functools import partial
+from unittest.mock import patch
+
+import httpx
+
+from app.ai.llm import LLMGateway
+from app.ai.testing import FakeLLM
+from app.university_import import agent
+from app.university_import.postgres import connect_database
+
+
+async def main():
+    requests = []
+
+    def respond(request):
+        path = request.url.path
+        requests.append(path)
+        return httpx.Response(503 if path == "/positions" else 200, json=[])
+
+    client_factory = partial(httpx.AsyncClient, transport=httpx.MockTransport(respond))
+    connection = await connect_database()
+    try:
+        async def snapshot():
+            return (
+                await connection.fetch("SELECT * FROM university_records ORDER BY id"),
+                await connection.fetch(
+                    "SELECT * FROM university_record_links ORDER BY from_record_id, relation"
+                ),
+                await connection.fetchval("SELECT last_success_at FROM import_sources"),
+            )
+
+        before = await snapshot()
+        async with client_factory() as client:
+            gateway = LLMGateway(FakeLLM([]))
+
+            async def importer(conn, source):
+                return await agent.import_source(conn, source, client, gateway)
+
+            async def no_backoff(_):
+                pass
+
+            with patch.object(agent.httpx, "AsyncClient", client_factory):
+                assert await agent.run_all(connection, importer, sleep=no_backoff) == "failed"
+
+        assert await snapshot() == before
+        assert requests == ["/programs", "/labs", "/positions"] * 4
+        latest = await connection.fetchrow("""
+            SELECT outcome, status, attempts, records_changed, records_archived, error_reason
+            FROM import_runs JOIN import_source_runs ON import_runs.id = run_id
+            ORDER BY import_runs.started_at DESC
+            LIMIT 1
+        """)
+        assert tuple(latest) == ("failed", "failed", 4, 0, 0, "HTTP 503")
+    finally:
+        await connection.close()
+
+
+asyncio.run(main())
+PYTHON
+echo "PASS: HTTP 503 left catalogue records, links and last successful sync unchanged"
