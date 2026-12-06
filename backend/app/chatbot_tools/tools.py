@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -42,9 +43,12 @@ from app.chatbot_tools.schemas import (
 )
 from app.eligibility.models import Opportunity
 from app.eligibility.rules import accepts_applications
+from app.redaction import remove_contacts
 from app.text import best_matches, fold, tokenize
 
 SUMMARY_LENGTH = 300
+DETAIL_LENGTH = 1500
+INSTITUTIONS_IN_A_HINT = 20
 
 # The detail fields that may go to the LLM provider, for each kind (NFR-07, C10-3).
 # From the 13.1 models in #40; Amr confirms them on #57. All other keys are dropped.
@@ -52,6 +56,15 @@ ALLOWED_DETAILS = {
     "program": ("department", "degree_level"),
     "lab": ("research_areas",),
     "position": ("position_type", "status", "application_deadline"),
+}
+
+# The threshold keys of each rule type (data contract of WBS-14.7). All other keys are dropped.
+ALLOWED_THRESHOLD = {
+    "degree_level": ("min",),
+    "field_of_study": ("fields",),
+    "skill": ("skill",),
+    "language": ("code", "min"),
+    "grade": ("min", "scale"),
 }
 
 _KEYWORDS = "Send keywords in Turkish and in English."
@@ -72,6 +85,11 @@ class _Tool:
     input: type[BaseModel]
     output: type[BaseModel]
     run: Callable[[Any], Awaitable[BaseModel]]
+
+
+class _UnknownInstitution(Exception):
+    def __init__(self, known: list[str]) -> None:
+        self.known = known
 
 
 class ChatbotTools:
@@ -138,7 +156,11 @@ class ChatbotTools:
             params = tool.input.model_validate(arguments)
         except ValidationError as err:
             return _error("invalid_arguments", _describe(err))
-        answer = await tool.run(params)
+        try:
+            answer = await tool.run(params)
+        except _UnknownInstitution as err:
+            names = "; ".join(err.known[:INSTITUTIONS_IN_A_HINT])
+            return _error("unknown_institution", f"No institution matches. Institutions: {names}.")
         return answer.model_dump(mode="json")
 
     # --- Opportunities -----------------------------------------------------------------------
@@ -158,7 +180,7 @@ class ChatbotTools:
     async def _search_opportunities(self, p: SearchOpportunitiesIn) -> OpportunitiesAnswer:
         items = await self._open()
         if p.institution:
-            items = [o for o in items if _same_institution(o.institution, p.institution)]
+            items = _of_institution(items, p.institution)
         if p.deadline_from:
             items = [o for o in items if o.deadline is None or o.deadline >= p.deadline_from]
         if tokenize(p.query):
@@ -171,10 +193,10 @@ class ChatbotTools:
             results=[
                 OpportunitySummary(
                     id=o.id,
-                    title=o.title,
-                    institution=o.institution,
+                    title=_text(o.title),
+                    institution=_text(o.institution),
                     deadline=o.deadline,
-                    summary=o.description[:SUMMARY_LENGTH],
+                    summary=_text(o.description, SUMMARY_LENGTH),
                 )
                 for o in items
             ],
@@ -210,7 +232,7 @@ class ChatbotTools:
     async def _search_university_records(self, p: SearchUniversityRecordsIn) -> RecordsAnswer:
         items = await self._records.active(p.kind)
         if p.institution:
-            items = [r for r in items if _same_institution(r.institution, p.institution)]
+            items = _of_institution(items, p.institution)
         items = best_matches(p.query, items, lambda r: f"{r.name} {r.description}")[: p.limit]
         return RecordsAnswer(
             found=bool(items),
@@ -218,10 +240,10 @@ class ChatbotTools:
                 RecordSummary(
                     id=r.id,
                     kind=r.kind,
-                    name=r.name,
-                    institution=r.institution,
-                    summary=r.description[:SUMMARY_LENGTH],
-                    source_url=r.source_url,
+                    name=_text(r.name),
+                    institution=_text(r.institution),
+                    summary=_text(r.description, SUMMARY_LENGTH),
+                    source_url=_link(r.source_url),
                 )
                 for r in items
             ],
@@ -236,19 +258,17 @@ class ChatbotTools:
         detail = RecordDetail(
             id=record.id,
             kind=record.kind,
-            name=record.name,
-            institution=record.institution,
-            description=record.description,
-            source_url=record.source_url,
-            details={
-                k: record.details[k] for k in ALLOWED_DETAILS[record.kind] if k in record.details
-            },
+            name=_text(record.name),
+            institution=_text(record.institution),
+            description=_text(record.description, DETAIL_LENGTH),
+            source_url=_link(record.source_url),
+            details=_allowed(record.details, ALLOWED_DETAILS[record.kind]),
             links=[
                 LinkOut(
                     relation=link.relation,
                     id=link.record.id,
                     kind=link.record.kind,
-                    name=link.record.name,
+                    name=_text(link.record.name),
                 )
                 for link in links
             ],
@@ -258,28 +278,81 @@ class ChatbotTools:
         return RecordAnswer(found=True, results=[detail], sources=sources)
 
 
-def _same_institution(value: str | None, wanted: str) -> bool:
-    """The value comes from an LLM, so the letter case must not matter."""
-    return value is not None and fold(value).strip() == fold(wanted).strip()
+def _text[T: (str, None)](value: T, limit: int | None = None) -> T:
+    """A free text of a record, without contact data (NFR-07). The cut comes last."""
+    return value if value is None else remove_contacts(value)[:limit]
+
+
+def _value(value: Any) -> Any:
+    if isinstance(value, str):
+        return _text(value)
+    if isinstance(value, list):
+        return [_value(v) for v in value]
+    return value if isinstance(value, int | float | bool) else None
+
+
+def _allowed(data: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: _value(data[k]) for k in keys if k in data}
+
+
+def _link(url: str) -> str | None:
+    """A link is an http(s) address with no user name in it."""
+    parts = urlsplit(url)
+    return url if parts.scheme in ("http", "https") and "@" not in parts.netloc else None
+
+
+def _initials(text: str) -> str:
+    return "".join(term[0] for term in tokenize(text))
+
+
+def _compact(text: str) -> str:
+    return "".join(c for c in fold(text) if c.isalnum())
+
+
+def _same_institution(name: str | None, wanted: str) -> bool:
+    """The value comes from an LLM, which does not know our exact names.
+
+    A match: all words of the value are in the name, or one is the initials of the other.
+    """
+    if name is None:
+        return False
+    words = set(tokenize(wanted))
+    if words and words <= set(tokenize(name)):
+        return True
+    return _compact(wanted) in (_compact(name), _initials(name)) or _initials(wanted) == _compact(
+        name
+    )
+
+
+def _of_institution[T: (Opportunity, UniversityRecord)](items: list[T], wanted: str) -> list[T]:
+    matching = [item for item in items if _same_institution(item.institution, wanted)]
+    known = sorted({item.institution for item in items if item.institution})
+    if not matching and known:
+        raise _UnknownInstitution([_text(name) for name in known])
+    return matching
 
 
 def _opportunity_source(o: Opportunity) -> Source:
-    return Source(type="opportunity", id=o.id, title=o.title, source_url=None)
+    return Source(type="opportunity", id=o.id, title=_text(o.title), source_url=None)
 
 
 def _record_source(r: UniversityRecord) -> Source:
-    return Source(type=r.kind, id=r.id, title=r.name, source_url=r.source_url)
+    return Source(type=r.kind, id=r.id, title=_text(r.name), source_url=_link(r.source_url))
 
 
 def _opportunity_detail(o: Opportunity) -> OpportunityDetail:
     return OpportunityDetail(
         id=o.id,
-        title=o.title,
-        institution=o.institution,
+        title=_text(o.title),
+        institution=_text(o.institution),
         deadline=o.deadline,
-        description=o.description,
+        description=_text(o.description, DETAIL_LENGTH),
         requirements=[
-            RequirementOut(rule_type=r.rule_type, threshold=r.threshold, must_have=r.must_have)
+            RequirementOut(
+                rule_type=r.rule_type,
+                threshold=_allowed(r.threshold, ALLOWED_THRESHOLD[r.rule_type]),
+                must_have=r.must_have,
+            )
             for r in o.requirements
         ],
     )

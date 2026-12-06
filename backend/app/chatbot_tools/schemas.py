@@ -96,7 +96,7 @@ class RecordSummary(BaseModel):
     name: str
     institution: str | None
     summary: str
-    source_url: str
+    source_url: str | None
 
 
 class LinkOut(BaseModel):
@@ -112,7 +112,7 @@ class RecordDetail(BaseModel):
     name: str
     institution: str | None
     description: str
-    source_url: str
+    source_url: str | None
     details: dict[str, Any]  # the allowed fields of the kind only (NFR-07, C10-3)
     links: list[LinkOut]
 
