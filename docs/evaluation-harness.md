@@ -5,7 +5,7 @@ The harness measures two simple search methods. The AI search (WBS-8.2) must get
 | Part of WBS-15.4 | Owner | Status |
 |---|---|---|
 | Baselines and metrics (code in `backend/evaluation/`) | Furkan | Done |
-| Labelled set and the CI job | Amr | Starter set available. Hosted CI run pending. |
+| Labelled set and the CI job | Amr | Labelled set merged. Pull requests validate it, and the hosted baseline report runs on demand. |
 
 ## What it measures
 
@@ -57,16 +57,32 @@ first relevant result appears. Precision@5 remains the NFR-26 criterion.
 
 ## How to run it
 
-Run the commands in `backend/`. Keep the API key in a secret, not in a file.
+Run the command in `backend/`. The harness uses the embedding client of the product (`app.ai`), so it reads the same settings: `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` and `EMBEDDING_API_KEY` (see `backend/.env.example`). The defaults use Ollama on your computer. Keep the API key in a secret, not in a file. The example below uses DeepInfra (ADR-0002).
 
 ```bash
-EVAL_EMBEDDER=openai \
-EVAL_EMBEDDING_BASE_URL=https://api.deepinfra.com/v1/openai \
-EVAL_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B \
-EVAL_EMBEDDING_API_KEY=$KEY \
+EMBEDDING_BASE_URL=https://api.deepinfra.com/v1/openai \
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B \
+EMBEDDING_API_KEY=$KEY \
   uv run --locked python -m evaluation.harness --data evaluation/data/labelled_set_v1.json --out report.json
 ```
 
-- `EVAL_EMBEDDER=openai` works with all providers that use the OpenAI format (DeepInfra, Ollama, vLLM). Use `voyage` for Voyage AI.
+Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It needs the LLM (`LLM_BASE_URL`, `LLM_MODEL`). NFR-26 passes when its precision@5 is higher than both baselines. The report also gives the mode of each AI search query (`ai_search_modes`). If the LLM fails, the AI search uses the similarity order, which is the order of the embedding baseline. Thus a run counts for NFR-26 only when all queries have the mode `llm`.
+
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
-- For CI: keep this folder with `actions/cache`. Use the hash of the labelled set as the key.
+
+## GitHub Actions
+
+The **Matching evaluation** workflow runs offline dataset and metric tests for
+pull requests that change evaluation inputs or code. Those tests use fixture
+embeddings and need no provider credentials.
+
+After the workflow is merged, configure the repository Actions secret
+`EMBEDDING_API_KEY` with a DeepInfra key. In **Actions → Matching evaluation**,
+select **Run workflow** on `dev` or `main`. The hosted job runs the keyword and
+embedding baselines against the 10 fictional student queries. It caches
+embeddings by provider, model, dataset and embedding code, writes the aggregate
+scores to the run summary, and uploads the full JSON report as
+`matching-baselines`.
+
+The workflow records the two baseline scores. The final NFR-26 comparison is
+part of WBS-8.2 and also needs the production AI Search ranking.

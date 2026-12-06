@@ -1,8 +1,8 @@
 """Matching evaluation harness (WBS-15.4: baselines and metrics).
 
 Runs the keyword-only and embedding-only baselines over a labelled relevance set and
-reports precision@5 (the D-04 / NFR-26 metric) and MRR@10. The AI search (WBS-8.2) is
-added later as a third system and must beat both baselines.
+reports precision@5 (the D-04 / NFR-26 metric) and MRR@10. With ``--ai-search`` it also
+runs the AI search (WBS-8.2), which must beat both baselines.
 
 Labelled set format (JSON) — see docs/evaluation-harness.md::
 
@@ -11,10 +11,9 @@ Labelled set format (JSON) — see docs/evaluation-harness.md::
                     "candidates": ["doc ids: the student's eligible pool"],   # optional
                     "relevant":   ["doc ids"]}]}
 
-Usage::
+Usage (settings as in backend/.env.example)::
 
-    EVAL_EMBEDDER=voyage EVAL_EMBEDDING_MODEL=voyage-4-lite EVAL_EMBEDDING_API_KEY=... \
-        uv run python -m evaluation.harness --data path/to/labelled_set.json --out report.json
+    uv run python -m evaluation.harness --data path/to/labelled_set.json --out report.json
 """
 
 import argparse
@@ -22,8 +21,16 @@ import asyncio
 import json
 from pathlib import Path
 
-from evaluation.baselines import Doc, EmbeddingBaseline, KeywordBaseline, System
-from evaluation.embedders import DiskCache, from_env
+from app.ai import build_embedding_client, build_llm_gateway
+from app.ai_search.ranking import Ranker
+from evaluation.baselines import (
+    AISearchSystem,
+    Doc,
+    EmbeddingBaseline,
+    KeywordBaseline,
+    System,
+)
+from evaluation.embedders import DiskCache
 from evaluation.metrics import mean, mrr_at_k, precision_at_k
 
 HERE = Path(__file__).parent
@@ -89,15 +96,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", type=Path, required=True, help="labelled set (JSON)")
     parser.add_argument("--cache", type=Path, default=HERE / ".cache" / "embeddings.json")
     parser.add_argument("--out", type=Path, help="write the JSON report here")
+    parser.add_argument(
+        "--ai-search", action="store_true", help="also run the AI search (needs the LLM)"
+    )
     args = parser.parse_args(argv)
 
-    embedder = DiskCache(from_env(), args.cache)
+    embedder = DiskCache(build_embedding_client(), args.cache)
     docs, queries = load(args.data)
-    report = asyncio.run(evaluate(docs, queries, [KeywordBaseline(), EmbeddingBaseline(embedder)]))
+    systems: list[System] = [KeywordBaseline(), EmbeddingBaseline(embedder)]
+    ai_search = None
+    if args.ai_search:
+        ai_search = AISearchSystem(Ranker(build_embedding_client(), build_llm_gateway()))
+        systems.append(ai_search)
+    report = asyncio.run(evaluate(docs, queries, systems))
     embedder.save()
     report["embedding_model"] = embedder.model
     report["embedding_cache_misses"] = embedder.misses
     print(to_markdown(report))
+    if ai_search is not None:
+        report["ai_search_modes"] = dict(ai_search.modes)
+        print(f"\nAI search modes: {dict(ai_search.modes)} (NFR-26 counts only all llm)")
     if args.out:
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0
