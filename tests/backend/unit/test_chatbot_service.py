@@ -331,3 +331,23 @@ async def test_the_answer_and_its_sources_are_stored():
     assert stored[-1].role == "assistant"
     assert stored[-1].kind == "answer"
     assert stored[-1].sources == [Source("lab", "r1", "Robotics Lab", "https://uni.test/r1")]
+
+
+# ---- history (GET /chat/conversations/{id}) ----------------------------------------------------
+
+
+async def test_the_history_has_all_messages_of_the_conversation():
+    w = world([NOT_IN_DATA] * 8)
+    first = await ask(w)
+    for n in range(7):
+        await ask(w, f"Question {n}", conversation=first.conversation_id, key=f"k{n + 2}")
+    history = await w.service.history(STUDENT, first.conversation_id)
+    assert len(history) == 16  # not only the last messages that go to the model
+    assert history[0] == StoredMessage("user", "Which labs work on robotics?")
+
+
+async def test_the_history_of_another_student_is_not_found():
+    w = world([NOT_IN_DATA])
+    first = await ask(w)
+    with pytest.raises(ConversationNotFound):
+        await w.service.history(OTHER, first.conversation_id)
