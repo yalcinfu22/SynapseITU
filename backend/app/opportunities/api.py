@@ -1,7 +1,8 @@
 """HTTP routes of opportunity management (WBS-5.1). Conventions: ADR-0004.
 
 Each route lists only the errors it can return (Design Specification, Section 6.2).
-A 422 on a route with ``{opportunity_id}`` also covers an ID that is not a UUID.
+A 422 on a route with ``{opportunity_id}`` also covers an ID that is not a UUID. Every route
+answers 503 ``not_configured`` while no storage is configured (Design Spec, Section 2, R3).
 """
 
 from typing import Annotated
@@ -10,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, status
 
 from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
-from app.errors import error_responses
+from app.errors import ApiError, error_responses
 from app.opportunities.schemas import (
     OpportunityCreate,
     OpportunityList,
@@ -21,13 +22,16 @@ from app.opportunities.service import OpportunityService
 
 router = APIRouter(prefix="/opportunities", tags=["opportunities"])
 
-# The owner changes one of their opportunities: not logged in, not the owner, unknown or
-# hidden, wrong status, invalid field or ID.
-CHANGE_ERRORS = error_responses(401, 403, 404, 409, 422)
+# The owner changes one of their opportunities: not logged in, not allowed (not the owner,
+# suspended), unknown or hidden, wrong status, invalid field or ID, no storage configured.
+CHANGE_ERRORS = error_responses(401, 403, 404, 409, 422, 503)
 
 
 def get_opportunity_service(request: Request) -> OpportunityService:
-    return request.app.state.opportunity_service
+    service = request.app.state.opportunity_service
+    if service is None:
+        raise ApiError(503, "not_configured", "Opportunities are not available yet.")
+    return service
 
 
 Service = Annotated[OpportunityService, Depends(get_opportunity_service)]
@@ -35,7 +39,7 @@ User = Annotated[CurrentUser, Depends(get_current_user)]
 OptionalUser = Annotated[CurrentUser | None, Depends(get_optional_user)]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses=error_responses(401, 403, 422))
+@router.post("", status_code=status.HTTP_201_CREATED, responses=error_responses(401, 403, 422, 503))
 async def create_opportunity(
     data: OpportunityCreate, user: User, service: Service
 ) -> OpportunityOut:
@@ -43,13 +47,13 @@ async def create_opportunity(
     return OpportunityOut.of(await service.create(user, data))
 
 
-@router.get("/mine", responses=error_responses(401))
+@router.get("/mine", responses=error_responses(401, 403, 503))
 async def list_my_opportunities(user: User, service: Service) -> OpportunityList:
     """The current owner's opportunities, drafts included, newest first."""
     return OpportunityList(items=[OpportunityOut.of(o) for o in await service.list_mine(user)])
 
 
-@router.get("/{opportunity_id}", responses=error_responses(404, 422))
+@router.get("/{opportunity_id}", responses=error_responses(404, 422, 503))
 async def get_opportunity(
     opportunity_id: UUID, user: OptionalUser, service: Service
 ) -> OpportunityOut:

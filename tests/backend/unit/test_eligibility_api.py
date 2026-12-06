@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, authenticate
 from app.eligibility.api import get_eligibility_service
 from app.eligibility.models import Education, Opportunity, Profile, Requirement
 from app.eligibility.service import EligibilityService, InMemoryStore
@@ -100,18 +100,13 @@ class Session:
     def __init__(self, store=None, configured: bool = True) -> None:
         self.app = create_app()
         self.user: CurrentUser | None = STUDENT
-        self.app.dependency_overrides[get_current_user] = self._current
+        self.app.dependency_overrides[authenticate] = lambda: self.user
         if configured:
             service = EligibilityService(
                 store or InMemoryStore(opportunities(), profiles()), today=lambda: TODAY
             )
             self.app.dependency_overrides[get_eligibility_service] = lambda: service
         self.client = TestClient(self.app, raise_server_exceptions=False)
-
-    async def _current(self) -> CurrentUser:
-        if self.user is None:
-            return await get_current_user()  # the real dependency: 401
-        return self.user
 
     def get(self, user: CurrentUser | None = STUDENT, **params):
         self.user = user
@@ -142,10 +137,15 @@ def test_no_user_gets_401(s):
     assert response.status_code == 401 and error_code(response) == "not_authenticated"
 
 
-@pytest.mark.parametrize("user", [OWNER, ADMIN, SUSPENDED], ids=["owner", "admin", "suspended"])
-def test_only_an_active_student_may_search(s, user):
+@pytest.mark.parametrize(
+    ("user", "code"),
+    [(OWNER, "forbidden"), (ADMIN, "forbidden"), (SUSPENDED, "account_suspended")],
+    ids=["owner", "admin", "suspended"],
+)
+def test_only_an_active_student_may_search(s, user, code):
+    """A suspended account is refused by the current-user dependency (ADR-0004, FR-05)."""
     response = s.get(user=user)
-    assert response.status_code == 403 and error_code(response) == "forbidden"
+    assert response.status_code == 403 and error_code(response) == code
 
 
 def test_an_unverified_student_may_search(s):
@@ -157,8 +157,16 @@ def test_an_unverified_student_may_search(s):
 
 
 def test_without_a_store_the_endpoint_answers_503_not_configured():
-    response = Session(configured=False).get()
+    session = Session(configured=False)
+    response = session.get()
     assert response.status_code == 503 and error_code(response) == "not_configured"
+    # The API specification lists the statuses that the route really returns, 503 included.
+    spec = session.app.openapi()
+    assert set(spec["paths"][URL]["get"]["responses"]) == {"200", "401", "403", "404", "422", "503"}
+    # Each schema of this module has one name of its own in the specification.
+    item = spec["components"]["schemas"]["SearchItemOut"]["properties"]
+    assert item["opportunity"]["$ref"] == "#/components/schemas/OpportunityBrief"
+    assert item["unmet"]["items"]["$ref"] == "#/components/schemas/RequirementResult"
 
 
 # --- The result list (FR-35, FR-36) ----------------------------------------------------------

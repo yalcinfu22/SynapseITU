@@ -32,6 +32,8 @@ export const texts = {
       grade_too_low: "Gereken en düşük not",
       missing_profile_data: "Profilinizde bu bilgi yok",
       grade_scale_differs: "Notunuz başka bir not ölçeğinde",
+      language_missing: "Gereken dil",
+      invalid_requirement: "İlandaki bu gereksinim okunamadı",
     },
   },
   en: {
@@ -64,6 +66,8 @@ export const texts = {
       grade_too_low: "Minimum grade",
       missing_profile_data: "Your profile does not have this data",
       grade_scale_differs: "Your grade uses another scale",
+      language_missing: "Required language",
+      invalid_requirement: "This requirement in the opportunity cannot be read",
     },
   },
 } as const;

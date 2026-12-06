@@ -1,8 +1,8 @@
 """Where opportunities are stored (ADR-0003).
 
 ``OpportunityRepository`` is the interface the service uses. ``InMemoryOpportunityRepository``
-is for unit tests and for running the API before the database version exists. The database
-version (SQLAlchemy, tables of migrations 001 and 002) follows when WBS-14.3 is merged.
+is for tests only; the running app never uses it (Design Spec, Section 2, R3). The database
+version (SQLAlchemy, with migration 002) follows in the next pull request of WBS-5.1.
 """
 
 from collections.abc import Iterable

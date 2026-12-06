@@ -15,8 +15,9 @@ router = APIRouter(prefix="/eligibility", tags=["eligibility"])
 async def require_student(
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> CurrentUser:
-    """An active Student. Verification is not needed: a search only reads (FR-03)."""
-    if user.role != "student" or user.suspended:
+    """A Student. get_current_user refuses a suspended account. Verification is not
+    needed: a search only reads (FR-03)."""
+    if user.role != "student":
         raise ApiError(403, "forbidden", "Only students can use this search.")
     return user
 

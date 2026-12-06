@@ -31,6 +31,11 @@ const MSC = item("msc", "MSc position in power systems", "not_eligible", {
     requirement("r2", "skill", { skill: "MATLAB" }, "not_met", "skill_missing"),
   ],
 });
+const BROKEN = item("broken", "Robotics lab assistant", "cannot_check", {
+  cannot_check: [
+    requirement("r1", "language", { code: "en", min: "X9" }, "cannot_check", "invalid_requirement"),
+  ],
+});
 const OLD = item("old", "Summer school assistant", "not_eligible", { blockers: ["deadline_passed"] });
 const NLP = item("nlp", "Turkish NLP intern", "cannot_check", {
   cannot_check: [
@@ -125,7 +130,7 @@ describe("search form", () => {
 
 describe("results", () => {
   beforeEach(() => {
-    answer(() => json(200, { items: [VISION, MSC, OLD, NLP], hint: null }));
+    answer(() => json(200, { items: [VISION, MSC, OLD, NLP, BROKEN], hint: null }));
     render(<SearchPage />);
     search();
   });
@@ -150,6 +155,11 @@ describe("results", () => {
     expect(within(nlp).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
     const link = within(nlp).getByRole("link", { name: t.completeProfile });
     expect(link.getAttribute("href")).toBe("/profile");
+
+    // A fault in the opportunity data is not the student's task: a neutral text, no link.
+    const broken = await result(BROKEN.opportunity.title);
+    expect(within(broken).getByText(t.reasons.invalid_requirement, { exact: false })).toBeTruthy();
+    expect(within(broken).queryByRole("link", { name: t.completeProfile })).toBeNull();
   });
 });
 

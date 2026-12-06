@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
+from app.auth.current_user import CurrentUser, authenticate
 from app.main import create_app
 from app.opportunities.repository import InMemoryOpportunityRepository
 from app.opportunities.service import OpportunityService
@@ -18,23 +18,24 @@ OTHER_OWNER = CurrentUser(id=uuid4(), role="owner", verified=True)
 STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
 
 
+def in_memory_service():
+    return OpportunityService(InMemoryOpportunityRepository(institutions=[ITU]), clock=lambda: NOW)
+
+
 class Session:
-    """A test client whose logged-in user can be changed (None = anonymous)."""
+    """A test client whose logged-in user can be changed (None = anonymous).
 
-    def __init__(self):
-        service = OpportunityService(
-            InMemoryOpportunityRepository(institutions=[ITU]), clock=lambda: NOW
+    It replaces only ``authenticate`` (the part WBS-1.1 implements), so the real
+    ``get_current_user`` and ``get_optional_user`` rules still run.
+    """
+
+    def __init__(self, service="in-memory"):
+        self.app = create_app(
+            opportunity_service=in_memory_service() if service == "in-memory" else service
         )
-        self.app = create_app(opportunity_service=service)
         self.user = OWNER
-        self.app.dependency_overrides[get_current_user] = self._current
-        self.app.dependency_overrides[get_optional_user] = lambda: self.user
+        self.app.dependency_overrides[authenticate] = lambda: self.user
         self.client = TestClient(self.app)
-
-    async def _current(self):
-        if self.user is None:
-            return await get_current_user()  # the real dependency: 401
-        return self.user
 
     def as_(self, user):
         self.user = user
@@ -82,9 +83,44 @@ def test_create_returns_201_with_the_stored_opportunity(s):
 
 
 def test_without_login_the_real_dependency_answers_401_in_the_unified_format():
-    resp = TestClient(create_app()).post("/opportunities", json=body())
+    app = create_app(opportunity_service=in_memory_service())  # nobody is logged in
+    resp = TestClient(app).post("/opportunities", json=body())
     assert resp.status_code == 401
     assert resp.json() == {"error": {"code": "not_authenticated", "message": "Log in to continue."}}
+
+
+def test_without_configured_storage_every_endpoint_answers_503():
+    """Design Spec, Section 2, R3: the running app has no stand-in data."""
+    s = Session(service=None)
+    for method, path in [
+        ("post", "/opportunities"),
+        ("get", "/opportunities/mine"),
+        ("get", f"/opportunities/{uuid4()}"),
+    ]:
+        kwargs = {"json": body()} if method == "post" else {}
+        resp = getattr(s.as_(OWNER), method)(path, **kwargs)
+        assert resp.status_code == 503, (method, path, resp.text)
+        assert resp.json()["error"]["code"] == "not_configured"
+
+
+def test_a_suspended_account_cannot_act():
+    """NFR-03: get_current_user refuses a suspended account for every route."""
+    s = Session()
+    suspended = CurrentUser(id=OWNER.id, role="owner", verified=True, suspended=True)
+    for method, path in [("post", "/opportunities"), ("get", "/opportunities/mine")]:
+        kwargs = {"json": body()} if method == "post" else {}
+        resp = getattr(s.as_(suspended), method)(path, **kwargs)
+        assert resp.status_code == 403, (method, path)
+        assert resp.json()["error"]["code"] == "account_suspended"
+
+
+def test_a_suspended_account_reads_like_a_visitor(s):
+    published = create(s, publish=True)
+    draft = create(s)
+    suspended = CurrentUser(id=OWNER.id, role="owner", verified=True, suspended=True)
+    assert s.as_(suspended).get(f"/opportunities/{published['id']}").status_code == 200
+    # Its own draft is hidden, as for any visitor.
+    assert s.as_(suspended).get(f"/opportunities/{draft['id']}").status_code == 404
 
 
 def test_validation_errors_name_each_field(s):
@@ -210,6 +246,32 @@ def test_an_unknown_route_uses_the_unified_format(s):
     resp = s.as_(None).get("/no-such-route")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
+
+
+CHANGE = {"401", "403", "404", "409", "422", "503"}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "errors"),
+    [
+        ("post", "/opportunities", {"401", "403", "422", "503"}),
+        ("get", "/opportunities/mine", {"401", "403", "503"}),
+        ("get", "/opportunities/{opportunity_id}", {"404", "422", "503"}),
+        ("patch", "/opportunities/{opportunity_id}", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/publish", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/close", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/reopen", CHANGE),
+        ("post", "/opportunities/{opportunity_id}/archive", CHANGE),
+    ],
+)
+def test_each_route_documents_only_the_errors_it_returns(s, method, path, errors):
+    """The same lists as the Design Specification, Section 6.2."""
+    responses = s.client.get("/openapi.json").json()["paths"][path][method]["responses"]
+    documented = {code for code in responses if code[0] in "45"}
+    assert documented == errors
+    for code in documented:
+        schema = responses[code]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/ErrorBody"}
 
 
 def test_the_openapi_document_shows_the_error_body(s):
