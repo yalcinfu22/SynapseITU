@@ -152,14 +152,14 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 
 | Rule | Text | Source |
 |---|---|---|
-| R1 | Each module is one backend package with its own router, schemas, service and tests. | NFR-27; ADR-0004 (Proposed) |
-| R2 | A module owns its tables. Other modules read that data only through the interface of the owner, never from the tables. | NFR-27; ADR-0003 (Proposed) |
-| R3 | A module gets data of another module through a port that it defines, and the owner of the data writes the adapter. The app never wires stand-in data: until the adapter exists, the endpoint answers "not configured". In-memory fakes are for tests only. | NFR-27; ADR-0003 (Proposed) |
+| R1 | Each module is one backend package with its own router, schemas, service and tests. | NFR-27; ADR-0004 |
+| R2 | A module owns its tables. Other modules read that data only through the interface of the owner, never from the tables. | NFR-27; ADR-0003 |
+| R3 | A module gets data of another module through a port that it defines, and the owner of the data writes the adapter. The app never wires stand-in data: until the adapter exists, the endpoint answers "not configured". In-memory fakes are for tests only. | NFR-27; ADR-0003 |
 | R4 | Every LLM and embedding call goes through `app/ai` (WBS-14.5). No feature calls a provider directly, and there is no shared search service. | Plan Section 2, key dependencies |
 | R5 | A failure never looks like an empty result. Each AI feature has its fallback, and "no data" and "error" are different answers. Details in Section 5. | NFR-17, FR-39, FR-54 |
 | R6 | A component that calls an AI provider gets only the allowed fields, never the user record. Details in Section 5. | NFR-07 |
 | R7 | The LLM reads platform data only through fixed read-only tools, and every LLM output is checked against a schema. Details in Section 5. | FR-53, NFR-22 |
-| R8 | All endpoints use one error format and one current-user dependency. | NFR-19; ADR-0004 (Proposed) |
+| R8 | All endpoints use one error format and one current-user dependency. | NFR-19; ADR-0004 |
 
 ### 2.5 Module dependencies
 
@@ -189,12 +189,12 @@ The system runs in local Docker Compose, on staging and on production, as the ap
 
 ### 2.7 Decision records
 
-| ADR | Decision | Status on 2026-11-28 | Where | Replaces |
+| ADR | Decision | Status on 2026-12-06 | Where | Replaces |
 |---|---|---|---|---|
 | 0001 | LLM: Qwen3.5 9B, fallback Gemma 4 12B, on DeepInfra | Accepted | `dev` | Plan 4.4: Claude API |
 | 0002 | Embeddings: Qwen3-Embedding-0.6B (1024 dimensions), fallback bge-m3, on DeepInfra | Accepted | `dev` | Plan 4.4: Voyage embeddings |
-| 0003 | Database access from the backend | Proposed | PR #54 | — |
-| 0004 | API conventions | Proposed | PR #54 | — |
+| 0003 | Database access from the backend | Accepted (2026-12-05) | `dev` | — |
+| 0004 | API conventions | Accepted (2026-12-05) | `dev` | — |
 
 ### 2.8 How the main NFRs are met
 
@@ -745,7 +745,7 @@ The discovery section of the AI search page (FR-42) is planned. The adapters of 
 
 | What fails | What the module does |
 |---|---|
-| Not logged in; not a student, or suspended; AI search without a verified e-mail | 401; 403 `forbidden`; 403 `not_verified` |
+| Not logged in; suspended account; not a student; AI search without a verified e-mail | 401; 403 `account_suspended` (Section 6.1); 403 `forbidden`; 403 `not_verified` |
 | The student has no profile | 404 `profile_not_found`; the page links to the profile page |
 | A port has no adapter yet | 503 `not_configured` |
 | The profile does not have the data for a requirement | Cannot be checked, reason `missing_profile_data`; the page asks the student to complete the profile |
@@ -825,21 +825,21 @@ Code: `backend/app/eligibility/` (PR #47, #55). Design: Section 4.4.
 |---|---|---|---|---|---|---|
 | `GET` | `/eligibility/opportunities` | Search the open opportunities; each result has its verdict and reasons (FR-35, FR-36) | Student, not suspended (verification not needed) | Query: `q` (at most 200 characters), `institution`, `eligible_only` (default false) | 200 `SearchOut` | 401, 403, 404, 422, 503 |
 
-`SearchOut` has `items` and `hint`. `hint` is `relax_filters` when there is no result, otherwise `null`. Each item has:
+`SearchOut` has `items` and `hint`. `hint` is `relax_filters` when there is no result, otherwise `null`. Each item is a `SearchItemOut`:
 
 | Field | Content |
 |---|---|
-| `opportunity` | `id`, `title`, `description`, `institution`, `deadline` (a date or `null`) |
+| `opportunity` | An `OpportunityBrief`: `id`, `title`, `description`, `institution`, `deadline` (a date or `null`) |
 | `verdict` | `eligible`, `not_eligible` or `cannot_check` |
 | `blockers` | `not_open`, `deadline_passed`; empty for an opportunity that accepts applications |
 | `unmet` | Must-have requirements that are not met |
 | `cannot_check` | Must-have requirements that cannot be checked |
 
-Each requirement in `unmet` and `cannot_check` has `requirement_id`, `rule_type`, `threshold`, `status` (`not_met` or `cannot_check`) and `reason`. The page builds the text from these fields in Turkish or English.
+Each requirement in `unmet` and `cannot_check` is a `RequirementResult`. It has `requirement_id`, `rule_type`, `threshold`, `status` (`not_met` or `cannot_check`) and `reason`. The page builds the text from these fields in Turkish or English.
 
 **Reason codes:** `degree_too_low`, `field_not_accepted`, `skill_missing`, `language_missing`, `language_too_low`, `grade_too_low` (not met); `grade_scale_differs`, `missing_profile_data`, `invalid_requirement` (cannot be checked).
 
-**Module error codes:** `forbidden` (403: not a student, or suspended), `profile_not_found` (404), `not_configured` (503).
+**Module error codes:** `forbidden` (403: not a student), `profile_not_found` (404), `not_configured` (503).
 
 #### AI search (WBS-8.2)
 
@@ -859,9 +859,11 @@ Code: `backend/app/ai_search/` (PR #52, #56). Design: Section 4.4.
 | `limit_reached` | The monthly limit is reached (FR-59) | `null`, empty |
 | `empty_pool` | The student is eligible for no open opportunity | `null`, empty |
 
-Every outcome is a 200: the last four are the alternative flows of UC-07, not errors. Each item has `opportunity` (the fields of the eligibility search), `reason` (text of the LLM; `null` in a fallback) and `missing_plus` (plus requirements that are not met or cannot be checked, in the requirement form of the eligibility search). Only an `ok` with the mode `llm` uses one run of the monthly limit.
+Every outcome is a 200: the last four are the alternative flows of UC-07, not errors. Each item has `opportunity` (an `OpportunityBrief`), `reason` (text of the LLM; `null` in a fallback) and `missing_plus` (plus requirements that are not met or cannot be checked, each a `RequirementResult`). Only an `ok` with the mode `llm` uses one run of the monthly limit.
 
 **Module error codes:** `forbidden` and `not_verified` (403), `profile_not_found` (404), `not_configured` (503).
+
+For both endpoints, a suspended account gets 403 `account_suspended` from the current-user dependency before the module runs (Section 6.1).
 
 The chatbot tools (WBS-10.3) have no HTTP endpoint: the conversation flow calls them in the process (Section 4.4).
 
@@ -970,3 +972,5 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 | O2 | Do the log lines (and, if agreed, the error body) carry one request id? | Yavuz, Ahmed Said | NFR-19 asks for errors that are logged without personal data. One id for each request lets us join the lines of one request. |
 | O3 | Which text does a page show for a suspended account (403 `account_suspended`)? Until a decision, each page shows the unified error text. | Ahmet Yusuf, Najib | The text is the same on every page, so it belongs to the UI shell (WBS-14.4) and the Auth system (WBS-1.1). |
 | O4 | The CV consent text of WBS-3.1: it must name DeepInfra and the processing in the US, and ADR-0001 asks for the approval of the TA for the changed name. Who writes the text, and when do we ask the TA? | Ahmet Yusuf, Ahmed Said | FR-19 of the Requirements Analysis: the consent names every external service that receives CV data. ADR-0001 lists the two actions (the name, and the transfer abroad under KVKK). |
+| O5 | One function removes contact data from texts for AI providers in `app/redaction.py` (WBS-8.2, 10.3), and the CV summary has its own function in PR #65. Do we keep one shared function, and where? | Furkan, Ahmet Yusuf | NFR-07 asks for one rule for all AI inputs. Two functions can remove different things. |
+| O6 | Sections 5.4 and 8.1 (PR #89): local Ollama for the demo is the proposal #43, and the TA has not answered it; the approved Plan has cloud servers. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model and which place do the demo and the NFR-26 measurement use? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources. A change needs the TA's answer to #43 and an update of the ADR. |
