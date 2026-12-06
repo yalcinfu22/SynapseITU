@@ -80,7 +80,7 @@ class RegistrationService:
                 "name", "invalid_name", "Enter a nonblank name with printable characters."
             )
         normalized_email = normalize_email(email)
-        password_hash = await _hash_new_password(password)
+        password_hash = await hash_new_password(password)
 
         account = NewRegistration(
             id=uuid4(),
@@ -122,7 +122,7 @@ def normalize_email(email: str) -> str:
     raise _invalid("email", "invalid_email", "Enter a valid email address.")
 
 
-async def _hash_new_password(password: str) -> str:
+async def hash_new_password(password: str) -> str:
     if isinstance(password, str):
         try:
             return await run_hash_work(hash_password, password)

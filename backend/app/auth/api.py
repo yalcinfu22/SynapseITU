@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.lifecycle import AuthService, SessionPolicy, TokenPair
+from app.auth.recovery import PasswordRecovery, WriteResetIntent
 from app.auth.registration import RegistrationResult, RegistrationService
 from app.auth.storage import SqlAuthRepository, SqlRegistrationRepository, WriteVerificationIntent
 from app.auth.tokens import AccessTokenConfig
@@ -35,10 +36,8 @@ class BrowserTransport(Protocol):
     def clear_refresh(self, response: Response) -> None: ...
 
 
-class LoginBody(BaseModel):
+class AuthBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    email: str = Field(repr=False)
-    password: SecretStr
 
     @model_validator(mode="before")
     @classmethod
@@ -49,6 +48,19 @@ class LoginBody(BaseModel):
         return value
 
 
+class EmailBody(AuthBody):
+    email: str = Field(repr=False)
+
+
+class LoginBody(EmailBody):
+    password: SecretStr
+
+
+class ResetCompletionBody(AuthBody):
+    token: SecretStr
+    password: SecretStr
+
+
 class AccessBody(BaseModel):
     access_token: str = Field(repr=False)
     token_type: str = "Bearer"
@@ -57,6 +69,34 @@ class AccessBody(BaseModel):
 class RegistrationBody(LoginBody):
     name: str = Field(repr=False)
     role: str
+
+
+def recovery_router(
+    sessions: async_sessionmaker[AsyncSession],
+    delivery_key: bytes,
+    enqueue: WriteResetIntent,
+    transport: BrowserTransport,
+) -> APIRouter:
+    """Review-only routes. No default mail writer or transport."""
+    router = APIRouter(prefix="/auth/password-resets", tags=["authentication"])
+
+    @router.post("", status_code=202, responses=error_responses(403, 422, 503))
+    async def request_reset(data: EmailBody, request: Request) -> Response:
+        transport.check_request(request)
+        async with sessions() as db:
+            await PasswordRecovery(SqlAuthRepository(db), delivery_key).request(data.email, enqueue)
+        return Response(status_code=202, headers={"Cache-Control": "no-store"})
+
+    @router.post("/complete", status_code=204, responses=error_responses(403, 422, 503))
+    async def complete_reset(data: ResetCompletionBody, request: Request) -> Response:
+        transport.check_request(request)
+        async with sessions() as db:
+            await PasswordRecovery(SqlAuthRepository(db), delivery_key).complete(
+                data.token.get_secret_value(), data.password.get_secret_value()
+            )
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    return router
 
 
 def registration_router(

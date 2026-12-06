@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.current_user import CurrentUser
 from app.auth.lifecycle import Credential, RefreshState
+from app.auth.recovery import ResetDeliveryIntent, WriteResetIntent
 from app.auth.registration import (
     DuplicateRegistrationEmail,
     NewRegistration,
@@ -175,6 +176,85 @@ class SqlAuthRepository:
             UPDATE auth_sessions SET revoked_at=:now WHERE user_id=:uid AND revoked_at IS NULL
         """),
             {"uid": user_id, "now": now},
+        )
+
+    async def lock_user(self, user_id: UUID) -> None:
+        if not self.db.in_transaction():
+            raise RuntimeError("Account credential changes require a caller-owned transaction.")
+        await self.db.execute(
+            text("SELECT id FROM users WHERE id=:uid FOR UPDATE"), {"uid": user_id}
+        )
+
+    async def revoke_account_credentials(self, user_id: UUID, now: datetime) -> None:
+        """Used by password changes and suspension. The caller commits the account change,
+        audit and revocation together. Acquiring an already held user lock is safe.
+        """
+        await self.lock_user(user_id)
+        await self.revoke_all(user_id, now)
+        await self.db.execute(
+            text("""
+            UPDATE auth_tokens SET revoked_at=:now WHERE user_id=:uid AND purpose='reset'
+            AND consumed_at IS NULL AND revoked_at IS NULL
+        """),
+            {"uid": user_id, "now": now},
+        )
+
+    async def schedule_reset(
+        self,
+        email: str,
+        digest: str,
+        expiry: datetime,
+        intent: ResetDeliveryIntent,
+        enqueue: WriteResetIntent,
+    ) -> None:
+        await self.db.execute(
+            text("""
+            INSERT INTO auth_tokens (digest, user_id, purpose, expires_at)
+            SELECT CAST(:digest AS text), id, 'reset', CAST(:expiry AS timestamptz)
+            FROM users WHERE email=:email FOR UPDATE
+        """),
+            {"digest": digest, "expiry": expiry, "email": email},
+        )
+        # Queue the same nonce-only job even for a miss. An outbox failure is an
+        # availability error for every caller and rolls back any credential insert.
+        await enqueue(self.db, intent)
+
+    async def active_reset_owner(self, digest: str, now: datetime) -> UUID | None:
+        return await self.db.scalar(
+            text("""
+            SELECT user_id FROM auth_tokens WHERE digest=:digest AND purpose='reset'
+            AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>:now
+        """),
+            {"digest": digest, "now": now},
+        )
+
+    async def reset_recipient(self, digest: str, now: datetime) -> str | None:
+        return await self.db.scalar(
+            text("""
+            SELECT u.email FROM users u JOIN auth_tokens t ON t.user_id=u.id
+            WHERE t.digest=:digest AND t.purpose='reset' AND t.consumed_at IS NULL
+            AND t.revoked_at IS NULL AND t.expires_at>:now
+        """),
+            {"digest": digest, "now": now},
+        )
+
+    async def consume_reset(self, digest: str, user_id: UUID, now: datetime) -> bool:
+        return (
+            await self.db.scalar(
+                text("""
+            UPDATE auth_tokens SET consumed_at=:now WHERE digest=:digest AND user_id=:uid
+            AND purpose='reset' AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>:now
+            RETURNING true
+        """),
+                {"digest": digest, "uid": user_id, "now": now},
+            )
+            is True
+        )
+
+    async def replace_password(self, user_id: UUID, encoded: str) -> None:
+        await self.db.execute(
+            text("UPDATE users SET password_hash=:encoded WHERE id=:uid"),
+            {"uid": user_id, "encoded": encoded},
         )
 
     async def identity(
