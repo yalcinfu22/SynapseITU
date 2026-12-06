@@ -24,7 +24,7 @@ Each section has an owner (Project Plan, Section 4.2, WBS-16.3). Owners add thei
 | 3 Data design | Amr |
 | 4 Behavioral design | Each module owner writes the section of the module |
 | 5 AI pipeline design | Ahmed Said |
-| 6 API specification | Each module owner adds the endpoints of the module; Yavuz the conventions |
+| 6 API specification | Each module owner adds their endpoints. Yavuz owns the conventions. |
 | 7 User interface design | Ahmet Yusuf |
 | 8 Deployment design | Ahmed Said |
 
@@ -138,9 +138,9 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 | Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | backend module | planned |
 | Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | backend module | planned |
 | Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools` | tools in review (#59); flow planned |
-| Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | backend module | planned |
+| Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | backend module | in review (#88) |
 | Notifications | In-app notifications (WBS-12.1) | Najib | backend module | planned |
-| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 in review (#40); 13.2 planned |
+| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 in review (#40), 13.2 in review (#63) |
 | AI foundation | LLM gateway, embedding client, usage records (WBS-14.5) | Ahmed Said | `app/ai` | in dev; tracing planned |
 | Database | Schema design and baseline (WBS-14.7, 14.3) | Amr | `docs/database-design/` | design in dev; baseline in review (#49) |
 | UI shell | Layout, design system, TR and EN texts (WBS-14.4) | Ahmet Yusuf | `frontend/` | planned |
@@ -212,7 +212,37 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 
 ## 3. Data design
 
-*(Amr)* Database design from WBS-14.7: tables, keys, rules and the main data structures.
+### 3.1 Executable foundation (WBS-14.3)
+
+Status on 2026-12-06: built (revision `001`).
+
+PostgreSQL stores structured application data. Alembic tracks schema changes in one revision chain. Revision `001` enables pgvector and creates the baseline tables in `dev` ([#49](https://github.com/yalcinfu22/SynapseITU/pull/49), [#62](https://github.com/yalcinfu22/SynapseITU/pull/62)).
+
+| Area | Tables and keys | Rules |
+|---|---|---|
+| Identity | `institutions.id`, `institution_domains.domain`, `users.id` | Institutional domains and unique user emails use normalized lowercase values. User roles are student, owner or admin. |
+| Student profile | `student_profiles.user_id` is a primary key and a foreign key to `users.id` | At most one profile per user. Education, skills, projects and interests are JSON arrays. Preferences are a JSON object. |
+| Opportunities | `opportunities.id`, institution FK, optional owner FK | Titles contain text. Deadlines are timezone-aware. Status is draft, open, closed or archived. |
+| Opportunity retrieval | `opportunity_embeddings` keyed by opportunity and model | Each 1,024-dimensional vector belongs to a model and content hash. Keyword search uses a GIN index on the opportunity's generated search document. |
+
+The agreed sequence after `001` is `002`–`006` (WBS-5.1, WBS-9.1 and WBS-6.1), followed by catalogue revision `007` (#63, `down_revision = "006"`) and credit revisions `008`–`009` (#88). Revision `008` follows `007`.
+
+### 3.2 Feature schemas (WBS-14.7)
+
+Status on 2026-12-06.
+
+| Area | Main data structures and constraints | Status |
+|---|---|---|
+| Opportunity requirements | Each typed requirement belongs to one opportunity. Its payload is validated according to its rule type. | Executable revision `002` is in review in [#68](https://github.com/yalcinfu22/SynapseITU/pull/68). |
+| Boards and posts | `group_boards` has one board per scope target. A reply in `posts` shares its parent's board and `author_role` preserves the role at posting time (FR-50). | `003` in review ([#70](https://github.com/yalcinfu22/SynapseITU/pull/70)). |
+| Votes, answers, membership and reports | `post_votes` permits one vote per user and post. A composite FK in `accepted_answers` requires a reply to the same question. `memberships` records scoped membership. `reports` permits one open report per reporter and target. | `004` in review ([#71](https://github.com/yalcinfu22/SynapseITU/pull/71)). |
+| Applications and history | `applications` permits one application per student and opportunity. `application_events.seq` orders changes. | `005` in review ([#73](https://github.com/yalcinfu22/SynapseITU/pull/73)). |
+| Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | `006` in review ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
+| University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search (FR-65–FR-69). | `007` in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). |
+| Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw (FR-56–FR-60, FR-72). | `008`–`009` in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). |
+| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract in review ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
+
+The [schema design and relationship diagrams](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/schema-design.md) give the remaining tables and links. The [data contract](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/data-contract.md) defines transaction boundaries, status history and per-domain deletion rules. The [migration plan](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/migration-plan.md) defines review and upgrade checks. Confirm each new revision against the current chain before merging it.
 
 ## 4. Behavioral design
 
@@ -760,6 +790,92 @@ The discovery section of the AI search page (FR-42) is planned. The adapters of 
 
 Each part is one package with one task. The rules are pure functions with no database, no HTTP and no AI call, so they are tested alone and used again by the search, the eligible pool, applications and the tools. The three parts get all data of other modules through small ports and have no table of their own, so they were built and tested before the modules that own the data. The AI search knows the eligibility part only through `eligible_pool`, and the provider only through `app/ai`. One coupling is deliberate: the AI search and the tools use the read models of the eligibility part (`Opportunity`, `Requirement`), so one adapter serves all three.
 
+### 4.6 University data agent, credits and notifications
+
+#### University data agent (WBS-13.2)
+
+**Responsibility.** The Data Agent keeps programmes, labs and positions current and preserves provenance (FR-65–FR-69, UC-18, UC-25). Status on 2026-12-06: in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). The integration smoke test covers live MIT import through local Ollama.
+
+```mermaid
+classDiagram
+    ImportAgent --> ImportSource : reads enabled sources
+    ImportAgent --> CatalogueStore : stores validated snapshots
+    CatalogueStore --> UniversityRecord : persists records and links
+    ImportAgent --> ImportRun : records outcomes
+```
+
+**Detailed design.** PR #63 runs the agent in its own Compose service, `university-agent`, with `python -m app.university_import.agent --interval-seconds 3600` by default. The shared deployment decision is tracked in Section 10.2 (O1). A PostgreSQL advisory lock prevents overlapping runs. The Dummy University adapter reads all three catalogue endpoints, validates ownership and links, then stores parents before positions in one transaction. Only a complete, authoritative catalogue can archive missing records. The MIT adapter asks the LLM gateway to select a numbered passage and stores the selected source text with its URL.
+
+```mermaid
+sequenceDiagram
+    participant Agent
+    participant Source
+    participant DB as PostgreSQL
+    Agent->>DB: Acquire run lock and read sources
+    Agent->>Source: Fetch catalogue
+    Agent->>Agent: Validate the complete snapshot
+    alt Valid snapshot
+        Agent->>DB: Upsert, archive and record source success
+    else Fetch or validation fails
+        Agent->>Agent: Retry with bounded backoff
+        Agent->>DB: Record exhausted attempts
+    end
+```
+
+**Interfaces.**
+
+| Direction | Interface | Consumer or dependency |
+|---|---|---|
+| Uses | HTTP catalogue and public page | WBS-13.1 and configured university sources |
+| Provides | Active records, typed links and source URLs | Chatbot tools (4.4). The adapter strips email addresses and phone numbers from text and caps descriptions at 300 characters before forwarding them (NFR-07). |
+| Provides | Import run status | Admin routes (6.2, FR-69) |
+
+**Errors.** A source gets one initial attempt and up to three retries (NFR-18). Exhaustion keeps stored records and the last success timestamp intact and does not stop the other sources. The smoke test in #63 covers repeat imports, update and archival, chatbot reads, and an HTTP 503 during a partial snapshot.
+
+**Coupling and cohesion.** The worker owns ingestion and provenance. Shared authentication, the API connection dependency, and the mounted chatbot store are integration points.
+
+#### Credits and AI allowance (WBS-11.1)
+
+**Responsibility.** AI features share a monthly allowance (FR-59). The credit ledger records rewards, boosts and confirmed paid CV Adaptor runs (FR-56–FR-60, FR-72, UC-16, UC-24). Status on 2026-12-06: allowance and ledger in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). PostgreSQL tests cover concurrent reservations and credit spending. Shared app wiring is planned.
+
+```mermaid
+classDiagram
+    class Allowance {
+        reserve(student_id, feature, key)
+        settle(reservation)
+        release(reservation)
+    }
+    InMemoryAllowance ..|> Allowance
+    PostgresAllowance ..|> Allowance
+    AISearch ..> Allowance : feature ai_search
+    ChatService ..> Allowance : feature chatbot
+    CVRunCredits --> PostgresCredits : uses policy and ledger
+```
+
+**Detailed design.** The PostgreSQL reservation operation checks used and reserved runs while updating the student's month row. Repeated reservation keys reuse the active or settled reservation. Settlement moves one reserved run to used. Release returns capacity. The credit posting transaction updates account balances and inserts two balanced entries. Paid CV runs reserve funds only after cost confirmation and settle or refund on completion.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserved : Run capacity available
+    Reserved --> Settled : Successful AI result
+    Reserved --> Released : Fallback, failure or cancellation
+    Settled --> [*]
+    Released --> [*]
+```
+
+**Interfaces.**
+
+| Direction | Interface | Consumer or dependency |
+|---|---|---|
+| Provides | `Allowance.reserve`, `settle`, `release` | One adapter serves AI Search (4.4, `ai_search`) and the planned chatbot integration (4.5, `chatbot`). |
+| Uses | Credit policy and feature switches | WBS-2.2 ([#84](https://github.com/yalcinfu22/SynapseITU/pull/84)) |
+| Uses | Vote, post, acceptance and profile events | Community and profile modules |
+| Provides | Question settlement outbox event | Notification delivery (WBS-12.1). The handoff is planned (O7). |
+
+**Errors.** An exhausted allowance returns no reservation. The ledger refuses overdrafts and conflicting reuses of a credit event key. Failed or cancelled work releases its allowance or refunds the paid hold.
+
+**Coupling and cohesion.** Policy reading, credit posting and feature execution use separate interfaces. Recovery of abandoned reservations needs the feature runner's durable result.
+
 ## 5. AI pipeline design
 
 *(Ahmed Said)* LLM gateway, embeddings, prompts and schemas, fallbacks, tracing and the personal-data rules.
@@ -866,6 +982,18 @@ Every outcome is a 200: the last four are the alternative flows of UC-07, not er
 For both endpoints, a suspended account gets 403 `account_suspended` from the current-user dependency before the module runs (Section 6.1).
 
 The chatbot tools (WBS-10.3) have no HTTP endpoint: the conversation flow calls them in the process (Section 4.4).
+
+#### Data Agent and credit options (WBS-13.2 and WBS-11.1)
+
+Status on 2026-12-06: the import status routes are in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)) and shared app mounting is planned. The credit options route is in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)).
+
+| Endpoint | Access and request | 200 response | Current errors |
+|---|---|---|---|
+| `GET /admin/university-import/runs` | Active admin. Optional `limit` from 1 to 100, default 20. | Array of runs, newest first, with timestamps, outcome and successful and failed source counts. | 401 login required, 403 forbidden, 422 invalid limit, 503 store unavailable. |
+| `GET /admin/university-import/runs/{run_id}` | Active admin. `run_id` is a UUID. | Run summary and per-source status, source URL, attempts, counts and last successful sync. | 401 login required, 403 forbidden, 404 unknown run, 422 invalid UUID, 503 store unavailable. |
+| `GET /credits/ai-allowance` | Active, verified student. Uses identity from the shared login. | `remaining_runs`, `credit_balance`, `extra_cv_adaptor_run_cost`, `can_buy_extra_cv_adaptor_run`. | 401 login required, 403 forbidden or unverified, 503 credit options unavailable. |
+
+The table describes the route code in the cited branches. The import router's error envelopes and list response still need review against ADR-0004 and verification in the shared app's generated OpenAPI once mounted.
 
 #### Other modules
 
@@ -974,3 +1102,4 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 | O4 | The CV consent text of WBS-3.1: it must name DeepInfra and the processing in the US, and ADR-0001 asks for the approval of the TA for the changed name. Who writes the text, and when do we ask the TA? | Ahmet Yusuf, Ahmed Said | FR-19 of the Requirements Analysis: the consent names every external service that receives CV data. ADR-0001 lists the two actions (the name, and the transfer abroad under KVKK). |
 | O5 | One function removes contact data from texts for AI providers in `app/redaction.py` (WBS-8.2, 10.3), and the CV summary has its own function in PR #65. Do we keep one shared function, and where? | Furkan, Ahmet Yusuf | NFR-07 asks for one rule for all AI inputs. Two functions can remove different things. |
 | O6 | Sections 5.4 and 8.1 (PR #89): local Ollama for the demo is the proposal #43, and the TA has not answered it; the approved Plan has cloud servers. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model and which place do the demo and the NFR-26 measurement use? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources. A change needs the TA's answer to #43 and an update of the ADR. |
+| O7 | How does the credit settlement outbox map to the notification worker's event identity and transaction boundary? | Amr, Najib | Credit events and notification delivery must use a consistent deduplication key. |
