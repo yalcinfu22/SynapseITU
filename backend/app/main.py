@@ -6,6 +6,7 @@ Feature modules add their routers here in their own pull requests. Conventions: 
 from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
+from app.ai_search.postgres import PostgresAISearch
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.eligibility.api import router as eligibility_router
@@ -19,9 +20,15 @@ def create_app(
     opportunity_service: OpportunityService | None = None,
     *,
     credit_options_reader: CreditOptionsReader | None = None,
+    postgres_ai_search: PostgresAISearch | None = None,
 ) -> FastAPI:
     app = FastAPI(title="SynapseITU API", version="0.1.0")
     install_error_handlers(app)
+    app.state.ai_search_service = None
+    if postgres_ai_search is not None:
+        if credit_options_reader is not None:
+            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
     app.state.credit_options_reader = credit_options_reader
 
     # Until the database version of the repository exists (after WBS-14.3), opportunities

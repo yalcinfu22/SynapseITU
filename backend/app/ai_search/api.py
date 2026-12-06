@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.ai_search.schemas import RunIn, RunOut
 from app.ai_search.service import AISearchService
@@ -23,10 +23,13 @@ async def require_verified_student(
 
 
 async def get_ai_search_service(
+    request: Request,
     _: Annotated[CurrentUser, Depends(require_verified_student)],
 ) -> AISearchService:
-    """Replaced when the CV summaries (4.2), the switches (2.2) and the allowance (11.1) exist."""
-    raise ApiError(503, "not_configured", "The AI search is not available yet.")
+    service = request.app.state.ai_search_service
+    if service is None:
+        raise ApiError(503, "not_configured", "The AI search is not available yet.")
+    return service
 
 
 @router.post(

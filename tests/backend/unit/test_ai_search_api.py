@@ -4,6 +4,7 @@
 are in the decision log of issue #51.
 """
 
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -20,8 +21,10 @@ from fastapi.testclient import TestClient
 
 from app.ai.errors import AIProviderError
 from app.ai_search.api import get_ai_search_service
+from app.ai_search.postgres import PostgresAISearch
 from app.ai_search.service import AISearchService
 from app.auth.current_user import CurrentUser, get_current_user
+from app.credits.allowance import AllowancePolicy
 from app.eligibility.service import EligibilityService, InMemoryStore
 from app.main import create_app
 
@@ -246,3 +249,35 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert str(NO_PROFILE.id) not in response.text
     assert s.allowance.settled == [] and len(s.allowance.released) == 1
     assert s.no_ai_call
+
+
+def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(make_ranker):
+    reservation_id = uuid4()
+    pool = AsyncMock()
+    pool.fetchval.side_effect = [reservation_id, True, 0]
+    _, profile = student_world()
+    eligibility = EligibilityService(
+        InMemoryStore([], [profile.model_copy(update={"student_id": str(STUDENT.id)})]),
+        today=lambda: TODAY,
+    )
+    app = create_app(
+        postgres_ai_search=PostgresAISearch(
+            pool=pool,
+            settings=AsyncMock(return_value=AllowancePolicy(monthly_limit=1)),
+            credit_balance=AsyncMock(return_value=0),
+            eligibility=eligibility,
+            summaries=FakeSummaries({str(STUDENT.id): SUMMARY}),
+            switch=FakeSwitch(True),
+            ranker=make_ranker().ranker,
+        ),
+    )
+    app.dependency_overrides[get_current_user] = lambda: STUDENT
+    with TestClient(app) as client:
+        search = client.post(URL, json={"key": str(uuid4())})
+        options = client.get("/credits/ai-allowance")
+
+    assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
+    assert options.status_code == 200 and options.json()["remaining_runs"] == 1
+    reserve, release, usage = pool.fetchval.await_args_list
+    assert reserve.args[1] == usage.args[1] == STUDENT.id
+    assert release.args[1:] == (reservation_id, False)
