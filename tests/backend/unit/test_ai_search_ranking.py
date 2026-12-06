@@ -6,7 +6,7 @@ The decisions D-8.2-03, 04, 05, 09 and 13 are in the decision log of issue #51.
 import json
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     SUMMARY,
     ScoringLLM,
     ScriptedEmbedder,

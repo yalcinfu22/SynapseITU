@@ -1,6 +1,6 @@
 """WBS-8.2 in the matching evaluation harness (WBS-15.4): the third system for NFR-26."""
 
-from conftest import ScoringLLM
+from ai_search_fakes import ScoringLLM
 
 from evaluation.baselines import AISearchSystem, Doc
 
