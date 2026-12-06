@@ -6,7 +6,7 @@ The decisions D-8.2-00, 01, 06 and 08 are in the decision log of issue #51.
 import asyncio
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     ELIGIBLE,
     STUDENT,
     SUMMARY,
