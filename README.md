@@ -22,6 +22,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | Path | Contents |
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
+| `backend/app/eligibility/` | Eligibility engine and filtered search (WBS-7.1). |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
