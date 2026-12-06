@@ -12,21 +12,29 @@ import asyncio
 import hashlib
 import math
 import random
+from collections.abc import Sequence
 
 from pydantic import BaseModel
 
 from app.ai.embeddings import EmbeddingBatch
 from app.ai.llm import ChatReply, Message
+from app.ai.tools import RawToolCall, ToolSpec
 
 
 class FakeLLM:
-    """Returns the scripted answers in order. An exception in the list is raised instead."""
+    """Returns the scripted answers in order.
+
+    An answer is the text of the model, an exception to raise, or a list of tool calls as
+    ``(name, arguments text)`` pairs::
+
+        FakeLLM([[("search_opportunities", '{"query": "robotics"}')], '{"kind": "answer", ...}'])
+    """
 
     model = "fake-llm"
 
     def __init__(
         self,
-        answers: list[str | Exception],
+        answers: list[str | Exception | list[tuple[str, str]]],
         *,
         delay_s: float = 0,
         prompt_tokens: int = 10,
@@ -37,9 +45,19 @@ class FakeLLM:
         self.prompt_tokens = prompt_tokens
         self.completion_tokens = completion_tokens
         self.calls: list[dict] = []
+        self._tool_call_ids = 0
 
     async def complete(self, messages: list[Message], schema: type[BaseModel]) -> ChatReply:
-        self.calls.append({"messages": list(messages), "schema": schema})
+        return await self._answer({"messages": list(messages), "schema": schema})
+
+    async def complete_with_tools(
+        self, messages: list[Message], tools: Sequence[ToolSpec], schema: type[BaseModel]
+    ) -> ChatReply:
+        call = {"messages": list(messages), "schema": schema, "tools": list(tools)}
+        return await self._answer(call)
+
+    async def _answer(self, call: dict) -> ChatReply:
+        self.calls.append(call)
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
         if not self.answers:
@@ -47,7 +65,16 @@ class FakeLLM:
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, list):
+            return ChatReply("", self.prompt_tokens, self.completion_tokens, self._calls(answer))
         return ChatReply(answer, self.prompt_tokens, self.completion_tokens)
+
+    def _calls(self, pairs: list[tuple[str, str]]) -> tuple[RawToolCall, ...]:
+        calls = []
+        for name, arguments in pairs:
+            self._tool_call_ids += 1
+            calls.append(RawToolCall(f"call_{self._tool_call_ids}", name, arguments))
+        return tuple(calls)
 
 
 class FakeEmbedder:
