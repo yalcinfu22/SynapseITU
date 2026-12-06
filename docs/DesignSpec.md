@@ -24,7 +24,7 @@ Each section has an owner (Project Plan, Section 4.2, WBS-16.3). Owners add thei
 | 3 Data design | Amr |
 | 4 Behavioral design | Each module owner writes the section of the module |
 | 5 AI pipeline design | Ahmed Said |
-| 6 API specification | Each module owner adds the endpoints of the module; Yavuz the conventions |
+| 6 API specification | Each module owner adds their endpoints. Yavuz owns the conventions. See [Data Agent and credit options endpoints](design/data-agent-and-credits.md#6-api-specification). |
 | 7 User interface design | Ahmet Yusuf |
 | 8 Deployment design | Ahmed Said |
 
@@ -212,7 +212,28 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 
 ## 3. Data design
 
-*(Amr)* Database design from WBS-14.7: tables, keys, rules and the main data structures.
+### 3.1 Executable foundation (WBS-14.3)
+
+PostgreSQL stores structured application data. Alembic tracks schema changes in one revision chain. Revision `001` enables pgvector and creates the baseline tables in `dev` ([#49](https://github.com/yalcinfu22/SynapseITU/pull/49), [#62](https://github.com/yalcinfu22/SynapseITU/pull/62)).
+
+| Area | Tables and keys | Rules |
+|---|---|---|
+| Identity | `institutions.id`, `institution_domains.domain`, `users.id` | Institutional domains and unique user emails use normalized lowercase values. User roles are student, owner or admin. |
+| Student profile | `student_profiles.user_id` is a primary key and a foreign key to `users.id` | At most one profile per user. Education, skills, projects and interests are JSON arrays. Preferences are a JSON object. |
+| Opportunities | `opportunities.id`, institution FK, optional owner FK | Titles contain text. Deadlines are timezone-aware. Status is draft, open, closed or archived. |
+| Opportunity retrieval | `opportunity_embeddings` keyed by opportunity and model | Each 1,024-dimensional vector belongs to a model and content hash. Keyword search uses a GIN index on the opportunity's generated search document. |
+
+### 3.2 Feature schemas (WBS-14.7)
+
+| Area | Main data structures and constraints | Status |
+|---|---|---|
+| Opportunity requirements | Each typed requirement belongs to one opportunity. Its payload is validated according to its rule type. | Executable revision `002` is in review in [#68](https://github.com/yalcinfu22/SynapseITU/pull/68). |
+| Boards and applications | Boards have a unique scope. Replies share the parent board. An application has one student and opportunity, with separate status history. | Board and application schemas are in review in [#70](https://github.com/yalcinfu22/SynapseITU/pull/70), [#71](https://github.com/yalcinfu22/SynapseITU/pull/71) and [#73](https://github.com/yalcinfu22/SynapseITU/pull/73). |
+| University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search. | Catalogue SQL is in [#63](https://github.com/yalcinfu22/SynapseITU/pull/63). Registration in the shared Alembic chain is pending. |
+| Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw. | PostgreSQL adapters, draft revisions `008` and `009`, and isolated database tests are in [#88](https://github.com/yalcinfu22/SynapseITU/pull/88). |
+| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery and repository contracts are in [#86](https://github.com/yalcinfu22/SynapseITU/pull/86). The shared PostgreSQL adapter and worker remain open. |
+
+The [schema design and relationship diagrams](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/schema-design.md) give the remaining tables and links. The [data contract](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/data-contract.md) defines transaction boundaries, status history and per-domain deletion rules. The [migration plan](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/migration-plan.md) defines review and upgrade checks. Confirm each new revision against the current chain before merging it.
 
 ## 4. Behavioral design
 
@@ -232,7 +253,7 @@ One section for each module, with this template:
 | 4.3 | Opportunities, applications, boards and knowledge search | Yavuz |
 | 4.4 | Eligibility, AI search and chatbot tools | Furkan |
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
-| 4.6 | University data agent, credits and notifications | Amr, Najib |
+| 4.6 | [University data agent and credits](design/data-agent-and-credits.md#46-behavioral-design), notifications | Amr, Najib |
 
 ## 5. AI pipeline design
 
