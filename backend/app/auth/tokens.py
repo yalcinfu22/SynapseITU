@@ -88,7 +88,11 @@ def opaque_token_is_expired(expires_at: datetime, *, now: datetime | None = None
 
 
 def create_access_token(
-    user_id: UUID, config: AccessTokenConfig, *, now: datetime | None = None
+    user_id: UUID,
+    config: AccessTokenConfig,
+    *,
+    now: datetime | None = None,
+    token_id: UUID | None = None,
 ) -> str:
     """Issue an access JWT with a whole-second UTC clock and a 15-minute lifetime."""
     issued_at = _utc_time(now).replace(microsecond=0)
@@ -97,7 +101,7 @@ def create_access_token(
             "iss": config.issuer,
             "aud": config.audience,
             "sub": str(user_id),
-            "jti": str(uuid4()),
+            "jti": str(token_id or uuid4()),
             "iat": int(issued_at.timestamp()),
             "exp": int((issued_at + ACCESS_TOKEN_LIFETIME).timestamp()),
         },

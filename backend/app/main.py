@@ -10,6 +10,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
+from app.auth.api import service_factory
+from app.auth.lifecycle import DEFAULT_SESSION_POLICY, SessionPolicy
+from app.auth.tokens import AccessTokenConfig
 from app.db import create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
@@ -19,7 +22,11 @@ from app.opportunities.service import OpportunityService
 
 
 def create_app(
-    opportunity_service: OpportunityService | None = None, *, database_url: str | None = None
+    opportunity_service: OpportunityService | None = None,
+    *,
+    database_url: str | None = None,
+    auth_config: AccessTokenConfig | None = None,
+    session_policy: SessionPolicy = DEFAULT_SESSION_POLICY,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). Without it and without a service, the opportunity endpoints answer 503
@@ -35,6 +42,11 @@ def create_app(
 
     app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
     install_error_handlers(app)
+    app.state.auth_service_factory = (
+        service_factory(session_factory(engine), auth_config, session_policy)
+        if engine is not None and auth_config is not None
+        else None
+    )
 
     if opportunity_service is None and engine is not None:
         opportunity_service = OpportunityService(SqlOpportunityRepository(session_factory(engine)))
