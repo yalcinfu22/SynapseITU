@@ -178,6 +178,9 @@ async def test_isolated_http_reset_flow(monkeypatch, caplog):
         intents.append(intent)
 
     class RequestPolicy:
+        def clear_refresh(self, response):
+            response.delete_cookie("test-refresh")
+
         def check_request(self, request):
             if request.headers.get("origin") != "https://test.example":
                 raise ApiError(403, "forbidden", "Request denied.")

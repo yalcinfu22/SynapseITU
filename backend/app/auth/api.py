@@ -3,8 +3,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Protocol
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -13,7 +15,7 @@ from app.auth.recovery import PasswordRecovery, WriteResetIntent
 from app.auth.registration import RegistrationResult, RegistrationService
 from app.auth.storage import SqlAuthRepository, SqlRegistrationRepository, WriteVerificationIntent
 from app.auth.tokens import AccessTokenConfig
-from app.errors import ApiError, error_responses
+from app.errors import ApiError, ErrorBody, ErrorDetail, error_responses
 
 
 def service_factory(
@@ -31,6 +33,7 @@ class BrowserTransport(Protocol):
     """Check origin/CSRF before writes, read a refresh credential and deliver/clear it securely."""
 
     def check_request(self, request: Request) -> None: ...
+    def optional_refresh_credential(self, request: Request) -> str | None: ...
     def refresh_credential(self, request: Request) -> str: ...
     def set_refresh(self, response: Response, token: str) -> None: ...
     def clear_refresh(self, response: Response) -> None: ...
@@ -64,6 +67,7 @@ class ResetCompletionBody(AuthBody):
 class AccessBody(BaseModel):
     access_token: str = Field(repr=False)
     token_type: str = "Bearer"
+    session_id: UUID
 
 
 class RegistrationBody(LoginBody):
@@ -94,7 +98,9 @@ def recovery_router(
             await PasswordRecovery(SqlAuthRepository(db), delivery_key).complete(
                 data.token.get_secret_value(), data.password.get_secret_value()
             )
-        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        transport.clear_refresh(response)
+        return response
 
     return router
 
@@ -140,24 +146,72 @@ def session_router(transport: BrowserTransport) -> APIRouter:
     def deliver(pair: TokenPair, response: Response) -> AccessBody:
         response.headers["Cache-Control"] = "no-store"
         transport.set_refresh(response, pair.refresh_token)
-        return AccessBody(access_token=pair.access_token)
+        return AccessBody(access_token=pair.access_token, session_id=pair.session_id)
 
-    @router.post("", status_code=201, responses=error_responses(401, 403, 422, 503))
+    def expected_session(request: Request) -> UUID:
+        values = request.headers.getlist("x-synapse-session")
+        if len(values) == 1:
+            try:
+                return UUID(values[0])
+            except ValueError:
+                pass
+        raise ApiError(409, "browser_session_changed", "Select the browser account again.")
+
+    def terminal_denial(error: ApiError) -> Response:
+        if error.status != 401 and error.code != "account_suspended":
+            raise error
+        detail = ErrorDetail(code=error.code, message=error.message)
+        result = JSONResponse(
+            ErrorBody(error=detail).model_dump(exclude_none=True),
+            status_code=error.status,
+            headers={"Cache-Control": "no-store"},
+        )
+        transport.clear_refresh(result)
+        return result
+
+    @router.post(
+        "",
+        status_code=201,
+        response_model=AccessBody,
+        responses=error_responses(401, 403, 422, 503),
+    )
     async def login(
         data: LoginBody, request: Request, response: Response, service: Service
-    ) -> AccessBody:
+    ) -> AccessBody | Response:
         transport.check_request(request)
-        return deliver(await service.login(data.email, data.password.get_secret_value()), response)
+        try:
+            previous = transport.optional_refresh_credential(request)
+            if previous is not None:
+                await service.retire_browser_session(previous)
+            pair = await service.login(data.email, data.password.get_secret_value())
+        except ApiError as error:
+            return terminal_denial(error)
+        return deliver(pair, response)
 
-    @router.post("/refresh", responses=error_responses(401, 403, 503))
-    async def refresh(request: Request, response: Response, service: Service) -> AccessBody:
+    @router.post(
+        "/refresh", response_model=AccessBody, responses=error_responses(401, 403, 409, 503)
+    )
+    async def refresh(
+        request: Request, response: Response, service: Service
+    ) -> AccessBody | Response:
         transport.check_request(request)
-        return deliver(await service.refresh(transport.refresh_credential(request)), response)
+        try:
+            pair = await service.refresh(
+                transport.refresh_credential(request), expected_session=expected_session(request)
+            )
+        except ApiError as error:
+            return terminal_denial(error)
+        return deliver(pair, response)
 
-    @router.delete("/current", status_code=204, responses=error_responses(401, 403, 503))
+    @router.delete("/current", status_code=204, responses=error_responses(401, 403, 409, 503))
     async def logout(request: Request, service: Service) -> Response:
         transport.check_request(request)
-        await service.logout(transport.refresh_credential(request))
+        try:
+            await service.logout(
+                transport.refresh_credential(request), expected_session=expected_session(request)
+            )
+        except ApiError as error:
+            return terminal_denial(error)
         response = Response(status_code=204, headers={"Cache-Control": "no-store"})
         transport.clear_refresh(response)
         return response

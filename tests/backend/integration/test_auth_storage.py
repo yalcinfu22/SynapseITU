@@ -14,7 +14,8 @@ from app.auth.lifecycle import AuthService, TokenPair
 from app.auth.recovery import PasswordRecovery, ResetDeliveryIntent
 from app.auth.registration import RegistrationResult, RegistrationService
 from app.auth.storage import SqlAuthRepository, SqlRegistrationRepository
-from app.auth.tokens import AccessTokenConfig, digest_opaque_token
+from app.auth.tokens import AccessTokenConfig, digest_opaque_token, generate_opaque_token
+from app.auth.verification_store import VerificationStore
 from app.db import create_engine, session_factory
 from app.errors import ApiError
 
@@ -127,6 +128,51 @@ async def test_failed_handoff_rolls_back_both_writes(sessions):
     async with sessions() as db:
         assert await db.scalar(text("SELECT count(*) FROM users")) == 0
         assert await db.scalar(text("SELECT count(*) FROM test_intents")) == 0
+
+
+async def test_verification_domain_proof_rollback_and_single_winner(sessions):
+    await register(sessions)
+    token = generate_opaque_token()
+    institution = uuid4()
+    async with sessions.begin() as db:
+        uid = await db.scalar(text("SELECT id FROM users"))
+        store = VerificationStore(db)
+        assert await store.record_issued_token(uid, EMAIL, token)
+        digest, remaining = (
+            await db.execute(
+                text(
+                    "SELECT digest, extract(epoch FROM expires_at-clock_timestamp()) "
+                    "FROM auth_tokens WHERE purpose='verify'"
+                )
+            )
+        ).one()
+        assert digest != token and 86390 < remaining <= 86400
+        assert await store.consume_and_verify(uid, token) == "domain_not_allowed"
+        await db.execute(
+            text("INSERT INTO institutions (id, name) VALUES (:id, 'Test')"), {"id": institution}
+        )
+        await db.execute(
+            text(
+                "INSERT INTO institution_domains (domain,institution_id) VALUES ('example.edu',:id)"
+            ),
+            {"id": institution},
+        )
+
+    async with sessions() as db, db.begin():
+        assert await VerificationStore(db).consume_and_verify(uid, token) == "verified"
+        await db.rollback()
+    async with sessions.begin() as db:
+        assert await db.scalar(text("SELECT verified_at IS NULL FROM users"))
+        assert await db.scalar(text("SELECT consumed_at IS NULL FROM auth_tokens"))
+
+    async def redeem():
+        async with sessions.begin() as db:
+            return await VerificationStore(db).consume_and_verify(uid, token)
+
+    assert sorted(await asyncio.gather(redeem(), redeem())) == ["invalid", "verified"]
+    async with sessions.begin() as db:
+        assert await db.scalar(text("SELECT institution_id FROM users")) == institution
+        assert await db.scalar(text("SELECT consumed_at IS NOT NULL FROM auth_tokens"))
 
 
 async def test_two_refreshes_one_success_then_family_revoked(sessions, monkeypatch):
@@ -371,11 +417,15 @@ async def test_suspension_and_reactivation_cannot_restore_revoked_credentials(se
     old = await call(sessions, "login", EMAIL, PASSWORD)
     mail = await link(sessions)
     user = await call(sessions, "resolve", old.access_token)
+    verification = generate_opaque_token()
+    async with sessions.begin() as db:
+        assert await VerificationStore(db).record_issued_token(user.id, EMAIL, verification)
     async with sessions.begin() as db:
         await SqlAuthRepository(db).revoke_account_credentials(user.id, datetime.now(UTC))
         await db.execute(text("UPDATE users SET suspended_at=now() WHERE id=:id"), {"id": user.id})
     async with sessions.begin() as db:
         await db.execute(text("UPDATE users SET suspended_at=NULL WHERE id=:id"), {"id": user.id})
+        assert await VerificationStore(db).consume_and_verify(user.id, verification) == "invalid"
     with pytest.raises(ApiError):
         await call(sessions, "resolve", old.access_token)
     with pytest.raises(ApiError):

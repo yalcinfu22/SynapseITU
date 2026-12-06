@@ -300,6 +300,9 @@ def test_isolated_http_lifecycle_and_shared_guards(setup, caplog):
         def refresh_credential(self, request):
             return self.token
 
+        def optional_refresh_credential(self, request):
+            return self.token or None
+
         def clear_refresh(self, response):
             self.token = ""
 
@@ -332,6 +335,7 @@ def test_isolated_http_lifecycle_and_shared_guards(setup, caplog):
         response = client.post(path, json=data, headers=headers)
         assert response.status_code == 201 and response.headers["cache-control"] == "no-store"
         first = response.json()["access_token"]
+        headers["x-synapse-session"] = response.json()["session_id"]
         assert transport.token and transport.token not in response.text
 
         def bearer(token):
@@ -361,3 +365,73 @@ def test_isolated_http_lifecycle_and_shared_guards(setup, caplog):
         assert transport.token == ""
         assert client.get("/private", headers=bearer(second)).status_code == 401
         assert all(value not in caplog.text for value in [first, second, PASSWORD, data["email"]])
+
+
+async def test_university_import_runs_checks_live_admin_identity(setup):
+    from unittest.mock import AsyncMock
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.auth.current_user import get_current_user
+    from app.auth.tokens import validate_access_token
+
+    try:
+        from app.university_import.admin_api import create_admin_import_router
+    except ModuleNotFoundError as error:
+        if error.name != "app.university_import":
+            raise
+        pytest.skip("Requires the actual university import router from PR #63")
+
+    store, service, clock = setup
+    store.user = replace(store.user, role="admin", verified=True)
+    pair = await login(service)
+    connection = AsyncMock()
+    connection.fetch.return_value = []
+
+    async def get_connection():
+        return connection
+
+    @asynccontextmanager
+    async def factory():
+        yield service
+
+    app = create_app()
+    app.state.auth_service_factory = factory
+    app.include_router(create_admin_import_router(get_current_user, get_connection))
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="https://test.example",
+        headers={"Authorization": "Bearer " + pair.access_token},
+    ) as client:
+        path = "/admin/university-import/runs"
+        response = await client.get(path)
+        assert response.status_code == 200 and response.json() == []
+        store.user = replace(store.user, suspended=True)
+        assert (await client.get(path)).status_code == 403
+        store.user = replace(store.user, suspended=False, role="student")
+        assert (await client.get(path)).status_code == 403
+        store.user = replace(store.user, role="admin")
+        await service.logout(pair.refresh_token)
+        assert (await client.get(path)).status_code == 401
+        assert validate_access_token(pair.access_token, CONFIG, now=clock[0]).expires_at > clock[0]
+        connection.fetch.assert_awaited_once()
+
+
+async def test_browser_switch_retires_one_family_and_rejects_stale_tab(setup):
+    _, service, _ = setup
+    original, other_device = await login(service), await login(service)
+    await service.retire_browser_session(original.refresh_token)
+    replacement = await login(service)
+    with pytest.raises(ApiError):
+        await service.resolve(original.access_token)
+    with pytest.raises(ApiError):
+        await service.refresh(original.refresh_token)
+    for operation in (service.refresh, service.logout):
+        with pytest.raises(ApiError) as e:
+            await operation(replacement.refresh_token, expected_session=original.session_id)
+        assert e.value.status == 409
+    await service.resolve(other_device.access_token)
+    rotated = await service.refresh(
+        replacement.refresh_token, expected_session=replacement.session_id
+    )
+    assert rotated.session_id == replacement.session_id

@@ -193,7 +193,7 @@ class SqlAuthRepository:
         await self.revoke_all(user_id, now)
         await self.db.execute(
             text("""
-            UPDATE auth_tokens SET revoked_at=:now WHERE user_id=:uid AND purpose='reset'
+            UPDATE auth_tokens SET revoked_at=:now WHERE user_id=:uid AND purpose IN ('reset', 'verify')
             AND consumed_at IS NULL AND revoked_at IS NULL
         """),
             {"uid": user_id, "now": now},

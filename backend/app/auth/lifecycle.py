@@ -65,6 +65,7 @@ class RefreshState:
 class TokenPair:
     access_token: str
     refresh_token: str
+    session_id: UUID
 
 
 def _denied() -> ApiError:
@@ -101,11 +102,11 @@ class AuthService:
         self.policy = policy
         self.clock = clock
 
-    def _issue(self, user_id: UUID, now: datetime) -> tuple[UUID, TokenPair, str]:
+    def _issue(self, user_id: UUID, session_id: UUID, now: datetime) -> tuple[UUID, TokenPair, str]:
         jti = uuid4()
         refresh = generate_opaque_token()
         access = create_access_token(user_id, self.config, now=now, token_id=jti)
-        return jti, TokenPair(access, refresh), digest_opaque_token(refresh)
+        return jti, TokenPair(access, refresh, session_id), digest_opaque_token(refresh)
 
     def _claims(self, access: str) -> AccessTokenClaims:
         try:
@@ -134,14 +135,23 @@ class AuthService:
             if user.suspended:
                 raise ApiError(403, "account_suspended", "This account is suspended.")
             now = self.clock()
-            jti, pair, digest = self._issue(user.id, now)
-            await self.repo.open_session(user.id, uuid4(), jti, now + self.policy.lifetime, digest)
+            sid = uuid4()
+            jti, pair, digest = self._issue(user.id, sid, now)
+            await self.repo.open_session(user.id, sid, jti, now + self.policy.lifetime, digest)
         return pair
 
-    async def refresh(self, raw: str) -> TokenPair:
+    async def retire_browser_session(self, raw: str) -> None:
+        """Explicit login replaces only the family held by this browser."""
+        async with self.repo.transaction():
+            state = await self.repo.lock_refresh(_refresh_digest(raw))
+            if state is not None and not state.revoked:
+                await self.repo.revoke(state.session_id, self.clock())
+
+    async def refresh(self, raw: str, *, expected_session: UUID | None = None) -> TokenPair:
         digest = _refresh_digest(raw)
         async with self.repo.transaction():
             state = await self.repo.lock_refresh(digest)
+            _check_binding(state, expected_session)
             if state is not None and not state.revoked:
                 now = self.clock()
                 if (
@@ -151,7 +161,7 @@ class AuthService:
                 ):
                     await self.repo.revoke(state.session_id, now)
                 else:
-                    jti, pair, successor = self._issue(state.user.id, now)
+                    jti, pair, successor = self._issue(state.user.id, state.session_id, now)
                     await self.repo.rotate(state, digest, successor, jti, now)
                     return pair
         # A replay must commit the family revocation before the HTTP denial.
@@ -168,10 +178,11 @@ class AuthService:
             raise _denied()
         return user
 
-    async def logout(self, refresh: str) -> None:
+    async def logout(self, refresh: str, *, expected_session: UUID | None = None) -> None:
         digest = _refresh_digest(refresh)
         async with self.repo.transaction():
             state = await self.repo.lock_refresh(digest)
+            _check_binding(state, expected_session)
             if state is None or state.revoked:
                 raise _denied()
             now = self.clock()
@@ -184,3 +195,8 @@ class AuthService:
                     await self.repo.revoke(state.session_id, now)
                 return
         raise _denied()
+
+
+def _check_binding(state: RefreshState | None, expected: UUID | None) -> None:
+    if state is not None and expected is not None and state.session_id != expected:
+        raise ApiError(409, "browser_session_changed", "Select the browser account again.")
