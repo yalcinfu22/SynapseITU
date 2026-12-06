@@ -5,7 +5,7 @@ The harness measures two simple search methods. The AI search (WBS-8.2) must get
 | Part of WBS-15.4 | Owner | Status |
 |---|---|---|
 | Baselines and metrics (code in `backend/evaluation/`) | Furkan | Done |
-| Labelled set and the CI job | Amr | Starter set available. Hosted CI run pending. |
+| Labelled set and the CI job | Amr | Labelled set merged. Pull requests validate it, and the hosted baseline report runs on demand. |
 
 ## What it measures
 
@@ -67,4 +67,20 @@ EMBEDDING_API_KEY=$KEY \
 ```
 
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
-- For CI: keep this folder with `actions/cache`. Use the hash of the labelled set as the key.
+
+## GitHub Actions
+
+The **Matching evaluation** workflow runs offline dataset and metric tests for
+pull requests that change evaluation inputs or code. Those tests use fixture
+embeddings and need no provider credentials.
+
+After the workflow is merged, configure the repository Actions secret
+`EMBEDDING_API_KEY` with a DeepInfra key. In **Actions → Matching evaluation**,
+select **Run workflow** on `dev` or `main`. The hosted job runs the keyword and
+embedding baselines against the 10 fictional student queries. It caches
+embeddings by provider, model, dataset and embedding code, writes the aggregate
+scores to the run summary, and uploads the full JSON report as
+`matching-baselines`.
+
+The workflow records the two baseline scores. The final NFR-26 comparison is
+part of WBS-8.2 and also needs the production AI Search ranking.
