@@ -8,17 +8,25 @@ SynapseITU University Data Agent (WBS-13.2). It does not connect to any real uni
 From the repository root:
 
 ```bash
-# Main API on :8000, dummy university on :8001
-docker compose -f compose.dummy-university.yml up --build
+docker compose up -d --build dummy-university
 ```
 
-The dummy university's Swagger UI is `http://localhost:8001/docs`.
-The SynapseITU health endpoint remains `http://localhost:8000/health`.
+Open [the dummy university Swagger UI](http://localhost:8001/docs) on the host.
+From the shared Compose network, the Data Agent uses
+`http://dummy-university:8000`. The host port binds to loopback.
 
-The services talk to one another inside Docker using
-`http://dummy-university:8000`.
-This compose file demonstrates side-by-side operation locally; the team must
-add the service to its real staging deployment (WBS-14.6).
+## Import demo scenarios
+
+The default is `baseline`. Set `DUMMY_UNIVERSITY_SCENARIO=updated` to revise
+the first programme and remove one position. Set it to `failing` to make
+catalogue endpoints return 503 and exercise the agent's source retries.
+Recreate only the dummy service when switching scenarios:
+
+```bash
+DUMMY_UNIVERSITY_SCENARIO=updated docker compose up -d dummy-university
+DUMMY_UNIVERSITY_SCENARIO=failing docker compose up -d dummy-university
+DUMMY_UNIVERSITY_SCENARIO=baseline docker compose up -d dummy-university
+```
 
 ## REST contract
 

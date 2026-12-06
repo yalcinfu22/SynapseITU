@@ -62,3 +62,22 @@ def test_contract_schema_has_required_properties(client: TestClient) -> None:
         schema = document["components"]["schemas"][model]
         assert schema["properties"]["source_url"]["type"] == "string"
         assert "id" in schema["required"]
+
+
+def test_updated_scenario_revises_programme_and_removes_one_position(client):
+    with TestClient(create_app("updated")) as updated:
+        path = "/programs/prog-cs-msc"
+        before, after = client.get(path).json(), updated.get(path).json()
+        assert after["id"] == before["id"]
+        assert after["updated_at"] > before["updated_at"]
+        assert after["description"] != before["description"]
+        baseline = client.get("/positions").json()
+        assert len(updated.get("/positions").json()) == len(baseline) - 1
+        assert updated.get(f"/positions/{baseline[-1]['id']}").status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/programs", "/labs", "/positions", "/programs/prog-cs-msc"])
+def test_failing_scenario_returns_503_for_catalogue_only(path):
+    with TestClient(create_app("failing")) as client:
+        assert client.get(path).status_code == 503
+        assert client.get("/health").status_code == 200
