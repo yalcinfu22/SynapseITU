@@ -62,10 +62,10 @@ class Profiles:
 
 
 class FailingEvents:
-    async def application_submitted(self, application):
+    async def application_submitted(self, application, event):
         return None
 
-    async def application_status_changed(self, application, previous, actor_id):
+    async def application_status_changed(self, application, event):
         raise RuntimeError("notification failed")
 
 

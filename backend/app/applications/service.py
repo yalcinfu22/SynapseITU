@@ -52,21 +52,28 @@ class MembershipRecorder(Protocol):
 
 
 class ApplicationEvents(Protocol):
-    """In the same transaction as the change: notifications (WBS-12.1) tell the owner about a
-    new application and the student about each status change (FR-30, FR-31, FR-61)."""
+    """In the same transaction as the change, for notifications (WBS-12.1, FR-30, FR-31,
+    FR-61; topic ``application.status_changed`` in #86).
 
-    async def application_submitted(self, application: Application) -> None: ...
+    ``event`` is the history row of the change: ``event.id`` is the stable identity of the
+    notification (its ``transition_id``), ``event.previous_status`` and ``event.new_status``
+    say what changed and ``event.actor_id`` who changed it. Recipients: the owner for the
+    submission and for a withdrawal by the student; the student for every other change."""
+
+    async def application_submitted(
+        self, application: Application, event: ApplicationEvent
+    ) -> None: ...
 
     async def application_status_changed(
-        self, application: Application, previous: Status, actor_id: UUID
+        self, application: Application, event: ApplicationEvent
     ) -> None: ...
 
 
 class NoApplicationEvents:
-    async def application_submitted(self, application: Application) -> None:
+    async def application_submitted(self, application, event) -> None:
         return None
 
-    async def application_status_changed(self, application, previous, actor_id) -> None:
+    async def application_status_changed(self, application, event) -> None:
         return None
 
 
@@ -123,8 +130,8 @@ class ApplicationService:
             )
             if not created:  # another request of the student came first
                 return await self._view(application), False
-            await self._record(application, None, user.id, now)
-            await self.events.application_submitted(application)
+            event = await self._record(application, None, user.id, now)
+            await self.events.application_submitted(application, event)
             return await self._view(application), True
 
     async def _check_eligible(self, student_id: UUID, opportunity: Opportunity, now: datetime):
@@ -187,12 +194,12 @@ class ApplicationService:
             application.status = status
             application.updated_at = now
             await self.repository.update(application)
-            await self._record(application, previous, user.id, now)
+            event = await self._record(application, previous, user.id, now)
             if status == "accepted" and self.memberships is not None:
                 await self.memberships.record_membership(
                     application.student_id, application.opportunity_id, now.date()
                 )
-            await self.events.application_status_changed(application, previous, user.id)
+            await self.events.application_status_changed(application, event)
             return await self._view(application)
 
     # --- Reading (FR-32 and the owner's list) ---
@@ -229,17 +236,18 @@ class ApplicationService:
                 return opportunity
         raise ApiError(404, "application_not_found", "This application does not exist.")
 
-    async def _record(self, application, previous, actor_id, at) -> None:
-        await self.repository.add_event(
-            ApplicationEvent(
-                id=uuid4(),
-                application_id=application.id,
-                actor_id=actor_id,
-                previous_status=previous,
-                new_status=application.status,
-                occurred_at=at,
-            )
+    async def _record(self, application, previous, actor_id, at) -> ApplicationEvent:
+        """Writes the history row and returns it, for the event of the change."""
+        event = ApplicationEvent(
+            id=uuid4(),
+            application_id=application.id,
+            actor_id=actor_id,
+            previous_status=previous,
+            new_status=application.status,
+            occurred_at=at,
         )
+        await self.repository.add_event(event)
+        return event
 
     async def _view(self, application: Application) -> ApplicationView:
         return (await self._views([application]))[0]
