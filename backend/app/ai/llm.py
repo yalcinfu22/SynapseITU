@@ -226,9 +226,10 @@ class OpenAICompatibleChatBackend:
         self, messages: list[Message], tools: Sequence[ToolSpec], schema: type[BaseModel]
     ) -> ChatReply:
         # No response format here: a forced JSON format would stop the model from calling tools.
-        reply = await self._post(
-            {"messages": with_schema_instruction(messages, schema), "tools": function_tools(tools)}
-        )
+        fields: dict[str, Any] = {"messages": with_schema_instruction(messages, schema)}
+        if tools:  # an empty list means "answer now"; some servers refuse "tools": []
+            fields["tools"] = function_tools(tools)
+        reply = await self._post(fields)
         if not reply.content and not reply.tool_calls:
             raise AIResponseError("the answer has neither text nor tool calls")
         return reply
