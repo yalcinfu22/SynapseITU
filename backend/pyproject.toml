@@ -7,10 +7,13 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "httpx",
+    "pydantic>=2.14.3",
 ]
 
 [dependency-groups]
+migrations = ["alembic==1.18.4", "sqlalchemy[asyncio]==2.0.48", "asyncpg==0.31.0"]
 test = [
+    "httpx2>=2.16.2",
     "pytest",
     "pytest-asyncio",
 ]
