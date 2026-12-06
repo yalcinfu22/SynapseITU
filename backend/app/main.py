@@ -5,6 +5,7 @@ Feature modules add their routers here in their own pull requests. Conventions: 
 
 from fastapi import FastAPI
 
+from app.ai_search.api import router as ai_search_router
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
@@ -27,6 +28,7 @@ def create_app(opportunity_service: OpportunityService | None = None) -> FastAPI
 
     app.include_router(opportunities_router)
     app.include_router(eligibility_router)
+    app.include_router(ai_search_router)
     return app
 
 
