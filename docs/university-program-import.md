@@ -27,25 +27,20 @@ From the repository root, run the HTTP and persistence unit tests:
 (cd backend && python -m pytest -q ../tests/backend/unit/test_university_program_import.py)
 ```
 
-For the live smoke test, start the WBS-13.1 Dummy University service on port
-8001. If its existing container is stopped, run
-`docker start synapseitu-dummy-university-1`. If it does not exist, use a
-separate checkout of the WBS-13.1 branch to build it:
+Once this checkout includes the shared Dummy University service from PR #40,
+start the database and seed API from the repository root:
 
 ```bash
-git worktree add --detach /tmp/synapseitu-dummy-api origin/amr/wbs-13.1-dummy-university
-docker compose -p synapseitu-dummy -f /tmp/synapseitu-dummy-api/compose.dummy-university.yml \
-  up -d --build --no-deps dummy-university
-```
-
-Then, from this checkout:
-
-```bash
-curl -fsS http://localhost:8001/programs/prog-cs-msc
 docker compose up -d --wait db
+DUMMY_UNIVERSITY_SCENARIO=baseline docker compose --profile university up -d --build dummy-university
+curl -fsS http://localhost:8001/programs/prog-cs-msc
 docker compose build migrate
 bash tests/backend/integration/smoke_university_catalogue_import.sh
 ```
+
+The smoke test connects to `http://dummy-university:8000` on the Compose
+network. Pass a different URL as the first argument to test another source.
+For a host-run API reachable from Docker, use `http://host.docker.internal:8001`.
 
 The smoke test creates and drops a temporary database. It applies Alembic
 revision 001 and the draft catalogue SQL, imports the catalogue twice and

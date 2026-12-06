@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
-source_url="${1:-http://host.docker.internal:8001}"
+source_url="${1:-http://dummy-university:8000}"
 database="synapseitu_import_test_$(python -c 'from uuid import uuid4; print(uuid4().hex)')"
 
 psql_db() {
