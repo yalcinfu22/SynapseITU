@@ -474,3 +474,186 @@ async def test_a_detail_key_of_another_kind_is_dropped():
         result = await tools.call("get_university_record", {"id": f"{kind}-1"})
         details[kind] = result["results"][0]["details"]
     assert details == {"program": {"department": "Physics"}, "lab": {}, "position": {}}
+
+
+# --- After the review of #59 (D-10.3-14 to D-10.3-19; FR-54, NFR-07) -------------------------
+
+RECORD_ID = "550e8400-e29b-41d4-a716-446655440000"
+
+
+def tools_with(items: list[Opportunity], university: list[UniversityRecord]) -> ChatbotTools:
+    return ChatbotTools(
+        opportunities=FakeOpportunities(items),
+        records=FakeRecords(university, links={}),
+        today=lambda: TODAY,
+    )
+
+
+def lab(record_id: str, **fields) -> UniversityRecord:
+    values = {
+        "name": "Python lab",
+        "description": "Python research.",
+        "institution": "ITU",
+        "source_url": "https://uni.example/lab",
+    }
+    return UniversityRecord(id=record_id, kind="lab", **(values | fields))
+
+
+async def test_the_institution_filter_takes_words_and_initials_and_names_the_known_names():
+    """The model does not know our exact names, so "İTÜ" must find the record (FR-54)."""
+    names = ["Istanbul Technical University", "Orta Doğu Teknik Üniversitesi", "ITU"]
+    tools = tools_with(
+        [
+            Opportunity(id=f"o{i}", title="Python intern", description="Python.", institution=n)
+            for i, n in enumerate(names)
+        ],
+        [lab(f"r{i}", institution=n) for i, n in enumerate(names)],
+    )
+    cases = [
+        ("ITU", [0, 2]),  # the initials of a name, and the name itself
+        ("İTÜ", [0, 2]),
+        ("i.t.u.", [0, 2]),
+        ("istanbul technical", [0]),  # all words of the filter are in the name
+        ("University, Istanbul", [0]),
+        ("Istanbul Technical University", [0, 2]),  # "ITU" has the initials of the filter
+        ("odtü", [1]),
+        ("teknik üniversite", [1]),
+    ]
+    for institution, expected in cases:
+        found = await tools.call("search_opportunities", {"institution": institution})
+        assert ids(found) == [f"o{i}" for i in expected], institution
+        found = await tools.call(
+            "search_university_records", {"query": "python", "institution": institution}
+        )
+        assert ids(found) == [f"r{i}" for i in expected], institution
+
+    # No institution matches: this is not "not in our data". The model gets the names.
+    for name, arguments in [
+        ("search_opportunities", {"institution": "Ankara University"}),
+        ("search_opportunities", {"query": "python", "institution": "Istanbul Medical"}),
+        ("search_university_records", {"query": "python", "institution": "Ankara University"}),
+    ]:
+        result = await tools.call(name, arguments)
+        assert error_code(result) == "unknown_institution", arguments
+        assert all(n in result["error"]["message"] for n in names)
+        assert "Ankara" not in result["error"]["message"]  # the input is not repeated
+
+    # The institution exists and nothing matches the keywords: the usual "not found".
+    result = await tools.call("search_opportunities", {"query": "astronomy", "institution": "ITU"})
+    assert result == {"found": False, "results": [], "sources": []}
+
+
+async def test_detail_descriptions_are_cut_and_summaries_keep_their_length():
+    """A long text makes the prompt slow and gives more data than the answer needs."""
+    long_text = "segmentation " * 400  # 5,200 characters
+    tools = tools_with(
+        [
+            Opportunity(id="a", title="A", description=long_text, institution="ITU"),
+            Opportunity(id="b", title="B", description=long_text, institution="ITU"),
+        ],
+        [lab("lab-1", description=long_text)],
+    )
+    details = [
+        await tools.call("get_opportunity", {"id": "a"}),
+        await tools.call("compare_opportunities", {"ids": ["a", "b"]}),
+        await tools.call("get_university_record", {"id": "lab-1"}),
+    ]
+    for result in details:
+        for item in result["results"]:
+            assert item["description"] == long_text[:1500]
+    summaries = [
+        await tools.call("search_opportunities", {"query": "segmentation"}),
+        await tools.call("search_university_records", {"query": "segmentation"}),
+    ]
+    for result in summaries:
+        assert [item["summary"] for item in result["results"]] == [long_text[:300]] * len(
+            result["results"]
+        )
+
+
+async def test_personal_data_inside_an_allowed_field_does_not_reach_a_result():
+    """NFR-07: an owner or a university page can write contact data into a free text.
+
+    The data here is synthetic. The texts lose e-mail addresses and phone numbers, a
+    threshold keeps only the keys of its rule type, and a link must be an http(s) address.
+    """
+    tools = tools_with(
+        [
+            Opportunity(
+                id=RECORD_ID,
+                title="Vision assistant (ask ayse.yilmaz@mail.example)",
+                description="PyTorch work. Call +90 212 555 01 01 or 0532 555 01 02, "
+                "or write to mehmet.demir@mail.example.",
+                institution="ITU, office@mail.example",
+                deadline=date(2026, 12, 31),
+                requirements=[
+                    requirement("r1", "skill", skill="PyTorch (demir@mail.example)", note="Demir"),
+                    requirement("r2", "grade", min=3.0, scale=4.0, contact="0532 555 01 02"),
+                    requirement("r3", "field_of_study", fields=["Physics", "a@mail.example"]),
+                ],
+            ),
+            Opportunity(id="other", title="Other", description="PyTorch.", institution="ITU"),
+        ],
+        [
+            lab(
+                "lab-1",
+                name="Vision lab (head: c@mail.example)",
+                description="PyTorch research. Phone (0212) 555 01 03.",
+                source_url="https://ayse:secret@uni.example/lab",
+                details={"research_areas": ["vision", "d@mail.example", "+90 532 555 01 04"]},
+            ),
+            lab("lab-2", name="PyTorch lab", source_url="mailto:e@mail.example"),
+            UniversityRecord(
+                id="pos-1",
+                kind="position",
+                name="PyTorch assistant",
+                description="PyTorch.",
+                source_url="https://uni.example/positions/1?page=2",
+                details={
+                    "position_type": "RA, f@mail.example",
+                    "application_deadline": "2026-12-20",
+                },
+            ),
+        ],
+    )
+    calls = [
+        ("search_opportunities", {"query": "pytorch"}),
+        ("get_opportunity", {"id": RECORD_ID}),
+        ("compare_opportunities", {"ids": [RECORD_ID, "other"]}),
+        ("search_university_records", {"query": "pytorch vision"}),
+        ("get_university_record", {"id": "lab-1"}),
+        ("get_university_record", {"id": "lab-2"}),
+        ("get_university_record", {"id": "pos-1"}),
+    ]
+    answers = {}
+    for name, arguments in calls:
+        answers[name, arguments.get("id")] = result = await tools.call(name, arguments)
+        text = json.dumps(result)
+        for personal in ("@mail.example", "555 01", "Demir", "secret", "contact"):
+            assert personal not in text, (name, arguments, personal)
+
+    # What the answer needs is still there, and ids, dates and numbers are not changed.
+    detail = answers["get_opportunity", RECORD_ID]["results"][0]
+    assert detail["id"] == RECORD_ID and detail["deadline"] == "2026-12-31"
+    assert detail["description"].startswith("PyTorch work. Call [removed] or [removed], or")
+    assert detail["requirements"] == [
+        {"rule_type": "skill", "threshold": {"skill": "PyTorch ([removed])"}, "must_have": True},
+        {"rule_type": "grade", "threshold": {"min": 3.0, "scale": 4.0}, "must_have": True},
+        {
+            "rule_type": "field_of_study",
+            "threshold": {"fields": ["Physics", "[removed]"]},
+            "must_have": True,
+        },
+    ]
+    lab_1 = answers["get_university_record", "lab-1"]
+    assert lab_1["results"][0]["details"] == {
+        "research_areas": ["vision", "[removed]", "[removed]"]
+    }
+    assert lab_1["results"][0]["source_url"] is None and lab_1["sources"][0]["source_url"] is None
+    assert answers["get_university_record", "lab-2"]["results"][0]["source_url"] is None
+    position = answers["get_university_record", "pos-1"]["results"][0]
+    assert position["source_url"] == "https://uni.example/positions/1?page=2"
+    assert position["details"] == {
+        "position_type": "RA, [removed]",
+        "application_deadline": "2026-12-20",
+    }
