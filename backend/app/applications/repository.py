@@ -12,7 +12,7 @@ from copy import deepcopy
 from typing import Protocol
 from uuid import UUID
 
-from app.applications.models import Application, ApplicationEvent
+from app.applications.models import Application, ApplicationEvent, InterestRequest
 
 
 class ApplicationRepository(Protocol):
@@ -101,3 +101,70 @@ class InMemoryApplicationRepository:
             deepcopy(a)
             for a in sorted(applications, key=lambda a: (a.created_at, a.id), reverse=True)
         ]
+
+
+class InterestRequestRepository(Protocol):
+    def transaction(self) -> AbstractAsyncContextManager[None]: ...
+
+    async def add_if_no_pending(self, request: InterestRequest) -> tuple[InterestRequest, bool]:
+        """Save it unless the two already have a pending request for the opportunity (FR-33).
+        Returns the stored request and whether it is new. Raises ``LookupError`` when the
+        student does not exist."""
+        ...
+
+    async def get(
+        self, request_id: UUID, *, for_update: bool = False
+    ) -> InterestRequest | None: ...
+
+    async def find_pending(
+        self, opportunity_id: UUID, student_id: UUID, owner_id: UUID
+    ) -> InterestRequest | None: ...
+
+    async def update(self, request: InterestRequest) -> None: ...
+
+    async def list_for(self, user_id: UUID) -> list[InterestRequest]:
+        """Sent and received, newest first."""
+        ...
+
+
+class InMemoryInterestRequestRepository:
+    """For tests. ``users`` are the IDs that exist; empty means every ID exists."""
+
+    def __init__(self, users: Sequence[UUID] = ()) -> None:
+        self._users = set(users)
+        self._requests: dict[UUID, InterestRequest] = {}
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        yield
+
+    async def add_if_no_pending(self, request: InterestRequest) -> tuple[InterestRequest, bool]:
+        if self._users and request.student_id not in self._users:
+            raise LookupError("no such student")
+        existing = await self.find_pending(
+            request.opportunity_id, request.student_id, request.owner_id
+        )
+        if existing is not None:
+            return existing, False
+        self._requests[request.id] = deepcopy(request)
+        return deepcopy(request), True
+
+    async def get(self, request_id: UUID, *, for_update: bool = False) -> InterestRequest | None:
+        found = self._requests.get(request_id)
+        return deepcopy(found) if found else None
+
+    async def find_pending(
+        self, opportunity_id: UUID, student_id: UUID, owner_id: UUID
+    ) -> InterestRequest | None:
+        for r in self._requests.values():
+            trio = (r.opportunity_id, r.student_id, r.owner_id)
+            if trio == (opportunity_id, student_id, owner_id) and r.status == "pending":
+                return deepcopy(r)
+        return None
+
+    async def update(self, request: InterestRequest) -> None:
+        self._requests[request.id] = deepcopy(request)
+
+    async def list_for(self, user_id: UUID) -> list[InterestRequest]:
+        mine = [r for r in self._requests.values() if user_id in (r.student_id, r.owner_id)]
+        return [deepcopy(r) for r in sorted(mine, key=lambda r: (r.created_at, r.id), reverse=True)]
