@@ -264,6 +264,181 @@ One section for each module, with this template:
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
 | 4.6 | University data agent, credits and notifications | Amr, Najib |
 
+### 4.1 Access, roles and administration
+
+#### 4.1.1 Responsibility
+
+Najib owns authentication (WBS-1.1) and administration (WBS-2.2). Ahmed Said owns institutional verification (WBS-1.2). The actors are Visitor (UT-01), Student (UT-02), Owner (UT-03), Admin (UT-04) and e-mail service (UT-08), using the Requirements Analysis IDs.
+
+Implementation status as of 2026-12-07.
+
+| Part | Source | Status |
+|---|---|---|
+| Identity foundation | Revision `001`: `users`, `institution_domains`, `institutions` and `student_profiles` | Merged in `dev` |
+| Current-user guards and unified errors | [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) | Merged in `dev`. The shared `authenticate()` is still a placeholder. |
+| Password policy and hashing | [#77](https://github.com/yalcinfu22/SynapseITU/pull/77) | Open PR for minimum length, Argon2id hashing and verification |
+| Access JWTs and opaque credentials | [#80](https://github.com/yalcinfu22/SynapseITU/pull/80) | Open PR for token primitives and expiry policies |
+| Shared async SMTP adapter | [#96](https://github.com/yalcinfu22/SynapseITU/pull/96) | Open, approved by Amr and awaiting merge. His live Mailpit test captured exactly one message with the expected recipient, subject and body. The adapter attempts delivery once. Workers own retries. [Review evidence](https://github.com/yalcinfu22/SynapseITU/pull/96#pullrequestreview-6211624138) |
+| Registration, sessions, recovery and browser transport | Local auth integration at `b20d7c6` | Implemented locally for review, unpublished. Session resolution uses live database state. Prepared auth routes remain unmounted. Verification storage ports are local. |
+| Settings, credit parameters and AI feature switches | [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) | Open PR for Admin-only service operations, consumer reads and atomic audit contracts. Persistence, HTTP integration and end-to-end LLM call prevention remain pending. |
+| User management and moderation | Local commits `0db754c` and `9f0d7e1` | Unpublished services for confirmed user changes, report resolution, audit and notification intent. Production adapters and UI remain pending. |
+| Import-status router | Amr's [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) | Open PR. Mounting in the shared app is pending. |
+| Manual verification, deletion, audit viewer and AI usage viewer | WBS-1.2, WBS-2.2 and record owners | Planned. Confirm the shared delivery and migration contracts before exposure. |
+
+ADR-0003 and ADR-0004 are Accepted in `dev` following #54. Sources for the built parts are [current-user guards](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/backend/app/auth/current_user.py) and [baseline SQL](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/backend/migrations/001_baseline.up.sql). Proposed storage follows the [schema design](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/schema-design.md) and [data contract](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/data-contract.md).
+
+#### 4.1.2 Class diagram
+
+`CurrentUser` is the existing frozen request principal. The service names describe design responsibilities. The durable session and credential adapter exists in the local integration. The team still needs to review migration placement. `AuthSession` and `AuthToken` follow the local authentication SQL draft at `b20d7c6`. Their tables await migration placement.
+
+```mermaid
+classDiagram
+    class CurrentUser {
+        UUID id
+        Role role
+        bool verified
+        bool suspended
+    }
+    class User {
+        UUID id
+        string email
+        string password_hash
+        Role role
+        datetime verified_at
+        datetime suspended_at
+    }
+    class AuthSession {
+        UUID id
+        UUID user_id
+        UUID access_jti
+        datetime expires_at
+        datetime revoked_at
+    }
+    class AuthToken {
+        string digest
+        UUID user_id
+        string purpose
+        datetime expires_at
+        datetime consumed_at
+        datetime revoked_at
+        UUID refresh_family_id
+    }
+    class Report {
+        <<proposed>>
+        UUID id
+        string reason
+        string status
+        datetime created_at
+        datetime resolved_at
+    }
+    class AdminAuditEvent {
+        <<proposed>>
+        UUID id
+        string action
+        datetime occurred_at
+    }
+    class AppSetting {
+        <<proposed>>
+        string key
+        json value
+        datetime updated_at
+    }
+    class AuthService
+    class AdminService
+    class VerificationService
+    User "1" --> "0..*" AuthSession : sessions
+    User "1" --> "0..*" AuthToken : credentials
+    AuthSession "0..1" --> "0..*" AuthToken : refresh family
+    AuthService --> User
+    AuthService --> CurrentUser : resolves
+    AdminService --> User : authorized changes
+    AdminService --> VerificationService : manual decision
+    AdminService --> Report : reviews and resolves
+    AdminService --> AdminAuditEvent : records completed actions
+    AdminService --> AppSetting : validates and updates
+```
+
+`User` also has a name and an optional institution reference. Its verification and suspension timestamps are nullable. Role values remain `student`, `owner`, `admin`.
+
+A refresh credential belongs to one session. The draft foreign key `auth_tokens(refresh_family_id, user_id)` references `auth_sessions(id, user_id)` and enforces the same user on both records. Verification and password-reset credentials have a null family ID. Session-wide revocation is stored in `auth_sessions.revoked_at`. The token row's `consumed_at` and `revoked_at` record individual credential state.
+
+The proposed administration records map to `reports` (Report), `admin_audit_events` (AdminAuditEvent) and `app_settings` (AppSetting). Report resolution time is nullable. The logical schema also gives reports optional reporter, post and target-user references, with exactly one target for an open report. Audit events have an optional administrator reference, target type, opaque target reference and allow-listed details. Settings use `key` as the primary key and validate their JSON value by key. These tables remain proposed.
+
+#### 4.1.3 Detailed design
+
+| Flow | Design and implementation boundary | Trace |
+|---|---|---|
+| Register | Normalize the e-mail consistently with the unique lowercase database constraint. Validate name, a password of at least 10 characters and public Student/Owner role. Store an Argon2id hash and create a pending, unverified account and its verification-delivery intent in one transaction. The local registration flow issues no session. The read-only restriction still applies at login and requires verification-dependent checks in each module. Team-created Admin accounts use a separate provisioning process whose details remain open. | FR-01, FR-70 (Analysis), NFR-02, UC-01 |
+| Verify | WBS-1.1 supplies the SMTP adapter and the local transaction-scoped proof storage. The local proof expires after 24 hours. WBS-1.2 owns the domain allow-list, verification lifecycle, resend, delivery retries and manual-review handoff. Keep the account read-only until verification. WBS-2.2 owns the Admin approval/denial interface and audit. Agree the request and decision interface with Ahmed Said. | FR-02 to FR-04, N-08 (Specification), UC-01 |
+| Log in | Verify the stored hash, block suspension, resolve role and issue JWT access and rotating refresh credentials. Open the role's home page. Access lifetime is at most 15 minutes. The local transport uses memory-only access credentials and a Secure, HttpOnly refresh cookie under a same-origin HTTPS policy. The absolute refresh lifetime and deployment policy still require review. | FR-05, NFR-01, UC-02 |
+| Refresh and logout | Serialize refresh consumption and replacement so concurrent requests cannot spend the same credential twice. Expiry or reuse revokes the session. Logout revokes credentials and returns to login. The local implementation defaults ordinary logout to all sessions and can be configured to end only the current session. Confirm the policy before mounting the routes. | FR-06, NFR-01, UC-02 |
+| Reset password | Send a single-use link valid for 30 minutes. Atomically consume it and replace the password hash. The local service revokes all existing sessions and outstanding reset proofs in the password-change transaction. Reset delivery needs the shared worker. See US-03. | FR-07, NFR-01, UC-02 |
+| Authorize | Implement identity resolution through `authenticate()`. Keep `CurrentUser(id, role, verified, suspended)` and both guards. Required auth rejects missing or suspended users. Optional auth treats suspension as anonymous. Each module checks role, ownership and verification for its own operation. Admin actions and reads require the Admin role. | FR-03, FR-08, FR-16, NFR-03 |
+| Delete account | Confirm password, revoke sessions and coordinate erasure with WBS-3.1 and record owners. Retained posts become anonymous. Keep a durable cleanup job when file deletion fails and show deletion in progress. Confirmation ordering and outstanding credit settlement require agreement. | FR-09, NFR-06, NFR-07, NFR-18, UC-20 |
+| Manage users | List users with their role, verification state and suspension state, with search and filtering (FR-10). Confirm a role change, suspension or reactivation before applying it. Read current status for subsequent authorization. Local auth rechecks live role and status. The production suspension adapter must revoke credentials in the same transaction as suspension and audit. Commit the change with its audit entry. | FR-10, FR-12, UC-22 |
+| Moderate | Show a report queue with each report's reason, post context and author history, using the owning module's interface. Apply hide/remove, warn/suspend or dismissal, resolve the report and write the audit entry together. Emit the applicable notification event. | FR-11, FR-12, UC-13 |
+| Audit and settings | Expose filterable read-only audit records. Validate settings by key, commit each change with an audit entry and apply it to new requests. Give limits/credit parameters to WBS-11.1 and switches to AI features. FR-15 requires disabling a feature to prevent its LLM call. #84 exposes the switch reader. Provider-call prevention still requires wiring and integration tests. Usage reads stay read-only. | FR-12 to FR-15, UC-19, UC-23 |
+| Import status | The Admin UI reads Amr's run summaries and source details. Mount #63 with the shared principal and request-scoped database access after coordination. Report-read failure leaves university records intact. | FR-69, N-07 (Specification), UC-25 |
+
+Refresh transaction in the unpublished authentication integration. The deployment transport and ordinary logout policy still require approval.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Auth as Auth service
+    participant Store as Session and credential repository
+    Client->>Auth: Present refresh credential
+    Auth->>Store: Begin transaction and lock user, then session and credential
+    alt Valid and unused
+        Auth->>Store: Consume token and store replacement
+        Store-->>Auth: Commit
+        Auth-->>Client: New access and refresh pair
+    else Expired or reused
+        Auth->>Store: Revoke affected session
+        Store-->>Auth: Commit
+        Auth-->>Client: Require login
+    end
+```
+
+The proposed admin transaction groups authorization, the target change, report resolution where relevant, audit and applicable outbox event. A failure rolls back the change. An audit read changes no record. Use module interfaces and one transaction where the operation spans module-owned tables, following ADR-0003 and the data contract.
+
+#### 4.1.4 Interfaces
+
+| Gives or uses | Interface | Owner and status |
+|---|---|---|
+| Gives identity | `authenticate()`, `get_current_user`, `get_optional_user`, `CurrentUser` | 1.1, Najib; guards merged, persistent identity resolution implemented locally |
+| Uses verification | Delivery handoff, pending request and Admin decision | 1.2, Ahmed Said. Local digest-only storage requires a live proof and an authoritative domain match. Durable worker and audited manual-decision integration are pending. |
+| Gives settings | Validated limits/credit parameters and feature switches | 2.2, Najib. Service and audit contract in #84. Credit adapter and AI consumer wiring remain pending. |
+| Uses moderation data | Reports, post context and authorized post actions | 9.1, Yavuz; coordinate transaction boundary with 2.2 |
+| Uses erasure | Profile/CV cleanup, retained-content anonymization and settlement | 3.1, Ahmet Yusuf; record owners including Amr and Yavuz; planned integration |
+| Gives events | Applicable moderation and deletion confirmation events | 2.2/1.1 to 12.1; proposed, see 4.6 |
+| Uses import reads | `create_admin_import_router(get_current_user, get_connection)` | 13.2, Amr; #63, in review |
+
+#63 expects a connection with `fetch` and `fetchrow`. Its bare-list response, local suspension check and `HTTPException` errors need reconciliation with accepted ADR-0003/0004 during integration. The shared required guard already handles suspension. Preserve the router's ownership and verify its generated OpenAPI after mounting.
+
+#### 4.1.5 Errors
+
+The existing shared guard returns 401 `not_authenticated` or 403 `account_suspended`. Module authorization uses the ADR-0004 error envelope. Local authentication errors follow that envelope. Public route contracts are pending shared router integration and generated OpenAPI review.
+
+| Failure | Required handling in the proposed flows |
+|---|---|
+| Duplicate e-mail or weak password | Show the field error and create no account (FR-01, FR-70) |
+| Wrong login credentials | Generic message without identifying the wrong field (FR-05) |
+| Verification expiry or rejected domain | Keep read-only access; reconcile resend behavior with Ahmed Said (FR-02) |
+| Unverified write or unauthorized role/owner | Reject without changing data and explain verification where applicable (FR-03, FR-08, FR-16) |
+| Invalid reset, expired/reused refresh | Reject credential use; follow reset single-use and session revocation rules (FR-06, FR-07) |
+| Admin cancellation, validation or write failure | Keep the prior state; report failure without a partial completed action (FR-10 to FR-14) |
+| Import report unavailable | Show the read error and preserve good records (#63, FR-69) |
+| File cleanup or background delivery failure | Persist pending work with at most three retries after the initial failed attempt (NFR-18) |
+
+Logs and audit details use only allow-listed operational fields. Passwords, raw credentials, CV content and personal payloads stay out of logs (NFR-07, NFR-19). Audit storage retains administrator/action/target/time under FR-12, with retention and anonymization reviewed against FR-09.
+
+#### 4.1.6 Coupling and cohesion
+
+Authentication resolves identity and sessions. Verification owns institutional proof. Administration owns confirmed management actions, settings and their audit. Routers consume the shared principal without coupling to token storage. Repositories follow accepted ADR-0003. Cross-module changes use owner-provided interfaces. Proposed token, audit and settings tables extend the reviewed migration chain after agreement with Amr and Yavuz.
+
+Coordination remains open for browser deployment and logout policy, the suspension adapter's transactional revocation, verification retry and manual requests, deletion confirmation and retention, and migration order. Main FR-06/UC-02 describe session revocation while Analysis FR-06/UC-02 explicitly end all sessions at logout. Main UC-01 distinguishes expiry from domain rejection while Analysis groups both with resend. Main UC-20 sends confirmation after erasure/revocation while N-05 and Analysis UC-20 put confirmation before erasure or use the confirmed e-mail channel. These differences require team resolution before public integration (#29, #31).
+
 ### 4.3 Opportunities, applications, boards and knowledge search
 
 *(Yavuz)* The module has four parts. Each part is a package in `backend/app/` with the structure of Section 6.1.
@@ -876,6 +1051,41 @@ stateDiagram-v2
 
 **Coupling and cohesion.** Policy reading, credit posting and feature execution use separate interfaces. Recovery of abandoned reservations needs the feature runner's durable result.
 
+#### Notifications (WBS-12.1)
+
+Najib owns in-app delivery, preferences, inbox and read state (FR-61 to FR-63, UC-17). Amr owns the university data agent and credits. The preceding Section 4.6 subsections document those modules. The in-app service and repository contracts are in the open [#86](https://github.com/yalcinfu22/SynapseITU/pull/86). PostgreSQL persistence, the outbox worker, scheduler, producer adapters, API and frontend remain planned. The notification, preference and outbox tables are absent from executable revision `001`.
+
+```mermaid
+flowchart LR
+    APP["Applications and interest requests (6.1)"] --> O["Proposed durable outbox"]
+    BOARD["Answers (9.1)"] --> O
+    ADMIN["Moderation (2.2)"] --> O
+    CREDIT["Boost settlement (11.1)"] --> O
+    DEADLINE["Deadline producer (12.1)"] --> O
+    O --> WORK["Notification consumer (12.1)"]
+    PREF["Per-type preferences"] --> WORK
+    WORK --> INBOX["Notifications and read state"]
+```
+
+| Responsibility | Design and implementation boundary | Source |
+|---|---|---|
+| Event production | The owning module writes a stable event key and minimal validated payload with the originating change. Agree recipient/object references and payload shape with each producer. | FR-31, FR-33, FR-61, N-12; data contract |
+| Delivery | A consumer reads durable events, checks recipient existence and per-type preference, then inserts once per recipient/event key. The proposed repository contract makes delivery atomic. Outbox completion or an equivalent terminal receipt prevents retries from reviving previously skipped events. | FR-61, FR-63; schema design |
+| Unread state | Use nullable `read_at` as the source of truth. Derive the recipient's unread count from unread rows. Mark-read is idempotent and scoped to that recipient. | FR-61, FR-62; proposed `notifications` table |
+| Inbox | Read only the caller's notifications, newest first, with object links. Recheck access to the linked object through its module. #86 defines recipient-scoped pagination and safe object references. Agree the frontend navigation contract. | FR-62, NFR-03, UC-17 |
+| Preferences | Store per-user/per-event-type enabled state. A disabled type produces no notification. #86 checks preferences at delivery and proposes enabled when no row exists. Review the default and persistent contract. | FR-63; proposed `notification_preferences` table |
+| Deadlines | A scheduled producer identifies eligible recipients and deadlines within the next 48 hours. Use a stable key for each reminder event. Agree recipients, deadline changes and timezone handling with 5.1/6.1. | FR-61, UC-17 |
+| Retry | Retain failed work and count attempts, allowing at most three retries after the initial failed attempt (NFR-18). Keep failed delivery observable for recovery without losing the event. Recovery ownership and scheduling remain open. | FR-61, NFR-18; proposed `outbox_events` table |
+| Deletion | Coordinate confirmation before erasure/token revocation or through the confirmed e-mail channel as N-05 permits. Do not retain erased personal data for later notification delivery. Scrub affected payloads with record owners. | FR-09, FR-61, N-05, NFR-07; data contract |
+
+#86 implements service contracts for six event categories: application status, answers, interest requests, approaching deadlines, moderation outcomes and paid question boosts. It provides inbox pagination, unread counts, idempotent mark-read and per-category preferences. US-47, US-48 and SC-FR-62 remain acceptance targets for the integrated system.
+
+The credit handoff remains [open point O7](#102-open-points). [#88](https://github.com/yalcinfu22/SynapseITU/pull/88) writes the outbox event key `question-settled:<question_id>`. [#86](https://github.com/yalcinfu22/SynapseITU/pull/86) takes a settlement UUID for its `boost:<settlement_id>` deduplication key. The adapter needs an agreed stable mapping so retries produce the same deduplication key.
+
+Core producers cover application status, answers, interest requests and approaching deadlines. Moderation and boost outcomes use the same delivery boundary. Opportunity announcements enter this flow only if WBS-5.2 is selected. WBS-12.2 e-mail copies are contingent. Registration/reset mail remains with WBS-1.1/1.2.
+
+Background-job placement is still Section 10 O1. Queue technology, scheduler, retry timing and recovery operation need agreement with Amr and Ahmed Said. This proposal follows the [WBS-14.7 notification and outbox design](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/schema-design.md) and [deletion contract](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/data-contract.md).
+
 ## 5. AI pipeline design
 
 *(Ahmed Said)* LLM gateway, embeddings, prompts and schemas, fallbacks, tracing and the personal-data rules.
@@ -994,6 +1204,12 @@ Status on 2026-12-06: the import status routes are in review ([#63](https://gith
 | `GET /credits/ai-allowance` | Active, verified student. Uses identity from the shared login. | `remaining_runs`, `credit_balance`, `extra_cv_adaptor_run_cost`, `can_buy_extra_cv_adaptor_run`. | 401 login required, 403 forbidden or unverified, 503 credit options unavailable. |
 
 The table describes the route code in the cited branches. The import router's error envelopes and list response still need review against ADR-0004 and verification in the shared app's generated OpenAPI once mounted.
+
+#### Access, administration and notifications (WBS-1.1, 2.2, 12.1)
+
+The merged current-user guards in [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) are internal dependencies. The local authentication integration prepares registration, session and recovery routers for review. These routers are unmounted in the shared app and are not deployed. [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) and [#86](https://github.com/yalcinfu22/SynapseITU/pull/86) expose service and repository contracts. Endpoint tables for these modules remain pending integration and generated OpenAPI from the mounted app.
+
+Amr owns the import-status endpoints in [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) (WBS-13.2, FR-69, UC-25). They remain unmounted in the shared app. See the Data Agent and credit options subsection above. WBS-2.2 owns the Admin UI integration with that router.
 
 #### Other modules
 
