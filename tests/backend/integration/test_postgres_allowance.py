@@ -1,0 +1,290 @@
+import asyncio
+import os
+from datetime import UTC, date, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.credits.allowance import AllowancePolicy
+from app.credits.cv_runs import CVRunAlreadyStarted, CVRunCredits, PaidRunConfirmationRequired
+from app.credits.ledger import CreditError, InsufficientCredits
+from app.credits.postgres_allowance import PostgresAllowance
+from app.credits.service import Answer, CreditSettings, PostgresCredits
+
+MIGRATIONS = Path(__file__).resolve().parents[3] / "backend" / "migrations"
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+async def allowance_context():
+    dsn = os.getenv("SYNAPSEITU_ALLOWANCE_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set SYNAPSEITU_ALLOWANCE_TEST_DATABASE_URL to run PostgreSQL tests")
+    import asyncpg
+
+    schema = f"allowance_test_{uuid4().hex}"
+    connection = await asyncpg.connect(dsn)
+    try:
+        await connection.execute(f'CREATE SCHEMA "{schema}"')
+        await connection.execute(f'SET search_path TO "{schema}"')
+        await connection.execute("CREATE TABLE users (id uuid PRIMARY KEY)")
+        await connection.execute((MIGRATIONS / "credit_allowance.up.sql").read_text())
+        await connection.execute((MIGRATIONS / "credit_ledger.up.sql").read_text())
+        student = uuid4()
+        await connection.execute("INSERT INTO users (id) VALUES ($1)", student)
+        async with asyncpg.create_pool(
+            dsn, min_size=2, max_size=6, server_settings={"search_path": schema}
+        ) as pool:
+            yield pool, str(student)
+        await connection.execute((MIGRATIONS / "credit_ledger.down.sql").read_text())
+        await connection.execute((MIGRATIONS / "credit_allowance.down.sql").read_text())
+        await connection.execute((MIGRATIONS / "credit_allowance.up.sql").read_text())
+        await connection.execute((MIGRATIONS / "credit_ledger.up.sql").read_text())
+        assert await connection.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", student
+        )
+    finally:
+        try:
+            await connection.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        finally:
+            await connection.close()
+
+
+async def settings():
+    return AllowancePolicy(monthly_limit=1)
+
+
+async def balance(_):
+    return 10
+
+
+async def test_concurrent_reservations_and_retries(allowance_context):
+    pool, student = allowance_context
+    first = PostgresAllowance(pool, settings, balance)
+    second = PostgresAllowance(pool, settings, balance)
+    attempts = await asyncio.gather(
+        *(
+            store.reserve(student, "ai_search", f"request-{index}")
+            for index, store in enumerate([first, second] * 6)
+        )
+    )
+    [(index, reservation)] = [(i, hold) for i, hold in enumerate(attempts) if hold is not None]
+    assert await second.reserve(student, "ai_search", f"request-{index}") == reservation
+    assert await second.reserve(student, "cv_adaptor", "another") is None
+    await asyncio.gather(first.release(reservation), second.release(reservation))
+    retry = await second.reserve(student, "ai_search", f"request-{index}")
+    assert retry is not None and retry != reservation
+    await asyncio.gather(first.settle(retry), second.settle(retry))
+    await first.release(retry)
+    assert (await second.options(student)).remaining_runs == 0
+    counts = await pool.fetchrow("SELECT reserved_count, used_count FROM ai_monthly_usage")
+    assert tuple(counts) == (0, 1)
+
+
+async def test_rollover_keeps_existing_request_and_releases_original_month(allowance_context):
+    pool, student = allowance_context
+    old = PostgresAllowance(pool, settings, balance, lambda: date(2026, 11, 30))
+    new = PostgresAllowance(pool, settings, balance, lambda: date(2026, 12, 1))
+    held = await old.reserve(student, "ai_search", "old")
+    assert held is not None
+    assert await new.reserve(student, "ai_search", "old") == held
+    current = await new.reserve(student, "ai_search", "new")
+    assert current is not None and current != held
+    await new.release(held)
+    assert (await old.options(student)).remaining_runs == 1
+    assert (await new.options(student)).remaining_runs == 0
+
+
+async def assert_balanced(pool):
+    assert await pool.fetchval("SELECT sum(balance) = 0 FROM credit_accounts")
+    assert not await pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM credit_accounts WHERE kind <> 'treasury' AND balance < 0)"
+    )
+    assert not await pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM credit_transactions AS t LEFT JOIN credit_entries AS e "
+        "USING (event_key) GROUP BY t.event_key HAVING count(e.amount) <> 2 OR sum(e.amount) <> 0)"
+    )
+
+
+async def test_rewards_boost_and_accepted_answer(allowance_context):
+    pool, student = allowance_context
+    asker, winner, question, request = UUID(student), uuid4(), uuid4(), uuid4()
+    policy = CreditSettings()
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    answer = Answer(uuid4(), winner, datetime.now(UTC))
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO users VALUES ($1)", winner)
+        await credits.reward_profile(conn, policy=policy, user_id=asker)
+        assert await credits.reward_profile(conn, policy=policy, user_id=asker) == 10
+        assert not await credits.reward_post(
+            conn, policy=policy, post_id=uuid4(), author_id=asker, verified=False
+        )
+        assert (
+            await credits.reward_post(
+                conn, policy=policy, post_id=uuid4(), author_id=asker, verified=True
+            )
+            == 1
+        )
+        with pytest.raises(CreditError, match="own answer"):
+            await credits.reward_upvote(
+                conn, policy=policy, answer_id=answer.id, voter_id=winner, author_id=winner
+            )
+        for _ in range(2):
+            await credits.reward_upvote(
+                conn, policy=policy, answer_id=answer.id, voter_id=asker, author_id=winner
+            )
+            await credits.boost_question(
+                conn,
+                policy=policy,
+                question_id=question,
+                asker_id=asker,
+                actor_id=asker,
+                request_id=request,
+                amount=5,
+            )
+        with pytest.raises(InsufficientCredits):
+            await credits.boost_question(
+                conn,
+                policy=policy,
+                question_id=question,
+                asker_id=asker,
+                actor_id=asker,
+                request_id=uuid4(),
+                amount=8,
+            )
+        for _ in range(2):
+            await credits.settle_question(
+                conn,
+                policy=policy,
+                question_id=question,
+                asker_id=asker,
+                actor_id=asker,
+                answers=[answer],
+                accepted=answer,
+            )
+    assert await credits.balance(student) == 6
+    assert await credits.balance(str(winner)) == 12
+    assert await pool.fetchval("SELECT amount FROM credit_notification_outbox") == 10
+    await assert_balanced(pool)
+
+
+async def test_concurrent_boosts_cannot_overspend_the_same_balance(allowance_context):
+    pool, student = allowance_context
+    asker = UUID(student)
+    policy = CreditSettings()
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    async with pool.acquire() as connection:
+        await credits.reward_profile(connection, policy=policy, user_id=asker)
+
+    async def boost(question_id, request_id):
+        async with pool.acquire() as connection:
+            try:
+                await credits.boost_question(
+                    connection,
+                    policy=policy,
+                    question_id=question_id,
+                    asker_id=asker,
+                    actor_id=asker,
+                    request_id=request_id,
+                    amount=7,
+                )
+            except InsufficientCredits:
+                return False
+            return True
+
+    assert sorted(await asyncio.gather(*(boost(uuid4(), uuid4()) for _ in range(2)))) == [
+        False,
+        True,
+    ]
+    assert await credits.balance(student) == 3
+    assert await pool.fetchval("SELECT count(*) FROM credit_transactions WHERE kind = 'boost'") == 1
+    assert (
+        await pool.fetchval("SELECT sum(balance) FROM credit_accounts WHERE kind = 'escrow'") == 7
+    )
+    await assert_balanced(pool)
+
+
+async def test_unanswered_question_refunds_multiple_boosts(allowance_context):
+    pool, student = allowance_context
+    asker, question = UUID(student), uuid4()
+    policy = CreditSettings()
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    async with pool.acquire() as conn:
+        await credits.reward_profile(conn, policy=policy, user_id=asker)
+        for _ in range(2):
+            await credits.boost_question(
+                conn,
+                policy=policy,
+                question_id=question,
+                asker_id=asker,
+                actor_id=asker,
+                request_id=uuid4(),
+                amount=5,
+            )
+        await credits.settle_question(
+            conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, answers=[]
+        )
+    assert await credits.balance(student) == 10
+    assert not await pool.fetchval("SELECT count(*) FROM credit_notification_outbox")
+    await assert_balanced(pool)
+
+
+async def test_cv_adaptor_charges_only_for_confirmed_success(allowance_context):
+    pool, student = allowance_context
+    user = UUID(student)
+    policy = CreditSettings()
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    async with pool.acquire() as conn:
+        await credits.reward_profile(conn, policy=policy, user_id=user)
+    reader.credit_parameters.return_value = CreditSettings(monthly_limit=1)
+    runs = CVRunCredits(credits)
+    ordinary = await runs.reserve(user, "ordinary", confirmed_cost=10)
+    await runs.finish(ordinary, succeeded=True)
+    assert await credits.balance(student) == 10
+    with pytest.raises(PaidRunConfirmationRequired) as error:
+        await runs.reserve(user, "extra", confirmed_cost=None)
+    assert error.value.cost == 10
+    paid = await runs.reserve(user, "extra", confirmed_cost=10)
+    with pytest.raises(CVRunAlreadyStarted):
+        await runs.reserve(user, "extra", confirmed_cost=10)
+    await runs.finish(paid, succeeded=False)
+    assert await credits.balance(student) == 10
+    paid = await runs.reserve(user, "retry", confirmed_cost=10)
+    await asyncio.gather(runs.finish(paid, succeeded=True), runs.finish(paid, succeeded=True))
+    assert await credits.balance(student) == 0
+    with pytest.raises(InsufficientCredits):
+        await runs.reserve(user, "overdraw", confirmed_cost=10)
+    reader.credit_parameters.return_value = CreditSettings(
+        monthly_limit=1, extra_cv_adaptor_run_cost=0
+    )
+    zero_cost = await runs.reserve(user, "zero-cost", confirmed_cost=0)
+    await runs.finish(zero_cost, succeeded=True)
+    assert await credits.balance(student) == 0
+    await assert_balanced(pool)
+
+
+async def test_database_rejects_unbalanced_credit_entries(allowance_context):
+    pool, _ = allowance_context
+    asyncpg = pytest.importorskip("asyncpg")
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.CheckViolationError, match="two balanced entries"):
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO credit_transactions VALUES ('broken', 'test', now())"
+                )
+                await conn.execute("INSERT INTO credit_entries VALUES ('broken', 'treasury', -1)")
+    assert not await pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM credit_transactions WHERE event_key = 'broken')"
+    )

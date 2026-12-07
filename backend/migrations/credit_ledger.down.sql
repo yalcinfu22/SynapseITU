@@ -1,0 +1,9 @@
+DROP TABLE credit_notification_outbox;
+DROP TABLE credit_cv_runs;
+DROP TABLE credit_question_boosts;
+DROP TABLE credit_reward_events;
+DROP TABLE credit_entries;
+DROP TABLE credit_transactions;
+DROP TABLE credit_accounts;
+DROP FUNCTION reject_credit_history_changes();
+DROP FUNCTION assert_credit_entries_balanced();
