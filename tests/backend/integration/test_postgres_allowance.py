@@ -6,13 +6,19 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
+from conftest import TODAY, FakeSummaries, FakeSwitch, student_world
 
+from app.ai_search.postgres import PostgresAISearch
+from app.auth.current_user import CurrentUser, authenticate
 from app.credits.allowance import AllowancePolicy
 from app.credits.cv_runs import CVRunAlreadyStarted, CVRunCredits, PaidRunConfirmationRequired
 from app.credits.ledger import CreditError, InsufficientCredits
 from app.credits.postgres_allowance import PostgresAllowance
 from app.credits.service import Answer, CreditSettings, PostgresCredits
+from app.eligibility.service import EligibilityService, InMemoryStore
+from app.main import create_app
 
 MIGRATIONS = Path(__file__).resolve().parents[3] / "backend" / "migrations"
 pytestmark = pytest.mark.anyio
@@ -272,6 +278,60 @@ async def test_cv_adaptor_charges_only_for_confirmed_success(allowance_context):
     zero_cost = await runs.reserve(user, "zero-cost", confirmed_cost=0)
     await runs.finish(zero_cost, succeeded=True)
     assert await credits.balance(student) == 0
+    await assert_balanced(pool)
+
+
+async def test_ai_search_and_paid_cv_run_share_quota_and_balance(allowance_context, make_ranker):
+    pool, student = allowance_context
+    user_id = UUID(student)
+    policy = CreditSettings(monthly_limit=1)
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    async with pool.acquire() as connection:
+        await credits.reward_profile(connection, policy=policy, user_id=user_id)
+
+    opportunities, profile = student_world()
+    eligibility = EligibilityService(
+        InMemoryStore(opportunities, [profile.model_copy(update={"student_id": student})]),
+        today=lambda: TODAY,
+    )
+    app = create_app(
+        postgres_ai_search=PostgresAISearch(
+            pool=pool,
+            settings=credits.allowance_policy,
+            credit_balance=credits.balance,
+            eligibility=eligibility,
+            summaries=FakeSummaries({student: "Skills: Python and PyTorch."}),
+            switch=FakeSwitch(True),
+            ranker=make_ranker(scores={"vision": 90, "nlp": 40}).ranker,
+        ),
+    )
+
+    async def authenticate_student():
+        return CurrentUser(id=user_id, role="student", verified=True)
+
+    app.dependency_overrides[authenticate] = authenticate_student
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post("/ai-search/runs", json={"key": str(uuid4())})
+        assert response.status_code == 200 and response.json()["outcome"] == "ok"
+        options = await client.get("/credits/ai-allowance")
+        assert options.json() == {
+            "remaining_runs": 0,
+            "credit_balance": 10,
+            "extra_cv_adaptor_run_cost": 10,
+            "can_buy_extra_cv_adaptor_run": True,
+        }
+        runs = CVRunCredits(credits)
+        with pytest.raises(PaidRunConfirmationRequired):
+            await runs.reserve(user_id, "paid-after-search", confirmed_cost=None)
+        reservation = await runs.reserve(user_id, "paid-after-search", confirmed_cost=10)
+        await runs.finish(reservation, succeeded=True)
+        options = await client.get("/credits/ai-allowance")
+        assert options.json()["credit_balance"] == 0
+        assert options.json()["can_buy_extra_cv_adaptor_run"] is False
+
     await assert_balanced(pool)
 
 
