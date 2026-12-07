@@ -16,8 +16,7 @@ docker compose run --rm --entrypoint python migrate \
 ```
 
 Append a program ID to import just that program. See the smoke test for
-how to register a source in a disposable database while revision 003 is a
-draft.
+how to register a source in a disposable database.
 
 ## Test locally
 
@@ -43,7 +42,7 @@ network. Pass a different URL as the first argument to test another source.
 For a host-run API reachable from Docker, use `http://host.docker.internal:8001`.
 
 The smoke test creates and drops a temporary database. It applies Alembic
-revision 001 and the draft catalogue SQL, imports the catalogue twice and
+the baseline and catalogue SQL, imports the catalogue twice and
 checks that all six seeded records, their source URLs and all three position
 links are preserved. It also checks that the single-program command still works.
 
@@ -130,7 +129,10 @@ The same test simulates an HTTP 503 at the last catalogue endpoint and checks
 that the agent logs four failed attempts while preserving the stored records,
 their links and the last successful sync time.
 
-Register the draft catalogue SQL in Alembic after revision 002 is available.
+The Alembic catalogue migration is revision `007` and follows `006`. With
+revisions `001` through `006` in the same checkout, rerun the catalogue smoke
+test with `SYNAPSEITU_CATALOGUE_ALEMBIC=1` to verify upgrade, downgrade to
+`006`, and re-upgrade before the import checks.
 
 ## Admin dashboard API (FR-69)
 
