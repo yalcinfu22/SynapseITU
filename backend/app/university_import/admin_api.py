@@ -6,8 +6,11 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
+
+from app.auth.current_user import CurrentUser, get_current_user
+from app.errors import ApiError, error_responses
 
 RunStatus = Literal["running", "succeeded", "partial", "failed"]
 logger = logging.getLogger(__name__)
@@ -34,14 +37,6 @@ JOIN import_sources AS source ON source.id = result.source_id
 WHERE result.run_id = $1
 ORDER BY source.source_key
 """
-
-
-class Principal(Protocol):
-    @property
-    def role(self) -> str: ...
-
-    @property
-    def suspended(self) -> bool: ...
 
 
 class ImportStatusConnection(Protocol):
@@ -82,17 +77,17 @@ async def _read_report[T](query: Awaitable[T]) -> T:
         return await query
     except Exception as error:
         logger.error("Could not read university import report (%s)", type(error).__name__)
-        raise HTTPException(503, "Import status is temporarily unavailable") from error
+        raise ApiError(
+            503, "import_status_unavailable", "Import status is temporarily unavailable."
+        ) from error
 
 
-def create_admin_import_router(get_current_user: Callable, get_connection: Callable) -> APIRouter:
-    """Mount with the app's authenticated user and request-scoped DB dependencies."""
+def create_admin_import_router(get_connection: Callable) -> APIRouter:
+    """Mount with the app's request-scoped database dependency."""
 
-    async def require_admin(user: Annotated[Principal | None, Depends(get_current_user)]) -> None:
-        if user is None:
-            raise HTTPException(401, "Login required")
-        if user.role != "admin" or user.suspended:
-            raise HTTPException(403, "Active admin account required")
+    async def require_admin(user: Annotated[CurrentUser, Depends(get_current_user)]) -> None:
+        if user.role != "admin":
+            raise ApiError(403, "forbidden", "Administrator access is required.")
 
     router = APIRouter(
         prefix="/admin/university-import/runs",
@@ -100,7 +95,7 @@ def create_admin_import_router(get_current_user: Callable, get_connection: Calla
         dependencies=[Depends(require_admin)],
     )
 
-    @router.get("")
+    @router.get("", responses=error_responses(401, 403, 422, 503))
     async def recent_runs(
         connection: Annotated[ImportStatusConnection, Depends(get_connection)],
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -112,7 +107,7 @@ def create_admin_import_router(get_current_user: Callable, get_connection: Calla
         )
         return [ImportRunSummary.model_validate(dict(row)) for row in rows]
 
-    @router.get("/{run_id}")
+    @router.get("/{run_id}", responses=error_responses(401, 403, 404, 422, 503))
     async def run_detail(
         run_id: UUID,
         connection: Annotated[ImportStatusConnection, Depends(get_connection)],
@@ -121,7 +116,7 @@ def create_admin_import_router(get_current_user: Callable, get_connection: Calla
             connection.fetchrow(RUN_SUMMARIES + "WHERE run.id = $1", run_id)
         )
         if summary is None:
-            raise HTTPException(404, "Import run not found")
+            raise ApiError(404, "not_found", "Import run not found.")
         sources = await _read_report(connection.fetch(RUN_SOURCES, run_id))
         return ImportRunDetail.model_validate(
             dict(summary) | {"sources": [dict(s) for s in sources]}

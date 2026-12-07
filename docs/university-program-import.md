@@ -142,9 +142,10 @@ The router in `app.university_import.admin_api` provides these read-only routes:
 - `GET /admin/university-import/runs/{run_id}` includes each source's status,
   failure reason, source link, last successful update and record counts.
 
-Mount the router with the shared current-user and request-scoped PostgreSQL
-dependencies when they are available. Only signed-in, active admins can read
-these routes.
+The router uses the shared current-user dependency and ADR-0004 error
+format. Mount it with `create_admin_import_router(get_connection)` when the
+request-scoped PostgreSQL dependency is available. Only active admins can
+read these routes.
 
 ## Chatbot catalogue reads (WBS-10.3)
 
