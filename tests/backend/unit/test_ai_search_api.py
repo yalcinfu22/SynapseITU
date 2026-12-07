@@ -125,6 +125,7 @@ def test_no_user_gets_401(session):
     ids=["owner", "admin", "suspended"],
 )
 def test_only_an_active_student_may_run_the_search(session, user, expected_code):
+    """A suspended account is refused by the current-user dependency (ADR-0004, FR-05)."""
     s = session()
     response = s.run(user=user)
     assert response.status_code == 403 and error_code(response) == expected_code
@@ -142,8 +143,11 @@ def test_an_unverified_student_gets_403_not_verified(session):
 
 
 def test_without_the_other_modules_the_endpoint_answers_503_not_configured(session):
-    response = session(configured=False).run()
+    s = session(configured=False)
+    response = s.run()
     assert response.status_code == 503 and error_code(response) == "not_configured"
+    documented = s.app.openapi()["paths"][URL]["post"]["responses"]
+    assert set(documented) == {"200", "401", "403", "404", "422", "503"}
 
 
 # --- The request (D-EP-4) --------------------------------------------------------------------
