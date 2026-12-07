@@ -19,7 +19,7 @@ from app.cv_summary.models import CvSummary
 from app.cv_summary.service import CvSummaryService
 from app.cv_summary.validation import normalize_phrase
 
-DATA_PATH = Path(__file__).parent / "data" / "cv_summary_samples_v1.json"
+DATA_PATH = Path(__file__).parent / "data" / "cv_summary_samples_v2.json"
 
 
 def normalized(items: list[str]) -> set[str]:
