@@ -116,6 +116,11 @@ async def test_scheduler_waits_between_runs_and_closes_each_connection(monkeypat
     connect = AsyncMock(side_effect=connections)
     run_all = AsyncMock(side_effect=["succeeded", "partial"])
     sleep = AsyncMock(side_effect=[None, InterruptedError])
+    request = AsyncMock(
+        side_effect=AssertionError("The scheduler test must not make HTTP requests")
+    )
+    client_factory = partial(httpx.AsyncClient, transport=httpx.MockTransport(request))
+    monkeypatch.setattr(agent.httpx, "AsyncClient", client_factory)
     monkeypatch.setattr(agent, "connect_database", connect)
     monkeypatch.setattr(agent, "run_all", run_all)
     monkeypatch.setattr(agent.asyncio, "sleep", sleep)
@@ -124,6 +129,7 @@ async def test_scheduler_waits_between_runs_and_closes_each_connection(monkeypat
         await agent.run_agent(3600)
 
     assert [call.args for call in sleep.await_args_list] == [(3600,), (3600,)]
+    request.assert_not_awaited()
     for connection in connections:
         connection.close.assert_awaited_once()
 
