@@ -7,6 +7,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.auth.current_user import CurrentUser, authenticate
+from app.errors import install_error_handlers
 from app.university_import.admin_api import create_admin_import_router
 
 RUNS_URL = "/admin/university-import/runs"
@@ -35,30 +37,34 @@ def make_client(user):
         return connection
 
     app = FastAPI()
-    app.include_router(create_admin_import_router(current_user, get_connection))
+    install_error_handlers(app)
+    app.dependency_overrides[authenticate] = current_user
+    app.include_router(create_admin_import_router(get_connection))
     return TestClient(app), connection
 
 
 @pytest.mark.parametrize(
-    ("user", "status"),
+    ("user", "status", "code"),
     [
-        (None, 401),
-        (SimpleNamespace(role="student", suspended=False), 403),
-        (SimpleNamespace(role="owner", suspended=False), 403),
-        (SimpleNamespace(role="admin", suspended=True), 403),
+        (None, 401, "not_authenticated"),
+        (CurrentUser(uuid4(), "student", verified=True, suspended=False), 403, "forbidden"),
+        (CurrentUser(uuid4(), "owner", verified=True, suspended=False), 403, "forbidden"),
+        (CurrentUser(uuid4(), "admin", verified=True, suspended=True), 403, "account_suspended"),
     ],
 )
-def test_import_status_rejects_unauthorized_users(user, status):
+def test_import_status_rejects_unauthorized_users(user, status, code):
     client, connection = make_client(user)
 
-    assert client.get(RUNS_URL).status_code == status
-    assert client.get(f"{RUNS_URL}/{uuid4()}").status_code == status
+    for url in (RUNS_URL, f"{RUNS_URL}/{uuid4()}"):
+        response = client.get(url)
+        assert response.status_code == status
+        assert response.json()["error"]["code"] == code
     connection.fetch.assert_not_called()
     connection.fetchrow.assert_not_called()
 
 
 def test_admin_can_list_recent_runs(run_summary):
-    client, connection = make_client(SimpleNamespace(role="admin", suspended=False))
+    client, connection = make_client(CurrentUser(uuid4(), "admin", verified=True))
     connection.fetch.return_value = [run_summary]
 
     response = client.get(RUNS_URL, params={"limit": 5})
@@ -71,7 +77,7 @@ def test_admin_can_list_recent_runs(run_summary):
 
 
 def test_admin_can_read_failed_source_details(run_summary):
-    client, connection = make_client(SimpleNamespace(role="admin", suspended=False))
+    client, connection = make_client(CurrentUser(uuid4(), "admin", verified=True))
     connection.fetchrow.return_value = run_summary
     connection.fetch.return_value = [
         {
@@ -101,7 +107,7 @@ def test_admin_can_read_failed_source_details(run_summary):
 
 
 def test_unknown_import_run_returns_404():
-    client, connection = make_client(SimpleNamespace(role="admin", suspended=False))
+    client, connection = make_client(CurrentUser(uuid4(), "admin", verified=True))
     connection.fetchrow.return_value = None
 
     assert client.get(f"{RUNS_URL}/{uuid4()}").status_code == 404
@@ -109,12 +115,13 @@ def test_unknown_import_run_returns_404():
 
 
 def test_admin_gets_safe_error_if_report_read_fails(caplog):
-    client, connection = make_client(SimpleNamespace(role="admin", suspended=False))
+    client, connection = make_client(CurrentUser(uuid4(), "admin", verified=True))
     connection.fetch.side_effect = RuntimeError("private database details")
 
     response = client.get(RUNS_URL)
 
     assert response.status_code == 503
+    assert response.json()["error"]["code"] == "import_status_unavailable"
     assert "private database details" not in response.text
     assert "Could not read university import report" in caplog.text
     assert "private database details" not in caplog.text
