@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.ai_search.service import Item, Result
-from app.eligibility.schemas import OpportunityOut, RequirementOut
+from app.eligibility.schemas import OpportunityBrief, RequirementResult
 
 
 class RunIn(BaseModel):
@@ -13,18 +13,18 @@ class RunIn(BaseModel):
 
 
 class ItemOut(BaseModel):
-    opportunity: OpportunityOut
+    opportunity: OpportunityBrief
     reason: str | None  # None in a fallback: the page shows the note of the mode
-    missing_plus: list[RequirementOut]  # plus requirements only, with their status
+    missing_plus: list[RequirementResult]  # plus requirements only, with their status
 
     @classmethod
     def of(cls, item: Item) -> "ItemOut":
         requirements = {r.id: r for r in item.opportunity.requirements}
         return cls(
-            opportunity=OpportunityOut.of(item.opportunity),
+            opportunity=OpportunityBrief.of(item.opportunity),
             reason=item.reason,
             missing_plus=[
-                RequirementOut.of(r, requirements[r.requirement_id]) for r in item.missing_plus
+                RequirementResult.of(r, requirements[r.requirement_id]) for r in item.missing_plus
             ],
         )
 

@@ -23,7 +23,7 @@ from app.ai.errors import AIProviderError
 from app.ai_search.api import get_ai_search_service
 from app.ai_search.postgres import PostgresAISearch
 from app.ai_search.service import AISearchService
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, authenticate
 from app.credits.allowance import AllowancePolicy
 from app.eligibility.service import EligibilityService, InMemoryStore
 from app.main import create_app
@@ -73,14 +73,12 @@ class Session:
         )
         self.app = create_app()
         self.user: CurrentUser | None = STUDENT
-        self.app.dependency_overrides[get_current_user] = self._current
+        self.app.dependency_overrides[authenticate] = self._authenticate
         if configured:
             self.app.dependency_overrides[get_ai_search_service] = lambda: service
         self.client = TestClient(self.app, raise_server_exceptions=False)
 
-    async def _current(self) -> CurrentUser:
-        if self.user is None:
-            return await get_current_user()  # the real dependency: 401
+    async def _authenticate(self) -> CurrentUser | None:
         return self.user
 
     def run(self, user: CurrentUser | None = STUDENT, body: dict | None = None):
@@ -121,11 +119,15 @@ def test_no_user_gets_401(session):
     assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
-@pytest.mark.parametrize("user", [OWNER, ADMIN, SUSPENDED], ids=["owner", "admin", "suspended"])
-def test_only_an_active_student_may_run_the_search(session, user):
+@pytest.mark.parametrize(
+    "user, expected_code",
+    [(OWNER, "forbidden"), (ADMIN, "forbidden"), (SUSPENDED, "account_suspended")],
+    ids=["owner", "admin", "suspended"],
+)
+def test_only_an_active_student_may_run_the_search(session, user, expected_code):
     s = session()
     response = s.run(user=user)
-    assert response.status_code == 403 and error_code(response) == "forbidden"
+    assert response.status_code == 403 and error_code(response) == expected_code
     assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
@@ -271,7 +273,7 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(ma
             ranker=make_ranker().ranker,
         ),
     )
-    app.dependency_overrides[get_current_user] = lambda: STUDENT
+    app.dependency_overrides[authenticate] = lambda: STUDENT
     with TestClient(app) as client:
         search = client.post(URL, json={"key": str(uuid4())})
         options = client.get("/credits/ai-allowance")
