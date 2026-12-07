@@ -2,8 +2,7 @@
 
 from pathlib import Path
 
-from alembic import op
-from sqlalchemy.schema import DDL
+from migrations.sql import execute_script
 
 revision = "001"
 down_revision = None
@@ -11,18 +10,12 @@ branch_labels = None
 depends_on = None
 
 
-def _run_sql(direction: str) -> None:
-    path = Path(__file__).resolve().parents[1] / f"001_baseline.{direction}.sql"
-    # Revision 001 contains only plain DDL, with no embedded semicolons.
-    for statement in path.read_text(encoding="utf-8").split(";"):
-        if statement := statement.strip():
-            # DDL preserves PostgreSQL regex classes such as [:space:].
-            op.execute(DDL(statement))
+BASELINE = Path(__file__).resolve().parents[1]
 
 
 def upgrade() -> None:
-    _run_sql("up")
+    execute_script(BASELINE / "001_baseline.up.sql")
 
 
 def downgrade() -> None:
-    _run_sql("down")
+    execute_script(BASELINE / "001_baseline.down.sql")

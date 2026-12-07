@@ -1,11 +1,14 @@
 FROM python:3.13.6-slim-bookworm
+COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app/backend
 
-RUN pip install --no-cache-dir alembic==1.18.4 sqlalchemy==2.0.48 asyncpg==0.31.0 \
-    httpx==0.28.1 pydantic==2.14.3
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --locked --no-dev --group migrations --no-install-project
+ENV PATH="/app/backend/.venv/bin:$PATH"
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
 COPY backend/app/ai ./app/ai
 COPY backend/app/university_import ./app/university_import
 
-ENTRYPOINT ["alembic"]
+ENTRYPOINT ["/app/backend/.venv/bin/alembic"]

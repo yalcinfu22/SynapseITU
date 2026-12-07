@@ -23,7 +23,7 @@ For the relationship diagrams, **1** means exactly one, **0..1** means optional,
 | student_profiles | user_id PK/FK, education, skills, projects, interests, preferences, updated_at. Store five schema-validated structured sections with empty defaults. Derive completion percentage on save. |
 | cv_documents | student_profile FK unique, private storage key unique, size_bytes (positive and within upload limit), consent version and consent timestamp, upload timestamp |
 | cv_summaries | cv_document FK unique, status (pending, ready), optional schema-validated summary, updated_at. Ready requires a summary. |
-| opportunities | optional owner FK, institution FK, title, description, deadline, status (draft, open, closed, archived), created_at, updated_at. Null owner is reserved for retained or system-managed records. |
+| opportunities | optional owner FK, institution FK, title, description, deadline, status (draft, open, closed, archived), created_at, updated_at, optional published_at (first publication; required when open or closed; WBS-5.1). Null owner is reserved for retained or system-managed records. |
 | opportunity_requirements | opportunity FK, rule_type, typed threshold payload, must_have, weight >= 0. Validate payload per rule and confirm the rule vocabulary with Eligibility. |
 | applications | opportunity FK, student FK, status (submitted, under_review, accepted, rejected, withdrawn), created_at; unique opportunity/student pair |
 | application_events | application FK, optional actor FK, previous and new status (previous optional on submission), occurred_at |
