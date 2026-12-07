@@ -1,10 +1,11 @@
 """Validate outbox payloads and derive recipient-specific delivery inputs."""
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError, model_validator
 
 from app.notifications.models import (
     Notification,
@@ -46,7 +47,13 @@ class ModerationEvent(_RecipientEvent):
 
 class BoostEvent(_RecipientEvent):
     question_id: UUID
-    settlement_id: UUID
+    event_key: str
+
+    @model_validator(mode="after")
+    def validate_identity(self) -> Self:
+        if self.event_key != f"question-settled:{self.question_id}":
+            raise ValueError("Settlement identity does not match the question.")
+        return self
 
 
 type NotificationEvent = (
@@ -76,6 +83,17 @@ _INTEREST_KINDS: dict[str, NotificationKind] = {
 
 class InvalidNotificationEvent(ValueError):
     """An outbox event cannot be processed by the notification service."""
+
+
+def paid_boost_from_credit_row(row: Mapping[str, object], *, boost_paid: bool) -> BoostEvent | None:
+    """Project a #88 outbox row. The caller must establish payout separately from amount."""
+    try:
+        event = BoostEvent.model_validate({name: row.get(name) for name in BoostEvent.model_fields})
+    except ValidationError:
+        pass
+    else:
+        return event if boost_paid is True else None
+    raise InvalidNotificationEvent("Invalid credit settlement identity.")
 
 
 def parse_event(topic: str, payload: str | bytes) -> NotificationEvent:
@@ -114,7 +132,7 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             target = ObjectReference("moderation_outcome", event.report_id)
         case BoostEvent():
             category, kind = "question_boosts", "question_boost"
-            key = f"boost:{event.settlement_id}"
+            key = event.event_key
             target = ObjectReference("post", event.question_id)
         case _:
             raise InvalidNotificationEvent("Invalid notification event.")

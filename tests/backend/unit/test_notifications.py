@@ -16,6 +16,7 @@ from app.notifications.events import (
     InterestEvent,
     InvalidNotificationEvent,
     ModerationEvent,
+    paid_boost_from_credit_row,
     parse_event,
 )
 from app.notifications.models import (
@@ -170,7 +171,9 @@ def service(store: NotificationStore) -> NotificationService:
             ObjectReference("moderation_outcome", FIRST),
         ),
         (
-            BoostEvent(recipient_id=STUDENT.id, question_id=FIRST, settlement_id=SECOND),
+            BoostEvent(
+                recipient_id=STUDENT.id, question_id=FIRST, event_key=f"question-settled:{FIRST}"
+            ),
             "question_boost",
             ObjectReference("post", FIRST),
         ),
@@ -431,3 +434,49 @@ async def test_known_rollbacks_preserve_delivery_read_and_preference_state(
         assert caught.value.status == 503 and PRIVATE not in str(caught.value)
         assert caught.value.__context__ is None
     assert not store.preferences and await service.unread_count(STUDENT) == 1
+
+
+async def test_credit_outbox_replay_and_reward_only(service, store):
+    key = f"question-settled:{FIRST}"
+    row = dict(
+        event_key=key,
+        recipient_id=STUDENT.id,
+        question_id=FIRST,
+        amount=10,
+        created_at=NOW,
+        delivered_at=None,
+    )
+    # A positive combined amount is insufficient evidence of a boost payout.
+    assert paid_boost_from_credit_row(row, boost_paid=False) is None
+    for recipient, outcome in [
+        (STUDENT, DeliveryOutcome.CREATED),
+        (STUDENT, DeliveryOutcome.DUPLICATE),
+        (OWNER, DeliveryOutcome.CREATED),
+    ]:
+        event = paid_boost_from_credit_row(row | {"recipient_id": recipient.id}, boost_paid=True)
+        assert event is not None
+        wire = parse_event("boost.settled", event.model_dump_json())
+        assert await service.deliver(wire) == outcome
+    assert store.keys == [key, key, key]
+    assert await service.unread_count(STUDENT) == await service.unread_count(OWNER) == 1
+
+
+@pytest.mark.parametrize(
+    "key", [f"question-settled:{SECOND}", f"boost:{FIRST}", "", "question-settled:invalid"]
+)
+def test_credit_event_rejects_inconsistent_source_key(key):
+    row = dict(
+        question_id=FIRST,
+        recipient_id=STUDENT.id,
+        event_key=key,
+        amount=5,
+        created_at=NOW,
+        delivered_at=None,
+    )
+    with pytest.raises(InvalidNotificationEvent):
+        paid_boost_from_credit_row(row, boost_paid=True)
+    with pytest.raises(InvalidNotificationEvent):
+        parse_event(
+            "boost.settled",
+            json.dumps(dict(question_id=str(FIRST), recipient_id=str(STUDENT.id), event_key=key)),
+        )
