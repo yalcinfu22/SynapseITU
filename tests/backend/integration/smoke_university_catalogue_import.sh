@@ -13,9 +13,19 @@ psql_db() {
 psql_db -d postgres -c "CREATE DATABASE $database TEMPLATE template0"
 trap 'psql_db -d postgres -c "DROP DATABASE $database WITH (FORCE)"' EXIT
 
-docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" migrate upgrade 001
-psql_db -d "$database" --single-transaction -f - \
-  < backend/migrations/003_university_catalogue.up.sql
+if [[ "${SYNAPSEITU_CATALOGUE_ALEMBIC:-0}" == 1 ]]; then
+  run_migration() {
+    docker compose run --rm -T --no-deps -e "POSTGRES_DB=$database" migrate "$@"
+  }
+  run_migration upgrade 007
+  run_migration downgrade 006
+  run_migration upgrade 007
+else
+  # Exercise the feature alone while the preceding revisions are in review.
+  psql_db -d "$database" --single-transaction -f - < backend/migrations/001_baseline.up.sql
+  psql_db -d "$database" --single-transaction -f - \
+    < backend/migrations/007_university_catalogue.up.sql
+fi
 
 if [[ "$source_url" == "--public-page-only" ]]; then
   psql_db -d "$database" <<'SQL'
