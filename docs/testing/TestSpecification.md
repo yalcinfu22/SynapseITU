@@ -40,7 +40,7 @@ Run their associated Requirements Specification scenarios if the team schedules 
 | MC-12 | LLM and embedding calls fall back on error or at their 12 s and 4 s timeout limits | Pending | Fault-injection run |
 | MC-13 | At most three retries after an initial background-job failure | Pending | Run log |
 | MC-14 | ≥ 99.5% healthy production checks every five minutes for seven days | Pending | Monitor export with a recorded start and end timestamp |
-| MC-15 | Contingent real-time chat delivers a message within 2 s at p95 | Contingent | Two browser sessions on staging if scheduled |
+| MC-15 | Contingent real-time chat delivers a message within 2 s | Contingent | Two browser sessions on staging if scheduled |
 
 ## Run commands and evidence
 
