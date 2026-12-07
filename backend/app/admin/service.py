@@ -31,6 +31,8 @@ _FEATURE_KEYS = {
     )
 }
 _CV_ADAPTOR_KEY = _FEATURE_KEYS["cv_adaptor"]
+# Technical ceiling shared by all seven fields in WBS-11.1 CreditSettings (#88).
+_MAX_CREDIT_VALUE = 2_147_483_647
 
 
 class SettingsReader:
@@ -75,11 +77,8 @@ class AdminSettingsService:
         if key in _CREDIT_DEFAULTS:
             number = _credit_value(key, value)
             if number is None:
-                message = (
-                    "Enter a positive whole number."
-                    if key == "minimum_question_boost"
-                    else "Enter a nonnegative whole number."
-                )
+                minimum = 1 if key == "minimum_question_boost" else 0
+                message = f"Enter a whole number between {minimum} and {_MAX_CREDIT_VALUE}."
                 raise validation_error(
                     [FieldError(field="value", code="invalid_setting_value", message=message)]
                 )
@@ -121,7 +120,7 @@ def _require_admin(actor: CurrentUser) -> None:
 def _credit_value(key: str, value: object) -> int | None:
     # Credits and run counts are whole numbers. A boost must reserve a positive amount.
     minimum = 1 if key == "minimum_question_boost" else 0
-    if type(value) is int and value >= minimum:
+    if type(value) is int and minimum <= value <= _MAX_CREDIT_VALUE:
         return value
     return None
 

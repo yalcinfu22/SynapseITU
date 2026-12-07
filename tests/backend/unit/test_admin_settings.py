@@ -210,3 +210,25 @@ async def test_audit_failure_leaves_existing_state_unchanged(
     assert caught.value.__context__ is None
     assert "synthetic private database detail" not in str(caught.value)
     assert store.state == prior
+
+
+@pytest.mark.parametrize("key", DEFAULTS)
+async def test_credit_ceiling_on_write_and_both_read_paths(service, store, key):
+    limit = 2_147_483_647
+    reader = SettingsReader(store)
+    await service.set_setting(ADMIN, key, limit)
+    assert (
+        (await service.get_settings(ADMIN))[key]
+        == getattr(await reader.credit_parameters(), key)
+        == limit
+    )
+    prior = store.state
+    with pytest.raises(ApiError) as invalid:
+        await service.set_setting(ADMIN, key, limit + 1)
+    assert invalid.value.status == 422 and store.state == prior
+    store.state = ({key: limit + 1}, ())
+    with pytest.raises(ApiError) as admin_read:
+        await service.get_settings(ADMIN)
+    with pytest.raises(ApiError) as consumer_read:
+        await reader.credit_parameters()
+    assert admin_read.value.status == consumer_read.value.status == 503
