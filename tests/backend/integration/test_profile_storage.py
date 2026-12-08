@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
 import pytest
@@ -16,7 +17,9 @@ from sqlalchemy.ext.asyncio import (
 from test_database_baseline import alembic, psql
 
 from app.profiles.db_repository import SqlProfileRepository
+from app.profiles.eligibility_adapter import EligibilityProfileReader
 from app.profiles.models import ProfileData
+from app.profiles.service import ProfileReward, ProfileService
 from app.profiles.updates import ProfileUpdate, apply_profile_update
 
 pytestmark = pytest.mark.skipif(
@@ -444,3 +447,109 @@ async def test_concurrent_updates_preserve_both_sections(
         assert final is not None
         assert final.skills == ["Python", "SQL"]
         assert final.interests == ["Research"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+async def test_reward_failure_rolls_back_profile_update(
+    sessions,
+    student,
+    complete_profile,
+    existing,
+):
+    """A failed reward must not leave a qualifying profile committed."""
+    original = ProfileData(skills=["Python"]) if existing else None
+
+    if original is not None:
+        async with sessions.begin() as session:
+            repository = SqlProfileRepository(session)
+
+            await repository.save(student, original)
+
+    reward = create_autospec(
+        ProfileReward,
+        instance=True,
+    )
+
+    with pytest.raises(RuntimeError, match="Reward unavailable"):
+        async with sessions.begin() as session:
+            repository = SqlProfileRepository(session)
+            service = ProfileService(repository, reward)
+
+            async def fail_reward(user_id):
+                assert user_id == student
+
+                # The profile has already been written inside
+                # the transaction when reward issuance fails.
+                assert await repository.get(student) == complete_profile
+
+                raise RuntimeError("Reward unavailable")
+
+            reward.reward_profile.side_effect = fail_reward
+
+            await service.update(
+                student,
+                ProfileUpdate.model_validate(complete_profile.model_dump()),
+            )
+
+    reward.reward_profile.assert_awaited_once_with(student)
+
+    # A separate transaction must observe the original state.
+    async with sessions.begin() as session:
+        repository = SqlProfileRepository(session)
+
+        assert await repository.get(student) == original
+
+
+async def test_committed_profile_is_visible_to_eligibility_reader(
+    sessions,
+    student,
+    complete_profile,
+):
+    """Connect the profile service, database and eligibility adapter."""
+    reward = create_autospec(
+        ProfileReward,
+        instance=True,
+    )
+    reward.reward_profile.return_value = None
+
+    async with sessions.begin() as session:
+        repository = SqlProfileRepository(session)
+        reader = EligibilityProfileReader(repository)
+
+        assert await reader.profile(student) is None
+
+    async with sessions.begin() as session:
+        repository = SqlProfileRepository(session)
+        service = ProfileService(repository, reward)
+
+        result = await service.update(
+            student,
+            ProfileUpdate.model_validate(complete_profile.model_dump()),
+        )
+
+        assert result.profile == complete_profile
+        assert result.completeness.percentage == 100
+        assert result.completeness.qualifies_for_reward is True
+
+    reward.reward_profile.assert_awaited_once_with(student)
+
+    async with sessions.begin() as session:
+        repository = SqlProfileRepository(session)
+        reader = EligibilityProfileReader(repository)
+
+        profile = await reader.profile(str(student))
+
+        assert profile is not None
+        assert profile.student_id == str(student)
+        assert profile.skills == complete_profile.skills
+        assert len(profile.education) == len(complete_profile.education)
+
+        for actual, expected in zip(
+            profile.education,
+            complete_profile.education,
+            strict=True,
+        ):
+            assert actual.degree_level == expected.degree_level
+            assert actual.field == expected.field
+            assert actual.grade == expected.grade
+            assert actual.grade_scale == expected.grade_scale
