@@ -10,7 +10,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
-from app.db import create_engine, session_factory
+from app.boards.api import router as boards_router
+from app.boards.db_repository import SqlBoardRepository
+from app.boards.service import BoardService
+from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
@@ -19,12 +22,15 @@ from app.opportunities.service import OpportunityService
 
 
 def create_app(
-    opportunity_service: OpportunityService | None = None, *, database_url: str | None = None
+    opportunity_service: OpportunityService | None = None,
+    board_service: BoardService | None = None,
+    *,
+    database_url: str | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
-    app). Without it and without a service, the opportunity endpoints answer 503
-    ``not_configured``: the running app has no stand-in data (Design Spec, Section 2, R3).
-    Tests pass a service with the in-memory repository."""
+    app). A module without storage answers 503 ``not_configured``: the running app has no
+    stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
+    repositories."""
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -36,9 +42,18 @@ def create_app(
     app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
     install_error_handlers(app)
 
-    if opportunity_service is None and engine is not None:
-        opportunity_service = OpportunityService(SqlOpportunityRepository(session_factory(engine)))
+    if engine is not None and opportunity_service is None and board_service is None:
+        # One Database: publishing an opportunity and creating its board share one
+        # transaction (WBS-14.7). The board service is the opportunity service's
+        # OpportunityEvents, and reads opportunities back for the owner's answers.
+        database = Database(engine)
+        board_service = BoardService(SqlBoardRepository(database))
+        opportunity_service = OpportunityService(
+            SqlOpportunityRepository(database), events=board_service
+        )
+        board_service.opportunities = opportunity_service
     app.state.opportunity_service = opportunity_service
+    app.state.board_service = board_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
@@ -46,6 +61,7 @@ def create_app(
         return {"status": "ok", "service": "backend"}
 
     app.include_router(opportunities_router)
+    app.include_router(boards_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     return app
