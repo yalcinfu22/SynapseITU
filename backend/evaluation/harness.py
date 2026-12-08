@@ -91,6 +91,17 @@ def to_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def nfr26_passed(report: dict) -> bool:
+    """Require a nonempty LLM-only run with precision@5 above both baselines."""
+    scores = report["summary"]
+    return (
+        report["queries"] > 0
+        and report.get("ai_search_modes") == {"llm": report["queries"]}
+        and scores["ai_search"]["precision@5"]
+        > max(scores[name]["precision@5"] for name in ("keyword", "embedding"))
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the WBS-15.4 matching baselines.")
     parser.add_argument("--data", type=Path, required=True, help="labelled set (JSON)")
@@ -99,13 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ai-search", action="store_true", help="also run the AI search (needs the LLM)"
     )
+    parser.add_argument(
+        "--check-nfr26", action="store_true", help="run AI search and fail if NFR-26 is not met"
+    )
     args = parser.parse_args(argv)
 
     embedder = DiskCache(build_embedding_client(), args.cache)
     docs, queries = load(args.data)
     systems: list[System] = [KeywordBaseline(), EmbeddingBaseline(embedder)]
     ai_search = None
-    if args.ai_search:
+    if args.ai_search or args.check_nfr26:
         ai_search = AISearchSystem(Ranker(build_embedding_client(), build_llm_gateway()))
         systems.append(ai_search)
     report = asyncio.run(evaluate(docs, queries, systems))
@@ -116,9 +130,12 @@ def main(argv: list[str] | None = None) -> int:
     if ai_search is not None:
         report["ai_search_modes"] = dict(ai_search.modes)
         print(f"\nAI search modes: {dict(ai_search.modes)} (NFR-26 counts only all llm)")
+    if args.check_nfr26:
+        report["nfr26_passed"] = nfr26_passed(report)
+        print(f"NFR-26: {'PASS' if report['nfr26_passed'] else 'FAIL'}")
     if args.out:
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    return 0
+    return int(args.check_nfr26 and not report["nfr26_passed"])
 
 
 if __name__ == "__main__":
