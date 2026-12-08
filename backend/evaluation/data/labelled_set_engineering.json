@@ -1,0 +1,382 @@
+{
+  "documents": [
+    {
+      "id": "engineering-water-en",
+      "text": "Urban flood modelling placement. Calibrate a catchment simulator to estimate peak discharge during intense rain."
+    },
+    {
+      "id": "engineering-lighting",
+      "text": "Bina aydınlatma stajı. Dersliklerde aydınlık düzeyini ölçüp pencere gölgelemesinin görsel konfora etkisini karşılaştırın."
+    },
+    {
+      "id": "engineering-materials-en",
+      "text": "Metallurgy lab placement. Relate heat-treatment schedules to hardness and grain structure in alloy specimens."
+    },
+    {
+      "id": "engineering-acoustics-en",
+      "text": "Room acoustics placement. Use loudspeaker and microphone tests to tune absorption for clear speech in lecture halls."
+    },
+    {
+      "id": "engineering-manufacturing-en",
+      "text": "Additive manufacturing placement. Characterize how printing orientation changes the tensile strength of layered polymer coupons."
+    },
+    {
+      "id": "engineering-rail-en",
+      "text": "Rail operations placement. Compare timetable recovery strategies after delays at shared-track bottlenecks."
+    },
+    {
+      "id": "engineering-prosthetics-tr",
+      "text": "Biyomekanik laboratuvarı. Protez kullanıcılarının yürüyüşünü ataletsel sensörlerle ölçün ve adım evrelerini çıkarın."
+    },
+    {
+      "id": "engineering-conservation-tr",
+      "text": "Eser koruma stajı. Müze depolarında bağıl nem dalgalanmalarını ölçüp malzeme bozulmasını önleyen koşulları değerlendirin."
+    },
+    {
+      "id": "engineering-supply-en",
+      "text": "Warehouse inventory research placement. Compare replenishment rules against historical demand and service-level targets."
+    },
+    {
+      "id": "engineering-acoustics-tr",
+      "text": "Mimari akustik araştırması. Dersliklerde dürtü yanıtı ölçüp yankılanma süresini farklı yüzey tasarımlarında karşılaştırın."
+    },
+    {
+      "id": "engineering-prosthetics-en",
+      "text": "Assistive biomechanics placement. Use wearable motion data to compare gait timing across prosthetic fitting sessions."
+    },
+    {
+      "id": "engineering-heat-tr",
+      "text": "Bina fiziği stajı. Duvar yalıtım seçeneklerini sıcaklık sensörleriyle karşılaştırın ve bina kabuğundaki ısı kaybını hesaplayın."
+    },
+    {
+      "id": "engineering-recycling",
+      "text": "Atık yönetimi stajı. Kampüs kutularındaki geri dönüştürülebilir malzemelerin ağırlığını ölçüp toplama çizelgesi oluşturun."
+    },
+    {
+      "id": "engineering-air-tr",
+      "text": "Kentsel hava kalitesi stajı. Yol kenarı parçacık ölçümlerini doğrulayın ve trafik yoğunluğuyla ilişkili maruziyet haritaları çıkarın."
+    },
+    {
+      "id": "engineering-heat-en",
+      "text": "Building thermal performance placement. Validate a wall heat-transfer model against instrumented insulation assemblies and compare passive retrofits."
+    },
+    {
+      "id": "engineering-materials-tr",
+      "text": "Malzeme karakterizasyon stajı. Isıl işlem görmüş metal numunelerde tane yapısını ve sertliği ölçün."
+    },
+    {
+      "id": "engineering-manufacturing-tr",
+      "text": "Katmanlı üretim laboratuvarı. Polimer numuneleri farklı yönlerde yazdırıp çekme deneyleriyle mekanik dayanımı ölçün."
+    },
+    {
+      "id": "engineering-logistics",
+      "text": "Campus event logistics placement. Plan visitor check-in schedules and coordinate room capacity with event organizers."
+    },
+    {
+      "id": "engineering-conservation-en",
+      "text": "Museum conservation assistant. Track storage microclimates and compare protective enclosures for fragile collection objects."
+    },
+    {
+      "id": "engineering-air-en",
+      "text": "Air monitoring placement. Calibrate portable particulate monitors and map exposure gradients around busy roads."
+    },
+    {
+      "id": "engineering-supply-tr",
+      "text": "Tedarik zinciri stajı. Belirsiz talep altında yeniden sipariş eşiklerini benzetin ve stoksuz kalma sıklığını ölçün."
+    },
+    {
+      "id": "engineering-rail-tr",
+      "text": "Demiryolu işletme araştırması. Tek hatlı kesimlerde tren çizelgesini benzetin ve gecikmenin aktarma noktalarına yayılmasını ölçün."
+    },
+    {
+      "id": "engineering-water-tr",
+      "text": "Kent hidrolojisi araştırması. Yağış-akış modeli kurup taşkın tahminlerini dere seviye ölçümleriyle doğrulayın."
+    },
+    {
+      "id": "engineering-exercise",
+      "text": "Sports equipment testing placement. Record material wear in exercise mats and catalog replacement needs for training venues."
+    }
+  ],
+  "queries": [
+    {
+      "id": "engineering-cv-supply",
+      "text": "I build inventory policies from noisy demand records and evaluate stockout trade-offs. I am interested in warehouse replenishment.",
+      "candidates": [
+        "engineering-exercise",
+        "engineering-lighting",
+        "engineering-prosthetics-en",
+        "engineering-acoustics-tr",
+        "engineering-conservation-tr",
+        "engineering-air-tr",
+        "engineering-materials-tr",
+        "engineering-water-tr",
+        "engineering-logistics",
+        "engineering-rail-tr",
+        "engineering-acoustics-en",
+        "engineering-supply-en",
+        "engineering-manufacturing-tr",
+        "engineering-recycling",
+        "engineering-materials-en",
+        "engineering-air-en",
+        "engineering-supply-tr",
+        "engineering-heat-tr"
+      ],
+      "relevant": [
+        "engineering-supply-tr",
+        "engineering-supply-en"
+      ]
+    },
+    {
+      "id": "engineering-cv-heat",
+      "text": "I modeled heat flow through building envelopes and compared insulation using transient temperature measurements. I seek passive building energy work.",
+      "candidates": [
+        "engineering-acoustics-en",
+        "engineering-heat-tr",
+        "engineering-rail-tr",
+        "engineering-manufacturing-en",
+        "engineering-manufacturing-tr",
+        "engineering-conservation-en",
+        "engineering-materials-en",
+        "engineering-logistics",
+        "engineering-supply-en",
+        "engineering-water-tr",
+        "engineering-lighting",
+        "engineering-rail-en",
+        "engineering-prosthetics-tr",
+        "engineering-exercise",
+        "engineering-supply-tr",
+        "engineering-materials-tr",
+        "engineering-recycling",
+        "engineering-heat-en"
+      ],
+      "relevant": [
+        "engineering-heat-tr",
+        "engineering-heat-en"
+      ]
+    },
+    {
+      "id": "engineering-cv-water",
+      "text": "I calibrated rainfall-runoff models and checked storm-flow forecasts against stream gauges. I want to estimate urban flood risk.",
+      "candidates": [
+        "engineering-materials-tr",
+        "engineering-air-tr",
+        "engineering-prosthetics-tr",
+        "engineering-lighting",
+        "engineering-exercise",
+        "engineering-manufacturing-en",
+        "engineering-rail-tr",
+        "engineering-prosthetics-en",
+        "engineering-logistics",
+        "engineering-water-en",
+        "engineering-acoustics-en",
+        "engineering-water-tr",
+        "engineering-heat-en",
+        "engineering-manufacturing-tr",
+        "engineering-recycling",
+        "engineering-materials-en",
+        "engineering-supply-tr",
+        "engineering-rail-en"
+      ],
+      "relevant": [
+        "engineering-water-en",
+        "engineering-water-tr"
+      ]
+    },
+    {
+      "id": "engineering-cv-air",
+      "text": "Hava kalitesi sensörlerini yol kenarında kalibre ettim. Trafikten kaynaklanan ince parçacık maruziyetini haritalamak istiyorum.",
+      "candidates": [
+        "engineering-air-en",
+        "engineering-lighting",
+        "engineering-acoustics-en",
+        "engineering-conservation-tr",
+        "engineering-recycling",
+        "engineering-water-en",
+        "engineering-logistics",
+        "engineering-air-tr",
+        "engineering-manufacturing-en",
+        "engineering-heat-en",
+        "engineering-supply-en",
+        "engineering-heat-tr",
+        "engineering-acoustics-tr",
+        "engineering-rail-en",
+        "engineering-prosthetics-en",
+        "engineering-exercise",
+        "engineering-manufacturing-tr",
+        "engineering-conservation-en"
+      ],
+      "relevant": [
+        "engineering-air-en",
+        "engineering-air-tr"
+      ]
+    },
+    {
+      "id": "engineering-cv-acoustics",
+      "text": "I measure how rooms spread sound and estimate reverberation from impulse responses. I want to improve lecture-hall acoustics.",
+      "candidates": [
+        "engineering-materials-en",
+        "engineering-prosthetics-tr",
+        "engineering-acoustics-en",
+        "engineering-rail-tr",
+        "engineering-supply-tr",
+        "engineering-water-tr",
+        "engineering-exercise",
+        "engineering-air-tr",
+        "engineering-acoustics-tr",
+        "engineering-manufacturing-en",
+        "engineering-manufacturing-tr",
+        "engineering-recycling",
+        "engineering-lighting",
+        "engineering-air-en",
+        "engineering-logistics",
+        "engineering-conservation-tr",
+        "engineering-prosthetics-en",
+        "engineering-supply-en"
+      ],
+      "relevant": [
+        "engineering-acoustics-tr",
+        "engineering-acoustics-en"
+      ]
+    },
+    {
+      "id": "engineering-cv-materials",
+      "text": "Alaşımların ısıl işleminden sonra sertlik ve mikroyapı görüntülerini karşılaştırdım. Metal numunelerin dayanım değişimini araştırıyorum.",
+      "candidates": [
+        "engineering-heat-en",
+        "engineering-recycling",
+        "engineering-acoustics-tr",
+        "engineering-manufacturing-tr",
+        "engineering-rail-tr",
+        "engineering-prosthetics-en",
+        "engineering-lighting",
+        "engineering-acoustics-en",
+        "engineering-air-en",
+        "engineering-rail-en",
+        "engineering-logistics",
+        "engineering-conservation-tr",
+        "engineering-materials-en",
+        "engineering-materials-tr",
+        "engineering-heat-tr",
+        "engineering-exercise",
+        "engineering-water-tr",
+        "engineering-supply-en"
+      ],
+      "relevant": [
+        "engineering-materials-tr",
+        "engineering-materials-en"
+      ]
+    },
+    {
+      "id": "engineering-cv-prosthetics",
+      "text": "Giyilebilir hareket sensörleriyle yürüyüş evrelerini ayırabiliyorum. Protez kullanıcılarının hareketini değerlendirmek istiyorum.",
+      "candidates": [
+        "engineering-logistics",
+        "engineering-acoustics-en",
+        "engineering-recycling",
+        "engineering-materials-en",
+        "engineering-manufacturing-en",
+        "engineering-supply-en",
+        "engineering-prosthetics-en",
+        "engineering-lighting",
+        "engineering-rail-tr",
+        "engineering-prosthetics-tr",
+        "engineering-conservation-tr",
+        "engineering-exercise",
+        "engineering-materials-tr",
+        "engineering-air-tr",
+        "engineering-air-en",
+        "engineering-acoustics-tr",
+        "engineering-conservation-en",
+        "engineering-water-tr"
+      ],
+      "relevant": [
+        "engineering-prosthetics-en",
+        "engineering-prosthetics-tr"
+      ]
+    },
+    {
+      "id": "engineering-cv-conservation",
+      "text": "Ahşap ve metal eserlerin nem değişiminden nasıl etkilendiğini izledim. Müzelerde koruyucu depolama koşullarını araştırmak istiyorum.",
+      "candidates": [
+        "engineering-materials-tr",
+        "engineering-water-en",
+        "engineering-materials-en",
+        "engineering-prosthetics-en",
+        "engineering-supply-en",
+        "engineering-acoustics-en",
+        "engineering-recycling",
+        "engineering-exercise",
+        "engineering-logistics",
+        "engineering-supply-tr",
+        "engineering-manufacturing-tr",
+        "engineering-conservation-tr",
+        "engineering-air-tr",
+        "engineering-lighting",
+        "engineering-rail-tr",
+        "engineering-heat-en",
+        "engineering-conservation-en",
+        "engineering-air-en"
+      ],
+      "relevant": [
+        "engineering-conservation-en",
+        "engineering-conservation-tr"
+      ]
+    },
+    {
+      "id": "engineering-cv-manufacturing",
+      "text": "Eklemeli üretimde katman yönü ile çekme dayanımı arasındaki ilişkiyi ölçtüm. Yazdırılan parçaların yapısal özellikleriyle ilgileniyorum.",
+      "candidates": [
+        "engineering-prosthetics-tr",
+        "engineering-materials-en",
+        "engineering-water-en",
+        "engineering-conservation-en",
+        "engineering-acoustics-en",
+        "engineering-supply-tr",
+        "engineering-air-en",
+        "engineering-manufacturing-tr",
+        "engineering-rail-tr",
+        "engineering-exercise",
+        "engineering-air-tr",
+        "engineering-recycling",
+        "engineering-manufacturing-en",
+        "engineering-logistics",
+        "engineering-conservation-tr",
+        "engineering-rail-en",
+        "engineering-lighting",
+        "engineering-supply-en"
+      ],
+      "relevant": [
+        "engineering-manufacturing-tr",
+        "engineering-manufacturing-en"
+      ]
+    },
+    {
+      "id": "engineering-cv-rail",
+      "text": "I simulate rail junction timetables and quantify delay propagation when trains share track capacity. I want to study network operations.",
+      "candidates": [
+        "engineering-exercise",
+        "engineering-acoustics-tr",
+        "engineering-heat-tr",
+        "engineering-manufacturing-tr",
+        "engineering-recycling",
+        "engineering-conservation-en",
+        "engineering-lighting",
+        "engineering-rail-tr",
+        "engineering-materials-tr",
+        "engineering-prosthetics-tr",
+        "engineering-acoustics-en",
+        "engineering-conservation-tr",
+        "engineering-logistics",
+        "engineering-water-tr",
+        "engineering-rail-en",
+        "engineering-water-en",
+        "engineering-supply-en",
+        "engineering-air-tr"
+      ],
+      "relevant": [
+        "engineering-rail-en",
+        "engineering-rail-tr"
+      ]
+    }
+  ]
+}

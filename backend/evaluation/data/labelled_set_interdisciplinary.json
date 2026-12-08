@@ -1,0 +1,382 @@
+{
+  "documents": [
+    {
+      "id": "interdisciplinary-behavior-tr",
+      "text": "Bilişsel psikoloji stajı. Görsel bellek görevlerinde tepki sürelerini ve katılımcıların karar güvenini karşılaştırın."
+    },
+    {
+      "id": "interdisciplinary-libraries-tr",
+      "text": "Kütüphane hizmetleri araştırması. Ödünç alma kurallarının ders kaynaklarına erişim üzerindeki etkisini kimliksiz kullanım kayıtlarıyla değerlendirin."
+    },
+    {
+      "id": "interdisciplinary-law-tr",
+      "text": "Hukuk bilişimi araştırması. Mahkeme kararlarından atıfları çıkarıp içtihat bağlantılarını haritalayın."
+    },
+    {
+      "id": "interdisciplinary-food-en",
+      "text": "Food access research placement. Use household survey microdata to compare the affordability of a nutritious food basket."
+    },
+    {
+      "id": "interdisciplinary-soils-en",
+      "text": "Soil water retention placement. Measure how surface cover and organic content affect drying across field plots."
+    },
+    {
+      "id": "interdisciplinary-social-en",
+      "text": "Survey methods placement. Compare questionnaire ordering experiments and estimate nonresponse effects for a social survey."
+    },
+    {
+      "id": "interdisciplinary-music-en",
+      "text": "Computational music placement. Compare beat timing and formal segmentation across recordings of the same piece."
+    },
+    {
+      "id": "interdisciplinary-food-tr",
+      "text": "Beslenme politikası araştırması. Hane anketlerini ağırlıklandırıp sağlıklı gıdaya ekonomik erişimi gruplara göre inceleyin."
+    },
+    {
+      "id": "interdisciplinary-law-en",
+      "text": "Legal information placement. Use citation extraction to build and analyze a graph of judicial precedents."
+    },
+    {
+      "id": "interdisciplinary-catering",
+      "text": "Kampüs yemek hizmeti stajı. Menü kullanım kayıtlarını izleyin ve mutfak vardiyalarına göre sipariş çizelgesi düzenleyin."
+    },
+    {
+      "id": "interdisciplinary-astronomy-tr",
+      "text": "Gözlemsel astronomi stajı. Düzensiz zamanlarda alınan yıldız parlaklığı verilerinde dönemleri kestirin."
+    },
+    {
+      "id": "interdisciplinary-architecture-tr",
+      "text": "Mimarlık araştırması. Kampüs binalarında yön bulma davranışını kat planları ve kullanıcı güzergâhlarıyla inceleyin."
+    },
+    {
+      "id": "interdisciplinary-budget-en",
+      "text": "Local public finance placement. Reconcile municipal expenditure records to track how public services are funded across districts."
+    },
+    {
+      "id": "interdisciplinary-architecture-en",
+      "text": "Built environment placement. Analyze floor plans and walk-through observations to assess how visitors locate shared rooms."
+    },
+    {
+      "id": "interdisciplinary-music-tr",
+      "text": "Müzik bilişimi stajı. Farklı icralarda ritim değişimlerini ve bölüm sınırlarını çözümleyin."
+    },
+    {
+      "id": "interdisciplinary-library-events",
+      "text": "Academic library outreach placement. Track attendance at reading groups and coordinate promotion for campus events."
+    },
+    {
+      "id": "interdisciplinary-astronomy-en",
+      "text": "Time-domain astronomy placement. Detect repeated brightness cycles in unevenly sampled photometric observations."
+    },
+    {
+      "id": "interdisciplinary-social-tr",
+      "text": "Anket yöntembilimi araştırması. Soru sırasını değiştirerek yanıtlamama davranışını ölçün ve örnekleme ağırlıklarını inceleyin."
+    },
+    {
+      "id": "interdisciplinary-behavior-en",
+      "text": "Cognitive science assistant. Run controlled recognition tasks and model how response speed relates to confidence."
+    },
+    {
+      "id": "interdisciplinary-budget-tr",
+      "text": "Kamu politikası araştırması. Belediyelerin açık bütçe verilerini temizleyip mahallelere göre hizmet harcamalarını karşılaştırın."
+    },
+    {
+      "id": "interdisciplinary-planetarium",
+      "text": "Bilim iletişimi stajı. Gözlemevi ziyaretçileri için sergi metinleri yazın ve sunum saatlerini planlayın."
+    },
+    {
+      "id": "interdisciplinary-libraries-en",
+      "text": "Academic library assessment placement. Compare changes in borrowing patterns before and after extending course reserve loan periods."
+    },
+    {
+      "id": "interdisciplinary-soils-tr",
+      "text": "Toprak ekolojisi araştırması. Bitki örtüsü uygulamalarının toprak nemi ve organik madde üzerindeki etkisini parsellerde karşılaştırın."
+    },
+    {
+      "id": "interdisciplinary-concert-program",
+      "text": "University music office placement. Edit concert programs and maintain a calendar of ensemble rehearsals and public events."
+    }
+  ],
+  "queries": [
+    {
+      "id": "interdisciplinary-cv-social",
+      "text": "Kamuoyu anketlerinde soru sırası ile yanıtsız bırakma oranlarını inceleyip ağırlık ayarlamaları yaptım. Anket yöntemi geliştirmek istiyorum.",
+      "candidates": [
+        "interdisciplinary-food-tr",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-food-en",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-budget-en",
+        "interdisciplinary-library-events",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-catering",
+        "interdisciplinary-astronomy-en",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-music-en",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-law-en",
+        "interdisciplinary-social-en",
+        "interdisciplinary-planetarium"
+      ],
+      "relevant": [
+        "interdisciplinary-social-en",
+        "interdisciplinary-social-tr"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-libraries",
+      "text": "I study borrowing behavior through anonymized circulation data and want to evaluate whether changes in loan policy affect access to course materials.",
+      "candidates": [
+        "interdisciplinary-music-tr",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-music-en",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-catering",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-library-events",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-social-en",
+        "interdisciplinary-law-en",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-astronomy-en",
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-food-en"
+      ],
+      "relevant": [
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-libraries-tr"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-music",
+      "text": "I annotate musical sections and analyze how rhythm changes across performances. My goal is computational music research on timing and structure.",
+      "candidates": [
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-social-en",
+        "interdisciplinary-catering",
+        "interdisciplinary-music-tr",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-budget-en",
+        "interdisciplinary-food-en",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-library-events",
+        "interdisciplinary-music-en",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-soils-en"
+      ],
+      "relevant": [
+        "interdisciplinary-music-tr",
+        "interdisciplinary-music-en"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-budget",
+      "text": "Belediye harcamaları için açık veriyi birleştirdim ve semtler arasındaki bütçe dağılımını karşılaştırdım. Kamu maliyesinde saydamlıkla ilgileniyorum.",
+      "candidates": [
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-music-tr",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-library-events",
+        "interdisciplinary-catering",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-law-en",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-food-en",
+        "interdisciplinary-budget-en",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-social-en",
+        "interdisciplinary-soils-en"
+      ],
+      "relevant": [
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-budget-en"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-astronomy",
+      "text": "Değişen yıldızların ışık eğrilerinden dönem kestirdim. Düzensiz örneklenmiş gözlemlerle gök cisimlerinin parlaklık değişimini araştırıyorum.",
+      "candidates": [
+        "interdisciplinary-concert-program",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-library-events",
+        "interdisciplinary-law-tr",
+        "interdisciplinary-catering",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-music-en",
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-astronomy-en",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-law-en"
+      ],
+      "relevant": [
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-astronomy-en"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-architecture",
+      "text": "I compare building plans with movement diaries to understand whether layouts help people find shared campus rooms. I want to study indoor wayfinding.",
+      "candidates": [
+        "interdisciplinary-music-tr",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-music-en",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-budget-en",
+        "interdisciplinary-food-en",
+        "interdisciplinary-catering",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-law-tr",
+        "interdisciplinary-library-events",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-social-en",
+        "interdisciplinary-planetarium"
+      ],
+      "relevant": [
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-architecture-en"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-food",
+      "text": "I fit survey weights and estimate household food affordability across demographic groups. I am interested in access to healthy diets.",
+      "candidates": [
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-food-en",
+        "interdisciplinary-library-events",
+        "interdisciplinary-budget-tr",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-music-tr",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-catering",
+        "interdisciplinary-law-tr",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-libraries-tr"
+      ],
+      "relevant": [
+        "interdisciplinary-food-en",
+        "interdisciplinary-food-tr"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-law",
+      "text": "İçtihat belgelerinde atıf ağları çıkardım. Mahkeme kararlarının birbirine nasıl dayandığını metin verileriyle incelemek istiyorum.",
+      "candidates": [
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-catering",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-library-events",
+        "interdisciplinary-astronomy-en",
+        "interdisciplinary-food-en",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-music-en",
+        "interdisciplinary-law-tr",
+        "interdisciplinary-law-en",
+        "interdisciplinary-social-en",
+        "interdisciplinary-music-tr",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-budget-tr"
+      ],
+      "relevant": [
+        "interdisciplinary-law-en",
+        "interdisciplinary-law-tr"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-behavior",
+      "text": "I analyze reaction times and choice confidence in visual memory experiments. I want to study human decisions in controlled tasks.",
+      "candidates": [
+        "interdisciplinary-budget-en",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-social-en",
+        "interdisciplinary-catering",
+        "interdisciplinary-libraries-en",
+        "interdisciplinary-library-events",
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-astronomy-tr",
+        "interdisciplinary-music-tr",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-music-en",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-architecture-en",
+        "interdisciplinary-law-en",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-food-tr"
+      ],
+      "relevant": [
+        "interdisciplinary-behavior-en",
+        "interdisciplinary-behavior-tr"
+      ]
+    },
+    {
+      "id": "interdisciplinary-cv-soils",
+      "text": "Toprak örneklerinde organik madde ve su tutma kapasitesini ölçtüm. Toprak örtüsünün nemi korumasını araştırmak istiyorum.",
+      "candidates": [
+        "interdisciplinary-library-events",
+        "interdisciplinary-food-tr",
+        "interdisciplinary-social-en",
+        "interdisciplinary-soils-en",
+        "interdisciplinary-catering",
+        "interdisciplinary-law-tr",
+        "interdisciplinary-budget-en",
+        "interdisciplinary-law-en",
+        "interdisciplinary-food-en",
+        "interdisciplinary-social-tr",
+        "interdisciplinary-concert-program",
+        "interdisciplinary-libraries-tr",
+        "interdisciplinary-behavior-tr",
+        "interdisciplinary-planetarium",
+        "interdisciplinary-architecture-tr",
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-music-en",
+        "interdisciplinary-architecture-en"
+      ],
+      "relevant": [
+        "interdisciplinary-soils-tr",
+        "interdisciplinary-soils-en"
+      ]
+    }
+  ]
+}

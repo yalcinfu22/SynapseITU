@@ -1,0 +1,382 @@
+{
+  "documents": [
+    {
+      "id": "computing-history-tr",
+      "text": "Sayısal beşerî bilimler stajı. Tarihî gazete metinlerinde kişi adlarını çıkarıp dönemler arasındaki değişimi yorumlayın."
+    },
+    {
+      "id": "computing-databases-tr",
+      "text": "Veri tabanı motoru stajı. Sütunlu tarama ve indeks planlarını büyük toplulaştırma sorguları üzerinde karşılaştırın."
+    },
+    {
+      "id": "computing-storage-en",
+      "text": "Persistent storage internship. Validate crash consistency by simulating interrupted writes and comparing recovered block contents."
+    },
+    {
+      "id": "computing-api-docs",
+      "text": "Web hizmetleri dokümantasyonu stajı. Uç noktaların kullanım örneklerini ve entegrasyon kılavuzlarını güncelleyin."
+    },
+    {
+      "id": "computing-archives-tr",
+      "text": "Dijital arşiv stajı. Taranmış koleksiyonların tanımlayıcı kayıtlarını düzenleyin ve dosya bütünlüğü denetimleri kurun."
+    },
+    {
+      "id": "computing-education-tr",
+      "text": "Bilişim eğitimi araştırması. İlk programlama dersinde adım adım ipuçlarının öğrenci çözüm stratejilerine etkisini inceleyin."
+    },
+    {
+      "id": "computing-databases-en",
+      "text": "Database performance research placement. Benchmark query optimizers on analytical joins and track the impact of cardinality estimates."
+    },
+    {
+      "id": "computing-distribution-en",
+      "text": "Replicated services research placement. Replay client traces to evaluate tail latency when nodes disagree or become unavailable."
+    },
+    {
+      "id": "computing-history-en",
+      "text": "Historical text analysis placement. Extract named entities from digitized newspapers to investigate shifts in cultural networks over time."
+    },
+    {
+      "id": "computing-course-admin",
+      "text": "Bilgisayar laboratuvarı destek görevi. Öğrenciler için donanım envanterini ve oturum çizelgesini düzenleyin."
+    },
+    {
+      "id": "computing-storage-tr",
+      "text": "Depolama sistemleri araştırması. Dosya sistemi günlüğünün farklı kesinti noktalarından kurtarma davranışını test edin."
+    },
+    {
+      "id": "computing-type-en",
+      "text": "Programming languages research assistant. Mechanize preservation and progress proofs for a small typed language."
+    },
+    {
+      "id": "computing-compilers-en",
+      "text": "Code-generation research assistant. Compare intermediate-representation passes for loop simplification and their effect on executable throughput."
+    },
+    {
+      "id": "computing-records-ui",
+      "text": "Campus records frontend placement. Redesign file preview and account navigation for an existing document portal."
+    },
+    {
+      "id": "computing-education-en",
+      "text": "Computing education lab placement. Evaluate automated formative feedback for beginners using exercise logs and follow-up assessments."
+    },
+    {
+      "id": "computing-distribution-tr",
+      "text": "Dağıtık altyapı laboratuvarı. Çoğaltılmış durum makinelerinde ağ kopmalarını benzetin ve eşgüdümün gecikmeye etkisini ölçün."
+    },
+    {
+      "id": "computing-archives-en",
+      "text": "Digital preservation assistant. Normalize catalogue records, identify duplicate scans and create searchable inventory entries for a university archive."
+    },
+    {
+      "id": "computing-type-tr",
+      "text": "Biçimsel yöntemler laboratuvarı. Bir tür denetleyicisinin sağlama kurallarını teorem ispatlayıcıda doğrulayın."
+    },
+    {
+      "id": "computing-parallel-tr",
+      "text": "Yüksek başarımlı hesaplama stajı. Grafik işlemcide bellek erişimini düzenleyip sayısal çekirdeklerin işlem hızını ölçün."
+    },
+    {
+      "id": "computing-compilers-tr",
+      "text": "Derleyici optimizasyonu stajı. Denetim akış çizgelerinde gereksiz hesapları eleyin ve oluşturulan kodun hızını ölçün."
+    },
+    {
+      "id": "computing-viz-tr",
+      "text": "Görsel veri analizi stajı. Ekolojik gözlemler için etkileşimli grafikler tasarlayın ve kullanıcıların hata aralıklarını yorumlamasını inceleyin."
+    },
+    {
+      "id": "computing-parallel-en",
+      "text": "Scientific GPU programming placement. Profile kernel occupancy and host-device transfers in a parallel linear algebra workload."
+    },
+    {
+      "id": "computing-viz-en",
+      "text": "Scientific visualization lab placement. Prototype exploratory charts for field surveys and evaluate how users understand uncertainty encodings."
+    },
+    {
+      "id": "computing-test-dashboard",
+      "text": "Developer tools placement. Summarize build failures and test coverage trends in an engineering dashboard."
+    }
+  ],
+  "queries": [
+    {
+      "id": "computing-cv-parallel",
+      "text": "Paralel programlama projemde grafik işlemciye veri taşıma ve iş parçacığı zamanlamasını ölçtüm. Sayısal hesapları hızlandırmak istiyorum.",
+      "candidates": [
+        "computing-parallel-en",
+        "computing-databases-tr",
+        "computing-archives-en",
+        "computing-parallel-tr",
+        "computing-distribution-en",
+        "computing-course-admin",
+        "computing-history-en",
+        "computing-type-en",
+        "computing-viz-en",
+        "computing-test-dashboard",
+        "computing-api-docs",
+        "computing-records-ui",
+        "computing-distribution-tr",
+        "computing-education-en",
+        "computing-storage-en",
+        "computing-compilers-tr",
+        "computing-compilers-en",
+        "computing-history-tr"
+      ],
+      "relevant": [
+        "computing-parallel-en",
+        "computing-parallel-tr"
+      ]
+    },
+    {
+      "id": "computing-cv-compilers",
+      "text": "Derleyici laboratuvarında ara gösterimi değiştirdim ve üretilen makine kodunu karşılaştırdım. Çalışma zamanını kısaltan dönüşümlerle ilgileniyorum.",
+      "candidates": [
+        "computing-education-tr",
+        "computing-parallel-en",
+        "computing-databases-en",
+        "computing-viz-tr",
+        "computing-viz-en",
+        "computing-test-dashboard",
+        "computing-history-en",
+        "computing-education-en",
+        "computing-records-ui",
+        "computing-history-tr",
+        "computing-databases-tr",
+        "computing-compilers-tr",
+        "computing-api-docs",
+        "computing-distribution-tr",
+        "computing-compilers-en",
+        "computing-type-en",
+        "computing-course-admin",
+        "computing-archives-tr"
+      ],
+      "relevant": [
+        "computing-compilers-tr",
+        "computing-compilers-en"
+      ]
+    },
+    {
+      "id": "computing-cv-viz",
+      "text": "I build interactive graphs for ecological surveys and interview users about whether the displays help them see uncertainty and trends.",
+      "candidates": [
+        "computing-education-en",
+        "computing-distribution-tr",
+        "computing-parallel-tr",
+        "computing-test-dashboard",
+        "computing-archives-tr",
+        "computing-viz-tr",
+        "computing-viz-en",
+        "computing-course-admin",
+        "computing-api-docs",
+        "computing-records-ui",
+        "computing-history-tr",
+        "computing-databases-tr",
+        "computing-compilers-tr",
+        "computing-storage-tr",
+        "computing-education-tr",
+        "computing-storage-en",
+        "computing-parallel-en",
+        "computing-type-tr"
+      ],
+      "relevant": [
+        "computing-viz-en",
+        "computing-viz-tr"
+      ]
+    },
+    {
+      "id": "computing-cv-archives",
+      "text": "I have maintained library metadata and scanned document collections. My goal is to make long-term digital records easier to find and preserve.",
+      "candidates": [
+        "computing-archives-tr",
+        "computing-history-en",
+        "computing-compilers-en",
+        "computing-course-admin",
+        "computing-education-tr",
+        "computing-archives-en",
+        "computing-parallel-en",
+        "computing-viz-tr",
+        "computing-databases-tr",
+        "computing-storage-en",
+        "computing-records-ui",
+        "computing-distribution-tr",
+        "computing-viz-en",
+        "computing-storage-tr",
+        "computing-api-docs",
+        "computing-parallel-tr",
+        "computing-history-tr",
+        "computing-test-dashboard"
+      ],
+      "relevant": [
+        "computing-archives-tr",
+        "computing-archives-en"
+      ]
+    },
+    {
+      "id": "computing-cv-storage",
+      "text": "Dosya sistemi dersinde günlük tutan prototip yazdım. Sistemin ani kapanmadan sonra veriyi sağlam olarak geri yüklemesi üzerine çalışmak istiyorum.",
+      "candidates": [
+        "computing-api-docs",
+        "computing-parallel-en",
+        "computing-viz-tr",
+        "computing-compilers-tr",
+        "computing-history-tr",
+        "computing-distribution-tr",
+        "computing-distribution-en",
+        "computing-type-tr",
+        "computing-test-dashboard",
+        "computing-course-admin",
+        "computing-archives-tr",
+        "computing-databases-tr",
+        "computing-records-ui",
+        "computing-compilers-en",
+        "computing-storage-tr",
+        "computing-databases-en",
+        "computing-education-tr",
+        "computing-storage-en"
+      ],
+      "relevant": [
+        "computing-storage-tr",
+        "computing-storage-en"
+      ]
+    },
+    {
+      "id": "computing-cv-databases",
+      "text": "Sorgu planlarını ve indeks türlerini kıyasladım. Büyük ilişkisel tablolarda özet sorguların yürütme maliyetini azaltmak istiyorum.",
+      "candidates": [
+        "computing-records-ui",
+        "computing-type-tr",
+        "computing-education-en",
+        "computing-databases-tr",
+        "computing-archives-en",
+        "computing-storage-tr",
+        "computing-history-tr",
+        "computing-education-tr",
+        "computing-test-dashboard",
+        "computing-databases-en",
+        "computing-archives-tr",
+        "computing-distribution-tr",
+        "computing-compilers-tr",
+        "computing-api-docs",
+        "computing-parallel-tr",
+        "computing-history-en",
+        "computing-course-admin",
+        "computing-compilers-en"
+      ],
+      "relevant": [
+        "computing-databases-tr",
+        "computing-databases-en"
+      ]
+    },
+    {
+      "id": "computing-cv-type",
+      "text": "My project translated mathematical invariants into type rules and used a proof assistant to establish soundness. I prefer formal reasoning to empirical benchmarks.",
+      "candidates": [
+        "computing-compilers-tr",
+        "computing-archives-en",
+        "computing-history-tr",
+        "computing-databases-tr",
+        "computing-test-dashboard",
+        "computing-parallel-tr",
+        "computing-type-tr",
+        "computing-compilers-en",
+        "computing-parallel-en",
+        "computing-storage-en",
+        "computing-distribution-tr",
+        "computing-api-docs",
+        "computing-education-tr",
+        "computing-records-ui",
+        "computing-course-admin",
+        "computing-education-en",
+        "computing-distribution-en",
+        "computing-type-en"
+      ],
+      "relevant": [
+        "computing-type-en",
+        "computing-type-tr"
+      ]
+    },
+    {
+      "id": "computing-cv-distribution",
+      "text": "I use operation logs and latency percentiles to find why replicated services slow down under contention. I want to study coordination failures.",
+      "candidates": [
+        "computing-viz-en",
+        "computing-viz-tr",
+        "computing-api-docs",
+        "computing-history-en",
+        "computing-records-ui",
+        "computing-type-en",
+        "computing-course-admin",
+        "computing-distribution-tr",
+        "computing-distribution-en",
+        "computing-test-dashboard",
+        "computing-history-tr",
+        "computing-databases-en",
+        "computing-education-en",
+        "computing-storage-en",
+        "computing-parallel-tr",
+        "computing-compilers-en",
+        "computing-storage-tr",
+        "computing-archives-en"
+      ],
+      "relevant": [
+        "computing-distribution-en",
+        "computing-distribution-tr"
+      ]
+    },
+    {
+      "id": "computing-cv-history",
+      "text": "Tarihî gazetelerde kişi ve yer adlarının yıllara göre kullanılışını inceledim. Dijital metinleri kullanarak kültür tarihi araştırmak istiyorum.",
+      "candidates": [
+        "computing-parallel-en",
+        "computing-compilers-en",
+        "computing-history-tr",
+        "computing-distribution-tr",
+        "computing-distribution-en",
+        "computing-viz-tr",
+        "computing-api-docs",
+        "computing-education-en",
+        "computing-archives-en",
+        "computing-storage-en",
+        "computing-records-ui",
+        "computing-viz-en",
+        "computing-type-tr",
+        "computing-compilers-tr",
+        "computing-history-en",
+        "computing-course-admin",
+        "computing-test-dashboard",
+        "computing-education-tr"
+      ],
+      "relevant": [
+        "computing-history-en",
+        "computing-history-tr"
+      ]
+    },
+    {
+      "id": "computing-cv-education",
+      "text": "I write novice programming exercises and study how automated hints affect introductory course learning. I want to evaluate tutoring interventions.",
+      "candidates": [
+        "computing-storage-tr",
+        "computing-parallel-tr",
+        "computing-distribution-tr",
+        "computing-education-tr",
+        "computing-archives-tr",
+        "computing-history-tr",
+        "computing-test-dashboard",
+        "computing-viz-en",
+        "computing-education-en",
+        "computing-records-ui",
+        "computing-type-tr",
+        "computing-compilers-tr",
+        "computing-distribution-en",
+        "computing-type-en",
+        "computing-course-admin",
+        "computing-api-docs",
+        "computing-storage-en",
+        "computing-archives-en"
+      ],
+      "relevant": [
+        "computing-education-en",
+        "computing-education-tr"
+      ]
+    }
+  ]
+}

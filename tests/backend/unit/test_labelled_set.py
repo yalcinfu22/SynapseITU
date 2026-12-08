@@ -5,18 +5,26 @@ import json
 import math
 from pathlib import Path
 
+import pytest
+
 from evaluation.baselines import KeywordBaseline
 from evaluation.harness import evaluate, load
 
-DATASET = Path(__file__).resolve().parents[3] / "backend/evaluation/data/labelled_set_v1.json"
+DATA_DIR = Path(__file__).resolve().parents[3] / "backend/evaluation/data"
+BATCHES = ("v1", "computing", "engineering", "interdisciplinary")
 
 
-def test_labelled_set_has_ten_students_with_valid_labels():
-    dataset = json.loads(DATASET.read_text(encoding="utf-8"))
-    documents, queries = load(DATASET)
+@pytest.fixture(params=BATCHES)
+def dataset_path(request):
+    return DATA_DIR / f"labelled_set_{request.param}.json"
+
+
+def test_labelled_set_has_ten_students_with_valid_labels(dataset_path):
+    dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
+    documents, queries = load(dataset_path)
 
     assert len(queries) == len({query["id"] for query in queries}) == 10
-    assert len(documents) == len(dataset["documents"])
+    assert len(documents) == len(dataset["documents"]) == 24
     assert all(doc.id.strip() and doc.text.strip() for doc in documents.values())
 
     for query in queries:
@@ -28,9 +36,9 @@ def test_labelled_set_has_ten_students_with_valid_labels():
         assert relevant and relevant < candidates <= documents.keys(), query["id"]
 
 
-def test_labelled_set_covers_both_cross_language_directions():
+def test_labelled_set_covers_both_cross_language_directions(dataset_path):
     turkish_letters = set("çğıöşüÇĞİÖŞÜ")
-    documents, queries = load(DATASET)
+    documents, queries = load(dataset_path)
     turkish_documents = {
         doc.id for doc in documents.values() if turkish_letters.intersection(doc.text)
     }
@@ -47,9 +55,14 @@ def test_labelled_set_covers_both_cross_language_directions():
     }
     assert {(False, True), (True, False)} <= language_pairs
 
+    if dataset_path.stem != "labelled_set_v1":
+        for query in queries:
+            assert len(query["relevant"]) == 2
+            assert sum(doc_id in turkish_documents for doc_id in query["relevant"]) == 1
 
-def test_keyword_baseline_scores_every_student():
-    documents, queries = load(DATASET)
+
+def test_keyword_baseline_scores_every_student(dataset_path):
+    documents, queries = load(dataset_path)
 
     report = asyncio.run(evaluate(documents, queries, [KeywordBaseline()]))
 
@@ -57,3 +70,16 @@ def test_keyword_baseline_scores_every_student():
     for scores in report["per_query"].values():
         precision = scores["keyword"]["precision@5"]
         assert math.isfinite(precision) and 0 <= precision <= 1
+
+
+def test_batches_use_distinct_profiles_and_opportunities():
+    ids = set()
+    texts = set()
+    for batch in BATCHES:
+        dataset = json.loads((DATA_DIR / f"labelled_set_{batch}.json").read_text(encoding="utf-8"))
+        for item in dataset["documents"] + dataset["queries"]:
+            normalized = " ".join(item["text"].casefold().split())
+            assert item["id"] not in ids, item["id"]
+            assert normalized not in texts, item["id"]
+            ids.add(item["id"])
+            texts.add(normalized)
