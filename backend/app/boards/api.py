@@ -106,7 +106,8 @@ async def create_thread(
 )
 async def reply(post_id: UUID, data: ReplyCreate, user: User, service: Service) -> PostOut:
     """Reply to a question or discussion (one level: not to a reply)."""
-    return PostOut.of(await service.reply(user, post_id, data))
+    reply = await service.reply(user, post_id, data)
+    return PostOut.of(reply, owner_answer=await service.is_owner_answer(reply))
 
 
 # --- Votes, best answers and reports (FR-48, FR-49, FR-51) ---

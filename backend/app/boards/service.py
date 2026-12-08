@@ -181,6 +181,15 @@ class BoardService:
             today=self.clock().date(),
         )
 
+    async def is_owner_answer(self, reply: Post) -> bool:
+        """Whether a reply is by the owner of its board's opportunity (FR-49), with the same
+        rule as the thread view, so a new reply's response shows it too (review of #70)."""
+        if reply.is_thread:
+            return False
+        async with self.repository.transaction():
+            board = await self._existing_board(reply.board_id)
+        return reply.id in await self._owner_answers(board, [reply])
+
     async def _owner_answers(self, board: Board, replies: list[Post]) -> set[UUID]:
         """Replies by the owner of the board's opportunity (FR-49)."""
         if board.scope != "opportunity" or self.opportunities is None or not replies:

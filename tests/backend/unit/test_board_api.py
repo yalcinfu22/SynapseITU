@@ -136,9 +136,13 @@ def test_an_opportunity_board_marks_the_owner_answer(s):
     assert created.status_code == 201, created.text
     board = s.as_(None).get(f"/boards/opportunities/{created.json()['id']}").json()
     thread = ask(s, board["id"])
-    s.as_(OWNER).post(f"/posts/{thread['id']}/replies", json={"body": "Yes, it is."})
+    reply = s.as_(OWNER).post(f"/posts/{thread['id']}/replies", json={"body": "Yes, it is."})
+    assert reply.status_code == 201
+    assert reply.json()["owner_answer"] is True  # the reply's own response (review of #70)
+    by_student = s.as_(STUDENT).post(f"/posts/{thread['id']}/replies", json={"body": "Me too."})
+    assert by_student.json()["owner_answer"] is False
     opened = s.as_(None).get(f"/posts/{thread['id']}").json()
-    assert [r["owner_answer"] for r in opened["replies"]] == [True]
+    assert [r["owner_answer"] for r in opened["replies"]] == [True, False]
 
 
 def test_without_storage_the_boards_answer_503():

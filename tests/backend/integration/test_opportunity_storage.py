@@ -12,6 +12,7 @@ not find the settings (``asyncio_mode``) otherwise.
 Every test module creates and drops its own databases; the development database is untouched.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -346,3 +347,41 @@ def test_the_app_stores_opportunities_in_postgresql(database):
         UUID(opportunity_id),
     )
     assert [(r["rule_type"], r["threshold"]) for r in rows] == [("skill", '{"skill": "PyTorch"}')]
+
+
+async def test_two_changes_at_the_same_time_run_one_after_the_other(
+    repository, institution, new_owner
+):
+    """The opportunity is locked during a change (SELECT ... FOR UPDATE): when two publish
+    requests for the same draft arrive at once, the second waits, then sees an open
+    opportunity and is refused. Without the lock, both would read "draft" and both would
+    publish (review of #68)."""
+    service = OpportunityService(repository, clock=lambda: NOW)
+    user = owner(await new_owner())
+    draft = await service.create(user, form(institution))
+    results = await asyncio.gather(
+        service.publish(user, draft.id), service.publish(user, draft.id), return_exceptions=True
+    )
+    published = [r for r in results if not isinstance(r, Exception)]
+    refused = [r for r in results if isinstance(r, ApiError)]
+    assert len(published) == 1 and published[0].status == "open"
+    assert [e.code for e in refused] == ["invalid_status_change"]
+
+
+async def test_one_query_reads_an_opportunity_with_and_without_requirements(
+    repository, institution
+):
+    """The joined read of _load (review of #68): requirements in their order, and an
+    opportunity without requirements still comes back once, with an empty list."""
+    with_requirements = opportunity(institution)
+    without = opportunity(institution, requirements=[])
+    async with repository.transaction():
+        await repository.add(with_requirements)
+        await repository.add(without)
+    async with repository.transaction():
+        assert await repository.get(with_requirements.id) == with_requirements
+        assert (await repository.get(without.id)).requirements == []
+        locked = await repository.get(with_requirements.id, for_update=True)
+    assert locked == with_requirements
+    open_ids = [o.id for o in await _open(repository)]
+    assert open_ids.count(with_requirements.id) == 1 and open_ids.count(without.id) == 1
