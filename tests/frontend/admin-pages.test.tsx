@@ -96,6 +96,48 @@ it.each(numericKeys)("enforces semantics for %s",key=>{
   expect(validSetting(key,"true")).toBe(false);
   expect(validSetting(key,"0")).toBe(key!=="minimum_question_boost");
 });
+it("paginates applied audit filters independently of invalid draft dates",async()=>{
+  const item={action:"settings.update",target_ref:"reference",occurred_at:"2026-12-08T10:00:00Z"};
+  state.get.mockResolvedValue({items:Array.from({length:20},(_,i)=>({...item,id:"audit-"+i}))});
+  renderAdmin(<AdminAudit/>);
+  await screen.findAllByText("Setting changed");
+  const action=screen.getByLabelText("Action");
+  const since=screen.getByLabelText("From");
+  const until=screen.getByLabelText("Until");
+  const apply=screen.getByRole("button",{name:"Apply filters"});
+  fireEvent.change(action,{target:{value:"settings.update"}});
+  fireEvent.change(since,{target:{value:"2026-12-08T09:00"}});
+  fireEvent.change(until,{target:{value:"2026-12-08T11:00"}});
+  fireEvent.click(apply);
+  await waitFor(()=>expect(state.get).toHaveBeenCalledTimes(2));
+  await screen.findAllByText("Setting changed");
+  const applied=new URL(state.get.mock.calls[1][0],"https://example.test");
+  expect(applied.searchParams.get("action")).toBe("settings.update");
+  expect(applied.searchParams.has("since")).toBe(true);
+  expect(applied.searchParams.has("until")).toBe(true);
+
+  fireEvent.change(action,{target:{value:"user.suspended"}});
+  fireEvent.change(since,{target:{value:"2026-12-08T12:00"}});
+  fireEvent.click(screen.getByRole("button",{name:"Next page"}));
+  await waitFor(()=>expect(state.get).toHaveBeenCalledTimes(3));
+  const next=new URL(state.get.mock.calls[2][0],"https://example.test");
+  expect(next.searchParams.get("before")).toBe("audit-19");
+  next.searchParams.delete("before");
+  expect(next.href).toBe(applied.href);
+
+  // Even valid unsaved edits must not become the applied filters.
+  fireEvent.change(until,{target:{value:"2026-12-08T13:00"}});
+  fireEvent.click(screen.getByRole("button",{name:"First page"}));
+  await waitFor(()=>expect(state.get).toHaveBeenCalledTimes(4));
+  expect(new URL(state.get.mock.calls[3][0],"https://example.test").href).toBe(applied.href);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  fireEvent.change(until,{target:{value:"2026-12-08T11:00"}});
+  fireEvent.click(apply);
+  expect(screen.getByRole("alert").textContent).toBe("The start must precede the end.");
+  expect(state.get).toHaveBeenCalledTimes(4);
+});
+
 it("filters and paginates audit rows and hides unapproved details",async()=>{
   const item={id:"last",action:"user.suspended",target_type:"user",target_ref:"reference",occurred_at:"2026-12-08T10:00:00Z",details:{secret:"never render"},admin_id:"admin"};
   state.get.mockImplementation(async path=>path.includes("?")?{items:Array.from({length:20},(_,i)=>({...item,id:"row"+i}))}:item);
