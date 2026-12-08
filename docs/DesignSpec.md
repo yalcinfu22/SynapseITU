@@ -604,7 +604,7 @@ sequenceDiagram
     OS->>Repo: update(status = open, published_at)
     OS->>BS: opportunity_published(opportunity)
     BS->>BS: create the opportunity board (scope = opportunity)
-    Note over OS,BS: one database transaction (repository.transaction()); a failure undoes both
+    Note over OS,BS: one database transaction (repository.transaction()), a failure undoes both
     API-->>Owner: 200 OpportunityOut
 ```
 
