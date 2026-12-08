@@ -1,0 +1,226 @@
+"use client";
+
+import { ApiRequestError, getApiBaseUrl } from "@/lib/api";
+
+type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
+
+async function check(response: Response): Promise<void> {
+  if (response.ok) return;
+  const body = await response.json().catch(() => null);
+  const fields = Array.isArray(body?.error?.fields)
+    ? body.error.fields.map((field: { field?: unknown }) => field?.field)
+      .filter((name: unknown): name is string => typeof name === "string" && ["name", "email", "password", "role"].includes(name))
+    : [];
+  throw new ApiRequestError(response.status, body?.error?.code ?? "http_error", fields);
+}
+
+/** Instantiate once per browser UI. The access credential stays private to this instance. */
+export function createBrowserSession({ localDevelopment = false, onInvalidate = () => { } }:
+  { localDevelopment?: boolean; onInvalidate?: () => void } = {}) {
+  if (typeof window === "undefined") throw new Error("Browser session requires a browser.");
+  const base = getApiBaseUrl();
+  const origin = window.location.origin;
+  const valid = localDevelopment
+    ? process.env.NODE_ENV !== "production" &&
+    origin === "http://localhost:3000" &&
+    base === "http://localhost:8000"
+    : window.location.protocol === "https:" && base === origin;
+  if (!valid || !window.isSecureContext || !navigator.locks) {
+    throw new Error("Browser authentication is not configured.");
+  }
+  let access: string | undefined;
+  const key = "synapseitu.browser-session.v1";
+  const shared = window.localStorage;
+  const tab = window.sessionStorage;
+  let pinned = tab.getItem(key);
+  let seen = shared.getItem(key);
+  let disposed = false;
+  function invalidate() {
+    access = undefined;
+    onInvalidate();
+  }
+  function reconcile() {
+    if (disposed) throw new Error("Browser session was disposed.");
+    let current;
+    try {
+      current = shared.getItem(key);
+    } catch (error) {
+      invalidate();
+      throw error;
+    }
+    if (current !== seen) {
+      seen = current;
+      invalidate();
+    }
+    return current;
+  }
+  function changed() {
+    return new ApiRequestError(409, "browser_session_changed");
+  }
+  function publish(sid?: string) {
+    invalidate();
+    const marker = sid ? sid + ":" + crypto.randomUUID() : null;
+    if (marker) shared.setItem(key, marker);
+    else shared.removeItem(key);
+    seen = marker;
+  }
+  function bound(explicitJoin = false) {
+    const sid = reconcile()?.split(":")[0];
+    if (!sid || (!explicitJoin && pinned !== sid)) throw changed();
+    return sid;
+  }
+  function wake() { if (!disposed) reconcile(); }
+  window.addEventListener("storage", wake);
+  window.addEventListener("pageshow", wake);
+  window.addEventListener("focus", wake);
+  document.addEventListener("visibilitychange", wake);
+  // Tabs share one rotating cookie. Serialize operations that replace or clear it.
+  const locked = <T>(work: () => Promise<T>) =>
+    navigator.locks.request("synapseitu-auth-session", work);
+
+  async function action(path: string, body?: object, method = "POST", sid?: string): Promise<Response> {
+    const headers: Record<string, string> = { "X-Synapse-Request": "browser" };
+    if (sid) headers["X-Synapse-Session"] = sid;
+    if (body) headers["Content-Type"] = "application/json";
+    const response = await fetch(base + path, {
+      signal: AbortSignal.timeout(15_000),
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "include",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+    });
+    await check(response);
+    return response;
+  }
+
+  async function issue(body?: { email: string; password: string }, explicitJoin = false) {
+    // Bind the intention when the UI calls, then recheck after acquiring the lock.
+    const expected = body ? undefined : bound(explicitJoin);
+    return locked(() => issueLocked(body, expected, explicitJoin));
+  }
+
+  // Caller already holds the browser-session lock.
+  async function issueLocked(body: { email: string; password: string } | undefined,
+    expected: string | undefined, explicitJoin = false) {
+    if (disposed || (!body && bound(explicitJoin) !== expected)) throw changed();
+    // Rotation keeps the same account identity. Changing the shared marker here
+    // would unnecessarily invalidate every other tab and its in-flight reads.
+    if (body) publish();
+    let response;
+    try {
+      response = await action(body ? "/auth/sessions" : "/auth/sessions/refresh", body, "POST", expected);
+    } catch (error) {
+      invalidate();
+      if (error instanceof ApiRequestError && [401, 409].includes(error.status)) publish();
+      throw error;
+    }
+    const data = await response.json();
+    if (
+      data?.token_type !== "Bearer" ||
+      typeof data.access_token !== "string" ||
+      data.access_token.length > 4096 ||
+      !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(data.access_token) ||
+      typeof data.session_id !== "string" ||
+      !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/.test(data.session_id) ||
+      (expected && data.session_id !== expected)
+    ) {
+      throw new Error("Invalid authentication response.");
+    }
+    if (disposed) throw changed();
+    if (body) publish(data.session_id);
+    if (reconcile()?.split(":")[0] !== data.session_id) throw changed();
+    tab.setItem(key, data.session_id);
+    pinned = data.session_id;
+    access = data.access_token;
+  }
+
+  return {
+    login(email: string, password: string) {
+      return issue({ email, password });
+    },
+    refresh() {
+      return issue();
+    },
+    // Explicit UI action to join the currently selected browser account in this tab.
+    resume() {
+      return issue(undefined, true);
+    },
+    async logout() {
+      const expected = bound();
+      return locked(async () => {
+        if (bound() !== expected) throw changed();
+        publish(expected);
+        try {
+          await action("/auth/sessions/current", undefined, "DELETE", expected);
+        } catch (error) {
+          if (error instanceof ApiRequestError && [401, 409].includes(error.status)) publish();
+          throw error;
+        }
+        publish();
+      });
+    },
+    async register(data: Registration) {
+      await action("/auth/registrations", data);
+    },
+    async requestReset(email: string) {
+      await action("/auth/password-resets", { email });
+    },
+    completeReset(token: string, password: string) {
+      return locked(async () => {
+        // Invalidate views even if the server commits and this page misses the response.
+        publish(reconcile()?.split(":")[0]);
+        await action("/auth/password-resets/complete", { token, password });
+        publish();
+      });
+    },
+    async get<T>(path: string): Promise<T> {
+      const url = new URL(path, base);
+      if (
+        !path.startsWith("/") || path.startsWith("//") || path.includes("\\") ||
+        url.origin !== base || url.username || url.password || url.hash
+      ) {
+        throw new Error("Invalid API path.");
+      }
+      const marker = reconcile();
+      if (!access) throw new ApiRequestError(401, "not_authenticated");
+      const expected = bound();
+      return locked(async () => {
+        if (reconcile() !== marker || bound() !== expected) throw changed();
+        if (!access) throw new ApiRequestError(401, "not_authenticated");
+        const read = () => fetch(url.href, {
+          signal: AbortSignal.timeout(15_000),
+          headers: { Accept: "application/json", Authorization: `Bearer ${access}` },
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+        });
+        let response = await read();
+        if (response.status === 401) {
+          // Another tab may have replaced access_jti. Rotate once under the same
+          // lock and retry only this GET. No mutation is automatically retried.
+          if (reconcile() !== marker || bound() !== expected) throw changed();
+          await issueLocked(undefined, expected);
+          response = await read();
+        }
+        if (response.status === 401) publish();
+        if (response.status === 403) invalidate();
+        await check(response);
+        const result = (await response.json()) as T;
+        if (reconcile() !== marker || !access) throw changed();
+        return result;
+      });
+    },
+    dispose() {
+      disposed = true;
+      window.removeEventListener("storage", wake);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
+      invalidate();
+    },
+  };
+}
