@@ -139,6 +139,10 @@ class CvRepository(Protocol):
     Locks remain held until the caller commits or rolls back.
     """
 
+    async def current_time(self) -> datetime:
+        """Return the authoritative database time for CV operations."""
+        ...
+
     async def lock_student(
         self,
         user_id: UUID,

@@ -76,6 +76,12 @@ class Harness:
         finally:
             self.active_transaction = False
 
+    async def current_time(self):
+        """Return the authoritative repository clock."""
+        assert self.active_transaction
+
+        return self.now
+
     async def claim_due_cleanup(self, *, now):
         assert self.active_transaction
 
@@ -559,3 +565,52 @@ async def test_cleanup_does_not_log_private_storage_details(
 
     assert secret not in caplog.text
     assert str(original.storage_key) not in caplog.text
+
+
+async def test_default_clock_uses_repository_time(
+    harness,
+):
+    """Default cleanup eligibility and retries use repository time."""
+
+    intent = harness.queue(
+        purpose="staged_upload",
+        due_at=NOW + RETRY_DELAY,
+    )
+
+    worker = CvCleanupWorker(
+        transactions=harness.transaction,
+        storage=harness,
+        retry_delay=RETRY_DELAY,
+    )
+
+    # The authoritative clock has not reached the deadline.
+    assert await worker.run_once() == "idle"
+
+    assert intent.storage_key in harness.files
+    assert harness.intent == intent
+
+    # Advance the repository clock to the cleanup deadline.
+    harness.now += RETRY_DELAY
+
+    harness.delete_error = OSError(
+        "Temporary private storage failure.",
+    )
+
+    assert await worker.run_once() == "retry_scheduled"
+
+    assert harness.intent.failed_attempts == 1
+    assert harness.intent.due_at == harness.now + RETRY_DELAY
+
+    assert intent.storage_key in harness.files
+
+    # The newly scheduled retry must not execute prematurely.
+    assert await worker.run_once() == "idle"
+
+    # Advance the repository clock to the retry deadline.
+    harness.now += RETRY_DELAY
+    harness.delete_error = None
+
+    assert await worker.run_once() == "deleted"
+
+    assert intent.storage_key not in harness.files
+    assert harness.intent is None

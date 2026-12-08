@@ -99,6 +99,12 @@ class Harness:
         finally:
             self.active_transaction = False
 
+    async def current_time(self):
+        """Return the authoritative repository clock."""
+        assert self.active_transaction
+
+        return self.now
+
     async def lock_student(self, user_id):
         assert self.active_transaction
 
@@ -694,3 +700,41 @@ def test_upload_window_must_be_positive(
             consent_policy=policy,
             upload_window=window,
         )
+
+
+async def test_default_clock_uses_repository_time(
+    harness,
+    policy,
+    consent,
+):
+    """Production defaults must use the repository clock."""
+
+    service = CvDocumentService(
+        transactions=harness.transaction,
+        storage=harness,
+        extractor=harness,
+        consent_policy=policy,
+        upload_window=UPLOAD_WINDOW,
+    )
+
+    document = await upload(
+        service,
+        harness,
+        consent,
+    )
+
+    assert document.consented_at == NOW
+    assert document.uploaded_at == NOW
+
+    assert harness.current == document
+    assert harness.intents == {}
+
+    # Deletion must also use the authoritative repository clock.
+    harness.now += timedelta(minutes=10)
+
+    assert await service.delete(harness.student)
+
+    retired = harness.intents[document.storage_key]
+
+    assert retired.purpose == "retired_document"
+    assert retired.due_at == harness.now

@@ -11,10 +11,11 @@ because deleting an already missing private file is idempotent.
 
 import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
+from app.profiles.cv_repository import CvRepository
 from app.profiles.cv_service import CvTransactionFactory
 from app.profiles.cv_storage import PrivateCvStorage
 
@@ -26,11 +27,6 @@ CvCleanupOutcome = Literal[
 ]
 
 
-def _utc_now() -> datetime:
-    """Return the current server time in UTC."""
-    return datetime.now(UTC)
-
-
 class CvCleanupWorker:
     """Process durable private CV file recovery records."""
 
@@ -40,7 +36,7 @@ class CvCleanupWorker:
         transactions: CvTransactionFactory,
         storage: PrivateCvStorage,
         retry_delay: timedelta,
-        clock: Callable[[], datetime] = _utc_now,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         if retry_delay <= timedelta(0):
             raise ValueError("Cleanup retry delay must be positive.")
@@ -49,6 +45,16 @@ class CvCleanupWorker:
         self._storage = storage
         self._retry_delay = retry_delay
         self._clock = clock
+
+    async def _now(
+        self,
+        repository: CvRepository,
+    ) -> datetime:
+        """Use an injected test clock or the authoritative database clock."""
+        if self._clock is not None:
+            return self._clock()
+
+        return await repository.current_time()
 
     async def _delete_private_file(
         self,
@@ -107,7 +113,7 @@ class CvCleanupWorker:
         """
 
         async with self._transactions() as repository:
-            claim_time = self._clock()
+            claim_time = await self._now(repository)
 
             intent = await repository.claim_due_cleanup(
                 now=claim_time,
@@ -140,7 +146,7 @@ class CvCleanupWorker:
 
                 failure_time = max(
                     claim_time,
-                    self._clock(),
+                    await self._now(repository),
                 )
 
                 updated = intent.after_failure(

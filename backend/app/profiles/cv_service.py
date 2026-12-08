@@ -13,7 +13,7 @@ file-operation intents.
 import asyncio
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from app.profiles.cv_consent import (
@@ -39,11 +39,6 @@ CvTransactionFactory = Callable[
 ]
 
 
-def _utc_now() -> datetime:
-    """Return the current server time in UTC."""
-    return datetime.now(UTC)
-
-
 class CvUploadExpired(RuntimeError):
     """The reserved private storage identity cannot be activated."""
 
@@ -59,7 +54,7 @@ class CvDocumentService:
         extractor: PdfTextExtractor,
         consent_policy: CvConsentPolicy | None,
         upload_window: timedelta,
-        clock: Callable[[], datetime] = _utc_now,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         if upload_window <= timedelta(0):
             raise ValueError("Upload window must be positive.")
@@ -70,6 +65,16 @@ class CvDocumentService:
         self._consent_policy = consent_policy
         self._upload_window = upload_window
         self._clock = clock
+
+    async def _now(
+        self,
+        repository: CvRepository,
+    ) -> datetime:
+        """Use an injected test clock or the authoritative database clock."""
+        if self._clock is not None:
+            return self._clock()
+
+        return await repository.current_time()
 
     @staticmethod
     async def _require_student(
@@ -170,17 +175,18 @@ class CvDocumentService:
         independently committed upload reservations.
         """
 
-        # Transaction 1: authorize before processing private data.
+        # Transaction 1: authorize and validate consent using
+        # the authoritative database clock.
         async with self._transactions() as repository:
             await self._require_student(repository, user_id)
 
-        # Consent must be explicit and match the authoritative
-        # processing policy before PDF validation or extraction.
-        receipt = confirm_cv_consent(
-            self._consent_policy,
-            consent,
-            now=self._clock(),
-        )
+            # Consent must be explicit and match the authoritative
+            # processing policy before PDF validation or extraction.
+            receipt = confirm_cv_consent(
+                self._consent_policy,
+                consent,
+                now=await self._now(repository),
+            )
 
         # PDF extraction is synchronous and potentially expensive.
         # Perform it outside the database transaction and event loop.
@@ -201,7 +207,7 @@ class CvDocumentService:
                 user_id=user_id,
                 size_bytes=len(content),
                 consent=receipt,
-                now=self._clock(),
+                now=await self._now(repository),
             )
 
             intent = CvFileIntent(
@@ -224,7 +230,7 @@ class CvDocumentService:
             active_intent = self._require_upload_intent(
                 locked_intent,
                 document,
-                now=self._clock(),
+                now=await self._now(repository),
             )
 
             await self._store_private_file(
@@ -234,7 +240,7 @@ class CvDocumentService:
 
             # A slow file operation must not activate an upload
             # after its reservation has expired.
-            activation_time = self._clock()
+            activation_time = await self._now(repository)
 
             self._require_upload_intent(
                 active_intent,
@@ -266,5 +272,5 @@ class CvDocumentService:
 
             return await repository.delete_current(
                 user_id,
-                now=self._clock(),
+                now=await self._now(repository),
             )
