@@ -1,0 +1,99 @@
+"""Durable CV summary processing and persistence contracts."""
+
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Protocol
+from uuid import UUID
+
+from app.cv_summary.models import CvSummaryResult
+
+# Initial background attempt plus at most three background retries.
+MAX_SUMMARY_ATTEMPTS = 4
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryClaim:
+    """A document-specific, time-limited processing claim."""
+
+    document_id: UUID
+    user_id: UUID
+    storage_key: UUID
+    consent_version: str
+    token: UUID
+    attempt_count: int
+    lease_until: datetime
+
+
+class CvSummaryRepository(Protocol):
+    """Summary persistence within caller-managed transactions."""
+
+    async def get_current(
+        self,
+        user_id: UUID,
+        *,
+        consent_version: str,
+    ) -> CvSummaryResult | None:
+        """Return the current document's summary state.
+
+        Recheck the authoritative student account.
+
+        A document recorded under an obsolete consent policy must
+        not expose its summary to current downstream consumers.
+        """
+        ...
+
+    async def claim_next(
+        self,
+        *,
+        consent_version: str,
+        lease_duration: timedelta,
+    ) -> SummaryClaim | None:
+        """Claim one eligible pending summary.
+
+        Increment the durable attempt count and assign a fresh token.
+
+        Concurrent workers must not claim the same available job.
+        Expired claims may be replaced if attempts remain.
+        """
+        ...
+
+    async def is_current(
+        self,
+        claim: SummaryClaim,
+    ) -> bool:
+        """Check current document, account, consent and lease identity."""
+        ...
+
+    async def finish(
+        self,
+        claim: SummaryClaim,
+        result: CvSummaryResult,
+        *,
+        retry_delay: timedelta,
+    ) -> bool:
+        """Persist a result only for the matching current claim.
+
+        A pending result schedules a later attempt when the retry
+        budget allows it.
+
+        A stale, deleted, expired or superseded claim returns False.
+        Never recreate deleted metadata or summaries.
+        """
+        ...
+
+
+SummaryTransactionFactory = Callable[
+    [],
+    AbstractAsyncContextManager[CvSummaryRepository],
+]
+
+
+class CvSummaryGenerator(Protocol):
+    """Compatible with the existing WBS-4.2 CvSummaryService."""
+
+    async def generate(
+        self,
+        cv_text: str,
+    ) -> CvSummaryResult: ...

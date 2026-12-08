@@ -13,6 +13,7 @@ from app.opportunities.api import router as opportunities_router
 from app.opportunities.service import OpportunityService
 from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
+from app.profiles.cv_summary_api import router as cv_summary_router
 
 
 def create_app(
@@ -44,6 +45,7 @@ def create_app(
     app.include_router(ai_search_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
+    app.include_router(cv_summary_router)
 
     return app
 

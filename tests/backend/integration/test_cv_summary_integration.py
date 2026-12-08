@@ -1,0 +1,879 @@
+"""PostgreSQL CV summary leases, retries and stale-result protection."""
+
+import asyncio
+import os
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+from test_cv_db_repository import (
+    PDF,
+    SyntheticExtractor,
+)
+from test_cv_db_repository import database_url as database_url
+from test_cv_db_repository import new_student as new_student
+from test_cv_db_repository import sessions as sessions
+from test_cv_db_repository import transactions as transactions
+from test_database_baseline import psql
+
+from app.cv_summary.models import CvSummary, CvSummaryResult
+from app.profiles.cv_consent import (
+    CvConsentPolicy,
+    CvConsentRequest,
+)
+from app.profiles.cv_service import CvDocumentService
+from app.profiles.cv_storage import LocalPrivateCvStorage
+from app.profiles.cv_summary_db_repository import (
+    create_summary_transactions,
+)
+from app.profiles.cv_summary_reader import CvSummaryReader
+from app.profiles.cv_summary_repository import (
+    MAX_SUMMARY_ATTEMPTS,
+)
+from app.profiles.cv_summary_worker import CvSummaryWorker
+from app.profiles.service import ProfileAccessDenied
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("SYNAPSEITU_TEST_POSTGRES") != "1",
+    reason="Set SYNAPSEITU_TEST_POSTGRES=1 with Compose running",
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+SUMMARY_UP = REPO_ROOT / "backend" / "migrations" / "cv_summary_jobs.up.sql"
+
+SUMMARY_DOWN = REPO_ROOT / "backend" / "migrations" / "cv_summary_jobs.down.sql"
+
+LEASE = timedelta(minutes=5)
+
+RETRY_DELAY = timedelta(minutes=5)
+
+READY = CvSummaryResult(
+    status="ready",
+    summary=CvSummary(
+        skills=["Python"],
+        interests=["computer engineering"],
+    ),
+)
+
+PENDING = CvSummaryResult(status="pending")
+
+
+@pytest.fixture
+def summary_schema(database_url):
+    """Extend the disposable private CV database."""
+
+    psql(
+        database_url.database,
+        "--single-transaction",
+        "-f",
+        "-",
+        sql_input=SUMMARY_UP.read_text(encoding="utf-8"),
+    )
+
+
+@pytest.fixture
+def summary_transactions(
+    sessions,
+    summary_schema,
+):
+    return create_summary_transactions(sessions)
+
+
+class Switches:
+    """Synthetic administration feature switch."""
+
+    def __init__(self):
+        self.enabled = True
+
+    async def is_on(self, feature):
+        assert feature == "cv_summary"
+
+        return self.enabled
+
+
+class Generator:
+    """Synthetic WBS-4.2 generator; no external AI calls."""
+
+    def __init__(self):
+        self.result = READY
+        self.calls = []
+        self.on_generate = None
+        self.error = None
+
+    async def generate(self, cv_text):
+        self.calls.append(cv_text)
+
+        if self.on_generate is not None:
+            await self.on_generate()
+
+        if self.error is not None:
+            raise self.error
+
+        return self.result
+
+
+class Harness:
+    def __init__(
+        self,
+        *,
+        user_id,
+        sessions,
+        transactions,
+        summary_transactions,
+        storage,
+    ):
+        self.user_id = user_id
+        self.sessions = sessions
+        self.transactions = transactions
+        self.summary_transactions = summary_transactions
+        self.storage = storage
+
+        self.policy = CvConsentPolicy(
+            revision="summary-integration-v1",
+            external_services=(),
+        )
+
+        self.consent = CvConsentRequest(
+            accepted=True,
+            consent_version=self.policy.version,
+        )
+
+        self.switches = Switches()
+        self.generator = Generator()
+        self.extractor = SyntheticExtractor()
+
+        self.service = CvDocumentService(
+            transactions=transactions,
+            storage=storage,
+            extractor=self.extractor,
+            consent_policy=self.policy,
+            upload_window=LEASE,
+        )
+
+        self.reader = CvSummaryReader(
+            transactions=summary_transactions,
+            consent_policy=self.policy,
+        )
+
+        self.worker = CvSummaryWorker(
+            transactions=summary_transactions,
+            storage=storage,
+            extractor=self.extractor,
+            generator=self.generator,
+            switches=self.switches,
+            consent_policy=self.policy,
+            lease_duration=LEASE,
+            retry_delay=RETRY_DELAY,
+        )
+
+    async def upload(self):
+        return await self.service.upload(
+            self.user_id,
+            content=PDF,
+            consent=self.consent,
+        )
+
+    async def claim(self):
+        async with self.summary_transactions() as repository:
+            return await repository.claim_next(
+                consent_version=self.policy.version,
+                lease_duration=LEASE,
+            )
+
+    async def finish(self, claim, result=READY):
+        async with self.summary_transactions() as repository:
+            return await repository.finish(
+                claim,
+                result,
+                retry_delay=RETRY_DELAY,
+            )
+
+    async def execute(self, statement, **parameters):
+        async with self.sessions.begin() as session:
+            await session.execute(
+                text(statement),
+                parameters,
+            )
+
+    async def scalar(self, statement, **parameters):
+        async with self.sessions.begin() as session:
+            result = await session.execute(
+                text(statement),
+                parameters,
+            )
+
+            return result.scalar_one()
+
+    async def make_retry_due(self, document_id):
+        """Advance durable test state without using sleep."""
+
+        await self.execute(
+            """
+            UPDATE cv_summaries
+            SET next_attempt_at =
+                clock_timestamp() - interval '1 second'
+            WHERE cv_document_id = :id
+            """,
+            id=document_id,
+        )
+
+    async def expire_lease(self, document_id):
+        await self.execute(
+            """
+            UPDATE cv_summaries
+            SET lease_until =
+                clock_timestamp() - interval '1 second'
+            WHERE cv_document_id = :id
+            """,
+            id=document_id,
+        )
+
+    async def attempts(self, document_id):
+        return await self.scalar(
+            """
+            SELECT attempt_count
+            FROM cv_summaries
+            WHERE cv_document_id = :id
+            """,
+            id=document_id,
+        )
+
+
+@pytest.fixture
+async def harness(
+    sessions,
+    transactions,
+    summary_transactions,
+    new_student,
+    tmp_path,
+):
+    user_id = await new_student()
+
+    storage = LocalPrivateCvStorage(
+        tmp_path / "private-cvs",
+    )
+
+    return Harness(
+        user_id=user_id,
+        sessions=sessions,
+        transactions=transactions,
+        summary_transactions=summary_transactions,
+        storage=storage,
+    )
+
+
+async def test_missing_cv_has_no_summary(harness):
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        is None
+    )
+
+    assert (
+        await harness.reader.text(
+            str(harness.user_id),
+        )
+        is None
+    )
+
+    assert await harness.worker.run_once() == "idle"
+
+    assert harness.generator.calls == []
+
+
+async def test_upload_creates_unclaimed_pending_summary(harness):
+    document = await harness.upload()
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert await harness.attempts(document.id) == 0
+
+    assert (
+        await harness.reader.text(
+            str(harness.user_id),
+        )
+        is None
+    )
+
+    assert harness.generator.calls == []
+
+
+async def test_worker_generates_and_persists_ready_summary(harness):
+    document = await harness.upload()
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == READY
+    )
+
+    assert await harness.attempts(document.id) == 1
+
+    assert harness.generator.calls == [
+        "Python and computer engineering",
+    ]
+
+    assert await harness.reader.text(
+        str(harness.user_id),
+    ) == ('{"skills":["Python"],"interests":["computer engineering"]}')
+
+    assert await harness.worker.run_once() == "idle"
+
+    assert len(harness.generator.calls) == 1
+
+    assert (
+        harness.storage.read(
+            document.storage_key,
+        )
+        == PDF
+    )
+
+
+async def test_empty_ready_summary_is_not_missing(harness):
+    await harness.upload()
+
+    harness.generator.result = CvSummaryResult(
+        status="ready",
+        summary=CvSummary(
+            skills=[],
+            interests=[],
+        ),
+    )
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert (
+        await harness.reader.text(
+            str(harness.user_id),
+        )
+        == '{"skills":[],"interests":[]}'
+    )
+
+
+async def test_disabled_feature_does_not_claim_attempt(harness):
+    document = await harness.upload()
+
+    harness.switches.enabled = False
+
+    assert await harness.worker.run_once() == "disabled"
+
+    assert await harness.attempts(document.id) == 0
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert harness.generator.calls == []
+
+    harness.switches.enabled = True
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.attempts(document.id) == 1
+
+
+async def test_unconfigured_policy_does_not_claim_attempt(harness):
+    document = await harness.upload()
+
+    worker = CvSummaryWorker(
+        transactions=harness.summary_transactions,
+        storage=harness.storage,
+        extractor=harness.extractor,
+        generator=harness.generator,
+        switches=harness.switches,
+        consent_policy=None,
+        lease_duration=LEASE,
+        retry_delay=RETRY_DELAY,
+    )
+
+    assert await worker.run_once() == "not_configured"
+
+    assert await harness.attempts(document.id) == 0
+
+    assert harness.generator.calls == []
+
+
+async def test_obsolete_consent_prevents_processing_and_reading(harness):
+    document = await harness.upload()
+
+    new_policy = CvConsentPolicy(
+        revision="summary-integration-v2",
+        external_services=("New external recipient",),
+    )
+
+    worker = CvSummaryWorker(
+        transactions=harness.summary_transactions,
+        storage=harness.storage,
+        extractor=harness.extractor,
+        generator=harness.generator,
+        switches=harness.switches,
+        consent_policy=new_policy,
+        lease_duration=LEASE,
+        retry_delay=RETRY_DELAY,
+    )
+
+    reader = CvSummaryReader(
+        transactions=harness.summary_transactions,
+        consent_policy=new_policy,
+    )
+
+    assert await worker.run_once() == "idle"
+
+    assert await harness.attempts(document.id) == 0
+
+    assert harness.generator.calls == []
+
+    # A previously ready summary must not become available
+    # under an incompatible current processing policy.
+    assert await harness.worker.run_once() == "ready"
+
+    assert (
+        await reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert (
+        await reader.text(
+            str(harness.user_id),
+        )
+        is None
+    )
+
+
+async def test_retry_budget_is_durable_and_exhausted(harness):
+    document = await harness.upload()
+
+    harness.generator.result = PENDING
+
+    for attempt in range(1, MAX_SUMMARY_ATTEMPTS + 1):
+        outcome = await harness.worker.run_once()
+
+        expected = "exhausted" if attempt == MAX_SUMMARY_ATTEMPTS else "retry_scheduled"
+
+        assert outcome == expected
+
+        assert await harness.attempts(document.id) == attempt
+
+        assert (
+            await harness.reader.get(
+                harness.user_id,
+            )
+            == PENDING
+        )
+
+        # The durable next-attempt time prevents immediate retry.
+        assert await harness.worker.run_once() == "idle"
+
+        await harness.make_retry_due(document.id)
+
+    # Even when the next-attempt time is due, the exhausted
+    # attempt budget must prevent further generation.
+    assert await harness.worker.run_once() == "idle"
+
+    assert len(harness.generator.calls) == MAX_SUMMARY_ATTEMPTS
+
+    assert (
+        harness.storage.read(
+            document.storage_key,
+        )
+        == PDF
+    )
+
+
+async def test_pending_summary_can_later_become_ready(harness):
+    document = await harness.upload()
+
+    harness.generator.result = PENDING
+
+    assert await harness.worker.run_once() == "retry_scheduled"
+
+    assert await harness.worker.run_once() == "idle"
+
+    await harness.make_retry_due(document.id)
+
+    harness.generator.result = READY
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.attempts(document.id) == 2
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == READY
+    )
+
+
+async def test_missing_private_file_schedules_retry(harness):
+    document = await harness.upload()
+
+    harness.storage.delete(
+        document.storage_key,
+    )
+
+    assert await harness.worker.run_once() == "retry_scheduled"
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert await harness.attempts(document.id) == 1
+
+    assert harness.generator.calls == []
+
+
+async def test_concurrent_claims_skip_locked_summary(harness):
+    document = await harness.upload()
+
+    async with harness.summary_transactions() as first:
+        claim = await first.claim_next(
+            consent_version=harness.policy.version,
+            lease_duration=LEASE,
+        )
+
+        assert claim is not None
+        assert claim.document_id == document.id
+
+        async with harness.summary_transactions() as second:
+            duplicate = await asyncio.wait_for(
+                second.claim_next(
+                    consent_version=harness.policy.version,
+                    lease_duration=LEASE,
+                ),
+                timeout=5,
+            )
+
+            assert duplicate is None
+
+    assert await harness.claim() is None
+
+    assert await harness.attempts(document.id) == 1
+
+
+async def test_expired_claim_is_replaced_with_new_token(harness):
+    document = await harness.upload()
+
+    first = await harness.claim()
+
+    assert first is not None
+    assert first.attempt_count == 1
+
+    assert await harness.claim() is None
+
+    await harness.expire_lease(document.id)
+
+    # An expired claim cannot publish a result.
+    assert not await harness.finish(first)
+
+    second = await harness.claim()
+
+    assert second is not None
+    assert second.document_id == first.document_id
+
+    assert second.token != first.token
+    assert second.attempt_count == 2
+
+    assert not await harness.finish(first)
+
+    assert await harness.finish(second)
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == READY
+    )
+
+    # Finishing the same claim twice is not allowed.
+    assert not await harness.finish(second)
+
+
+async def test_worker_crash_leaves_recoverable_claim(harness):
+    document = await harness.upload()
+
+    harness.generator.error = RuntimeError(
+        "Synthetic unexpected worker failure.",
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Synthetic unexpected worker failure",
+    ):
+        await harness.worker.run_once()
+
+    assert await harness.attempts(document.id) == 1
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert await harness.worker.run_once() == "idle"
+
+    await harness.expire_lease(document.id)
+
+    harness.generator.error = None
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.attempts(document.id) == 2
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "replace",
+        "delete",
+        "delete_account",
+        "suspend_account",
+    ],
+)
+async def test_stale_claim_cannot_publish_summary(
+    harness,
+    action,
+):
+    original = await harness.upload()
+
+    claim = await harness.claim()
+
+    assert claim is not None
+
+    replacement = None
+
+    if action == "replace":
+        replacement = await harness.upload()
+
+    elif action == "delete":
+        assert await harness.service.delete(
+            harness.user_id,
+        )
+
+    elif action == "delete_account":
+        await harness.execute(
+            """
+            DELETE FROM users
+            WHERE id = :id
+            """,
+            id=harness.user_id,
+        )
+
+    else:
+        await harness.execute(
+            """
+            UPDATE users
+            SET suspended_at = clock_timestamp()
+            WHERE id = :id
+            """,
+            id=harness.user_id,
+        )
+
+    async with harness.summary_transactions() as repository:
+        assert not await repository.is_current(claim)
+
+    assert not await harness.finish(claim)
+
+    old_count = await harness.scalar(
+        """
+        SELECT count(*)
+        FROM cv_summaries
+        WHERE cv_document_id = :id
+        """,
+        id=original.id,
+    )
+
+    if action == "suspend_account":
+        assert old_count == 1
+
+        with pytest.raises(ProfileAccessDenied):
+            await harness.reader.get(
+                harness.user_id,
+            )
+
+        assert await harness.worker.run_once() == "idle"
+
+    else:
+        assert old_count == 0
+
+    if replacement is not None:
+        assert (
+            await harness.reader.get(
+                harness.user_id,
+            )
+            == PENDING
+        )
+
+        assert (
+            await harness.attempts(
+                replacement.id,
+            )
+            == 0
+        )
+
+
+async def test_replacement_during_generation_rejects_old_result(harness):
+    original = await harness.upload()
+
+    async def replace():
+        await harness.upload()
+
+    harness.generator.on_generate = replace
+
+    assert await harness.worker.run_once() == "stale"
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert (
+        await harness.scalar(
+            """
+        SELECT count(*)
+        FROM cv_summaries
+        WHERE cv_document_id = :id
+        """,
+            id=original.id,
+        )
+        == 0
+    )
+
+    harness.generator.on_generate = None
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == READY
+    )
+
+
+async def test_feature_disabled_during_generation_keeps_pending(harness):
+    document = await harness.upload()
+
+    async def disable():
+        harness.switches.enabled = False
+
+    harness.generator.on_generate = disable
+
+    assert await harness.worker.run_once() == "retry_scheduled"
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    assert await harness.attempts(document.id) == 1
+
+    assert await harness.worker.run_once() == "disabled"
+
+
+async def test_finish_rollback_preserves_processing_claim(harness):
+    await harness.upload()
+
+    claim = await harness.claim()
+
+    assert claim is not None
+
+    with pytest.raises(
+        RuntimeError,
+        match="Synthetic commit failure",
+    ):
+        async with harness.summary_transactions() as repository:
+            assert await repository.finish(
+                claim,
+                READY,
+                retry_delay=RETRY_DELAY,
+            )
+
+            raise RuntimeError(
+                "Synthetic commit failure.",
+            )
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+    # The failed transaction must not consume the claim.
+    assert await harness.finish(claim)
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == READY
+    )
+
+
+async def test_exhausted_crashed_claim_cannot_be_reclaimed(harness):
+    document = await harness.upload()
+
+    for attempt in range(1, MAX_SUMMARY_ATTEMPTS + 1):
+        claim = await harness.claim()
+
+        assert claim is not None
+        assert claim.attempt_count == attempt
+
+        await harness.expire_lease(document.id)
+
+    assert await harness.claim() is None
+
+    assert not await harness.finish(claim)
+
+    assert (
+        await harness.reader.get(
+            harness.user_id,
+        )
+        == PENDING
+    )
+
+
+def test_empty_summary_schema_can_downgrade_and_upgrade(
+    database_url,
+    summary_schema,
+):
+    psql(
+        database_url.database,
+        "--single-transaction",
+        "-f",
+        "-",
+        sql_input=SUMMARY_DOWN.read_text(encoding="utf-8"),
+    )
+
+    psql(
+        database_url.database,
+        "--single-transaction",
+        "-f",
+        "-",
+        sql_input=SUMMARY_UP.read_text(encoding="utf-8"),
+    )

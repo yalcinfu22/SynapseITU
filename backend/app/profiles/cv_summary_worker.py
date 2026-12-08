@@ -1,0 +1,182 @@
+"""Recoverable CV summary processing using the existing WBS-4.2 core."""
+
+import asyncio
+from datetime import timedelta
+from typing import Literal
+
+from app.ai_search.ports import FeatureSwitch
+from app.cv_summary.models import CvSummaryResult
+from app.profiles.cv_consent import CvConsentPolicy
+from app.profiles.cv_pdf import CvPdfError, PdfTextExtractor
+from app.profiles.cv_storage import PrivateCvStorage
+from app.profiles.cv_summary_repository import (
+    MAX_SUMMARY_ATTEMPTS,
+    CvSummaryGenerator,
+    SummaryClaim,
+    SummaryTransactionFactory,
+)
+
+SUMMARY_FEATURE = "cv_summary"
+
+SummaryWorkerOutcome = Literal[
+    "idle",
+    "disabled",
+    "not_configured",
+    "ready",
+    "retry_scheduled",
+    "exhausted",
+    "stale",
+]
+
+
+class CvSummaryWorker:
+    """Claim and process one current CV summary per iteration.
+
+    No database transaction remains open during PDF extraction
+    or an external AI request.
+
+    A durable claim token protects against concurrent workers,
+    abandoned jobs and stale AI results.
+    """
+
+    def __init__(
+        self,
+        *,
+        transactions: SummaryTransactionFactory,
+        storage: PrivateCvStorage,
+        extractor: PdfTextExtractor,
+        generator: CvSummaryGenerator,
+        switches: FeatureSwitch,
+        consent_policy: CvConsentPolicy | None,
+        lease_duration: timedelta,
+        retry_delay: timedelta,
+    ) -> None:
+        if lease_duration <= timedelta(0):
+            raise ValueError("Summary lease duration must be positive.")
+
+        if retry_delay <= timedelta(0):
+            raise ValueError("Summary retry delay must be positive.")
+
+        self._transactions = transactions
+        self._storage = storage
+        self._extractor = extractor
+        self._generator = generator
+        self._switches = switches
+        self._consent_policy = consent_policy
+        self._lease_duration = lease_duration
+        self._retry_delay = retry_delay
+
+    async def _is_current(
+        self,
+        claim: SummaryClaim,
+    ) -> bool:
+        async with self._transactions() as repository:
+            return await repository.is_current(claim)
+
+    def _extract(
+        self,
+        claim: SummaryClaim,
+    ) -> str:
+        """Read only the claimed document and extract its text."""
+
+        content = self._storage.read(
+            claim.storage_key,
+        )
+
+        return self._extractor.extract(content)
+
+    async def _finish(
+        self,
+        claim: SummaryClaim,
+        result: CvSummaryResult,
+    ) -> SummaryWorkerOutcome:
+        async with self._transactions() as repository:
+            saved = await repository.finish(
+                claim,
+                result,
+                retry_delay=self._retry_delay,
+            )
+
+        if not saved:
+            return "stale"
+
+        if result.status == "ready":
+            return "ready"
+
+        if claim.attempt_count >= MAX_SUMMARY_ATTEMPTS:
+            return "exhausted"
+
+        return "retry_scheduled"
+
+    async def run_once(self) -> SummaryWorkerOutcome:
+        """Process at most one eligible summary.
+
+        Configuration or disabled features never consume attempts.
+
+        Expected processing failures retain the pending state.
+        Unexpected failures leave a recoverable, expiring claim.
+        """
+
+        if self._consent_policy is None:
+            return "not_configured"
+
+        if not await self._switches.is_on(SUMMARY_FEATURE):
+            return "disabled"
+
+        # Commit the claim before any expensive or external work.
+        async with self._transactions() as repository:
+            claim = await repository.claim_next(
+                consent_version=self._consent_policy.version,
+                lease_duration=self._lease_duration,
+            )
+
+        if claim is None:
+            return "idle"
+
+        # The document or account may have changed immediately
+        # after the claim transaction committed.
+        if not await self._is_current(claim):
+            return "stale"
+
+        if not await self._switches.is_on(SUMMARY_FEATURE):
+            return await self._finish(
+                claim,
+                CvSummaryResult(status="pending"),
+            )
+
+        try:
+            cv_text = await asyncio.to_thread(
+                self._extract,
+                claim,
+            )
+
+        except (OSError, CvPdfError):
+            # Do not expose raw filesystem or PDF error details.
+            return await self._finish(
+                claim,
+                CvSummaryResult(status="pending"),
+            )
+
+        # Recheck before submitting extracted text to the AI core.
+        if not await self._is_current(claim):
+            return "stale"
+
+        if not await self._switches.is_on(SUMMARY_FEATURE):
+            return await self._finish(
+                claim,
+                CvSummaryResult(status="pending"),
+            )
+
+        # WBS-4.2 performs contact minimization, structured LLM
+        # generation, grounding checks and one immediate retry.
+        result = await self._generator.generate(cv_text)
+
+        # Do not publish an in-flight result if the feature was
+        # disabled while generation was running.
+        if not await self._switches.is_on(SUMMARY_FEATURE):
+            result = CvSummaryResult(status="pending")
+
+        return await self._finish(
+            claim,
+            result,
+        )
