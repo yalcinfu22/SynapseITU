@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from app.applications.models import Application, ApplicationEvent, InterestRequest
+from app.applications.repository import ConcurrentChange
 from app.db import Database
 
 metadata = MetaData()
@@ -53,6 +54,8 @@ interest_requests = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("decided_at", DateTime(timezone=True)),
 )
+
+_ATTEMPTS = 3
 
 _INTEREST_FIELDS = (
     "id",
@@ -191,19 +194,25 @@ class SqlInterestRequestRepository:
             )
             .returning(interest_requests.c.id)
         )
-        try:
-            inserted = await self._database.session().scalar(statement)
-        except IntegrityError as error:
-            if "interest_requests_student_id_fkey" in str(error.orig):
-                raise LookupError("no such student") from error
-            raise
-        if inserted is not None:
-            return request, True
-        existing = await self.find_pending(
-            request.opportunity_id, request.student_id, request.owner_id
-        )
-        assert existing is not None
-        return existing, False
+        # Not inserted means a pending request existed when PostgreSQL checked the index. It
+        # may be answered before the lookup that follows (each statement has its own snapshot
+        # under READ COMMITTED): then there is no pending request any more, and the next
+        # attempt inserts this one (review of #74).
+        for _ in range(_ATTEMPTS):
+            try:
+                inserted = await self._database.session().scalar(statement)
+            except IntegrityError as error:
+                if "interest_requests_student_id_fkey" in str(error.orig):
+                    raise LookupError("no such student") from error
+                raise
+            if inserted is not None:
+                return request, True
+            existing = await self.find_pending(
+                request.opportunity_id, request.student_id, request.owner_id
+            )
+            if existing is not None:
+                return existing, False
+        raise ConcurrentChange("the pending request kept changing; try again")
 
     async def get(self, request_id: UUID, *, for_update: bool = False) -> InterestRequest | None:
         query = select(interest_requests).where(interest_requests.c.id == request_id)

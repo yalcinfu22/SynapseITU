@@ -103,13 +103,18 @@ class InMemoryApplicationRepository:
         ]
 
 
+class ConcurrentChange(Exception):
+    """The record kept changing under concurrent requests; the caller may try again."""
+
+
 class InterestRequestRepository(Protocol):
     def transaction(self) -> AbstractAsyncContextManager[None]: ...
 
     async def add_if_no_pending(self, request: InterestRequest) -> tuple[InterestRequest, bool]:
         """Save it unless the two already have a pending request for the opportunity (FR-33).
         Returns the stored request and whether it is new. Raises ``LookupError`` when the
-        student does not exist."""
+        student does not exist, and ``ConcurrentChange`` in the rare case that the pending
+        request keeps being answered while this one is sent."""
         ...
 
     async def get(

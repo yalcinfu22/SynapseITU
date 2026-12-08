@@ -136,3 +136,33 @@ async def test_send_answer_and_list_on_postgresql(setup):
     assert answered.status == "accepted" and answered.decided_at is not None
     assert [r.id for r in await interest.mine(student)] == [sent.id]
     assert (await interest.get(owner, sent.id)).message == "Hi."
+
+
+async def test_a_request_answered_at_the_same_moment_does_not_break_sending(setup, engine):
+    """Review of #74 (Ahmet Yusuf): the pending request is answered between the refused
+    insert and the lookup. The repository tries again and saves the new request instead of
+    failing. The race is made exact by answering the request between the two statements."""
+    interest, repository, opportunity, owner, student = setup
+    first, _ = await interest.send(student, opportunity.id, InterestCreate())
+
+    original_find = repository.find_pending
+    answered = False
+
+    async def find_after_the_answer(*args):
+        nonlocal answered
+        if not answered:  # the other side answers right now, in its own transaction
+            answered = True
+            other = SqlInterestRequestRepository(Database(engine))  # its own transaction
+            async with other.transaction():
+                pending = await other.get(first.id, for_update=True)
+                pending.status, pending.decided_at, pending.updated_at = "declined", NOW, NOW
+                await other.update(pending)
+        return await original_find(*args)
+
+    repository.find_pending = find_after_the_answer
+    request = InterestRequest(
+        uuid4(), opportunity.id, student.id, owner.id, "student", None, "pending", NOW, NOW
+    )
+    async with repository.transaction():
+        stored, created = await repository.add_if_no_pending(request)
+    assert created and stored.id == request.id

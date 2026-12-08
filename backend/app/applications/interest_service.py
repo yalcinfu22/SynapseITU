@@ -14,7 +14,7 @@ from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from app.applications.models import InterestRequest, InterestStatus
-from app.applications.repository import InterestRequestRepository
+from app.applications.repository import ConcurrentChange, InterestRequestRepository
 from app.applications.schemas import InterestCreate
 from app.applications.service import OpportunityReader
 from app.auth.current_user import CurrentUser
@@ -107,6 +107,10 @@ class InterestRequestService:
                 stored, created = await self.repository.add_if_no_pending(request)
             except LookupError:
                 raise ApiError(404, "student_not_found", "This student does not exist.") from None
+            except ConcurrentChange:
+                raise ApiError(
+                    409, "try_again", "The request changed at the same moment; send it again."
+                ) from None
             if created:
                 await self.events.interest_request_sent(stored)
             return stored, created
