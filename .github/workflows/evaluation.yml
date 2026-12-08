@@ -11,6 +11,7 @@ on:
       - 'backend/evaluation/**'
       - 'backend/pyproject.toml'
       - 'backend/uv.lock'
+      - 'tests/backend/ai_search_fakes.py'
       - 'tests/backend/conftest.py'
       - 'tests/backend/unit/test_evaluation.py'
       - 'tests/backend/unit/test_evaluation_ai_search.py'
