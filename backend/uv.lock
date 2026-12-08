@@ -509,11 +509,13 @@ name = "synapseitu-backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "asyncpg" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pypdf" },
     { name = "python-multipart" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -523,8 +525,6 @@ lint = [
 ]
 migrations = [
     { name = "alembic" },
-    { name = "asyncpg" },
-    { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 test = [
     { name = "httpx2" },
@@ -534,21 +534,19 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "asyncpg", specifier = "==0.31.0" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pypdf", specifier = "==7.3.0" },
     { name = "python-multipart", specifier = "==0.0.34" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.0.48" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 
 [package.metadata.requires-dev]
 lint = [{ name = "ruff" }]
-migrations = [
-    { name = "alembic", specifier = "==1.18.4" },
-    { name = "asyncpg", specifier = "==0.31.0" },
-    { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.0.48" },
-]
+migrations = [{ name = "alembic", specifier = "==1.18.4" }]
 test = [
     { name = "httpx2", specifier = ">=2.16.2" },
     { name = "pytest" },
