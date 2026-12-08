@@ -439,6 +439,417 @@ Authentication resolves identity and sessions. Verification owns institutional p
 
 Coordination remains open for browser deployment and logout policy, the suspension adapter's transactional revocation, verification retry and manual requests, deletion confirmation and retention, and migration order. Main FR-06/UC-02 describe session revocation while Analysis FR-06/UC-02 explicitly end all sessions at logout. Main UC-01 distinguishes expiry from domain rejection while Analysis groups both with resend. Main UC-20 sends confirmation after erasure/revocation while N-05 and Analysis UC-20 put confirmation before erasure or use the confirmed e-mail channel. These differences require team resolution before public integration (#29, #31).
 
+### 4.2 Profiles, CV summary, CV Adaptor and discovery
+
+#### 4.2.1 Responsibility
+
+These modules manage student profiles and private CV documents (WBS-3.1), generate validated skills and interests from a CV (WBS-4.2), suggest grounded CV improvements for a selected opportunity (WBS-4.1), and discover opportunities using CV summaries and interests (WBS-8.3).
+
+| Component | Requirements | Status on 2026-12-08 |
+|---|---|---|
+| Student profile and CV lifecycle | FR-17, FR-18, FR-19, FR-71 | Planned; `student_profiles` exists in revision `001` |
+| CV summary core | FR-21, NFR-22, NFR-23 | In review (#65) |
+| Summary persistence, retries and integration | FR-21, NFR-17, NFR-18 | Planned |
+| CV Adaptor | FR-22 to FR-24, FR-60 | Planned |
+| Discovery service | FR-40 to FR-42 | Planned |
+
+The CV summary core is implemented in `app/cv_summary`. The remaining classes and interfaces below describe the proposed integration design, not completed code.
+
+#### 4.2.2 Class diagram
+
+```mermaid
+classDiagram
+    class ProfileService {
+        +get_profile(student_id)
+        +update_profile(student_id, changes)
+        +completeness(profile)
+    }
+
+    class ProfileRepository {
+        <<interface>>
+        +get(student_id)
+        +save(profile)
+    }
+
+    class CvDocumentService {
+        +upload(student_id, file, consent)
+        +replace(student_id, file, consent)
+        +delete(student_id)
+    }
+
+    class PrivateCvStorage {
+        <<interface>>
+        +store(file)
+        +read(storage_key)
+        +delete(storage_key)
+    }
+
+    class PdfTextExtractor {
+        +extract(file) str
+    }
+
+    class CvSummaryService {
+        +generate(cv_text) CvSummaryResult
+    }
+
+    class CvSummary {
+        +list~str~ skills
+        +list~str~ interests
+    }
+
+    class CvSummaryResult {
+        +str status
+        +CvSummary summary
+    }
+
+    class CvSummaryRepository {
+        <<interface>>
+        +get_current(student_id)
+        +save_if_current(document_id, result)
+    }
+
+    class CvSummaryJob {
+        +run(document_id)
+    }
+
+    class CvSummaries {
+        <<interface>>
+        +text(student_id)
+    }
+
+    class CvAdaptorService {
+        +adapt(student_id, opportunity_id, key)
+        +decide(suggestion_id, decision)
+        +export(adaptation_id)
+    }
+
+    class DiscoveryService {
+        +search_summary(student_id)
+        +discover_interests(student_id)
+    }
+
+    class LLMGateway
+    class EmbeddingClient
+    class FeatureSwitch
+    class Allowance
+    class CreditService
+
+    ProfileService --> ProfileRepository
+    ProfileService --> CreditService
+    CvDocumentService --> PrivateCvStorage
+    CvDocumentService --> PdfTextExtractor
+    CvDocumentService --> CvSummaryJob
+    CvSummaryJob --> CvSummaryService
+    CvSummaryJob --> CvSummaryRepository
+    CvSummaryJob --> FeatureSwitch
+    CvSummaryService --> LLMGateway
+    CvSummaryService --> CvSummaryResult
+    CvSummaryResult o-- CvSummary
+    CvSummaries --> CvSummaryRepository
+    CvAdaptorService --> LLMGateway
+    CvAdaptorService --> Allowance
+    CvAdaptorService --> FeatureSwitch
+    DiscoveryService --> EmbeddingClient
+    DiscoveryService --> CvSummaries
+    DiscoveryService --> FeatureSwitch
+```
+
+`CvSummary`, `CvSummaryResult` and `CvSummaryService` are implemented in PR #65. `CvSummaries` is the existing port in `app/ai_search/ports.py`. Its production adapter and the other feature-specific classes are planned.
+
+The persistent entities follow the data design in Section 3: `student_profiles`, `cv_documents`, `cv_summaries`, `cv_adaptations` and `cv_suggestions`.
+
+#### 4.2.3 Detailed design
+
+**Profile management (FR-17, FR-18, UC-21).**
+
+A verified student edits education, skills, projects, interests and preferences. The service validates each section before saving. Missing data remains distinguishable from a failed requirement.
+
+Completeness is the number of valid, populated sections divided by five. The initial reward is 10 credits when at least four sections are complete, including education and skills. A stable user-scoped event key prevents duplicate rewards.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Profile page
+    participant P as ProfileService
+    participant R as ProfileRepository
+    participant C as Credits
+
+    Student->>UI: Edit profile
+    UI->>P: Submit changed sections
+    P->>P: Validate fields
+
+    alt Invalid input
+        P-->>UI: Field errors
+        UI-->>Student: Keep input and show errors
+    else Valid input
+        P->>R: Save profile
+        R-->>P: Saved profile
+        P->>P: Calculate completeness
+        opt First qualifying completion
+            P->>C: Request idempotent reward
+        end
+        P-->>UI: Profile and completeness
+    end
+```
+
+Profile storage uses the existing `student_profiles` table. The profile module provides an adapter for the eligibility engine's `Store.profile(student_id)` port. Structured language data must be agreed with the eligibility owner before its storage contract is extended.
+
+Profile saving and reward delivery must be retry-safe. The transaction or durable event boundary will be agreed with the credit module owner.
+
+**CV upload and lifecycle (FR-19, FR-71, UC-03).**
+
+The student must give explicit consent before upload and AI processing. The service accepts an extractable PDF of at most 10 MB. It validates the file content rather than relying only on the extension.
+
+The original PDF is stored privately. The database records its storage key, size, consent version, consent timestamp and upload timestamp. Storage keys are not returned as public URLs.
+
+A replacement creates a new CV document identity. The previous document, summary and dependent personal data are removed according to the data contract. Background results for an old document cannot update the replacement.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Profile page
+    participant CV as CvDocumentService
+    participant PDF as PdfTextExtractor
+    participant Store as Private storage
+    participant DB as Repository
+    participant Job as Summary job
+
+    Student->>UI: Open CV upload
+    UI-->>Student: Show consent text
+
+    alt Consent declined
+        UI-->>Student: No upload
+    else Consent accepted
+        Student->>UI: Select PDF
+        UI->>CV: Upload PDF and consent
+        CV->>PDF: Validate and extract text
+        alt Invalid file
+            CV-->>UI: File validation error
+        else Valid file
+            CV->>Store: Store privately
+            CV->>DB: Save document and pending summary
+            CV->>Job: Schedule generation
+            CV-->>UI: Document stored, summary pending
+        end
+    end
+```
+
+File cleanup must be recoverable if storage and database operations cannot finish together. Account deletion uses the same cleanup contract.
+
+**CV summary (FR-21, NFR-22, NFR-23).**
+
+The core in PR #65 accepts necessary, consented CV text. It removes recognized personal contact data, calls the existing LLM gateway and validates a strict `CvSummary` schema with two string lists: `skills` and `interests`.
+
+The grounding check retains supported phrases, removes duplicates, handles Turkish Unicode case differences, rejects partial-word matches and applies basic negation and instruction checks. These checks are conservative heuristics, not a complete semantic or privacy guarantee.
+
+The gateway has one immediate retry for retryable failures. An AI failure gives a `pending` result. A valid result gives `ready`, including a legitimate empty summary.
+
+```mermaid
+sequenceDiagram
+    participant Job as Summary job
+    participant Switch as FeatureSwitch
+    participant CV as CvSummaryService
+    participant AI as LLMGateway
+    participant DB as Summary repository
+
+    Job->>Switch: is_on(cv_summary)
+
+    alt Feature disabled
+        Job->>DB: Keep current summary pending
+    else Feature enabled
+        Job->>CV: generate(consented CV text)
+        CV->>CV: Minimize personal data
+        CV->>AI: Extract with CvSummary schema
+
+        opt Retryable failure
+            AI->>AI: One immediate retry
+        end
+
+        alt Valid output
+            AI-->>CV: Validated schema
+            CV->>CV: Ground skills and interests
+            CV-->>Job: Ready summary
+            Job->>DB: Save only if document is current
+        else AI failure
+            CV-->>Job: Pending
+            Job->>DB: Keep pending if document is current
+            Job->>Job: Schedule later retry
+        end
+    end
+```
+
+
+The background retry policy follows NFR-18: a failed background job is retried at most three times. This is separate from the gateway's one immediate retry per generation attempt. Retry state must be durable, and stale jobs must stop when their CV document is replaced or deleted. After the retry budget is exhausted, the summary remains pending. The execution location is still open point O1. The original PDF remains available when the AI fails.
+
+
+The core does not implement persistence, background scheduling, consent enforcement or feature switches. These belong to the integration.
+
+The ready summary is exposed through `CvSummaries.text(student_id)`. Missing or pending summaries return `None`. No original PDF or private contact data is returned through this port.
+
+PR #65 contains 52 automated CV summary and evaluation tests. The V2 synthetic evaluation produced ten ready summaries, nine exact matches and no unexpected items after model warm-up. Cold-start timeouts and one missing item are recorded in `docs/evaluation/cv-summary/`. The final negation change passed automated tests after that evaluation.
+
+**CV Adaptor (FR-22 to FR-24, FR-60, UC-04, UC-24).**
+
+The student chooses an opportunity. The adaptor reads its requirements through the opportunity module and uses the necessary text of the current, consented CV.
+
+Every must-have and plus requirement receives an assessment: `met`, `partly_met` or `missing`. The LLM output contains a structured assessment and grounded suggestions. Unsupported claims are rejected.
+
+The student accepts or rejects each suggestion. Export uses only accepted changes. The original CV remains unchanged. When all suggestions are rejected, the original CV is offered.
+
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Opportunity page
+    participant A as CvAdaptorService
+    participant C as Allowance and credits
+    participant O as Opportunities
+    participant AI as LLMGateway
+
+    Student->>UI: Adapt my CV
+    UI->>A: Start adaptation
+    A->>A: Check CV, consent and feature switch
+    A->>O: Read opportunity requirements
+    A->>C: Reserve monthly run
+
+    alt Monthly reservation available
+        C-->>A: Reservation ID
+    else Monthly limit reached
+        A-->>UI: Extra run cost
+        UI-->>Student: Request confirmation
+
+        opt Student confirms paid run
+            Student->>UI: Confirm
+            UI->>A: Confirm extra run
+            A->>C: Reserve credits
+            C-->>A: Reservation or insufficient balance
+        end
+    end
+
+    break No valid reservation
+        A-->>UI: No adaptation started
+    end
+
+    A->>AI: Assess requirements and suggest changes
+
+    alt Valid grounded output
+        AI-->>A: Assessment and suggestions
+        A->>A: Persist validated adaptation
+        A->>C: Settle reservation once
+        A-->>UI: Show assessment and suggestions
+        Student->>UI: Accept or reject suggestions
+        UI->>A: Save decisions and export
+        A-->>Student: Download adapted CV
+    else AI or validation failure
+        A->>C: Release reservation
+        A-->>UI: Error; no run charged
+    end
+```
+
+
+The initial monthly limit is ten runs and the initial extra CV Adaptor run costs ten credits. These values come from the admin and credit modules, not fixed constants in the adaptor.
+
+Declined paid runs and insufficient credit balances do not start AI processing. Interrupted requests must be reconciled using the shared reservation and settlement contract.
+
+**Discovery service (FR-40 to FR-42, UC-08).**
+
+Discovery runs as an independent service with its own API. It supports matching opportunities using a ready CV summary and matching opportunities using stored interests.
+
+The candidate pool includes previously published opportunities regardless of their open or closed status or the student's eligibility. Private unpublished drafts are excluded.
+
+Discovery uses embedding similarity. If the embedding call fails or exceeds the configured timeout, it falls back to full-text search. The response identifies the matching mode.
+
+When no interests are stored, interest discovery asks the student to add interests. When there is no match, it returns an explicit empty result.
+
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Most fitting page
+    participant AIS as AI search
+    participant D as Discovery service
+    participant O as Opportunity interface
+    participant E as EmbeddingClient
+
+    par Main AI search
+        UI->>AIS: Run eligible opportunity search
+        AIS-->>UI: Ranked results
+        UI-->>Student: Display main results
+    and Independent discovery
+        UI->>D: Request discovery
+
+        alt Discovery unavailable or disabled
+            D-->>UI: Unavailable outcome
+            UI-->>Student: Discovery unavailable notice
+        else Discovery available
+            D->>D: Read allowed summary or interests
+            D->>O: Read visible opportunities
+            D->>E: Compute similarity
+
+            alt Embeddings available
+                E-->>D: Similarity results
+            else Embedding failure
+                D->>D: Full-text fallback
+            end
+
+            D-->>UI: Results, links, status and mode
+            UI-->>Student: Display separate discovery section
+        end
+    end
+```
+
+
+The main AI search does not wait for discovery to succeed. If discovery is unavailable or switched off, the main results remain usable.
+
+Discovery receives only the allowed profile and summary fields through module interfaces. It does not access another module's tables directly (R2, R3).
+
+#### 4.2.4 Interfaces
+
+| Direction | Interface | Owner or consumer | Purpose |
+|---|---|---|---|
+| Gives | `Store.profile(student_id)` adapter | Eligibility (7.1) | Validated education, skills and agreed language fields |
+| Gives | `CvSummaries.text(student_id)` adapter | AI search (8.2) | Ready summary or `None` |
+| Gives | Ready summary interface | Candidate ranking (8.4), discovery (8.3) | Allowed skills and interests |
+| Gives | Current consented CV text interface | CV Adaptor (4.1) | Necessary CV text without public file access |
+| Gives | Profile and CV erasure interface | Auth (1.1) | Account-deletion cleanup |
+| Gives | Discovery HTTP API | AI search page (8.2) | Independent discovery results |
+| Uses | Opportunity read interface | Opportunities (5.1) | Requirements and visible opportunities |
+| Uses | `LLMGateway`, `EmbeddingClient` | AI foundation (14.5) | Schema-validated AI and similarity calls |
+| Uses | `FeatureSwitch.is_on(feature)` | Administration (2.2) | AI feature availability |
+| Uses | Reward and allowance interfaces | Credits (11.1) | Idempotent rewards, reservation, settlement and release |
+| Uses | Shared current-user dependency | Auth (1.1) | Authentication and authorization |
+
+The existing consumer ports are reused. The remaining interfaces and production adapters are planned. Their final signatures are agreed with their owners before implementation.
+
+#### 4.2.5 Errors
+
+| Failure | Handling |
+|---|---|
+| Missing login, wrong role or suspended account | Shared authentication and authorization errors (401 or 403) |
+| Invalid profile fields | 422 with field paths; the frontend keeps input |
+| Consent missing | Reject upload; do not store or process the PDF |
+| Invalid, oversized or non-extractable PDF | Reject file; preserve any previous valid CV |
+| Private storage or database failure | Report failure and perform recoverable cleanup |
+| CV summary timeout or invalid output | Pending state, later retry; preserve original CV |
+| CV replaced or deleted during generation | Discard the stale background result |
+| CV Adaptor has no current CV | Explain that a CV must be uploaded |
+| Monthly allowance exhausted | Offer a confirmed paid run if allowed |
+| CV Adaptor AI failure | Release reservation; no charge |
+| Discovery has no interests or matches | Explicit no-data outcome |
+| Discovery embedding failure | Full-text fallback with mode indicator |
+| Discovery unavailable | Main AI search remains usable |
+| Required adapter unavailable | 503 `not_configured` (R3) |
+
+All HTTP errors follow Section 6.1. Logs must not contain original CV text, personal data or complete AI prompts.
+
+#### 4.2.6 Coupling and cohesion
+
+Each module has one responsibility and owns its data. Profile management owns profile and CV lifecycle operations. The summary service extracts and validates information but does not manage files. The adaptor owns requirement assessments and suggestion decisions. Discovery owns its independent matching and retrieval logic.
+
+Module dependencies use ports and adapters. All provider calls use the shared AI foundation. Credits are handled through the credit service rather than by direct ledger writes.
+
+The discovery service is independently deployable. Disabling it does not disable the main AI search. Shared privacy filtering is an open decision (O5); consent wording and provider disclosure remain open point O4.
+
 ### 4.3 Opportunities, applications, boards and knowledge search
 
 *(Yavuz)* The module has four parts. Each part is a package in `backend/app/` with the structure of Section 6.1.
@@ -1213,13 +1624,251 @@ The merged current-user guards in [#54](https://github.com/yalcinfu22/SynapseITU
 
 Amr owns the import-status endpoints in [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) (WBS-13.2, FR-69, UC-25). They remain unmounted in the shared app. See the Data Agent and credit options subsection above. WBS-2.2 owns the Admin UI integration with that router.
 
+#### Profiles and CV documents (WBS-3.1, WBS-4.2)
+
+Status on 2026-12-08: planned HTTP API. The CV summary core in PR #65 has no public HTTP endpoint. The following routes are proposed contracts, not routes currently exposed by OpenAPI.
+
+| Method | Path | What it does | Login | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/profiles/me` | Read the current student's profile | Verified student | — | 200 `ProfileOut` | 401, 403, 503 |
+| `PATCH` | `/profiles/me` | Update profile sections | Verified student | `ProfileUpdate` | 200 `ProfileOut` | 401, 403, 422, 503 |
+| `GET` | `/profiles/me/cv` | Read current CV metadata | Verified student | — | 200 `CvDocumentOut` | 401, 403, 404, 503 |
+| `POST` | `/profiles/me/cv` | Upload or replace the current CV | Verified student | Multipart PDF and consent | 201 `CvDocumentOut` | 401, 403, 422, 503 |
+| `DELETE` | `/profiles/me/cv` | Delete the CV and dependent personal data | Verified student | — | 204 | 401, 403, 503 |
+| `GET` | `/profiles/me/cv/summary` | Read the current summary state | Verified student | — | 200 `CvSummaryResult` | 401, 403, 404, 503 |
+
+`ProfileUpdate` contains education, skills, projects, interests and preferences. Only supplied sections are changed. Each supplied section is validated.
+
+`ProfileOut` contains the saved sections and derived completeness information. The reward is issued through the credit module.
+
+`CvDocumentOut` contains the document ID, size, upload timestamp and consent metadata. It does not expose a private storage key.
+
+`CvSummaryResult` contains `status` and `summary`, following the schema of PR #65. A pending summary has no summary value. A ready summary contains skills and interests, which may be empty lists.
+
+Every route derives the student identity from the shared current-user dependency. The client cannot provide another student's ID to access their CV.
+
+#### CV Adaptor (WBS-4.1)
+
+Status on 2026-12-08: planned API.
+
+| Method | Path | What it does | Login | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/cv-adaptations` | Generate an adaptation for an opportunity | Verified student | `AdaptationIn` | 201 `AdaptationOut` | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/cv-adaptations/{adaptation_id}` | Read an adaptation and decisions | Student owning record | — | 200 `AdaptationOut` | 401, 403, 404, 503 |
+| `PATCH` | `/cv-adaptations/{adaptation_id}/suggestions/{suggestion_id}` | Accept or reject a suggestion | Student owning record | `SuggestionDecision` | 200 `SuggestionOut` | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/cv-adaptations/{adaptation_id}/export` | Download the adapted CV | Student owning record | — | 200 file response | 401, 403, 404, 409, 503 |
+
+`AdaptationIn` contains `opportunity_id`, an idempotency key and explicit confirmation when purchasing an extra run.
+
+`AdaptationOut` contains the adaptation ID, current CV document reference, requirement assessments and suggestions.
+
+Each assessment refers to an opportunity requirement and gives its status (`met`, `partly_met`, `missing`) and grounded explanation.
+
+Each suggestion has an ID, validated change content and decision (`pending`, `accepted`, `rejected`).
+
+The credit options endpoint of WBS-11.1, currently in review (#88), supplies the remaining runs and extra-run cost.
+
+The exact export format and validated suggestion operations will be confirmed before implementation. Export never overwrites the original PDF.
+
+#### Discovery service (WBS-8.3)
+
+Status on 2026-12-08: proposed independent service contract (FR-42).
+
+| Method | Path | What it does | Access | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/discovery/search` | Match opportunities using the student's CV summary | Verified student | `DiscoveryIn` | 200 `DiscoveryOut` | 401, 403, 422, 503 |
+| `POST` | `/discovery/interests` | Match opportunities using the student's stored interests | Verified student | — | 200 `DiscoveryOut` | 401, 403, 503 |
+
+`DiscoveryIn` optionally contains a result limit. Student identity comes from trusted authentication rather than an arbitrary request field.
+
+`DiscoveryOut` contains `outcome`, `mode` and `items`.
+
+| Outcome | Meaning |
+|---|---|
+| `ok` | Matching opportunities found |
+| `empty` | No matching opportunities |
+| `no_interests` | The student has no stored interests |
+| `no_cv_summary` | No ready CV summary exists |
+| `switch_off` | Discovery is disabled |
+
+The matching mode is `similarity` or `full_text` for a completed search. It is `null` when no search runs.
+
+Each item contains the opportunity ID, title, institution, publication status, deadline when available and a link to its detail page. A result is not a statement that the student is eligible.
+
+The service never exposes private drafts or original CV text.
+
+The frontend retrieves discovery separately from `/ai-search/runs`. A failed discovery request does not remove or invalidate the main AI search results.
+
+The exact transport of authenticated identity between the main application and the independent service must be agreed with the authentication and deployment owners.
+
+All planned contracts above require verification against the generated OpenAPI document when their routers are implemented and mounted.
+
 #### Other modules
 
-Each module owner adds a table in the same form. The discovery API contract (FR-42) belongs to WBS-8.3.
+The remaining module owners add their endpoint tables in the same form.
+
 
 ## 7. User interface design
 
-*(Ahmet Yusuf)* Page map, the UI principles we apply, and links to the WBS-14.4 design system and the Requirements Analysis wireframes.
+### 7.1 Structure and implementation status
+
+The frontend uses Next.js App Router and Tailwind CSS. WBS-14.4 defines the shared application shell, navigation, reusable components and Turkish and English text resources.
+
+The design follows the wireframes of Requirements Analysis v1.0, Section 4. The wireframes describe intended behavior, not completed pages.
+
+Status on 2026-12-08: the root layout, opportunity search page and Most fitting page are in `dev`. The shared role-aware shell, common component library and global language resources remain planned.
+
+### 7.2 Page map
+
+| Page | User | Route | Wireframe | Status |
+|---|---|---|---|---|
+| Home | Visitor and authenticated user | `/` | — | Basic page built |
+| Registration and verification | Visitor | `/register` | UI-01 | Planned |
+| Login | Visitor | `/login` | UI-01 | Planned |
+| Student profile and CV | Student | `/profile` | UI-02 | Planned |
+| Opportunity search | Student | `/search` | UI-03 | Built (#55); production adapters planned |
+| Most fitting for me | Student | `/most-fitting` | UI-04 | Built (#56); production adapters and discovery planned |
+| Opportunity details and CV Adaptor | Student | `/opportunities/{id}` | UI-05 | Planned |
+| My applications | Student | `/applications` | UC-09 | Planned |
+| Owner opportunities | Owner | `/owner/opportunities` | UI-06 | Planned |
+| Applicants and candidate ranking | Owner | `/owner/opportunities/{id}/applicants` | UI-06 | Planned |
+| Questions and Discussions | Authenticated user | `/boards` | UI-07 | Planned |
+| University chatbot | Authenticated user | `/chat` | UI-08 | Page in review (#95) |
+| Notifications | Authenticated user | `/notifications` | FR-61 | Planned |
+| Administration | Admin | `/admin` | UI-09 | Planned |
+
+The built routes match the current frontend. Other route names are proposed and must be checked with their module owners before implementation.
+
+The proposed profile route `/profile` matches the existing CV-upload link on the Most fitting page (#51).
+
+```mermaid
+flowchart TD
+    HOME["Home"] --> AUTH["Login / Registration"]
+    AUTH --> ROLE{"Authenticated role"}
+
+    ROLE --> S["Student navigation"]
+    ROLE --> O["Owner navigation"]
+    ROLE --> A["Admin navigation"]
+
+    S --> PROFILE["Profile and CV"]
+    S --> SEARCH["Opportunity search"]
+    S --> FIT["Most fitting for me"]
+    S --> APPS["My applications"]
+
+    SEARCH --> DETAIL["Opportunity details"]
+    FIT --> DETAIL
+    FIT --> DISC["Also interesting"]
+    DISC --> DETAIL
+
+    DETAIL --> ADAPT["CV Adaptor"]
+    DETAIL --> APPLY["Apply"]
+
+    O --> OWN["Manage opportunities"]
+    OWN --> RANK["Applicants and ranking"]
+
+    A --> USERS["Users and verification"]
+    A --> REPORTS["Reports and audit"]
+    A --> SETTINGS["AI switches and limits"]
+    A --> IMPORT["University import status"]
+
+    S --> COMMON["Boards, chatbot, notifications"]
+    O --> COMMON
+```
+
+### 7.3 Shared application shell and components
+
+The shared shell provides the same page structure and navigation conventions across modules. Navigation depends on the authenticated role. The backend still enforces every permission; hiding a frontend control is not authorization.
+
+| Planned shared component | Responsibility |
+|---|---|
+| `AppShell` | Common header, navigation and content area |
+| `RoleNavigation` | Navigation items allowed for the current role |
+| `LanguageSwitcher` | Runtime Turkish and English selection |
+| `Button` | Consistent actions, disabled and busy states |
+| `FormField` | Label, help text, value and validation errors |
+| `Card` | Common content grouping |
+| `StatusBadge` | Status text with consistent visual meaning |
+| `LoadingState` | Progress indication during asynchronous operations |
+| `EmptyState` | Explain why no data is available and suggest an allowed action |
+| `ErrorState` | Localized error message and retry action when appropriate |
+| `ConfirmDialog` | Confirmation before deletion, replacement or paid AI runs |
+
+These names are proposed design names. The shared components will be used by at least two modules, as required by WBS-14.4.
+
+Existing search and Most fitting pages will be migrated to these shared components without changing their feature-specific behavior.
+
+### 7.4 Language resources
+
+Every interface string has a Turkish and English resource (NFR-16). Components use resource keys instead of hard-coded visible text.
+
+The initial resource migration includes:
+
+- `frontend/src/app/search/texts.ts`
+- `frontend/src/app/most-fitting/texts.ts`
+
+The selected language applies across navigation, forms, errors, validation messages and feature states. Changing language does not discard unsaved form input.
+
+The document language attribute follows the selected language. Backend error codes remain stable and are mapped to localized frontend messages.
+
+The shared authentication interface in `frontend/src/lib/current-user.ts` is reused. The UI shell does not create a competing authentication state.
+
+### 7.5 Main user workflows
+
+**Profile and CV (UI-02).** The page shows the five editable profile sections, their completeness and the current private CV. Upload first displays the consent text. A pending summary is distinguishable from a ready summary and from an upload failure. Replacement and deletion require confirmation.
+
+**Opportunity search (UI-03).** Filters and eligibility indicators use a consistent layout. Reasons for unmet and unchecked requirements are visible. Eligibility is not communicated using color alone.
+
+**Most fitting for me (UI-04).** Main results show ranking reasons and missing plus requirements. The page identifies fallback modes and remaining allowance. Discovery appears in a separate "Also interesting" section with its own loading, empty, disabled and failure states.
+
+**CV Adaptor (UI-05).** Each requirement has a textual assessment. Each suggestion has an accept and reject action. The page indicates which changes will be included in the export. An extra paid run requires confirmation before processing.
+
+**Owner ranking (UI-06).** The ranking is advisory. The owner makes all acceptance and rejection decisions manually. Applicants without a ready summary are clearly identified.
+
+### 7.6 Responsive design and accessibility
+
+The shared layout supports phone and desktop viewports. Navigation collapses on small screens, content cards wrap and forms remain readable without horizontal scrolling.
+
+| Criterion | Design and verification target |
+|---|---|
+| Responsive layout (NFR-13, MC-08) | No horizontal scrolling at 375 px and 1366 px |
+| Accessibility (NFR-14, MC-09) | Lighthouse accessibility score at least 90 on every main page |
+| Keyboard interaction | Every interactive control reachable and usable by keyboard |
+| Form accessibility | Associated labels, visible focus and identifiable field errors |
+| Status communication | Text and icons accompany color-based indicators |
+| Usability (NFR-15, MC-10) | Mean SUS score at least 68 from at least five users |
+| Language completeness (NFR-16, MC-11) | All UI resource keys available in both languages |
+| Loading performance (MC-07) | Largest Contentful Paint at most 2.5 seconds on each main page |
+
+These are acceptance targets, not measured results. Measurements and defects are recorded in WBS-15.5 and the Test Report (WBS-16.4).
+
+### 7.7 Error and loading behavior
+
+The frontend uses the shared error envelope of Section 6.1. Invalid form input remains available for correction. Asynchronous actions show a busy state and prevent accidental duplicate submission.
+
+A failed request must not appear as an empty result. AI fallback modes are identified separately from successful AI responses.
+
+The suspended-account message is shared between modules. Its final Turkish and English wording remains open point O3.
+
+Consent text and private CV information must not be exposed in public pages or general-purpose frontend logs.
+
+### 7.8 Design references
+
+The wireframes and prototype are in the released [Requirements Analysis v1.0](https://github.com/yalcinfu22/SynapseITU/blob/requirements-analysis-v1.0/docs/RequirementsAnalysis.md), Section 4.
+
+| Reference | Design |
+|---|---|
+| UI-01 | Registration and verification |
+| UI-02 | Student profile and CV |
+| UI-03 | Opportunity search |
+| UI-04 | Most fitting for me and discovery |
+| UI-05 | Opportunity details and CV Adaptor |
+| UI-06 | Owner applicants and ranking |
+| UI-07 | Questions and Discussions |
+| UI-08 | University chatbot |
+| UI-09 | Administration |
+
+The shared design system will be implemented under `frontend/` in WBS-14.4. The component and language-resource paths will be linked here when their implementation is available.
+
 
 ## 8. Deployment design
 
@@ -1248,7 +1897,7 @@ Status on 2026-12-07.
 | FR-09 | UC-20 | Account deletion (1.1, Najib; 3.1, Ahmet Yusuf) | planned | planned |
 | FR-10 to FR-16 | UC-13, UC-19, UC-22, UC-23 | Admin panel (2.2, Najib) | test file in #84 (not reviewed): `b/unit/test_admin_settings.py` | settings and AI switches in review (#84); rest planned |
 | FR-17 to FR-19, FR-71 | UC-03, UC-21 | Profile management (3.1, Ahmet Yusuf) | planned | planned |
-| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | test files in #65 (not reviewed): `b/unit/test_cv_summary.py`, `test_cv_summary_evaluation.py` | in review (#65) |
+| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | `b/unit/test_cv_summary.py`, `test_cv_summary_validation.py`, `test_cv_summary_evaluation.py`; V1 and V2 evaluation reports | Core in review (#65); persistence, retries and lifecycle integration planned |
 | FR-22 to FR-24, FR-60 | UC-04, UC-24 | CV Adaptor (4.1, Ahmet Yusuf) | planned | planned |
 | FR-25 to FR-27, FR-73 | UC-05 | Opportunities, `app/opportunities` (5.1, Yavuz) | `b/unit/test_opportunity_service.py`, `test_opportunity_requirements.py`, `test_opportunity_api.py`; `b/acceptance/test_opportunity_scenarios.py`; in #68 (not reviewed): `b/integration/test_opportunity_storage.py` | built; PostgreSQL store in review (#68) |
 | FR-30 to FR-33 | UC-09, UC-10 | Applications and interest requests, `app/applications` (6.1, Yavuz) | test files in #73 and #74 (not reviewed): `b/unit/test_application_service.py`, `test_application_api.py`, `test_interest_requests.py`; `b/acceptance/test_application_scenarios.py`, `test_interest_request_scenarios.py` | in review (#73, #74) |
