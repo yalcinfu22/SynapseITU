@@ -51,6 +51,8 @@ class ThreadSummary:
     thread: Post
     reply_count: int
     score: int = 0  # upvotes minus downvotes (FR-48)
+    my_vote: int | None = None  # the reader's own vote on the thread, if logged in
+    member_label: MemberLabel | None = None  # of the thread's author (FR-50)
 
 
 @dataclass

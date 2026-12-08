@@ -51,10 +51,10 @@ CREATE TABLE reports (
         CONSTRAINT reports_status_valid CHECK (status IN ('open', 'resolved', 'dismissed')),
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     resolved_at timestamptz,
-    -- An open report has exactly one target.
-    CONSTRAINT reports_open_one_target CHECK (
-        status <> 'open' OR ((post_id IS NULL) <> (target_user_id IS NULL))
-    ),
+    -- At most one target. A report is created with its target (the service checks it). When
+    -- that post or user is deleted, the target becomes NULL and the report stays for the
+    -- moderation history, also while it is open (data contract, deletion; review of #71).
+    CONSTRAINT reports_at_most_one_target CHECK (post_id IS NULL OR target_user_id IS NULL),
     CONSTRAINT reports_resolved_time CHECK ((status = 'open') = (resolved_at IS NULL))
 );
 -- One open report per reporter and target (FR-51: "already reported").

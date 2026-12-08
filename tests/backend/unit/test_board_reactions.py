@@ -215,3 +215,19 @@ async def test_unverified_users_and_visitors_cannot_report(boards):
         "not_verified", boards.report(person(verified=False), post.id, ReportCreate(reason="x"))
     )
     await raises("post_not_found", boards.report(person(), uuid4(), ReportCreate(reason="x")))
+
+
+async def test_the_thread_list_shows_member_labels(boards):
+    """Review of #71: the list shows the same member label as the thread view."""
+    board = await boards.institution_board(ITU)
+    member, outsider = person(), person()
+    await boards.repository.add_membership(
+        Membership(uuid4(), member.id, ITU, None, start_date=date(2025, 1, 1))
+    )
+    await ask(boards, member, board=board)
+    await ask(boards, outsider, board=board)
+    listed = await boards.list_threads(board.id, "question", viewer=outsider)
+    assert {s.thread.author_id: s.member_label for s in listed} == {
+        member.id: "current_member",
+        outsider.id: None,
+    }

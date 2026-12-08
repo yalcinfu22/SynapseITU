@@ -67,13 +67,14 @@ async def get_opportunity_board(opportunity_id: UUID, service: Service) -> Board
 @router.get("/boards/{board_id}/threads", responses=error_responses(404, 422, 503))
 async def list_threads(
     board_id: UUID,
+    user: OptionalUser,
     service: Service,
     kind: Annotated[ThreadKind, Query(description="The tab: questions or discussions")],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ThreadList:
     """The visible threads of one tab, newest first."""
-    summaries = await service.list_threads(board_id, kind, limit=limit, offset=offset)
+    summaries = await service.list_threads(board_id, kind, limit=limit, offset=offset, viewer=user)
     return ThreadList(items=[ThreadSummaryOut.of(s) for s in summaries])
 
 

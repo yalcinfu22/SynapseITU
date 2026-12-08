@@ -133,16 +133,30 @@ class BoardService:
     # --- Reading (FR-46: anyone, without an account) ---
 
     async def list_threads(
-        self, board_id: UUID, kind: ThreadKind, *, limit: int = 20, offset: int = 0
+        self,
+        board_id: UUID,
+        kind: ThreadKind,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        viewer: CurrentUser | None = None,
     ) -> list[ThreadSummary]:
+        """With the score, the viewer's own vote and the author's member label of each thread,
+        as the thread view shows them (review of #71)."""
         async with self.repository.transaction():
-            await self._existing_board(board_id)
+            board = await self._existing_board(board_id)
             summaries = await self.repository.list_threads(
                 board_id, kind, limit=limit, offset=offset
             )
-            scores = await self.repository.scores([s.thread.id for s in summaries])
+            ids = [s.thread.id for s in summaries]
+            scores = await self.repository.scores(ids)
+            my_votes = await self.repository.votes_of(viewer.id, ids) if viewer else {}
+            labels = await self._member_labels(board, [s.thread for s in summaries])
         for summary in summaries:
             summary.score = scores[summary.thread.id]
+            summary.my_vote = my_votes.get(summary.thread.id)
+            if summary.thread.author_id is not None:
+                summary.member_label = labels.get(summary.thread.author_id)
         return summaries
 
     async def get_thread(self, post_id: UUID, viewer: CurrentUser | None = None) -> Thread:
@@ -250,7 +264,9 @@ class BoardService:
         """The same vote again withdraws it; the other value changes it."""
         self._check_can_post(user)
         async with self.repository.transaction():
-            post = await self._visible_post(post_id)
+            # The post is locked: two votes on it run one after the other, so each one reads
+            # the vote that the one before left (review of #71).
+            post = await self._visible_post(post_id, for_update=True)
             if post.author_id == user.id:
                 raise ApiError(403, "self_vote", "You cannot vote on your own post.")
             previous = await self.repository.get_vote(post.id, user.id)
@@ -298,8 +314,6 @@ class BoardService:
         self._check_can_post(user)
         async with self.repository.transaction():
             post = await self._visible_post(post_id)
-            if await self.repository.has_open_report(user.id, post.id):
-                raise ApiError(409, "already_reported", "You have already reported this post.")
             report = Report(
                 id=uuid4(),
                 reporter_id=user.id,
@@ -309,7 +323,9 @@ class BoardService:
                 status="open",
                 created_at=self.clock(),
             )
-            await self.repository.add_report(report)
+            # The unique index decides, also when two reports arrive at once (review of #71).
+            if not await self.repository.add_report(report):
+                raise ApiError(409, "already_reported", "You have already reported this post.")
             await self.events.report_created(report)
         return report
 

@@ -241,3 +241,21 @@ def test_report_once(s):
     assert second.json()["error"]["code"] == "already_reported"
     visitor = s.as_(None).post(f"/posts/{thread['id']}/reports", json={"reason": "Spam"})
     assert visitor.status_code == 401
+
+
+def test_the_thread_list_shows_the_readers_own_vote(s):
+    """Review of #71 (Ahmet Yusuf): the list and the thread view show the same vote."""
+    thread, _ = answered(s)
+    s.as_(OTHER).post(f"/posts/{thread['id']}/votes", json={"value": 1})
+    as_voter = (
+        s.as_(OTHER)
+        .get(f"/boards/{thread['board_id']}/threads", params={"kind": "question"})
+        .json()["items"][0]["thread"]
+    )
+    assert (as_voter["score"], as_voter["my_vote"]) == (1, 1)
+    as_visitor = (
+        s.as_(None)
+        .get(f"/boards/{thread['board_id']}/threads", params={"kind": "question"})
+        .json()["items"][0]["thread"]
+    )
+    assert (as_visitor["score"], as_visitor["my_vote"]) == (1, None)

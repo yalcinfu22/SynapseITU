@@ -237,16 +237,88 @@ async def test_one_open_report_per_reporter_and_post(repository, users):
     asker, reporter, other = users(3)
     question, _ = await thread_with_replies(repository, asker)
     async with repository.transaction():
-        await repository.add_report(report(reporter, question.id))
-        await repository.add_report(report(other, question.id))
+        assert await repository.add_report(report(reporter, question.id))
+        assert await repository.add_report(report(other, question.id))
         assert await repository.has_open_report(reporter, question.id)
-    with pytest.raises(IntegrityError):  # the partial unique index of migration 004
-        async with repository.transaction():
-            await repository.add_report(report(reporter, question.id))
+        # The partial unique index of migration 004 refuses a second open report by the same
+        # reporter: ON CONFLICT DO NOTHING, so the repository says "not saved" (no 500).
+        assert not await repository.add_report(report(reporter, question.id))
 
 
-async def test_an_open_report_has_exactly_one_target(repository, users):
-    (reporter,) = users(1)
+async def test_a_report_has_at_most_one_target(engine, repository, users):
+    asker, reporter = users(2)
+    question, _ = await thread_with_replies(repository, asker)
     with pytest.raises(IntegrityError):
         async with repository.transaction():
-            await repository.add_report(report(reporter, None))
+            await repository.add_report(report(reporter, question.id, target_user_id=asker))
+
+
+async def test_deleting_a_reported_post_keeps_the_open_report(engine, repository, users):
+    """Review of #71 (Amr): the target becomes NULL, and the report stays for the moderation
+    history instead of blocking the deletion."""
+    asker, answerer, reporter = users(3)
+    _, (reply,) = await thread_with_replies(repository, asker, answerer)
+    kept = report(reporter, reply.id)
+    async with repository.transaction():
+        assert await repository.add_report(kept)
+    async with engine.begin() as connection:
+        await connection.execute(text("DELETE FROM posts WHERE id = :id"), {"id": reply.id})
+        row = (
+            await connection.execute(
+                text("SELECT post_id, status FROM reports WHERE id = :id"), {"id": kept.id}
+            )
+        ).one()
+    assert (row.post_id, row.status) == (None, "open")
+
+
+# --- At the same time (review of #71) ---
+
+
+def _service(engine):
+    from app.boards.service import BoardService
+
+    return BoardService(SqlBoardRepository(Database(engine)))
+
+
+def _person(user_id):
+    from app.auth.current_user import CurrentUser
+
+    return CurrentUser(id=user_id, role="student", verified=True)
+
+
+async def test_two_votes_at_the_same_time_run_one_after_the_other(engine, repository, users):
+    """The post is locked during a vote: two identical clicks act like two clicks in a row
+    (vote, then withdraw), instead of both reading "no vote"."""
+    import asyncio
+
+    from app.boards.schemas import VoteCreate
+
+    asker, voter = users(2)
+    question, _ = await thread_with_replies(repository, asker)
+    boards = _service(engine)
+    first, second = await asyncio.gather(
+        boards.vote(_person(voter), question.id, VoteCreate(value=1)),
+        boards.vote(_person(voter), question.id, VoteCreate(value=1)),
+    )
+    assert sorted([first.my_vote, second.my_vote], key=str) == [1, None]
+    async with repository.transaction():
+        assert await repository.get_vote(question.id, voter) is None
+
+
+async def test_two_reports_at_the_same_time_give_one_report_and_one_409(engine, repository, users):
+    import asyncio
+
+    from app.boards.schemas import ReportCreate
+    from app.errors import ApiError
+
+    asker, reporter = users(2)
+    question, _ = await thread_with_replies(repository, asker)
+    boards = _service(engine)
+    results = await asyncio.gather(
+        boards.report(_person(reporter), question.id, ReportCreate(reason="Spam")),
+        boards.report(_person(reporter), question.id, ReportCreate(reason="Spam")),
+        return_exceptions=True,
+    )
+    refused = [r for r in results if isinstance(r, ApiError)]
+    assert len(refused) == 1 and refused[0].code == "already_reported"
+    assert sum(1 for r in results if not isinstance(r, Exception)) == 1
