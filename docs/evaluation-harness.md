@@ -86,3 +86,19 @@ scores to the run summary, and uploads the full JSON report as
 
 The workflow records the two baseline scores. The final NFR-26 comparison is
 part of WBS-8.2 and also needs the production AI Search ranking.
+
+### Record the NFR-26 decision
+
+Configure the approved LLM and embedding providers in your shell using the
+settings above. From `backend/`, run the labelled set through all three systems.
+
+```bash
+uv run --locked python -m evaluation.harness \
+  --data evaluation/data/labelled_set_v1.json \
+  --check-nfr26 --out matching-nfr26.json
+```
+
+The report records `nfr26_passed`, precision@5 for each system, and the count
+of queries by ranking mode. A tie, a fallback, or missing LLM results returns
+exit status 1 and still writes the report. Attach the JSON and record the
+commit, provider model names, and run date for release evidence.

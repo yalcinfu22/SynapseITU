@@ -6,11 +6,14 @@ on:
     paths:
       - '.github/workflows/evaluation.yml'
       - 'backend/app/ai/**'
+      - 'backend/app/ai_search/**'
       - 'backend/app/text.py'
       - 'backend/evaluation/**'
       - 'backend/pyproject.toml'
       - 'backend/uv.lock'
+      - 'tests/backend/conftest.py'
       - 'tests/backend/unit/test_evaluation.py'
+      - 'tests/backend/unit/test_evaluation_ai_search.py'
       - 'tests/backend/unit/test_labelled_set.py'
   workflow_dispatch:
 
@@ -40,6 +43,7 @@ jobs:
         run: |
           uv run --locked --group test python -m pytest -c pyproject.toml -q \
             ../tests/backend/unit/test_evaluation.py \
+            ../tests/backend/unit/test_evaluation_ai_search.py \
             ../tests/backend/unit/test_labelled_set.py
 
   baselines:
