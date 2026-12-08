@@ -9,7 +9,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.ai_search.api import router as ai_search_router
 from app.db import create_engine, session_factory
+from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -44,6 +46,8 @@ def create_app(
         return {"status": "ok", "service": "backend"}
 
     app.include_router(opportunities_router)
+    app.include_router(eligibility_router)
+    app.include_router(ai_search_router)
     return app
 
 
