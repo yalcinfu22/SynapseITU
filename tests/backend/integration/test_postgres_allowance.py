@@ -179,7 +179,38 @@ async def test_rewards_boost_and_accepted_answer(allowance_context):
             )
     assert await credits.balance(student) == 6
     assert await credits.balance(str(winner)) == 12
-    assert await pool.fetchval("SELECT amount FROM credit_notification_outbox") == 10
+    row = await pool.fetchrow(
+        "SELECT event_key, amount, boost_payout_amount FROM credit_notification_outbox"
+    )
+    assert tuple(row) == (f"question-settled:{question}", 10, 5)
+    await assert_balanced(pool)
+
+
+async def test_reward_only_settlement_records_no_boost_payout(allowance_context):
+    pool, student = allowance_context
+    asker, answerer, question = UUID(student), uuid4(), uuid4()
+    policy = CreditSettings()
+    reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
+    credits = PostgresCredits(pool, reader)
+    answer = Answer(uuid4(), answerer, datetime.now(UTC))
+    async with pool.acquire() as connection:
+        await connection.execute("INSERT INTO users VALUES ($1)", answerer)
+        for _ in range(2):
+            await credits.settle_question(
+                connection,
+                policy=policy,
+                question_id=question,
+                asker_id=asker,
+                actor_id=asker,
+                answers=[answer],
+                accepted=answer,
+            )
+
+    rows = await pool.fetch(
+        "SELECT event_key, recipient_id, amount, boost_payout_amount FROM credit_notification_outbox"
+    )
+    assert [tuple(row) for row in rows] == [(f"question-settled:{question}", answerer, 5, 0)]
+    assert await credits.balance(str(answerer)) == 5
     await assert_balanced(pool)
 
 

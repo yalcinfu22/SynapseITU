@@ -1,12 +1,13 @@
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from app.credits import service
 from app.credits.allowance import AllowancePolicy
 from app.credits.ledger import CreditError, Transfer
 from app.credits.postgres_allowance import PostgresAllowance
@@ -36,6 +37,49 @@ def test_credit_settings_reject_invalid_policy_values():
         CreditSettings(monthly_limit=-1)
     with pytest.raises(ValidationError):
         CreditSettings(extra_cv_adaptor_run_cost=-1)
+
+
+@pytest.mark.parametrize("boost_payout", [0, 5])
+async def test_settlement_outbox_keeps_boost_payout_separate_from_reward(monkeypatch, boost_payout):
+    asker, answerer, question = uuid4(), uuid4(), uuid4()
+    answer = Answer(uuid4(), answerer, datetime.now(UTC))
+    transaction = MagicMock()
+    connection = SimpleNamespace(
+        transaction=transaction,
+        fetchval=AsyncMock(return_value=boost_payout),
+        fetch=AsyncMock(),
+        execute=AsyncMock(),
+    )
+    credits = PostgresCredits(None, None)
+    monkeypatch.setattr(
+        credits, "_question", AsyncMock(return_value={"closed": False, "escrow_key": "escrow"})
+    )
+    monkeypatch.setattr(service, "user_account", AsyncMock(return_value="answerer"))
+    monkeypatch.setattr(service, "post_transfer", AsyncMock())
+    monkeypatch.setattr(service, "_reward", AsyncMock(return_value=5))
+
+    await credits.settle_question(
+        connection,
+        policy=CreditSettings(),
+        question_id=question,
+        asker_id=asker,
+        actor_id=asker,
+        answers=[answer],
+        accepted=answer,
+    )
+
+    [outbox_write] = [
+        call.args
+        for call in connection.execute.await_args_list
+        if call.args[0].startswith("INSERT INTO credit_notification_outbox")
+    ]
+    assert outbox_write[1:] == (
+        f"question-settled:{question}",
+        answerer,
+        question,
+        boost_payout + 5,
+        boost_payout,
+    )
 
 
 def test_allowance_uses_live_admin_policy_including_zero_cost():

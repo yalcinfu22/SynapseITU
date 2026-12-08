@@ -230,12 +230,14 @@ class PostgresCredits:
                 )
             if winner and amount + reward:
                 await connection.execute(
-                    "INSERT INTO credit_notification_outbox (event_key, recipient_id, question_id, amount) "
-                    "VALUES ($1, $2, $3, $4)",
+                    "INSERT INTO credit_notification_outbox "
+                    "(event_key, recipient_id, question_id, amount, boost_payout_amount) "
+                    "VALUES ($1, $2, $3, $4, $5)",
                     f"question-settled:{question_id}",
                     recipient,
                     question_id,
                     amount + reward,
+                    amount,
                 )
             await connection.execute(
                 "UPDATE credit_question_boosts SET closed = true, accepted_answer_id = $2 "

@@ -76,8 +76,12 @@ cannot overdraw.
   action, and supply eligible answers from that same transaction. Call
   `boost_question` for a new hold and `settle_question` when an answer is
   accepted or the question closes. Acceptance posts the reward and any boost
-  payout together. The notifications module can deliver the rows in
-  `credit_notification_outbox` using `event_key` for deduplication.
+  payout together. The notifications adapter uses `boost_payout_amount > 0`
+  as evidence of a paid boost and deduplicates by recipient and `event_key`.
+  The `amount` column still records the combined payout and acceptance reward.
+  A reward-only row has `boost_payout_amount = 0`. A worker should acknowledge
+  that row without emitting a `boost.settled` notice. A refund to the asker
+  without an eligible answer creates no notification row.
 - **CV Adaptor.** Call `CVRunCredits.run` for the authenticated student and
   their request key. It prefers unused monthly allowance. If it raises
   `PaidRunConfirmationRequired`, ask the student to confirm the quoted cost

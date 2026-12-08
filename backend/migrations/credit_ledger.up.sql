@@ -58,8 +58,10 @@ CREATE TABLE credit_notification_outbox (
     recipient_id uuid NOT NULL REFERENCES users (id),
     question_id uuid NOT NULL,
     amount bigint NOT NULL CHECK (amount > 0),
+    boost_payout_amount bigint NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
-    delivered_at timestamptz
+    delivered_at timestamptz,
+    CHECK (boost_payout_amount BETWEEN 0 AND amount)
 );
 
 CREATE FUNCTION assert_credit_entries_balanced() RETURNS trigger LANGUAGE plpgsql AS $$
