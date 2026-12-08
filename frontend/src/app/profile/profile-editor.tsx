@@ -1,0 +1,907 @@
+"use client";
+
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FormField } from "@/components/ui/form-field";
+import { ErrorState } from "@/components/ui/states";
+import { useLanguage } from "@/i18n/language-provider";
+
+import {
+  profileErrorKey,
+  profileTexts,
+  type ErrorKey,
+} from "@/i18n/resources/profile";
+
+import {
+  DEGREE_LEVELS,
+  ProfileRequestError,
+  fieldHasError,
+  parseTerms,
+  updateProfile,
+  type DegreeLevel,
+  type EducationEntry,
+  type ProfileData,
+  type ProfileFieldError,
+  type ProfileOut,
+  type ProjectEntry,
+} from "@/lib/profile";
+
+type Section = keyof ProfileData;
+
+type SaveSection = (
+  changes: Partial<ProfileData>,
+) => Promise<ProfileOut>;
+
+type FieldError = (path: string) => string | undefined;
+
+const INPUT_CLASS =
+  "min-h-11 w-full min-w-0 rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm";
+
+interface TextAreaProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  required?: boolean;
+  hint?: string;
+  error?: string;
+}
+
+function TextArea({
+  id,
+  label,
+  value,
+  onChange,
+  disabled,
+  required,
+  hint,
+  error,
+}: TextAreaProps) {
+  const describedBy = [
+    hint ? `${id}-hint` : "",
+    error ? `${id}-error` : "",
+  ].filter(Boolean).join(" ");
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <label
+        htmlFor={id}
+        className="text-sm font-medium"
+      >
+        {label}
+      </label>
+
+      <textarea
+        id={id}
+        value={value}
+        required={required}
+        disabled={disabled}
+        rows={4}
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy || undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT_CLASS} resize-y ${
+          error
+            ? "border-[var(--error-foreground)]"
+            : "border-[var(--input-border)]"
+        }`}
+      />
+
+      {hint && (
+        <p
+          id={`${id}-hint`}
+          className="text-sm text-[var(--muted)]"
+        >
+          {hint}
+        </p>
+      )}
+
+      {error && (
+        <p
+          id={`${id}-error`}
+          className="text-sm text-[var(--error-foreground)]"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface SectionEditorProps<K extends Section, D> {
+  name: K;
+  title: string;
+  initial: ProfileData[K];
+  fromValue: (value: ProfileData[K]) => D;
+  toValue: (draft: D) => ProfileData[K];
+  busy: boolean;
+  onSave: SaveSection;
+
+  children: (
+    draft: D,
+    setDraft: (draft: D) => void,
+    error: FieldError,
+  ) => ReactNode;
+}
+
+function SectionEditor<K extends Section, D>({
+  name,
+  title,
+  initial,
+  fromValue,
+  toValue,
+  busy,
+  onSave,
+  children,
+}: SectionEditorProps<K, D>) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const headingId = useId();
+
+  const [draft, setDraft] = useState<D>(
+    () => fromValue(initial),
+  );
+
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const [error, setError] = useState<ErrorKey | null>(
+    null,
+  );
+
+  const [fields, setFields] = useState<
+    ProfileFieldError[]
+  >([]);
+
+  function change(value: D) {
+    setDraft(value);
+    setSaved(false);
+  }
+
+  function fieldError(path: string) {
+    return fieldHasError(fields, path)
+      ? t.invalidField
+      : undefined;
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (busy || saving) return;
+
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    setFields([]);
+
+    try {
+      const changes = {
+        [name]: toValue(draft),
+      } as Partial<ProfileData>;
+
+      const result = await onSave(changes);
+
+      // Reset only the successfully saved section.
+      // Other section drafts must remain unchanged.
+      setDraft(fromValue(result[name]));
+      setSaved(true);
+    } catch (failure) {
+      setError(profileErrorKey(failure));
+
+      if (failure instanceof ProfileRequestError) {
+        setFields(failure.fields);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card as="section" aria-labelledby={headingId}>
+      <h2
+        id={headingId}
+        className="mb-4 text-lg font-semibold"
+      >
+        {title}
+      </h2>
+
+      <form
+        onSubmit={submit}
+        className="flex flex-col gap-4"
+      >
+        <fieldset
+          disabled={busy || saving}
+          className="flex min-w-0 flex-col gap-4"
+        >
+          <legend className="sr-only">
+            {title}
+          </legend>
+
+          {children(draft, change, fieldError)}
+        </fieldset>
+
+        {error && (
+          <ErrorState
+            message={
+              fields.length > 0
+                ? t.invalidSection
+                : t.errors[error]
+            }
+          />
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="submit"
+            disabled={busy}
+            busy={saving}
+            aria-label={`${t.save}: ${title}`}
+          >
+            {saving ? t.saving : t.save}
+          </Button>
+
+          {saved && (
+            <p
+              role="status"
+              className="text-sm text-[var(--success-foreground)]"
+            >
+              {t.saved}
+            </p>
+          )}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+interface EducationDraft
+  extends Omit<
+    EducationEntry,
+    "end_date" | "grade" | "grade_scale"
+  > {
+  key: number;
+  end_date: string;
+  grade: string;
+  grade_scale: string;
+}
+
+function educationDraft(
+  values: EducationEntry[],
+): EducationDraft[] {
+  return values.map((value, index) => ({
+    ...value,
+    key: index,
+    end_date: value.end_date ?? "",
+    grade: value.grade?.toString() ?? "",
+    grade_scale: value.grade_scale?.toString() ?? "",
+  }));
+}
+
+function educationValue(
+  values: EducationDraft[],
+): EducationEntry[] {
+  return values.map((value) => ({
+    institution: value.institution,
+    degree_level: value.degree_level,
+    field: value.field,
+    start_date: value.start_date,
+    end_date: value.end_date || null,
+    grade: value.grade === "" ? null : Number(value.grade),
+    grade_scale:
+      value.grade_scale === ""
+        ? null
+        : Number(value.grade_scale),
+  }));
+}
+
+function EducationFields({
+  values,
+  onChange,
+  error,
+}: {
+  values: EducationDraft[];
+  onChange: (values: EducationDraft[]) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const prefix = useId();
+
+  function update(
+    index: number,
+    changes: Partial<EducationDraft>,
+  ) {
+    onChange(
+      values.map((item, position) =>
+        position === index
+          ? { ...item, ...changes }
+          : item,
+      ),
+    );
+  }
+
+  function add() {
+    const key =
+      Math.max(-1, ...values.map((item) => item.key)) + 1;
+
+    onChange([
+      ...values,
+      {
+        key,
+        institution: "",
+        degree_level: "bachelor_student",
+        field: "",
+        start_date: "",
+        end_date: "",
+        grade: "",
+        grade_scale: "",
+      },
+    ]);
+  }
+
+  return (
+    <>
+      {values.map((value, index) => {
+        const id = `${prefix}-${value.key}`;
+        const path = `education.${index}`;
+        const degreeError = error(`${path}.degree_level`);
+
+        return (
+          <fieldset
+            key={value.key}
+            className="min-w-0 rounded-lg border border-[var(--border)] p-3"
+          >
+            <legend className="px-2 font-medium">
+              {t.educationEntry} {index + 1}
+            </legend>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField
+                id={`${id}-institution`}
+                label={t.institution}
+                value={value.institution}
+                required
+                error={error(`${path}.institution`)}
+                onChange={(event) =>
+                  update(index, {
+                    institution: event.target.value,
+                  })
+                }
+              />
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor={`${id}-degree`}
+                  className="text-sm font-medium"
+                >
+                  {t.degreeLevel}
+                </label>
+
+                <select
+                  id={`${id}-degree`}
+                  value={value.degree_level}
+                  aria-invalid={Boolean(degreeError)}
+                  aria-describedby={
+                    degreeError
+                      ? `${id}-degree-error`
+                      : undefined
+                  }
+                  className={`${INPUT_CLASS} ${
+                    degreeError
+                      ? "border-[var(--error-foreground)]"
+                      : "border-[var(--input-border)]"
+                  }`}
+                  onChange={(event) =>
+                    update(index, {
+                      degree_level:
+                        event.target.value as DegreeLevel,
+                    })
+                  }
+                >
+                  {DEGREE_LEVELS.map((degree) => (
+                    <option key={degree} value={degree}>
+                      {t.degrees[degree]}
+                    </option>
+                  ))}
+                </select>
+
+                {degreeError && (
+                  <p
+                    id={`${id}-degree-error`}
+                    className="text-sm text-[var(--error-foreground)]"
+                  >
+                    {degreeError}
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <FormField
+                  id={`${id}-field`}
+                  label={t.field}
+                  value={value.field}
+                  required
+                  error={error(`${path}.field`)}
+                  onChange={(event) =>
+                    update(index, {
+                      field: event.target.value,
+                    })
+                  }
+                />
+              </div>
+
+              <FormField
+                id={`${id}-start`}
+                label={t.startDate}
+                type="date"
+                required
+                value={value.start_date}
+                error={error(`${path}.start_date`)}
+                onChange={(event) =>
+                  update(index, {
+                    start_date: event.target.value,
+                  })
+                }
+              />
+
+              <FormField
+                id={`${id}-end`}
+                label={t.endDate}
+                type="date"
+                value={value.end_date}
+                hint={t.ongoing}
+                error={error(`${path}.end_date`)}
+                onChange={(event) =>
+                  update(index, {
+                    end_date: event.target.value,
+                  })
+                }
+              />
+
+              <FormField
+                id={`${id}-grade`}
+                label={t.grade}
+                type="number"
+                min="0"
+                step="any"
+                value={value.grade}
+                error={error(`${path}.grade`)}
+                onChange={(event) =>
+                  update(index, {
+                    grade: event.target.value,
+                  })
+                }
+              />
+
+              <FormField
+                id={`${id}-scale`}
+                label={t.gradeScale}
+                type="number"
+                min="0"
+                step="any"
+                value={value.grade_scale}
+                error={error(`${path}.grade_scale`)}
+                onChange={(event) =>
+                  update(index, {
+                    grade_scale: event.target.value,
+                  })
+                }
+              />
+            </div>
+
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {t.gradeHint}
+            </p>
+
+            {error(path) && (
+              <p className="mt-2 text-sm text-[var(--error-foreground)]">
+                {t.invalidField}
+              </p>
+            )}
+
+            <Button
+              variant="danger"
+              className="mt-3"
+              aria-label={`${t.remove}: ${t.educationEntry} ${index + 1}`}
+              onClick={() =>
+                onChange(
+                  values.filter(
+                    (_, position) => position !== index,
+                  ),
+                )
+              }
+            >
+              {t.remove}
+            </Button>
+          </fieldset>
+        );
+      })}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={add}
+      >
+        {t.addEducation}
+      </Button>
+    </>
+  );
+}
+
+type ProjectDraft = ProjectEntry & {
+  key: number;
+};
+
+function projectDraft(
+  values: ProjectEntry[],
+): ProjectDraft[] {
+  return values.map((value, key) => ({
+    ...value,
+    key,
+  }));
+}
+
+function projectValue(
+  values: ProjectDraft[],
+): ProjectEntry[] {
+  return values.map(({ title, description }) => ({
+    title,
+    description,
+  }));
+}
+
+function ProjectFields({
+  values,
+  onChange,
+  error,
+}: {
+  values: ProjectDraft[];
+  onChange: (values: ProjectDraft[]) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const prefix = useId();
+
+  function update(
+    index: number,
+    changes: Partial<ProjectEntry>,
+  ) {
+    onChange(
+      values.map((item, position) =>
+        position === index
+          ? { ...item, ...changes }
+          : item,
+      ),
+    );
+  }
+
+  return (
+    <>
+      {values.map((value, index) => {
+        const id = `${prefix}-${value.key}`;
+
+        return (
+          <fieldset
+            key={value.key}
+            className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--border)] p-3"
+          >
+            <legend className="px-2 font-medium">
+              {t.project} {index + 1}
+            </legend>
+
+            <FormField
+              id={`${id}-title`}
+              label={t.projectTitle}
+              value={value.title}
+              required
+              error={error(`projects.${index}.title`)}
+              onChange={(event) =>
+                update(index, {
+                  title: event.target.value,
+                })
+              }
+            />
+
+            <TextArea
+              id={`${id}-description`}
+              label={t.projectDescription}
+              value={value.description}
+              required
+              error={error(`projects.${index}.description`)}
+              onChange={(description) =>
+                update(index, { description })
+              }
+            />
+
+            <Button
+              variant="danger"
+              className="self-start"
+              aria-label={`${t.remove}: ${t.project} ${index + 1}`}
+              onClick={() =>
+                onChange(
+                  values.filter(
+                    (_, position) => position !== index,
+                  ),
+                )
+              }
+            >
+              {t.remove}
+            </Button>
+          </fieldset>
+        );
+      })}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...values,
+            {
+              key:
+                Math.max(
+                  -1,
+                  ...values.map((item) => item.key),
+                ) + 1,
+              title: "",
+              description: "",
+            },
+          ])
+        }
+      >
+        {t.addProject}
+      </Button>
+    </>
+  );
+}
+
+function termsDraft(values: string[]): string {
+  return values.join("\n");
+}
+
+export function ProfileEditor({
+  initial,
+  onAccessError,
+}: {
+  initial: ProfileOut;
+  onAccessError: (error: unknown) => boolean;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const [profile, setProfile] = useState(initial);
+  const [busy, setBusy] = useState(false);
+
+  const active = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      active.current?.abort();
+    };
+  }, []);
+
+  async function save(
+    changes: Partial<ProfileData>,
+  ): Promise<ProfileOut> {
+    if (active.current) {
+      throw new Error("A profile update is already running.");
+    }
+
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+
+    try {
+      const result = await updateProfile(
+        changes,
+        controller.signal,
+      );
+        if (
+        controller.signal.aborted ||
+        onAccessError(undefined)
+        ) {
+        throw new Error("Profile session is no longer active.");
+        }      
+      setProfile(result);
+
+      return result;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        onAccessError(error);
+      }
+
+      throw error;
+    } finally {
+      active.current = null;
+
+      if (!controller.signal.aborted) {
+        setBusy(false);
+      }
+    }
+  }
+
+  const completeness = profile.completeness;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Card as="section">
+        <h2 className="text-lg font-semibold">
+          {t.completeness}
+        </h2>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-[var(--muted)]">
+            {completeness.completed_sections}/
+            {completeness.total_sections}{" "}
+            {t.completedSections}
+          </p>
+
+          <strong className="text-lg">
+            {completeness.percentage}%
+          </strong>
+        </div>
+
+        <progress
+          aria-label={t.completeness}
+          value={completeness.percentage}
+          max={100}
+          className="mt-2 h-3 w-full accent-[var(--primary)]"
+        />
+
+        <p
+          role="status"
+          className={`mt-3 text-sm ${
+            completeness.qualifies_for_reward
+              ? "text-[var(--success-foreground)]"
+              : "text-[var(--muted)]"
+          }`}
+        >
+          {completeness.qualifies_for_reward
+            ? t.rewardQualified
+            : t.rewardHint}
+        </p>
+      </Card>
+
+      <SectionEditor
+        name="education"
+        title={t.education}
+        initial={profile.education}
+        fromValue={educationDraft}
+        toValue={educationValue}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <EducationFields
+            values={draft}
+            onChange={change}
+            error={error}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="skills"
+        title={t.skills}
+        initial={profile.skills}
+        fromValue={termsDraft}
+        toValue={parseTerms}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <TextArea
+            id="profile-skills"
+            label={t.skills}
+            hint={t.onePerLine}
+            value={draft}
+            onChange={change}
+            error={error("skills")}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="projects"
+        title={t.projects}
+        initial={profile.projects}
+        fromValue={projectDraft}
+        toValue={projectValue}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <ProjectFields
+            values={draft}
+            onChange={change}
+            error={error}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="interests"
+        title={t.interests}
+        initial={profile.interests}
+        fromValue={termsDraft}
+        toValue={parseTerms}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <TextArea
+            id="profile-interests"
+            label={t.interests}
+            hint={t.onePerLine}
+            value={draft}
+            onChange={change}
+            error={error("interests")}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="preferences"
+        title={t.preferences}
+        initial={profile.preferences}
+        fromValue={(value) => ({
+          locations: termsDraft(value.locations),
+          opportunity_types: termsDraft(
+            value.opportunity_types,
+          ),
+        })}
+        toValue={(draft) => ({
+          locations: parseTerms(draft.locations),
+          opportunity_types: parseTerms(
+            draft.opportunity_types,
+          ),
+        })}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <>
+            <TextArea
+              id="profile-locations"
+              label={t.locations}
+              hint={t.onePerLine}
+              value={draft.locations}
+              error={error("preferences.locations")}
+              onChange={(locations) =>
+                change({ ...draft, locations })
+              }
+            />
+
+            <TextArea
+              id="profile-opportunity-types"
+              label={t.opportunityTypes}
+              hint={t.onePerLine}
+              value={draft.opportunity_types}
+              error={error("preferences.opportunity_types")}
+              onChange={(opportunity_types) =>
+                change({
+                  ...draft,
+                  opportunity_types,
+                })
+              }
+            />
+          </>
+        )}
+      </SectionEditor>
+    </div>
+  );
+}
