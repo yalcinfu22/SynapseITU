@@ -1,9 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderBase, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NotificationPage } from "@/components/notification-pages";
 import { NotificationLink, NotificationProvider } from "@/components/notification-navigation";
 import { ApiRequestError } from "@/lib/api";
 import type { Notice } from "@/lib/notifications";
+import { LanguageProvider } from "@/i18n/language-provider";
+
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+  });
+}
 
 const auth = vi.hoisted(() => ({
   ready: true,
@@ -140,4 +147,13 @@ it("uses Turkish labels and descriptions at runtime", async () => {
   await screen.findByText("Someone answered your question.");
   fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
   expect(within(screen.getByRole("main")).getByText("Sorunuza yanıt verildi.")).toBeTruthy();
+});
+
+it("provides exactly one focusable main landmark", () => {
+  render(<Page />);
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  const main = screen.getByRole("main");
+  expect(main.id).toBe("main-content");
+  main.focus();
+  expect(document.activeElement).toBe(main);
 });

@@ -18,6 +18,7 @@ import {
   AppShell,
   CurrentUserShell,
 } from "@/components/layout/app-shell";
+import { NotificationProvider } from "@/components/notification-navigation";
 import { RoleNavigation } from "@/components/layout/role-navigation";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
@@ -88,9 +89,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
   it("shows visitor navigation when no authenticated user is known", () => {
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 
@@ -108,9 +109,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 
@@ -129,9 +130,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 

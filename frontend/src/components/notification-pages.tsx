@@ -10,9 +10,9 @@ const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background
 const secondary = "rounded border px-4 py-2 disabled:opacity-50";
 
 export function NotificationPage({ preferences = false }: { preferences?: boolean }) {
-  const { ready, user } = useAuth();
+  const { ready, user, unavailable } = useAuth();
   const { language, setLanguage, t } = useNotificationLanguage();
-  return <main lang={language} className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-6 py-10">
+  return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-6 py-10">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-3xl font-semibold">{preferences ? t.preferences : t.inbox}</h1>
       <label>{t.language}
@@ -22,7 +22,7 @@ export function NotificationPage({ preferences = false }: { preferences?: boolea
         </select>
       </label>
     </div>
-    {!ready ? <p role="status">{t.loading}</p> : !user || user.suspended ?
+    {!ready ? <p role="status">{t.loading}</p> : unavailable || !user?.id || user.suspended ?
       <div className="space-y-2"><p>{t.signIn}</p><Link className="underline" href="/login">{t.login}</Link></div> :
       <section key={user.id} className="space-y-6">
         {preferences
