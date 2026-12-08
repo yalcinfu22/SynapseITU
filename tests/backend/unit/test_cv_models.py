@@ -212,7 +212,7 @@ def test_public_metadata_does_not_expose_storage_key(
 ):
     result = CvDocumentOut.of(document)
 
-    assert "storage_key" not in result.model_fields
+    assert "storage_key" not in type(result).model_fields
     assert str(document.storage_key) not in result.model_dump_json()
 
 
@@ -221,17 +221,17 @@ def test_public_metadata_does_not_expose_student_identity(
 ):
     result = CvDocumentOut.of(document)
 
-    assert "user_id" not in result.model_fields
+    assert "user_id" not in type(result).model_fields
     assert str(document.user_id) not in result.model_dump_json()
 
 
 def test_public_metadata_contains_no_pdf_content(document):
     result = CvDocumentOut.of(document)
 
-    assert "content" not in result.model_fields
-    assert "text" not in result.model_fields
-    assert "summary" not in result.model_fields
-    assert "original_filename" not in result.model_fields
+    assert "content" not in type(result).model_fields
+    assert "text" not in type(result).model_fields
+    assert "summary" not in type(result).model_fields
+    assert "original_filename" not in type(result).model_fields
 
 
 def test_internal_document_requires_distinct_storage_identity(
