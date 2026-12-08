@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession } from "@/lib/browser-session";
+import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError } from "@/lib/api";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
@@ -62,14 +63,14 @@ export function useAuth() {
   return value;
 }
 
-export function authMessage(error: unknown) {
+export function authMessage(error: unknown): AuthTextKey {
   if (error instanceof ApiRequestError) {
-    if (error.code === "account_suspended") return "This account is suspended. Contact an administrator.";
-    if (error.code === "registration_conflict") return "Registration could not be completed with these details.";
-    if (error.code === "invalid_reset") return "This reset credential is invalid or expired. Request a new one.";
-    if (error.code === "browser_session_changed") return "The browser account changed. Sign in or explicitly continue with the selected account.";
-    if (error.status === 401) return "Check your email and password, or sign in again.";
-    if (error.status === 422) return "Check the fields and try again.";
+    if (error.code === "account_suspended") return "suspended";
+    if (error.code === "registration_conflict") return "registrationConflict";
+    if (error.code === "invalid_reset") return "invalidReset";
+    if (error.code === "browser_session_changed") return "accountChanged";
+    if (error.status === 401) return "credentials";
+    if (error.status === 422) return "invalidFields";
   }
-  return "Authentication is temporarily unavailable. Please try again.";
+  return "error";
 }

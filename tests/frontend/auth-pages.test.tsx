@@ -1,8 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderBase, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthForm } from "@/components/auth-form";
 import { AccountView, VerifiedStudent } from "@/components/account-view";
 import { ApiRequestError } from "@/lib/api";
+import { LanguageProvider } from "@/i18n/language-provider";
+
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+  });
+}
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth-navigation", () => ({ navigateTo: navigate }));
