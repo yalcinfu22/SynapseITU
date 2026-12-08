@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession } from "@/lib/browser-session";
 import { ApiRequestError } from "@/lib/api";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
 type Session = ReturnType<typeof createBrowserSession>;
 type Auth = { user: User | null; ready: boolean; unavailable: boolean;
+  get: <T>(path: string) => Promise<T>;
+  patch: <T>(path: string, body: object) => Promise<T>;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
 const Context = createContext<Auth | null>(null);
 
@@ -53,7 +55,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(identity);
     return identity;
   }
-  return <Context.Provider value={{ user, ready, unavailable, run }}>{children}</Context.Provider>;
+  const get = useCallback(<T,>(path: string) => {
+    if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
+    return session.current.get<T>(path);
+  }, []);
+  const patch = useCallback(<T,>(path: string, body: object) => {
+    if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
+    return session.current.patch<T>(path, body);
+  }, []);
+  return <Context.Provider value={{user,ready,unavailable,run,get,patch}}>{children}</Context.Provider>;
 }
 
 export function useAuth() {
