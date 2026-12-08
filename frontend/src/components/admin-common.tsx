@@ -5,19 +5,20 @@ import { ApiRequestError } from "@/lib/api";
 import type { Items } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
-import type { en } from "./admin-texts";
 
 export const inputStyle = "mt-1 block w-full rounded border bg-transparent p-2";
 export const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background)] disabled:opacity-50";
 export const secondary = "rounded border px-4 py-2 disabled:opacity-50";
 
-export function errorText(error: unknown, t: typeof en, write = false) {
+export type FeedbackKey = "saved" | "invalidDates" | "invalidNumber" | "forbidden" | "conflict" | "uncertain" | "loadError";
+
+export function errorKey(error: unknown, write = false): FeedbackKey {
   if (error instanceof ApiRequestError) {
-    if ([401,403,409].includes(error.status) && error.code === "browser_session_changed") return t.forbidden;
-    if ([401,403].includes(error.status)) return t.forbidden;
-    if (error.status === 409) return t.conflict;
+    if ([401,403,409].includes(error.status) && error.code === "browser_session_changed") return "forbidden";
+    if ([401,403].includes(error.status)) return "forbidden";
+    if (error.status === 409) return "conflict";
   }
-  return write ? t.uncertain : t.loadError;
+  return write ? "uncertain" : "loadError";
 }
 
 export function useAdminList<T>(path: string) {
@@ -39,9 +40,9 @@ export function useAdminList<T>(path: string) {
   return {...state,reload:()=>reload(value=>value+1)};
 }
 
-export function Feedback({loading,error,message}:{loading?:boolean;error?:unknown;message?:string}) {
+export function Feedback({loading,error,message}:{loading?:boolean;error?:unknown;message?:FeedbackKey | null}) {
   const {t}=useAdminLanguage();
-  return <>{loading && <p role="status">{t.loading}</p>}{error && <p role="alert">{errorText(error,t)}</p>}{message && <p role="status">{message}</p>}</>;
+  return <>{loading && <p role="status">{t.loading}</p>}{error && <p role="alert">{t[errorKey(error)]}</p>}{message && <p role={message === "saved" ? "status" : "alert"}>{t[message]}</p>}</>;
 }
 
 export function Pagination({next,first,disabled}:{next:()=>void;first:()=>void;disabled:boolean}) {

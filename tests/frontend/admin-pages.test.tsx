@@ -1,4 +1,4 @@
-import { act, cleanup,fireEvent,render,screen,waitFor,within } from "@testing-library/react";
+import { act, cleanup,fireEvent,render as renderBase,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import { AdminShell,Dashboard } from "@/components/admin-shell";
 import { AdminUsers } from "@/components/admin-users";
@@ -6,6 +6,13 @@ import { AdminSettings } from "@/components/admin-settings";
 import { AdminAudit } from "@/components/admin-audit";
 import { validSetting,numericKeys } from "@/lib/admin";
 import { ApiRequestError } from "@/lib/api";
+import { LanguageProvider } from "@/i18n/language-provider";
+
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+  });
+}
 
 const state=vi.hoisted(()=>({user:{id:"admin",role:"admin",suspended:false} as {id:string;role:string;suspended:boolean}|null,ready:true,get:vi.fn(),patch:vi.fn()}));
 vi.mock("@/components/auth-provider",()=>({useAuth:()=>state}));
@@ -143,4 +150,13 @@ it("disables numeric inputs and switches until their saves settle", async()=>{
     await act(async()=>finish());
     expect(input).toHaveProperty("disabled",false);
   }
+});
+
+it("provides exactly one focusable main landmark", () => {
+  renderAdmin(<Dashboard />);
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  const main = screen.getByRole("main");
+  expect(main.id).toBe("main-content");
+  main.focus();
+  expect(document.activeElement).toBe(main);
 });

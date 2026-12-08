@@ -67,8 +67,8 @@ const OWNER_ITEMS: NavigationItem[] = [
 const ADMIN_ITEMS: NavigationItem[] = [
   {
     label: "admin",
-    href: "/admin",
-    available: false,
+    href: "/administration",
+    available: true,
   },
 ];
 

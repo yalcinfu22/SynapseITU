@@ -4,7 +4,7 @@ import { useRef,useState } from "react";
 import { CREDIT_MAX, features, numericKeys, validSetting, type Setting } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
-import { Feedback, errorText, inputStyle, primary, useAdminList } from "./admin-common";
+import { Feedback, errorKey, type FeedbackKey, inputStyle, primary, useAdminList } from "./admin-common";
 
 export function AdminSettings() {
   const {t}=useAdminLanguage();
@@ -21,7 +21,7 @@ function SettingEditor({item,reload}:{item:Setting;reload:()=>void}) {
   const {patch}=useAuth();
   const [value,setValue]=useState(String(item.value));
   const [pending,setPending]=useState(false);
-  const [message,setMessage]=useState("");
+  const [message,setMessage]=useState<FeedbackKey | null>(null);
   const busy=useRef(false);
   const feature=item.key.startsWith("ai_feature.")?item.key.slice(11):null;
   const label=t[(feature??item.key) as keyof typeof t];
@@ -29,12 +29,12 @@ function SettingEditor({item,reload}:{item:Setting;reload:()=>void}) {
   async function save(event:React.FormEvent) {
     event.preventDefault();
     if(busy.current)return;
-    if(!feature&&!validSetting(item.key,value)){setMessage(t.invalidNumber);return;}
-    busy.current=true;setPending(true);setMessage("");
+    if(!feature&&!validSetting(item.key,value)){setMessage("invalidNumber");return;}
+    busy.current=true;setPending(true);setMessage(null);
     try{
       await patch("/admin/settings/"+encodeURIComponent(item.key),{value:feature?value==="true":Number(value)});
-      setMessage(t.saved);
-    }catch(error){setMessage(errorText(error,t,true));}
+      setMessage("saved");
+    }catch(error){setMessage(errorKey(error,true));}
     finally{setPending(false);busy.current=false;}
   }
   return <form onSubmit={save} className="space-y-3 py-5">
@@ -46,6 +46,6 @@ function SettingEditor({item,reload}:{item:Setting;reload:()=>void}) {
     {!feature&&<p id={"range-"+item.key} className="text-sm">{minimum}-{CREDIT_MAX.toLocaleString("en-US")}</p>}
     <div className="flex flex-wrap gap-3"><button className={primary} disabled={pending}>{pending?t.loading:t.save}</button>
       <button type="button" className="underline" disabled={pending} onClick={reload}>{t.current}</button></div>
-    {message&&<p role="status">{message}</p>}
+    <Feedback message={message}/>
   </form>;
 }
