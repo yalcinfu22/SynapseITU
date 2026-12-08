@@ -4,7 +4,7 @@ import { useRef,useState } from "react";
 import { PAGE_SIZE, queryPath, type ManagedUser } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
-import { Confirmation, Feedback, Pagination, errorText, inputStyle, primary, secondary, useAdminList } from "./admin-common";
+import { Confirmation, Feedback, Pagination, errorKey, type FeedbackKey, inputStyle, primary, secondary, useAdminList } from "./admin-common";
 
 export function AdminUsers() {
   const {user,patch}=useAuth();
@@ -15,7 +15,7 @@ export function AdminUsers() {
   const data=useAdminList<ManagedUser>(path);
   const [choice,setChoice]=useState<{user:ManagedUser;role?:string;suspended?:boolean}|null>(null);
   const [pending,setPending]=useState(false);
-  const [message,setMessage]=useState("");
+  const [message,setMessage]=useState<FeedbackKey | null>(null);
   function load(after?:string) {
     if (after) {
       const params = new URLSearchParams(path.split("?")[1]);
@@ -24,17 +24,17 @@ export function AdminUsers() {
     } else if (form.current) {
       setPath(queryPath("/admin/users", form.current));
     }
-    data.reload();setMessage("");
+    data.reload();setMessage(null);
   }
   async function confirm() {
     if(!choice || busy.current)return;
-    busy.current=true;setPending(true);setMessage("");
+    busy.current=true;setPending(true);setMessage(null);
     try{
       const operation=choice.role?"role":"suspension";
       const body=choice.role?{role:choice.role,confirmed:true}:{suspended:choice.suspended,confirmed:true};
       await patch("/admin/users/"+choice.user.id+"/"+operation,body);
-      setMessage(t.saved);
-    }catch(error){setMessage(errorText(error,t,true));}
+      setMessage("saved");
+    }catch(error){setMessage(errorKey(error,true));}
     finally{setChoice(null);setPending(false);busy.current=false;data.reload();}
   }
   return <section className="space-y-6">

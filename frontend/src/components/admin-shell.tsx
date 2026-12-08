@@ -1,27 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useState } from "react";
+import { useLanguage } from "@/i18n/language-provider";
 import { useAuth } from "./auth-provider";
 import { en, tr } from "./admin-texts";
 
-const Language = createContext({ t: en, language: "en" });
-export const useAdminLanguage = () => useContext(Language);
+export function useAdminLanguage() {
+  const { language } = useLanguage();
+  return { language, t: language === "tr" ? tr : en };
+}
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
-  const { user, ready } = useAuth();
-  const [language, setLanguage] = useState("en");
-  const t = language === "tr" ? tr : en;
-  return <Language.Provider value={{t, language}}>
-    <main lang={language} className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-6 py-10">
+  const { user, ready, unavailable } = useAuth();
+  const { setLanguage } = useLanguage();
+  const { language, t } = useAdminLanguage();
+  return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-6 py-10">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-semibold">{t.administration}</h1>
-        <label>{t.language}<select aria-label={t.language} value={language} onChange={e=>setLanguage(e.target.value)} className="ml-3 rounded border bg-transparent p-2">
+        <label>{t.language}<select aria-label={t.language} value={language} onChange={e=>setLanguage(e.target.value === "tr" ? "tr" : "en")} className="ml-3 rounded border bg-transparent p-2">
           <option value="en">English</option><option value="tr">Türkçe</option>
         </select></label>
       </div>
       {!ready ? <p role="status">{t.loading}</p> :
-        !user || user.role !== "admin" || user.suspended ? <section><p role="alert">{t.denied}</p><Link href="/login" className="underline">{t.login}</Link></section> :
+        unavailable || !user?.id || user.role !== "admin" || user.suspended ? <section><p role="alert">{t.denied}</p><Link href="/login" className="underline">{t.login}</Link></section> :
         <section key={user.id} className="space-y-6">
           <nav aria-label={t.administration} className="flex flex-wrap gap-5 border-b pb-4 underline">
             <Link href="/administration">{t.dashboard}</Link><Link href="/administration/users">{t.users}</Link>
@@ -29,8 +30,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </nav>
           {children}
         </section>}
-    </main>
-  </Language.Provider>;
+    </main>;
 }
 
 export function Dashboard() {

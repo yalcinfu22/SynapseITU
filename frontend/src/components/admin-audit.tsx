@@ -4,7 +4,7 @@ import { useRef,useState } from "react";
 import { PAGE_SIZE,queryPath,type Audit } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
-import { Feedback,Pagination,errorText,inputStyle,primary,secondary,useAdminList } from "./admin-common";
+import { Feedback,Pagination,errorKey, type FeedbackKey,inputStyle,primary,secondary,useAdminList } from "./admin-common";
 
 export function AdminAudit() {
   const {t,language}=useAdminLanguage();
@@ -13,7 +13,7 @@ export function AdminAudit() {
   const [path,setPath]=useState("/admin/audit-events?limit="+PAGE_SIZE);
   const data=useAdminList<Audit>(path);
   const [detail,setDetail]=useState<Audit|null>(null);
-  const [message,setMessage]=useState("");
+  const [message,setMessage]=useState<FeedbackKey | null>(null);
   const [pending,setPending]=useState(false);
   const sequence=useRef(0);
   const descriptions:Record<string,string>={"user.role_changed":t.userChanged,"user.suspended":t.userSuspended,"user.reactivated":t.userReactivated,"settings.update":t.settingChanged};
@@ -21,7 +21,7 @@ export function AdminAudit() {
     if(!form.current)return;
     const fields=new FormData(form.current);
     const since=String(fields.get("since")??""),until=String(fields.get("until")??"");
-    if(since&&until&&since>=until){setMessage(t.invalidDates);return;}
+    if(since&&until&&since>=until){setMessage("invalidDates");return;}
     if (before) {
       const params = new URLSearchParams(path.split("?")[1]);
       params.set("before", before);
@@ -29,13 +29,13 @@ export function AdminAudit() {
     } else if (form.current) {
       setPath(queryPath("/admin/audit-events", form.current));
     }
-    sequence.current++;setDetail(null);setPending(false);setMessage("");data.reload();
+    sequence.current++;setDetail(null);setPending(false);setMessage(null);data.reload();
   }
   async function select(id:string) {
     const started=++sequence.current;
-    setPending(true);setMessage("");setDetail(null);
+    setPending(true);setMessage(null);setDetail(null);
     try{const result=await get<Audit>("/admin/audit-events/"+id);if(sequence.current===started)setDetail(result);}
-    catch(error){if(sequence.current===started)setMessage(errorText(error,t));}
+    catch(error){if(sequence.current===started)setMessage(errorKey(error));}
     finally{if(sequence.current===started)setPending(false);}
   }
   const time=(value:string)=>new Date(value).toLocaleString(language==="tr"?"tr-TR":"en-GB");
