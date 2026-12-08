@@ -22,8 +22,8 @@ class KnowledgeSearchRepository(Protocol):
     def transaction(self) -> AbstractAsyncContextManager[None]: ...
 
     async def pending_posts(self, model: str, limit: int) -> list[PostText]:
-        """Visible posts without an embedding of ``model``, or whose text changed since; the
-        oldest first."""
+        """Searchable posts (visible, in a visible thread) without an embedding of ``model``,
+        or whose text changed since; the oldest first."""
         ...
 
     async def save_embedding(
@@ -31,11 +31,11 @@ class KnowledgeSearchRepository(Protocol):
     ) -> None: ...
 
     async def nearest(self, vector: Sequence[float], model: str, limit: int) -> list[Hit]:
-        """The visible posts closest to ``vector`` (cosine distance), closest first."""
+        """The searchable posts closest to ``vector`` (cosine distance), closest first."""
         ...
 
     async def full_text(self, terms: Sequence[str], limit: int) -> list[Hit]:
-        """Visible posts that contain any of ``terms``, best first."""
+        """Searchable posts that contain any of ``terms``, best first."""
         ...
 
     async def views(self, post_ids: Sequence[UUID]) -> dict[UUID, PostView]: ...
@@ -70,8 +70,14 @@ class InMemoryKnowledgeSearchRepository:
         title = post.title if post.parent_id is None else self.posts[post.parent_id].title
         return indexed_text(title, post.body)
 
+    def _searchable(self, post: _Post) -> bool:
+        """The post is visible and so is its thread (the board does not show a reply under a
+        hidden question either)."""
+        thread = post if post.parent_id is None else self.posts[post.parent_id]
+        return post.visibility == "visible" and thread.visibility == "visible"
+
     def _visible(self):
-        return [p for p in self.posts.values() if p.visibility == "visible"]
+        return [p for p in self.posts.values() if self._searchable(p)]
 
     async def pending_posts(self, model: str, limit: int) -> list[PostText]:
         pending = []
@@ -107,7 +113,7 @@ class InMemoryKnowledgeSearchRepository:
         result = {}
         for post_id in post_ids:
             post = self.posts.get(post_id)
-            if post is None or post.visibility != "visible":
+            if post is None or not self._searchable(post):
                 continue
             thread = post if post.parent_id is None else self.posts[post.parent_id]
             result[post_id] = PostView(

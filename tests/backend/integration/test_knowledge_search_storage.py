@@ -166,6 +166,19 @@ async def test_hidden_posts_are_not_found_or_indexed(database, service, thread):
     assert answer.id not in {s.post_id for s in result.snippets}
 
 
+async def test_a_visible_reply_under_a_hidden_thread_is_not_found(database, service, thread):
+    """Review of #111 (Amr): the board does not show a hidden thread's replies either, so
+    neither the search (vector or full text) nor the indexer may use them."""
+    _, question, answer = thread
+    await service.index_all()  # indexed while the thread was visible
+    query(database, "UPDATE posts SET visibility = 'hidden' WHERE id = $1", question.id)
+    for words in ["deadline", "closes January"]:  # by meaning, and by words
+        result = await service.search(words)
+        assert answer.id not in {s.post_id for s in result.snippets}
+    query(database, "UPDATE posts SET body = 'It closes on 20 January.' WHERE id = $1", answer.id)
+    assert await service.index_pending() == 0  # a changed reply under a hidden thread waits
+
+
 async def test_deleting_a_post_deletes_its_embeddings(database, service, thread):
     _, _, answer = thread
     await service.index_all()

@@ -156,6 +156,19 @@ async def test_hidden_posts_are_never_returned():
     assert (await service.search("gpa")).snippets == []
 
 
+async def test_a_visible_reply_under_a_hidden_thread_is_not_returned_or_indexed():
+    """Review of #111 (Amr): the board does not show a hidden thread's replies either."""
+    repo, _, service = make()
+    question = ask(repo, "GPA limit", "Is a GPA of 2.8 enough?")
+    answer = reply(repo, question, "Yes, 2.5 is the gpa limit.")
+    repo.posts[question].visibility = "hidden"
+    assert await service.index_all() == 0
+    assert (await service.search("gpa")).snippets == []
+    repo.posts[question].visibility = "visible"
+    assert await service.index_all() == 2
+    assert {s.post_id for s in (await service.search("gpa")).snippets} == {question, answer}
+
+
 async def test_limit_caps_the_snippets():
     repo, _, service = make(embeddings=False)
     for n in range(4):
