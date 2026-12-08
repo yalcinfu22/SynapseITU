@@ -17,9 +17,11 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from app.profiles.cv_consent import (
+    CvConsentDisclosure,
     CvConsentPolicy,
     CvConsentRequest,
     confirm_cv_consent,
+    require_consent_policy,
 )
 from app.profiles.cv_models import (
     CvDocument,
@@ -147,6 +149,30 @@ class CvDocumentService:
                 task.exception()
 
             raise
+
+    async def get_consent_disclosure(
+        self,
+        user_id: UUID,
+    ) -> CvConsentDisclosure:
+        """Return the current authoritative CV processing disclosure.
+
+        Recheck the student account before returning the policy.
+
+        An unconfigured policy fails closed. An explicitly configured
+        local-only policy is valid.
+
+        This operation does not record consent, read a private file
+        or invoke PDF extraction.
+        """
+
+        async with self._transactions() as repository:
+            await self._require_student(repository, user_id)
+
+            policy = require_consent_policy(
+                self._consent_policy,
+            )
+
+            return policy.disclosure()
 
     async def get(
         self,
