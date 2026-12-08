@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.ai_search.api import router as ai_search_router
 from app.applications.api import router as applications_router
 from app.applications.db_repository import SqlApplicationRepository
 from app.applications.service import ApplicationService
@@ -16,6 +17,7 @@ from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.db import Database, create_engine
+from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -73,6 +75,8 @@ def create_app(
     app.include_router(opportunities_router)
     app.include_router(boards_router)
     app.include_router(applications_router)
+    app.include_router(eligibility_router)
+    app.include_router(ai_search_router)
     return app
 
 

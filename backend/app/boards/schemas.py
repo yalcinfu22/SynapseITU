@@ -131,7 +131,13 @@ class ThreadSummaryOut(BaseModel):
     @classmethod
     def of(cls, summary: ThreadSummary) -> "ThreadSummaryOut":
         return cls(
-            thread=PostOut.of(summary.thread, score=summary.score), reply_count=summary.reply_count
+            thread=PostOut.of(
+                summary.thread,
+                score=summary.score,
+                my_vote=summary.my_vote,
+                member_label=summary.member_label,
+            ),
+            reply_count=summary.reply_count,
         )
 
 

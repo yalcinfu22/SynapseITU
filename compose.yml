@@ -68,6 +68,17 @@ services:
       mailpit:
         condition: service_started
 
+  dummy-university:
+    profiles: ["university"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["/app/backend/.venv/bin/uvicorn", "app.dummy_university.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DUMMY_UNIVERSITY_SCENARIO: ${DUMMY_UNIVERSITY_SCENARIO:-baseline}
+    ports:
+      - "127.0.0.1:${DUMMY_UNIVERSITY_PORT:-8001}:8000"
+
   frontend:
     build:
       context: .

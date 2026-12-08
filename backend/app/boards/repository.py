@@ -99,7 +99,10 @@ class BoardRepository(Protocol):
 
     async def has_open_report(self, reporter_id: UUID, post_id: UUID) -> bool: ...
 
-    async def add_report(self, report: Report) -> None: ...
+    async def add_report(self, report: Report) -> bool:
+        """Save it unless the reporter has an open report on the post; returns whether it was
+        saved. The database's unique index decides, also for two reports at once."""
+        ...
 
 
 class InMemoryBoardRepository:
@@ -230,5 +233,8 @@ class InMemoryBoardRepository:
             for r in self.reports
         )
 
-    async def add_report(self, report: Report) -> None:
+    async def add_report(self, report: Report) -> bool:
+        if await self.has_open_report(report.reporter_id, report.post_id):
+            return False
         self.reports.append(deepcopy(report))
+        return True

@@ -349,9 +349,12 @@ class SqlBoardRepository:
         )
         return bool(await self._database.session().scalar(query))
 
-    async def add_report(self, report: Report) -> None:
-        await self._database.session().execute(
-            insert(reports).values(
+    async def add_report(self, report: Report) -> bool:
+        # ON CONFLICT on the partial unique index of migration 004: when two reports by the
+        # same reporter arrive at once, one is saved and the other is not (no 500).
+        saved = await self._database.session().scalar(
+            pg_insert(reports)
+            .values(
                 id=report.id,
                 reporter_id=report.reporter_id,
                 post_id=report.post_id,
@@ -361,4 +364,10 @@ class SqlBoardRepository:
                 created_at=report.created_at,
                 resolved_at=report.resolved_at,
             )
+            .on_conflict_do_nothing(
+                index_elements=["reporter_id", "post_id"],
+                index_where=and_(reports.c.status == "open", reports.c.post_id.isnot(None)),
+            )
+            .returning(reports.c.id)
         )
+        return saved is not None
