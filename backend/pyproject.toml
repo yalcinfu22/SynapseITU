@@ -8,6 +8,7 @@ dependencies = [
     "uvicorn[standard]",
     "httpx",
     "pydantic>=2.14.3",
+    "pypdf==7.3.0",
 ]
 
 [dependency-groups]
