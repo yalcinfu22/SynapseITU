@@ -266,3 +266,30 @@ async def test_applying_waits_for_a_close_at_the_same_moment_and_is_refused(
         await applying
     assert exc.value.code == "opportunity_not_open"
     assert await applications.mine(student) == []
+
+
+async def test_applying_after_waiting_checks_the_new_requirements(database, engine, institution):
+    """Second review of #73 (Ahmet Yusuf): the owner replaces the must-have PyTorch with Python
+    while the application waits for the lock. The student has PyTorch but not Python, so the
+    application must be refused with the new requirements, not saved with the old ones."""
+    import asyncio
+
+    from app.errors import ApiError
+    from app.opportunities.db_repository import SqlOpportunityRepository as Repo
+    from app.opportunities.models import Requirement
+
+    opportunities, applications, _ = services(engine)
+    owner, student = person(database, "owner"), person(database, "student")
+    opportunity = await published(opportunities, owner, institution)
+    editing = Repo(Database(engine))  # another Database: its own transaction
+    async with editing.transaction():
+        locked = await editing.get(opportunity.id, for_update=True)
+        locked.requirements = [Requirement(uuid4(), "skill", {"skill": "Python"}, True, 1.0)]
+        await editing.update(locked)
+        applying = asyncio.create_task(applications.apply(student, opportunity.id))
+        await asyncio.sleep(0.5)
+        assert not applying.done()  # it waits for the lock
+    with pytest.raises(ApiError) as exc:
+        await applying
+    assert exc.value.code == "not_eligible"
+    assert await applications.mine(student) == []
