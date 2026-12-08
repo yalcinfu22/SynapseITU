@@ -214,3 +214,28 @@ async def test_on_the_general_board_no_reply_is_an_owner_answer(boards, opportun
     thread = await boards.create_thread(person(), board.id, question())
     await boards.reply(person("owner"), thread.id, ReplyCreate(body="Hi."))
     assert (await boards.get_thread(thread.id)).owner_answer_ids == set()
+
+
+async def test_a_new_reply_knows_whether_it_is_the_owners_answer(boards, opportunities):
+    """The same rule as the thread view (review of #70)."""
+    owner = person("owner")
+    form = OpportunityCreate(
+        title="RA",
+        description="Lab.",
+        institution_id=ITU,
+        deadline=NOW + timedelta(days=9),
+        publish=True,
+    )
+    opportunity = await opportunities.create(owner, form)
+    board = await boards.opportunity_board(opportunity.id)
+    thread = await boards.create_thread(person(), board.id, question())
+    assert not await boards.is_owner_answer(thread)  # a thread is never an answer
+    by_owner = await boards.reply(owner, thread.id, ReplyCreate(body="Yes."))
+    by_student = await boards.reply(person(), thread.id, ReplyCreate(body="Maybe."))
+    assert await boards.is_owner_answer(by_owner)
+    assert not await boards.is_owner_answer(by_student)
+    general = await boards.general_board()
+    elsewhere = await boards.create_thread(person(), general.id, question())
+    assert not await boards.is_owner_answer(
+        await boards.reply(owner, elsewhere.id, ReplyCreate(body="Hi."))
+    )
