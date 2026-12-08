@@ -1,0 +1,296 @@
+{
+  "repository": "yalcinfu22/SynapseITU",
+  "contributor": "najib-attar",
+  "scope": "Portable catalog of original artifact labels, fingerprints and aggregate summaries. Labels identify records rather than filesystem locations.",
+  "privacy": "Share this catalog and review links. Original XML, logs, local paths, addresses, credentials and provider payloads are excluded.",
+  "counting": "Run totals overlap. Keep each attached to its revision and scope.",
+  "context": {
+    "CT-B": {
+      "tier": "controlled; includes PostgreSQL skips",
+      "revision": "106dcdbfff10ce1932a0b925381d9aacc196b528",
+      "overlap": "The pinned run overlaps the changed-contract run."
+    },
+    "CT-O": {
+      "tier": "actual owner source with controlled dependencies",
+      "revision": "106dcdbfff10ce1932a0b925381d9aacc196b528",
+      "source_revisions": {
+        "63": "d7fa551e9cda3946bc2c592239ee626bde3a343e",
+        "88": "251dc6c010fb9bca0ed3d4409950b3b07b7848d0"
+      }
+    },
+    "CT-S": {
+      "tier": "controlled security QA",
+      "revision": "2974eaa7c5907dbced87a66089574d3c547e788e",
+      "before_revision": "f47cefb3345d0358ff6f42d493743c385192ec0a"
+    },
+    "CT-F": {
+      "tier": "controlled #82/#94 compatibility overlay",
+      "base_revision": "f42ed99bf4402880b2360ee8526c78443b9a77a0"
+    },
+    "FE-A": {
+      "tier": "controlled authentication components",
+      "revision": "9d2b6c3e4f83fd3ccd6e8d6f242077f327ddf92e"
+    },
+    "FE-D": {
+      "tier": "controlled administration components, earlier revision",
+      "revision": "21f184c1d850a5b7b7a66a45554086adb72dd51f"
+    },
+    "FE-N": {
+      "tier": "controlled frontend stack and build, earlier revision",
+      "revision": "b866be02ac24abc537e006e467dd114eb6017e7e"
+    },
+    "FE-P": {
+      "tier": "controlled audit pagination regression",
+      "before_revision": "21f184c1d850a5b7b7a66a45554086adb72dd51f",
+      "revision": "73ab3af1b3ecb1c99abd285105face024ba47b02"
+    },
+    "PG-A": {
+      "tier": "historical disposable PostgreSQL with pgvector",
+      "revision": "b20d7c6dfb865056339918137d275747618c714a"
+    },
+    "SEC": {
+      "tier": "historical local dependency, secret and static audits",
+      "revision": "2974eaa7c5907dbced87a66089574d3c547e788e"
+    },
+    "RECON": {
+      "tier": "offline schema generation and candidate reconstruction",
+      "backend": "106dcdbfff10ce1932a0b925381d9aacc196b528",
+      "frontend": "629b350dbeb1ce6476202021464dcb5f24a4bc9d"
+    }
+  },
+  "public_reviews": {
+    "fixture_resolution": "https://github.com/yalcinfu22/SynapseITU/pull/94#issuecomment-7524732025",
+    "mailpit_adapter": "https://github.com/yalcinfu22/SynapseITU/pull/96#pullrequestreview-6211624138",
+    "pagination": "https://github.com/yalcinfu22/SynapseITU/pull/106#issuecomment-7525456531",
+    "test_specification": "https://github.com/yalcinfu22/SynapseITU/pull/99"
+  },
+  "acceptance_archive_sha256": "6b678e995739184962fa77ca1ec38ba71d2dbc81f30b12ec08a5e709c2050472",
+  "pending": [
+    "authorized institutional staging receipt and redemption",
+    "account-confirmation timing and return-to-start acceptance",
+    "final PostgreSQL migration and restore",
+    "Mailpit",
+    "Chromium",
+    "staging",
+    "ZAP"
+  ],
+  "records": [
+    {
+      "evidence": "CT-B",
+      "artifact_label": "publication/changed-contracts.xml",
+      "source_sha256": "597e821d0b354cd27dfcb1a8f48ac96c044c7cfefa2faba01489a4c54d17c380",
+      "summary": {
+        "passed": 100,
+        "failed": 0,
+        "skipped": 32
+      }
+    },
+    {
+      "evidence": "CT-O",
+      "artifact_label": "publication/actual-owner-contracts.xml",
+      "source_sha256": "a145098c744626c5e7a6eeaf6f8b7b81c2ef3f25fb03992ed0d883fa775d76fb",
+      "summary": {
+        "passed": 3,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "CT-B",
+      "artifact_label": "publication/pinned-current-contracts.xml",
+      "source_sha256": "456b0781471bed44991f179c5e5dbd381b7f9f472d998aa1e59f88e6c6ead0e1",
+      "summary": {
+        "passed": 42,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "publication/delivery-review.md",
+      "source_sha256": "5bb5b34522c8aece1a4153007276db7c5582ab81b93b4ec51e279b341d94053d"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "publication/synapseitu-isolated-acceptance.zip.sha256",
+      "source_sha256": "3149032d2edde96b1c2d7b9951a7e989fb48583e559ed90c45df0e7741290d83"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "publication/isolated-acceptance/source-provenance.json",
+      "source_sha256": "361cdbff4124f81bcf4e7eac2bdc425865aa4cd8771907e05f452947f360c388"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/requirement-traceability.md",
+      "source_sha256": "e9a3293de7af05e64edc744b18b2dc77611bc65c20fdd0015209bc2989a168fb"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/test-evidence-index.csv",
+      "source_sha256": "f3d64431b7d8a4fc389ab691207a7ac3ae4ca0ce80d5ae7c294ef2650d3060e6"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/security-qa.md",
+      "source_sha256": "f3bbc17e180b8288e86d92ed738bf88eeb0a323ddc29210d0125d82913d18727"
+    },
+    {
+      "evidence": "CT-S",
+      "artifact_label": "security/security-backend.xml",
+      "source_sha256": "a10a9daa8557a50c2071f12a273c5eb3acacf89b76da7daae3d3f95a712bc3ce",
+      "summary": {
+        "passed": 446,
+        "failed": 0,
+        "skipped": 1
+      }
+    },
+    {
+      "evidence": "CT-S",
+      "artifact_label": "security/ai-switch-before.xml",
+      "source_sha256": "2b3b9159a48f4a12c066d1bba4d648996f334d1ab4b49588e168499685d088ab",
+      "summary": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0
+      },
+      "run_role": "expected pre-fix regression"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/pip-audit-all-platforms.json",
+      "source_sha256": "8cf0d5bc85d88b4b41ca674afdca9e9e4b9b93bcbe1a9e9b3c73adfe9e3f9bdb"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/npm-production.json",
+      "source_sha256": "7b2a9e3714f982c2dd3c9ea0c4f302ec0748b1cf882196294e2341bbd6aa3601"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/npm-all.json",
+      "source_sha256": "a6e21d8f38f7bbee14d5870c5e2e476e5eaf19075ec31d821fa6a76f70cc4816"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/bandit-triage.json",
+      "source_sha256": "88e780b9f5c5abf9efdd929bf3ab755b5f0d70901dbefec3fa91b53c3b53b28a"
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "security/secret-scan.json",
+      "source_sha256": "1ec44e39cf7ac25232141f5b16cd57a289e66dd8fd6dd38b6c1d40c77b473a02"
+    },
+    {
+      "evidence": "FE-A",
+      "artifact_label": "frontend/pr105-focused.xml",
+      "source_sha256": "641675e3a534ada12d5deabcc43239b2fbbc25102df81eb6c3850a3c06a355c1",
+      "summary": {
+        "passed": 32,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "FE-D",
+      "artifact_label": "frontend/pr106-focused.xml",
+      "source_sha256": "711585a11fd0dd7101ed796b86ba6c03f58b912989d78ab2f3621277639ea4da",
+      "summary": {
+        "passed": 53,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "FE-N",
+      "artifact_label": "frontend/pr107-regression.xml",
+      "source_sha256": "a0fb1d2db29d3e56eed35306f38f4913b7d31ef1675471fd56c5c5eb341271a3",
+      "summary": {
+        "passed": 157,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "FE-N",
+      "artifact_label": "frontend/pr107-final-build.txt",
+      "source_sha256": "32abc1e3328a5cb093d476af8196881286636c66620a34185c3962747faeeb3f"
+    },
+    {
+      "evidence": "CT-F",
+      "artifact_label": "frontend/pr82-pr94-fixtures.xml",
+      "source_sha256": "cb78b565703df447f9fe93038b8ac8656cda02954e500c540dd0230927a07e5e",
+      "summary": {
+        "passed": 54,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "SEC",
+      "artifact_label": "frontend/security-follow-up.md",
+      "source_sha256": "d223629c8bf8350724e3343460f7ff5f76b0e52a61919e323d71e8f21efc3aa9"
+    },
+    {
+      "evidence": "FE-P",
+      "artifact_label": "audit/before.xml",
+      "source_sha256": "2b7922b81031bc39e0bd6802de92530d02042136ac33747e335319e0a9473716",
+      "summary": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 23
+      },
+      "run_role": "expected pre-fix regression"
+    },
+    {
+      "evidence": "FE-P",
+      "artifact_label": "audit/after.xml",
+      "source_sha256": "717cddb2b46b24c78e8de82b41e13a255751c8cc787e22789d4310bc94907dc0",
+      "summary": {
+        "passed": 32,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "evidence": "FE-P",
+      "artifact_label": "audit/integrity.json",
+      "source_sha256": "2838c1d89739c4b2c53c40998b1e4c1fe89d34ab5635d3ea314c1daf1e935e19"
+    },
+    {
+      "evidence": "FE-P",
+      "artifact_label": "audit/review.md",
+      "source_sha256": "18365727b69acd725277071832d6de00381d5cc138bbe9b4aec738e3afc61ce0"
+    },
+    {
+      "evidence": "PG-A",
+      "artifact_label": "postgres/Preservation-and-auth-postgresql-review.md",
+      "source_sha256": "8f348aa6f17ae28307843490da60b7e7c938e9154c73c6f8982a9d7089e2f961"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "handoff/prompt-026-evidence.md",
+      "source_sha256": "bfa7da189bc0d1746716753cbc75a76a3283be1198c96a680566bda703ff3d86"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "handoff/publication.json",
+      "source_sha256": "5a66dbbced1675ff2998f8ca4d515a0f93efecec210ddacdba3c82170546a6a3"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "handoff/final-acceptance.md",
+      "source_sha256": "fe49ea5eda52388f36bbed3f3573e7b15e557c92d8219f19752c4c4510b5f74f"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "handoff/amr-message.md",
+      "source_sha256": "712d8013be85baded24a2bd8da676d7c2993444ae316753ec02a12b794a8b646"
+    },
+    {
+      "evidence": "RECON",
+      "artifact_label": "handoff/acceptance-reconstruction.json",
+      "source_sha256": "2c1152b77687447d9ab4da88c70fb3e752a7de5f3fd4a7387305ff35d922e8a4"
+    }
+  ]
+}
