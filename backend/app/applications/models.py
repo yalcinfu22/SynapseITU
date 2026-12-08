@@ -47,3 +47,33 @@ class ApplicationEvent:
 class ApplicationView:
     application: Application
     history: list[ApplicationEvent] = field(default_factory=list)  # oldest first
+
+
+# --- Interest requests (FR-33) ---
+
+InterestStatus = Literal["pending", "accepted", "declined", "withdrawn"]
+Side = Literal["student", "owner"]
+
+
+@dataclass
+class InterestRequest:
+    """A student and an opportunity's owner tell each other they are interested. The
+    ``initiator`` sent it; the other side receives it. Pending until the receiver accepts or
+    declines it, or the sender withdraws it (FR-33)."""
+
+    id: UUID
+    opportunity_id: UUID
+    student_id: UUID
+    owner_id: UUID
+    initiator: Side
+    message: str | None
+    status: InterestStatus
+    created_at: datetime
+    updated_at: datetime
+    decided_at: datetime | None = None
+
+    def sender(self) -> UUID:
+        return self.student_id if self.initiator == "student" else self.owner_id
+
+    def receiver(self) -> UUID:
+        return self.owner_id if self.initiator == "student" else self.student_id
