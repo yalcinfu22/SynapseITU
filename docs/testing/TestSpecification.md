@@ -58,3 +58,12 @@ evaluation documentation for E04 and E07–E09. For each staging run, record
 commit, environment, date, test IDs, result and a log or artifact link.
 Local tests with injected authentication or provider fakes are component evidence.
 Mark a staging scenario passed after its complete workflow runs on staging.
+
+### Local evidence for E09 · NFR-26
+
+Furkan ran the labelled benchmark three times on 8 December 2026 at `fb86920`
+using local Ollama with `qwen3.5:9b` and `qwen3-embedding:0.6b`. All 10 queries
+used LLM ranking each time. Precision@5 was 0.967 for AI search, 0.933 for
+the embedding baseline and 0.467 for the keyword baseline in all three runs.
+This passes the local ranking criterion. Hosted-provider verification and
+staging latency measurements remain pending. [Run evidence](https://github.com/yalcinfu22/SynapseITU/issues/51#issuecomment-7498012317)
