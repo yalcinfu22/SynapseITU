@@ -452,3 +452,51 @@ async def test_one_query_reads_an_opportunity_with_and_without_requirements(
     assert locked == with_requirements
     open_ids = [o.id for o in await _open(repository)]
     assert open_ids.count(with_requirements.id) == 1 and open_ids.count(without.id) == 1
+
+
+async def wait_for_a_lock_wait(engine) -> None:
+    """Returns when a session of this database waits for a row lock."""
+    sql = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    for _ in range(200):
+        async with engine.connect() as connection:
+            if await connection.scalar(sql):
+                return
+        await asyncio.sleep(0.02)
+    raise AssertionError("nothing waited for the lock")
+
+
+async def test_a_change_that_waited_for_the_lock_reads_the_new_requirements(
+    engine, repository, institution, new_owner
+):
+    """Second review of #68: publication waits while another transaction replaces the
+    requirements, then must see (and keep) the new ones. A joined locking read kept the
+    requirements of its old snapshot and wrote them back."""
+    service = OpportunityService(repository, clock=lambda: NOW)
+    user = owner(await new_owner())
+    draft = await service.create(user, form(institution))
+    python = Requirement(uuid4(), "skill", {"skill": "Python"}, True, 1.0)
+    locked, release = asyncio.Event(), asyncio.Event()
+
+    async def edit():
+        async with repository.transaction():
+            current = await repository.get(draft.id, for_update=True)
+            current.title, current.requirements = "Updated opportunity", [python]
+            await repository.update(current)
+            locked.set()
+            await release.wait()  # commits only after publication waits for the lock
+
+    editing = asyncio.create_task(edit())
+    await locked.wait()
+    publishing = asyncio.create_task(service.publish(user, draft.id))
+    await wait_for_a_lock_wait(engine)
+    release.set()
+    await editing
+    published = await publishing
+
+    assert (published.status, published.title) == ("open", "Updated opportunity")
+    assert published.requirements == [python]
+    stored = await service.get(user, draft.id)
+    assert stored.requirements == [python]

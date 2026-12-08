@@ -169,8 +169,13 @@ class SqlOpportunityRepository:
         Under READ COMMITTED (the PostgreSQL default) every statement sees its own snapshot,
         so two queries could pair an opportunity with requirements from another moment. One
         statement (an outer join) reads both from the same snapshot (review of #68).
-        ``for_update`` locks the opportunity rows only: PostgreSQL does not lock the nullable
-        side of an outer join."""
+
+        ``for_update`` first locks the opportunity rows in a statement of their own, then reads
+        them with their requirements in a NEW statement. A locking read that waited for another
+        transaction sees the locked row as that transaction left it, but the rest of its
+        statement keeps the snapshot from before the wait, so a joined locking read could pair
+        the new opportunity with its old requirements (second review of #68). Every writer of
+        requirements locks the opportunity first, so after the lock nothing changes them."""
         r = opportunity_requirements
         query = (
             select(
@@ -186,7 +191,8 @@ class SqlOpportunityRepository:
             .order_by(*order_by, opportunities.c.id, r.c.position)
         )
         if for_update:
-            query = query.with_for_update(of=opportunities)
+            lock = select(opportunities.c.id).where(condition).with_for_update()
+            await self._session().execute(lock)
         found: dict[UUID, Opportunity] = {}  # keeps the order of the query
         for row in (await self._session().execute(query)).mappings():
             opportunity = found.get(row["id"])
