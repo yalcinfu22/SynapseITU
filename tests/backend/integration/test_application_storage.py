@@ -238,3 +238,31 @@ def test_the_running_app_answers_503_for_applying_until_profiles_exist(database,
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "not_configured"
         assert client.get("/applications/mine").json() == {"items": []}
+
+
+async def test_applying_waits_for_a_close_at_the_same_moment_and_is_refused(
+    database, engine, institution
+):
+    """Review of #73 (Ahmet Yusuf): applying locks the opportunity, like a close does. While
+    the owner's close holds the lock, the application waits; after the close it sees a closed
+    opportunity and is refused, instead of using the state from before the close."""
+    import asyncio
+
+    from app.errors import ApiError
+    from app.opportunities.db_repository import SqlOpportunityRepository as Repo
+
+    opportunities, applications, _ = services(engine)
+    owner, student = person(database, "owner"), person(database, "student")
+    opportunity = await published(opportunities, owner, institution)
+    closing = Repo(Database(engine))  # another Database: its own transaction
+    async with closing.transaction():
+        locked = await closing.get(opportunity.id, for_update=True)
+        applying = asyncio.create_task(applications.apply(student, opportunity.id))
+        await asyncio.sleep(0.5)
+        assert not applying.done()  # it waits for the lock
+        locked.status = "closed"
+        await closing.update(locked)
+    with pytest.raises(ApiError) as exc:
+        await applying
+    assert exc.value.code == "opportunity_not_open"
+    assert await applications.mine(student) == []
