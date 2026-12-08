@@ -129,64 +129,65 @@ class SqlOpportunityRepository:
     # --- Reading ---
 
     async def get(self, opportunity_id: UUID, *, for_update: bool = False) -> Opportunity | None:
-        query = select(opportunities).where(opportunities.c.id == opportunity_id)
-        if for_update:
-            query = query.with_for_update()
-        found = await self._load(query)
+        found = await self._load(opportunities.c.id == opportunity_id, for_update=for_update)
         return found[0] if found else None
 
     async def list_by_owner(self, owner_id: UUID) -> list[Opportunity]:
         return await self._load(
-            select(opportunities)
-            .where(opportunities.c.owner_id == owner_id)
-            .order_by(opportunities.c.created_at.desc(), opportunities.c.id)
+            opportunities.c.owner_id == owner_id, order_by=[opportunities.c.created_at.desc()]
         )
 
     async def list_open(self) -> list[Opportunity]:
         return await self._load(
-            select(opportunities)
-            .where(opportunities.c.status == "open")
-            .order_by(opportunities.c.created_at.desc(), opportunities.c.id)
+            opportunities.c.status == "open", order_by=[opportunities.c.created_at.desc()]
         )
 
     async def institution_exists(self, institution_id: UUID) -> bool:
         query = select(exists().where(institutions.c.id == institution_id))
         return bool(await self._session().scalar(query))
 
-    async def _load(self, query: Any) -> list[Opportunity]:
-        """The opportunities of ``query`` with their requirements, in two queries."""
-        session = self._session()
-        rows = (await session.execute(query)).mappings().all()
-        if not rows:
-            return []
-        requirements = await self._requirements(session, [row["id"] for row in rows])
-        return [_opportunity(row, requirements.get(row["id"], [])) for row in rows]
+    async def _load(
+        self, condition: Any, *, order_by: Sequence[Any] = (), for_update: bool = False
+    ) -> list[Opportunity]:
+        """The opportunities that match ``condition``, with their requirements, in ONE query.
 
-    async def _requirements(
-        self, session: AsyncSession, ids: Sequence[UUID]
-    ) -> dict[UUID, list[Requirement]]:
-        rows = (
-            await session.execute(
-                select(opportunity_requirements)
-                .where(opportunity_requirements.c.opportunity_id.in_(ids))
-                .order_by(
-                    opportunity_requirements.c.opportunity_id,
-                    opportunity_requirements.c.position,
-                )
+        Under READ COMMITTED (the PostgreSQL default) every statement sees its own snapshot,
+        so two queries could pair an opportunity with requirements from another moment. One
+        statement (an outer join) reads both from the same snapshot (review of #68).
+        ``for_update`` locks the opportunity rows only: PostgreSQL does not lock the nullable
+        side of an outer join."""
+        r = opportunity_requirements
+        query = (
+            select(
+                opportunities,
+                r.c.id.label("r_id"),
+                r.c.rule_type.label("r_rule_type"),
+                r.c.threshold.label("r_threshold"),
+                r.c.must_have.label("r_must_have"),
+                r.c.weight.label("r_weight"),
             )
-        ).mappings()
-        grouped: dict[UUID, list[Requirement]] = {}
-        for row in rows:
-            grouped.setdefault(row["opportunity_id"], []).append(
-                Requirement(
-                    id=row["id"],
-                    rule_type=row["rule_type"],
-                    threshold=row["threshold"],
-                    must_have=row["must_have"],
-                    weight=float(row["weight"]),
+            .select_from(opportunities.outerjoin(r, r.c.opportunity_id == opportunities.c.id))
+            .where(condition)
+            .order_by(*order_by, opportunities.c.id, r.c.position)
+        )
+        if for_update:
+            query = query.with_for_update(of=opportunities)
+        found: dict[UUID, Opportunity] = {}  # keeps the order of the query
+        for row in (await self._session().execute(query)).mappings():
+            opportunity = found.get(row["id"])
+            if opportunity is None:
+                opportunity = found[row["id"]] = _opportunity(row, [])
+            if row["r_id"] is not None:  # an opportunity without requirements has one NULL row
+                opportunity.requirements.append(
+                    Requirement(
+                        id=row["r_id"],
+                        rule_type=row["r_rule_type"],
+                        threshold=row["r_threshold"],
+                        must_have=row["r_must_have"],
+                        weight=float(row["r_weight"]),
+                    )
                 )
-            )
-        return grouped
+        return list(found.values())
 
 
 def _row(opportunity: Opportunity) -> dict[str, Any]:

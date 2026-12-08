@@ -33,9 +33,12 @@ from app.opportunities.models import Opportunity
 
 
 class OpportunityReader(Protocol):
-    """WBS-5.1: the opportunity, if the user may see it (404 otherwise)."""
+    """WBS-5.1: the opportunity, if the user may see it (404 otherwise); ``for_update`` locks
+    it until the transaction ends."""
 
-    async def get(self, user: CurrentUser | None, opportunity_id: UUID) -> Opportunity: ...
+    async def get(
+        self, user: CurrentUser | None, opportunity_id: UUID, *, for_update: bool = False
+    ) -> Opportunity: ...
 
 
 class StudentProfiles(Protocol):
@@ -108,7 +111,9 @@ class ApplicationService:
         if not user.verified:
             raise ApiError(403, "not_verified", "Verify your institutional e-mail to apply.")
         async with self.repository.transaction():
-            opportunity = await self.opportunities.get(user, opportunity_id)
+            # Locked until the application is saved: a close or an edit of the opportunity at
+            # the same moment waits for it, or makes it wait and then refuses it (review of #73).
+            opportunity = await self.opportunities.get(user, opportunity_id, for_update=True)
             existing = await self.repository.find(opportunity.id, user.id)
             if existing is not None:  # FR-30: show the existing application
                 return await self._view(existing), False

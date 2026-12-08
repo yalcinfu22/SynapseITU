@@ -67,13 +67,14 @@ async def get_opportunity_board(opportunity_id: UUID, service: Service) -> Board
 @router.get("/boards/{board_id}/threads", responses=error_responses(404, 422, 503))
 async def list_threads(
     board_id: UUID,
+    user: OptionalUser,
     service: Service,
     kind: Annotated[ThreadKind, Query(description="The tab: questions or discussions")],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ThreadList:
     """The visible threads of one tab, newest first."""
-    summaries = await service.list_threads(board_id, kind, limit=limit, offset=offset)
+    summaries = await service.list_threads(board_id, kind, limit=limit, offset=offset, viewer=user)
     return ThreadList(items=[ThreadSummaryOut.of(s) for s in summaries])
 
 
@@ -106,7 +107,8 @@ async def create_thread(
 )
 async def reply(post_id: UUID, data: ReplyCreate, user: User, service: Service) -> PostOut:
     """Reply to a question or discussion (one level: not to a reply)."""
-    return PostOut.of(await service.reply(user, post_id, data))
+    reply = await service.reply(user, post_id, data)
+    return PostOut.of(reply, owner_answer=await service.is_owner_answer(reply))
 
 
 # --- Votes, best answers and reports (FR-48, FR-49, FR-51) ---
