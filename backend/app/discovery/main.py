@@ -19,7 +19,7 @@ from app.errors import (
 
 
 class DiscoveryCacheMiddleware:
-    """Prevent caching of personalized Discovery responses."""
+    """Protect Discovery responses and contain unexpected exceptions."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -40,20 +40,52 @@ class DiscoveryCacheMiddleware:
             await self.app(scope, receive, send)
             return
 
+        response_started = False
+
         async def send_no_store(
             message: Message,
         ) -> None:
+            nonlocal response_started
+
             if message["type"] == "http.response.start":
+                response_started = True
+
                 headers = MutableHeaders(scope=message)
                 headers["Cache-Control"] = "no-store"
 
             await send(message)
 
-        await self.app(
-            scope,
-            receive,
-            send_no_store,
-        )
+        try:
+            await self.app(
+                scope,
+                receive,
+                send_no_store,
+            )
+        except Exception as exc:
+            if not response_started:
+                # Reuse the shared sanitized error response.
+                # Do not propagate the original exception to
+                # the outer ASGI server.
+                response = await _discovery_unexpected_error(
+                    Request(scope, receive=receive),
+                    exc,
+                )
+
+                await response(
+                    scope,
+                    receive,
+                    send_no_store,
+                )
+
+                return
+        else:
+            return
+
+        # HTTP headers have already been sent. A second
+        # response would violate the ASGI protocol.
+        # Raise a generic error outside the exception handler
+        # rather than propagating the original exception.
+        raise RuntimeError("Discovery response failed after it started.")
 
 
 async def _discovery_unexpected_error(
@@ -83,8 +115,8 @@ def create_app(
 
     install_error_handlers(application)
 
-    # Unexpected exceptions are handled outside ordinary
-    # user middleware by Starlette's server-error boundary.
+    # Preserve the shared error contract for failures outside
+    # the Discovery-specific middleware boundary.
     application.add_exception_handler(
         Exception,
         _discovery_unexpected_error,
@@ -92,8 +124,8 @@ def create_app(
 
     application.add_middleware(DiscoveryCacheMiddleware)
 
-    # No synthetic repositories or authentication are installed
-    # in the running application.
+    # Production integrations must be explicitly configured.
+    # No synthetic authentication or repositories are installed.
     application.state.discovery_service = discovery_service
 
     @application.get(
