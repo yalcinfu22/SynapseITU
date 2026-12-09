@@ -11,6 +11,7 @@ comes from the full-text search alone and says so (``mode="full_text"``, FR-52).
 is a list of snippets that each link to their post; an empty list means no answer was found.
 """
 
+import asyncio
 import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -27,6 +28,10 @@ INSTRUCTION = (
 )
 # Vector hits farther than this are not related enough to show (cosine distance, 0..2).
 MAX_DISTANCE = 0.6
+# The question's embedding call counts as failed after 4 s (NFR-17), whatever the embedding
+# client's own limit is: EMBEDDING_TIMEOUT_SECONDS can be longer for the indexer and local
+# models (review of #111).
+QUERY_TIMEOUT_S = 4.0
 # Reciprocal rank fusion constant (Cormack et al., 2009).
 RRF_K = 60
 CANDIDATES = 20
@@ -98,10 +103,12 @@ class KnowledgeSearchService:
         embeddings: EmbeddingClient | None,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        query_timeout_s: float = QUERY_TIMEOUT_S,
     ) -> None:
         self.repository = repository
         self.embeddings = embeddings
         self.clock = clock
+        self.query_timeout_s = query_timeout_s
 
     @property
     def model(self) -> str | None:
@@ -126,10 +133,11 @@ class KnowledgeSearchService:
         if self.embeddings is None:
             return None
         try:
-            [vector] = await self.embeddings.embed(
-                [question], kind="query", feature=FEATURE, instruction=INSTRUCTION
-            )
-        except AIError:
+            async with asyncio.timeout(self.query_timeout_s):
+                [vector] = await self.embeddings.embed(
+                    [question], kind="query", feature=FEATURE, instruction=INSTRUCTION
+                )
+        except (AIError, TimeoutError):
             # FR-52, MC-12: the full-text search still answers. The client logged the call.
             return None
         return vector

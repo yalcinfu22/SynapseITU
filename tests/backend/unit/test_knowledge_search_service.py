@@ -7,11 +7,13 @@ import pytest
 
 from app.ai.embeddings import EmbeddingBatch, EmbeddingClient
 from app.ai.errors import AIProviderError
+from app.ai.testing import FakeEmbedder
 from app.knowledge_search.models import Hit, content_hash, indexed_text
 from app.knowledge_search.repository import InMemoryKnowledgeSearchRepository
 from app.knowledge_search.service import (
     INSTRUCTION,
     MAX_DISTANCE,
+    QUERY_TIMEOUT_S,
     KnowledgeSearchService,
     excerpt,
     fuse,
@@ -138,6 +140,20 @@ async def test_when_the_embedding_call_fails_full_text_answers():
 
     assert result.mode == "full_text"
     assert [s.post_id for s in result.snippets] == [post]
+
+
+async def test_the_question_gets_4_seconds_even_when_the_client_allows_more():
+    """Review of #111 (Ahmed): EMBEDDING_TIMEOUT_SECONDS is 30 s in .env.example, for the
+    indexer and local models; the search still falls back after its own limit (NFR-17)."""
+    repo = InMemoryKnowledgeSearchRepository()
+    post = ask(repo, "GPA limit", "Is a GPA of 2.8 enough?")
+    slow = EmbeddingClient(FakeEmbedder(delay_s=5), timeout_s=30, on_usage=lambda usage: None)
+    service = KnowledgeSearchService(repo, slow, query_timeout_s=0.05)
+
+    result = await service.search("gpa")
+
+    assert (result.mode, [s.post_id for s in result.snippets]) == ("full_text", [post])
+    assert QUERY_TIMEOUT_S == 4
 
 
 async def test_without_an_embedding_client_full_text_answers():
