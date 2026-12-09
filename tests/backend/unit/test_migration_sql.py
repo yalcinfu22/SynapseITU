@@ -1,4 +1,8 @@
+from io import StringIO
 from unittest.mock import Mock, patch
+
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from migrations.sql import execute_script
 
@@ -26,8 +30,11 @@ def test_offline_script_keeps_comments_and_strings(tmp_path):
     path = tmp_path / "migration.sql"
     path.write_text(SQL, encoding="utf-8")
 
-    with patch("migrations.sql.op") as op:
+    output = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": output}
+    )
+    with Operations.context(context):
         execute_script(path)
 
-    op.get_context.return_value.static_output.assert_called_once_with(SQL.rstrip())
-    op.get_bind.assert_not_called()
+    assert output.getvalue().strip() == SQL.strip()
