@@ -24,6 +24,7 @@ from test_cv_db_repository import sessions as sessions
 from test_cv_summary_integration import Generator, Switches
 from test_cv_summary_integration import summary_schema as summary_schema
 
+from app.admin.service import SettingsReader
 from app.auth.current_user import CurrentUser, authenticate
 from app.main import create_app
 from app.profiles.cv_consent import CvConsentPolicy
@@ -672,3 +673,98 @@ async def test_runtime_rejects_missing_summary_schema(
             run_workers=False,
         ):
             pytest.fail("Runtime started without its required schema.")
+
+
+class MutableSettingsRepository:
+    """Synthetic persistence for the real administration reader."""
+
+    def __init__(self):
+        self.values = {}
+        self.error = None
+
+    async def read_settings(self, keys):
+        if self.error is not None:
+            raise self.error
+
+        return {key: self.values[key] for key in keys if key in self.values}
+
+
+async def test_cv_summary_respects_admin_settings(
+    runtime_config,
+    new_student,
+    sessions,
+):
+    user_id = await new_student()
+    settings = MutableSettingsRepository()
+    switches = SettingsReader(settings)
+    generator = Generator()
+
+    application = build_test_app(
+        runtime_config,
+        user_id,
+        switches=switches,
+        generator=generator,
+    )
+
+    async with running_client(application) as client:
+        runtime = application.state.profile_runtime
+        worker = runtime.summary_worker
+
+        assert worker is not None
+
+        response = await upload_cv(
+            client,
+            runtime_config.consent_policy,
+        )
+        assert response.status_code == 201
+
+        # Missing setting: disabled by default.
+        assert await worker.run_once() == "disabled"
+
+        # Explicitly disabled.
+        settings.values["ai_feature.cv_summary"] = False
+        assert await worker.run_once() == "disabled"
+
+        # Invalid non-boolean value must not enable AI.
+        settings.values["ai_feature.cv_summary"] = 1
+        assert await worker.run_once() == "disabled"
+
+        # Settings persistence failure must prevent dispatch.
+        settings.error = OSError("Synthetic settings failure")
+
+        with pytest.raises(OSError):
+            await worker.run_once()
+
+        settings.error = None
+
+        assert generator.calls == []
+
+        async with sessions.begin() as session:
+            result = await session.execute(text("SELECT attempt_count FROM cv_summaries"))
+            assert result.scalar_one() == 0
+
+        pending = await client.get(SUMMARY_URL)
+        assert pending.status_code == 200
+        assert pending.json() == {
+            "status": "pending",
+            "summary": None,
+        }
+
+        # Enable through the administration contract.
+        settings.values["ai_feature.cv_summary"] = True
+        assert await worker.run_once() == "ready"
+        assert len(generator.calls) == 1
+
+        ready = await client.get(SUMMARY_URL)
+        assert ready.status_code == 200
+        assert ready.json()["status"] == "ready"
+
+        # Disabling prevents new processing but preserves
+        # the existing valid summary.
+        settings.values["ai_feature.cv_summary"] = False
+        assert await worker.run_once() == "disabled"
+        assert len(generator.calls) == 1
+
+        preserved = await client.get(SUMMARY_URL)
+        assert preserved.status_code == 200
+        assert preserved.json() == ready.json()
