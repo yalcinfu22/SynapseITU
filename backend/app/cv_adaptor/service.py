@@ -43,6 +43,26 @@ For missing requirements, return an empty evidence_ids list.
 Suggest changes only when explicitly permitted by the
 suggestion_permissions mapping.
 
+Section reordering suggestions must reference exactly
+one evidence item.
+
+Keyword addition suggestions must reference exactly
+one evidence item listed in keyword_additions.
+
+The keyword_additions mapping contains independently
+authorized terminology equivalents.
+
+Rewording suggestions must reference exactly one evidence
+item listed in rewordings.
+
+The rewordings mapping contains independently authorized,
+meaning-preserving replacements.
+
+Do not invent or supply alternative keyword or replacement text.
+
+Preserve all qualification levels, degree completion statuses,
+learning contexts and proficiency levels.
+
 Never invent qualifications, skills, education, projects,
 experience or achievements.
 
@@ -96,6 +116,8 @@ def _build_prompt(
             evidence_id: sorted(permissions)
             for evidence_id, permissions in evidence.suggestion_permissions.items()
         },
+        "keyword_additions": evidence.keyword_additions,
+        "rewordings": evidence.rewordings,
     }
 
     return json.dumps(

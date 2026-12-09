@@ -52,7 +52,6 @@ def validate_draft(
     Unsupported suggestions are discarded individually.
     """
 
-    # Revalidate in case the original model was mutated.
     draft = AdaptationDraft.model_validate(
         draft.model_dump(),
     )
@@ -94,6 +93,19 @@ def validate_draft(
 
     for suggestion in draft.suggestions:
         evidence_ids = suggestion.evidence_ids
+
+        # Each text-changing operation must reference
+        # exactly one independently authorized source item.
+        if (
+            suggestion.kind
+            in {
+                "reorder_section",
+                "add_keyword",
+                "reword",
+            }
+            and len(evidence_ids) != 1
+        ):
+            continue
 
         if len(evidence_ids) != len(set(evidence_ids)):
             continue

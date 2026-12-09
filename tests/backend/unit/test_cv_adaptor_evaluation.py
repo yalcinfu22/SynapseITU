@@ -158,7 +158,7 @@ async def test_synthetic_cv_opportunity_pair(
         proposed_suggestions.append(
             {
                 "kind": "reword",
-                "evidence_ids": ["ev-1"],
+                "evidence_ids": ["ev-fabricated"],
             }
         )
 
