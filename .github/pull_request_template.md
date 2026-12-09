@@ -17,7 +17,7 @@ Closes #
 - [ ] One teammate approved this PR. Nobody pushed directly to `dev` or `main`.
 - [ ] Database changes use a reviewed migration (WBS-14.7 plan).
 - [ ] I updated the README and the API docs if the behaviour changed.
-- [ ] I completed the security checklist (WBS-15.3 guideline).
+- [ ] I completed the [security checklist](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/security-guideline.md#7-pr-security-checklist) (WBS-15.3 guideline).
 
 ## AI usage (WBS-16.5)
 
