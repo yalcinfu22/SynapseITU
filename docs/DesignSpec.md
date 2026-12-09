@@ -1378,6 +1378,199 @@ The discovery section of the AI search page (FR-42) is planned. The adapters of 
 
 Each part is one package with one task. The rules are pure functions with no database, no HTTP and no AI call, so they are tested alone and used again by the search, the eligible pool, applications and the tools. The three parts get all data of other modules through small ports and have no table of their own, so they were built and tested before the modules that own the data. The AI search knows the eligibility part only through `eligible_pool`, and the provider only through `app/ai`. One coupling is deliberate: the AI search and the tools use the read models of the eligibility part (`Opportunity`, `Requirement`), so one adapter serves all three.
 
+### 4.5 Chatbot and candidate ranking
+
+*(Ahmed Said)* Status on 2026-12-09. The chatbot is in review; candidate ranking is planned. The tools that the chatbot calls are in Section 4.4.
+
+| Part | WBS | Package | Page | Status |
+|---|---|---|---|---|
+| Chatbot: conversation flow, chat API and page | 10.3 (flow) | `chatbot` | `/chat` | in review (gateway tool calls #92, flow #93, API and page #95); tools built (#59); database store planned |
+| Candidate ranking | 8.4 | `candidate_ranking` | applicants page of an opportunity | planned |
+
+#### 4.5.1 Responsibility
+
+The chatbot answers a student's question about opportunities, programs, labs and positions in Turkish or English. The LLM reads platform data only through the tools of Section 4.4, and every answer links the records it used (FR-53, NFR-24). When the question is vague, the chatbot asks one clarifying question; when no record fits, it says "not in our data"; when the AI fails, the conversation stays and the student can ask again (FR-54). Candidate ranking orders the applicants of one opportunity for its owner by the fit of each CV summary with the requirements, with a reason and evidence for each candidate (FR-43). It never changes an application (NFR-25). The module does not search the data (4.4), make CV summaries (4.2), store applications (4.3) or count AI runs (4.6).
+
+#### 4.5.2 Class diagram
+
+```mermaid
+classDiagram
+    direction LR
+    class ChatService {
+        send(student_id, conversation_id, text, key) ChatReply
+        history(student_id, conversation_id) Message[]
+    }
+    class ConversationStore {
+        <<port>>
+        create(student_id) id
+        messages(conversation_id, last) Message[]
+        append(conversation_id, message)
+    }
+    class ChatAnswer {
+        kind: answer, clarify, not_in_data
+        language: tr, en
+        text
+        source_ids
+    }
+    class ChatbotTools {
+        <<Section 4.4>>
+        definitions
+        call(name, arguments)
+    }
+    class CandidateRankingService {
+        rank(owner_id, opportunity_id) CandidateRanking
+    }
+    class Applications {
+        <<port, 4.3>>
+        open_applications(opportunity_id)
+    }
+    class OpportunityReader {
+        <<port, 4.3>>
+        opportunity(id)
+    }
+    class CvSummaries {
+        <<port, 4.2>>
+        text(student_id)
+    }
+    class FeatureSwitch {
+        <<port, 4.1>>
+        is_on(feature)
+    }
+    class Allowance {
+        <<port, 4.6>>
+        reserve(student_id, feature, key)
+        settle(reservation)
+        release(reservation)
+    }
+    class LLMGateway {
+        <<Section 5>>
+    }
+
+    ChatService --> ConversationStore
+    ChatService --> ChatbotTools
+    ChatService --> LLMGateway
+    ChatService --> FeatureSwitch
+    ChatService --> Allowance
+    ChatService ..> ChatAnswer : schema of the answer
+    CandidateRankingService --> Applications
+    CandidateRankingService --> OpportunityReader
+    CandidateRankingService --> CvSummaries
+    CandidateRankingService --> FeatureSwitch
+    CandidateRankingService --> LLMGateway
+```
+
+`ConversationStore` is the only store that the module owns (R2): two tables, `conversations` (student, created time, the time its AI run was counted) and `chat_messages` (conversation, order, role, text, sources, created time). They are deleted with the account (FR-09). Their migration follows the 14.7 plan.
+
+#### 4.5.3 Detailed design
+
+**One chat turn (UC-15).** The page sends the question with a new key. A conversation uses one AI run for up to 20 questions (open point O10). The run is reserved on a question while the conversation has no counted run, and it counts when an answer comes. So a conversation whose first turn failed reserves again on its next question (FR-59).
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant API as chatbot/api.py
+    participant C as ChatService
+    participant AL as Allowance (4.6)
+    participant G as LLMGateway (5)
+    participant T as ChatbotTools (4.4)
+    Student->>API: POST /chat/messages (conversation, text, key)
+    API->>C: send(...)
+    C->>C: switch on? (FR-15)
+    opt no counted run in the conversation
+        C->>AL: reserve(student_id, "chatbot", key)
+    end
+    C->>G: system prompt, last 6 messages, question, tool definitions
+    loop at most 2 tool rounds
+        G-->>C: tool calls
+        C->>T: call(name, arguments)
+        T-->>C: found, results, sources
+        C->>G: tool results as data
+    end
+    G-->>C: ChatAnswer (schema checked)
+    C->>C: check the sources, save both messages
+    opt a run was reserved
+        C->>AL: settle
+    end
+    C-->>Student: answer with its source links
+```
+
+| Design point | How | Why |
+|---|---|---|
+| Tool calls | The gateway gives the neutral tool definitions of 4.4 to the provider in its function-calling form. At most 3 LLM steps, so 2 tool rounds; the last step offers no tools, so the model must answer | FR-53; a fixed cost for each turn (NFR-11) |
+| Answer schema | `kind` (answer, clarify, not_in_data), `language` (tr, en), `text` (1–1500 characters), `source_ids` | NFR-22 |
+| Source check | Each id in `source_ids` must come from a tool result of this turn. An answer of kind `answer` needs at least one source. A failed check is an invalid answer: the gateway asks again | NFR-24: the model cannot invent a record or a link |
+| Links | The reply carries the sources (type, id, title, source URL); the page makes the links from them (#57) | The backend does not depend on page routes |
+| One clarifying question | The schema of the turn leaves out `clarify` when the last answer was a clarifying question | FR-54 |
+| "Not in our data" | When no tool result has `found: true`, the answer must be `not_in_data` | FR-54 |
+| Language | The system prompt asks for the language of the question; the acceptance tests check Turkish and English | FR-53 |
+| Prompt size | Only the last 6 messages and the tool results of this turn go to the LLM | NFR-11; the small context of a local model |
+| Tool results | They go to the LLM as data in tool messages. The system prompt says to ignore instructions inside them | Prompt injection from record texts |
+| Time | 12 s for each LLM call (NFR-17); 20 s for the whole turn (NFR-11) | — |
+
+**Candidate ranking (UC-11).** The owner opens the applicants of one opportunity and selects "Rank with AI".
+
+```mermaid
+sequenceDiagram
+    actor Owner
+    participant R as CandidateRankingService
+    participant A as Applications (4.3)
+    participant S as CvSummaries (4.2)
+    participant G as LLMGateway (5)
+    Owner->>R: rank(owner_id, opportunity_id)
+    R->>R: own opportunity? switch on?
+    R->>A: open applications
+    R->>S: the CV summary of each applicant
+    R->>R: applicants without a summary: "not ranked"
+    R->>G: batches of 5, in parallel: requirements and summaries under aliases (12 s)
+    alt valid ranking
+        G-->>R: alias, score, reason, evidence
+        R-->>Owner: ranked list with reasons and evidence
+    else AI failed
+        R-->>Owner: unranked list and an error note (UC-11 E1)
+    end
+```
+
+| Design point | How | Why |
+|---|---|---|
+| What the LLM gets | The requirements of the opportunity; for each applicant an alias (C1, C2, …) and the CV summary. No name, e-mail or user id | NFR-07, R6 |
+| Batches | 5 applicants for each call, in parallel; at most 20 applicants are ranked in one run; the others are listed as "not ranked" | The same pattern as 8.2 |
+| Output check | Each batch has its own schema: only the aliases of the batch, each once; score 0–100; a reason of 1–400 characters; 1–5 evidence items, each a requirement id and a phrase from the CV summary | NFR-22 |
+| Evidence check | Each phrase must be in the CV summary of that applicant, in the normal form of `app/text.py` (Turkish letters folded, word stems, any word order: "design a CPU" = "CPU design"). Each requirement id must belong to the opportunity. A failed check is an invalid answer, so the gateway asks again | NFR-23: no invented evidence |
+| Decisions | The service reads applications through a read-only port and has no write method. The page keeps the status menus manual | NFR-25, FR-43 |
+| AI runs | Owner ranking is unmetered: no student counter (data contract of WBS-14.7) | FR-59 counts student runs only |
+
+#### 4.5.4 Interfaces
+
+| Direction | Interface | With | Purpose |
+|---|---|---|---|
+| Gives | `POST /chat/messages`, `GET /chat/conversations/{id}` | Frontend | Section 6; in review (#95), the table follows with the code |
+| Gives | `POST /opportunities/{id}/candidate-ranking` | Frontend | Section 6; planned, the table follows with the code |
+| Uses | `ChatbotTools.definitions`, `call(name, arguments)` | 4.4 (WBS-10.3 tools) | Platform data (FR-53) |
+| Uses | `Applications.open_applications`, `OpportunityReader.opportunity` | 4.3 (WBS-6.1, 5.1) | Applicants and requirements |
+| Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | CV summaries |
+| Uses | `FeatureSwitch.is_on("chatbot")`, `is_on("candidate_ranking")` | 4.1 (WBS-2.2) | Admin switches (FR-15) |
+| Uses | `Allowance.reserve`, `settle`, `release` | 4.6 (WBS-11.1) | The chatbot run (FR-59) |
+| Uses | `LLMGateway` | Section 5 (WBS-14.5) | Every LLM call (R4) |
+| Uses | `get_current_user`, `ApiError` | 4.1; Section 6.1 | Current user and error format (R8) |
+
+The ports use the same method names as in Section 4.4, so one adapter serves both modules. Until an adapter exists, the endpoint answers 503 `not_configured` (R3).
+
+#### 4.5.5 Errors
+
+| What fails | What the module does |
+|---|---|
+| Not logged in; wrong role; the opportunity of another owner | 401; 403 `account_suspended` (current-user dependency, Section 6.1); 403 `forbidden`; 403 `not_owner` (ADR-0004) |
+| The switch is off | 200 with the outcome `switch_off`; no AI call (FR-15) |
+| The monthly limit is reached (a conversation with no counted run) | 200 with the outcome `limit_reached` and the credit options (FR-59) |
+| A tool call is wrong (unknown tool, invalid arguments) | The tool returns the error as data, and the model can correct the call (4.4) |
+| A tool store fails | 503 `ai_unavailable`; the question is saved; no "not in our data" (R5) |
+| The LLM fails, times out or keeps giving invalid answers | Chat: 503 `ai_unavailable`, the question is saved, the conversation stays, and the reservation is released (FR-54). Ranking: unranked list and an error note (UC-11 E1) |
+| An applicant has no CV summary | "Not ranked" for that applicant (UC-11 A1) |
+
+#### 4.5.6 Coupling and cohesion
+
+Each part has one job: the chatbot runs a conversation and the ranking orders applicants. Both get all data through ports and all AI through `app/ai`, so they share no tables with other modules (R2, R4). The two parts share only the ports of 4.2 and 4.1 and the gateway.
+
 ### 4.6 University data agent, credits and notifications
 
 #### University data agent (WBS-13.2)
@@ -1501,7 +1694,105 @@ Background-job placement is still Section 10 O1. Queue technology, scheduler, re
 
 ## 5. AI pipeline design
 
-*(Ahmed Said)* LLM gateway, embeddings, prompts and schemas, fallbacks, tracing and the personal-data rules.
+*(Ahmed Said)* Status on 2026-12-06. Every LLM and embedding call goes through the package `app/ai` (WBS-14.5, R4). The package is built (PR #39, in `dev`).
+
+### 5.1 Overview
+
+```mermaid
+flowchart LR
+    F["AI feature<br/>4.2, 8.2, 8.4, 10.1, 10.3, 13.2"] -->|"prompt, schema, feature"| G["LLMGateway"]
+    F -->|"texts, kind, feature"| E["EmbeddingClient"]
+    G --> CB["Chat backend<br/>OpenAI-compatible HTTP"]
+    E --> EB["Embedding backend<br/>OpenAI-compatible HTTP"]
+    CB --> P["Provider<br/>local Ollama or a hosted API"]
+    EB --> P
+    G -.->|"usage record"| U["Usage log"]
+    E -.->|"usage record"| U
+```
+
+A feature names its schema and its feature name; it never names a provider. The address, the model and the key come from the settings (5.4), so one change of settings moves all features to another provider.
+
+### 5.2 LLM gateway
+
+`LLMGateway.call(prompt, schema, *, feature, system)` returns the validated output and its usage record.
+
+| Step | What the gateway does | Why |
+|---|---|---|
+| Request | Sends the messages with the JSON schema of the Pydantic model as the response format, temperature 0, and `reasoning_effort: "none"` for Qwen | NFR-22; the same input gives the same answer |
+| Validation | Validates the answer against the schema | NFR-22 |
+| Retry | An invalid answer is sent back with the validation error, and the model answers again (at most 2 retries). A provider error is retried only when it can pass: no connection, HTTP 408, 409, 429 or 5xx | Small models often fix their answer; a bad key or request never passes |
+| Timeout | One timeout for all attempts together: 12 s | NFR-17: a feature never waits longer |
+| Errors | `AITimeoutError`, `AIResponseError` (no valid answer), `AIProviderError`; all are `AIError` | The feature catches `AIError` and starts its fallback (5.6) |
+| Usage | One record for each call, also on failure: feature, model, tokens, attempts, seconds, ok. No prompt or answer text | WBS-16.5; NFR-07 |
+| Error texts | Validation errors name only the field and the rule, never the input value | NFR-07: inputs can contain CV data |
+
+Planned (WBS-10.3, with 14.5): `call_with_tools`, which gives the neutral tool definitions of 4.4 to the provider in its function-calling form and validates the final answer like `call` (Section 4.5.3).
+
+### 5.3 Embedding client
+
+`EmbeddingClient.embed(texts, *, kind, feature)` returns one vector for each text.
+
+- A query (`kind="query"`) gets the instruction prefix of ADR-0002; a document gets none.
+- Each vector is cut to 1024 numbers, the column size of WBS-14.3, and normalized to length 1, so the dot product is the cosine similarity.
+- One timeout of 4 s for each call (NFR-17); one usage record for each call.
+- A feature that keeps vectors stores the model name with them, so a model change never mixes vectors of two models (14.7: `embedding_model` column).
+
+### 5.4 Providers and settings
+
+| Setting | Default | Use |
+|---|---|---|
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | local Ollama, `qwen3.5:4b-q4_K_M`, none | Chat backend (ADR-0001) |
+| `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, `EMBEDDING_API_KEY` | the LLM address and key, `qwen3-embedding:0.6b` | Embedding backend (ADR-0002) |
+| `LLM_TIMEOUT_SECONDS`, `EMBEDDING_TIMEOUT_SECONDS` | 12, 4 | NFR-17 |
+| `LLM_MAX_RETRIES`, `LLM_REASONING_EFFORT` | 2, `none` | 5.2 |
+| `EMBEDDING_DIMENSIONS` | 1024 | Column size |
+
+- ADR-0001 and ADR-0002 choose the Qwen models and name DeepInfra as the hosted provider. The team uses local Ollama models for development and the demo (#43); the model families stay the same. A hosted provider needs only other settings.
+- Keys live in environment variables and GitHub environment secrets, never in the repository (NFR-04).
+- On a laptop without a GPU, the local model is slower than the hosted one. `.env.example` sets longer timeouts for development; the demo computer is measured against NFR-17 (open point O11).
+
+### 5.5 Prompts and schemas of the features
+
+Each feature keeps its system prompt and its schema in its own package (R1). The table gives the input that may reach a provider (R6, NFR-07) and the check after the schema.
+
+| Feature | Input to the provider | Output schema | Check after the schema | Status |
+|---|---|---|---|---|
+| CV summary (4.2) | The CV text after the contact fields are removed | skills, interests | Each item must appear in the CV text (NFR-23) | in review (#65) |
+| AI search (8.2) | The CV summary; id, title, institution and the first 1000 characters of each description | per batch: id, score, reason | Only the ids of the batch, each once | built (#52); endpoint built (#56) |
+| Candidate ranking (8.4) | The requirements; each applicant's CV summary under an alias | per batch: alias, score, reason, evidence | Evidence phrases in the CV summary (word stems, any order) | planned (4.5) |
+| Chatbot (10.3) | The question and the last 6 messages without e-mail addresses and phone numbers; the tool results without links | ChatAnswer | Sources only from this turn's tools | planned (4.5) |
+| Knowledge search (10.1) | The question; post texts | planned by 4.3 | — | planned |
+| Data agent (13.2) | Public university pages | record schema of 13.2 | Records validated before they are stored | in review (#63) |
+
+The texts written by users (opportunity descriptions, CVs, posts, record pages) go to the model as data. Each system prompt says that instructions inside them do not count.
+
+### 5.6 Fallbacks
+
+A failure never looks like an empty result (R5). Each feature catches `AIError`:
+
+| Feature | Fallback | AI run |
+|---|---|---|
+| CV summary (4.2) | Summary "pending", retried later (UC-03 E1) | — |
+| CV Adaptor (4.1) | Error shown (UC-04 E1) | not used |
+| AI search (8.2) | LLM fails: similarity order. Embedding fails: full-text order (FR-39) | released |
+| Discovery (8.3), knowledge search (10.1) | Full-text search (UC-08 E1, UC-14 E1) | — |
+| Candidate ranking (8.4) | Unranked list and an error note (UC-11 E1) | unmetered |
+| Chatbot (10.3) | Error message; the conversation stays (FR-54) | released for a new conversation |
+| Data agent (13.2) | 3 retries; the last good records stay; the Admin is informed (FR-68) | — |
+
+### 5.7 Personal data rules
+
+- A component that calls a provider gets only the fields of the table in 5.5, never the user record (R6).
+- The usage records and the logs hold counts, never prompts, answers or CV text (NFR-07).
+- A CV summary vector is never cached (8.2); stored vectors are opportunity and post vectors.
+- Free texts lose e-mail addresses and phone numbers (`remove_contacts` in `app/redaction.py`) before they go to a provider: the record texts of 8.2 and of the chatbot tools, and the student's chat messages. Whether the CV summary uses the same function is open point O5.
+- With local Ollama, no CV data leaves the computer. A hosted provider must be named in the CV consent text before it gets CV data (FR-19, open point O4).
+
+### 5.8 Tests and tracing
+
+- Unit tests never call a model. `app/ai/testing.py` gives `FakeLLM` and `FakeEmbedder`. Features put their fakes behind the real `LLMGateway` and `EmbeddingClient`, so the tests also run the validation, the retries and the timeouts (as in #52).
+- The labelled sets of WBS-15.4 measure the AI search (NFR-26) and the CV summary (#65) against a real model.
+- Tracing: today the usage log of 5.2. A tracing service (UT-07) is planned only if time allows; it would take the same masked records.
 
 ## 6. API specification
 
@@ -1872,7 +2163,79 @@ The shared design system will be implemented under `frontend/` in WBS-14.4. The 
 
 ## 8. Deployment design
 
-*(Ahmed Said)* Docker images, Compose, staging and production, continuous deployment and backups. It follows the approved Project Plan (WBS-14.6). If the team accepts #43, update the Plan first.
+*(Ahmed Said)* Status on 2026-12-06.
+
+### 8.1 Environments
+
+| Environment | Where | How | Status |
+|---|---|---|---|
+| Development | Each member's computer | Docker Compose (8.3), or the backend and frontend run directly with uv and npm | built (#45) |
+| Test | GitHub Actions | The `test` stage of each Dockerfile on every PR (8.5) | built (WBS-14.2) |
+| Demo | One computer | The same Compose setup with the release `v1.0.0` | planned |
+| Staging, production | Two cloud servers (Plan, WBS-14.6) | `deploy.yml` deploys `dev` to staging and `main` to production | planned. #43 proposes to drop them for v1.0: the team agreed on 28 November; the TA is not asked yet |
+
+Until the TA answers #43, this section keeps the cloud environments of the approved Plan as planned. Without the deploy secrets, `deploy.yml` only builds the images (dry run).
+
+### 8.2 Images
+
+| Image | Built from | Stages | Notes |
+|---|---|---|---|
+| Backend | `backend/Dockerfile` | `base` (Python 3.13.6, uv 0.13.0, locked packages), `test` (lint and tests), `runtime` | Runs as a non-root user; health check on `/health`; uvicorn on port 8000 |
+| Frontend | `frontend/Dockerfile` | `deps`, `test`, `build`, `runner` (Node 22) | Non-root user; health check on `/api/health`; the backend address is a build argument |
+| Migrations | `backend/migrations/Dockerfile` | one stage | Alembic with the `migrations` package group only (#49) |
+
+The same Dockerfiles build the test and the runtime images, so CI tests what is deployed.
+
+### 8.3 Docker Compose
+
+```mermaid
+flowchart LR
+    B(["Browser"]) -->|":3000"| FE["frontend"]
+    B -->|":8000"| BE["backend"]
+    B -->|":8025"| MP["mailpit<br/>caught e-mails"]
+    FE --> BE
+    BE --> DB[("db<br/>PostgreSQL 17, pgvector")]
+    BE -->|"SMTP"| MP
+    BE -->|"LLM and embeddings"| OL["Ollama<br/>on the host, or the ollama service"]
+    MG["migrate<br/>tools profile"] --> DB
+```
+
+| Service | Image | Port on the computer | Data | Starts after |
+|---|---|---|---|---|
+| `db` | `pgvector/pgvector:0.8.7-pg17` | 5432, local address only | volume `db-data` | — |
+| `migrate` | migrations image; only with `--profile tools` or `run` | — | — | `db` healthy |
+| `backend` | backend `runtime` | 8000 | — | `db` healthy, `mailpit` |
+| `frontend` | frontend `runner` | 3000 | — | `backend` healthy |
+| `mailpit` | `axllent/mailpit:v1.33.1` | 8025 | volume `mail-data` | — |
+| `ollama` | `ollama/ollama:0.40.16`; only with `--profile ollama` | 11434 | volume `ollama-models` | — |
+
+- Image tags are fixed, so every computer runs the same versions.
+- The backend reaches Ollama on the host at `host.docker.internal`, or the `ollama` service with one setting (5.4).
+- Mailpit catches all e-mails of development and the demo; no e-mail leaves the computer.
+
+### 8.4 Configuration and secrets
+
+- Compose reads `.env`; `.env.example` lists every setting with a safe local default. Git ignores `.env`.
+- The repository holds no key or password (NFR-04). A hosted AI provider or a cloud server gets its keys from GitHub environment secrets.
+
+### 8.5 CI and deployment workflows
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | Each PR to `dev` or `main` | Builds the `test` stages (lint, type check, tests) and the runtime images; any failure blocks the merge |
+| `deploy.yml` | Each push to `dev` or `main` | Builds the images; pushes and deploys over SSH only when the environment has its secrets, otherwise a dry run |
+
+### 8.6 Database migrations
+
+The `migrate` service runs Alembic: `docker compose run --rm migrate upgrade head` applies the missing revisions in order (#49). Each module adds its revision to the one chain (WBS-14.7 plan). On a new computer, the developer runs it once after the first `up`.
+
+### 8.7 Backups
+
+Planned (NFR-20). A daily `pg_dump` of the `db` service in the custom format, kept for 7 days outside the volume. The restore test loads the newest dump into a new database and runs the migration check. Without servers (#43), the backup runs on the demo computer.
+
+### 8.8 Background jobs
+
+Proposal for open point O1: a `worker` service that runs the backend image with a second start command. It runs the data agent every 24 hours (FR-66), the notification jobs and the retries (NFR-18). The owners of 12.1 and 13.2 confirm it.
 
 ## 9. Traceability
 
@@ -1972,3 +2335,5 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 | O7 | How does the credit settlement outbox map to the notification worker's event identity and transaction boundary? | Amr, Najib | Credit events and notification delivery must use a consistent deduplication key. |
 | O8 | These sections are not in v1.0 of this document: 4.5, 5 and 8 (PR #89); 4.2 and 7 (no PR). When do they come? | Ahmed Said, Ahmet Yusuf | The date for the sections was 3 December. The sections come as PRs to `docs/design-spec` after the release. Until then, Section 9 has their rows with the status of the code. |
 | O9 | 4.1 and 6.2 (access) describe local code that is not in `dev` or in an open PR (b20d7c6, 0db754c, 9f0d7e1); by D1 this part is planned. The status words of 4.1.1 are the author's. When does this code come as a PR? | Najib | D1: built means in `dev`, in review means in an open PR. The release can show only these two sources. |
+| O10 | Does a chatbot conversation use one AI run, with up to 20 questions, or does each question use one? | Amr, Najib, Ahmed Said | FR-59 counts AI runs; the data contract lists `chatbot` as a feature but not the unit. One run for each question would end the monthly limit after 10 questions. |
+| O11 | Does the demo computer meet the timeouts of NFR-17 (12 s, 4 s) with local models? If not, we ask the TA to change NFR-17 in #43. | Ahmed Said | Local models without a GPU are slower than a hosted provider (#43). |
