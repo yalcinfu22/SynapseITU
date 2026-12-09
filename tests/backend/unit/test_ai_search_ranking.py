@@ -168,20 +168,41 @@ async def test_the_cv_summary_vector_is_never_cached(make_ranker):
 
 
 async def test_the_prompt_has_the_summary_and_the_opportunity_fields(make_ranker):
+    """Contact data in a free text goes neither to the LLM nor to the embedding provider.
+
+    The CV summary and the opportunity texts are free texts, so they can have an e-mail
+    address or a phone number in them. The data here is synthetic.
+    """
+    contacts = (
+        "ayse.yilmaz@mail.example",
+        "+90 212 555 01 01",
+        "0532 555 01 02",
+        "lab@mail.example",
+    )
+    summary = f"{SUMMARY} Contact: {contacts[0]}, {contacts[1]}."
     pool = [
         Opportunity(
             id="lab-7",
-            title="Robotics intern",
-            description="d" * 1000 + "TAIL-OF-THE-DESCRIPTION",
+            title=f"Robotics intern ({contacts[2]})",
+            description=f"Write to {contacts[3]}. " + "d" * 1000 + "TAIL-OF-THE-DESCRIPTION",
             institution="ITU Robotics Lab",
         )
     ]
     parts = make_ranker(similarity={"Robotics": 0.9})
-    await parts.ranker.rank(SUMMARY, pool)
+    ranking = await parts.ranker.rank(summary, pool)
     sent = parts.llm.text
-    for part in (SUMMARY, "lab-7", "Robotics intern", "ITU Robotics Lab", "d" * 1000):
+    for part in (SUMMARY, "lab-7", "Robotics intern", "ITU Robotics Lab", "d" * 900):
         assert part in sent
     assert "TAIL-OF-THE-DESCRIPTION" not in sent  # first 1,000 characters only
+
+    embedded = [text for call in parts.embedder.calls for text in call]
+    assert len(embedded) == 2  # the CV summary and the opportunity text
+    for text in (sent, *embedded):
+        assert "Robotics" in text or SUMMARY in text
+        for contact in contacts:
+            assert contact not in text
+    # The student still gets the record as the owner wrote it.
+    assert ranking.mode == Mode.LLM and ranking.items[0].opportunity == pool[0]
 
 
 # --- At most 20 results in every mode (FR-38 shortlist, D-8.2-09) ----------------------------
