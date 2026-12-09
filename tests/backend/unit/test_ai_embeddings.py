@@ -115,3 +115,21 @@ async def test_http_backend_turns_a_network_timeout_into_ai_timeout():
 
     with pytest.raises(AITimeoutError):
         await backend_with(handler).embed(["a"])
+
+
+async def test_a_feature_can_give_its_own_query_instruction():
+    """WBS-10.1: the knowledge search retrieves forum answers, not opportunities."""
+    fake = FakeEmbedder()
+    embedder = client(fake)
+    await embedder.embed(
+        ["deadline?"], kind="query", feature="knowledge_search", instruction="Find answers"
+    )
+    await embedder.embed(["deadline?"], kind="query", feature="ai_search")
+    await embedder.embed(
+        ["a post"], kind="document", feature="knowledge_search", instruction="ignored"
+    )
+    assert fake.calls == [
+        ["Instruct: Find answers\nQuery: deadline?"],
+        [QUERY_PREFIX + "deadline?"],
+        ["a post"],
+    ]
