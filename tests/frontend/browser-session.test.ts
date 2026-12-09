@@ -237,6 +237,98 @@ it("serializes identity reads with rotation and fences an external account chang
 });
 
 
+it("lets logout finish while a single authenticated AI search is still waiting", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  try {
+    await session.login("student@example.edu", "synthetic password");
+    const search = session.runAiSearch("run-key", accept);
+    const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(timeout).toHaveBeenLastCalledWith(150_000);
+    await session.logout();
+    expect(fetcher.mock.calls[3]?.[1]?.method).toBe("DELETE");
+    finish(Response.json({ outcome: "ok", mode: "llm", items: [] }));
+    await rejected;
+    expect(accept).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  } finally {
+    timeout.mockRestore();
+    session.dispose();
+  }
+});
+
+it.each([200, 401])("rejects an AI search if the shared account changes during refresh (HTTP %s)", async status => {
+  const { fetcher, shared } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  shared.setItem("synapseitu.browser-session.v1", other + ":switched");
+  finish(status === 200 ? pair() : Response.json({ error: { code: "not_authenticated" } }, { status }));
+  await rejected;
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBe(other + ":switched");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(accept).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+it.each([sid, other])("fences a search whose result is parsing during sign-in to session %s", async next => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let parse!: (result: object) => void;
+  const response = Response.json({});
+  vi.spyOn(response, "json").mockImplementation(() => new Promise(resolve => { parse = resolve; }));
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(response).mockResolvedValueOnce(pair(next));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+  await vi.waitFor(() => expect(parse).toBeTypeOf("function"));
+  await session.login(next === sid ? "student@example.edu" : "other@example.edu", "synthetic password");
+  parse({ outcome: "ok", mode: "llm", items: [] });
+  await rejected;
+  expect(accept).not.toHaveBeenCalled();
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  session.dispose();
+});
+
+it("does not clear a renewed credential or replay a late AI-search 401", async () => {
+  const { fetcher, shared } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(Response.json({ access_token: "new.header.signature", token_type: "Bearer", session_id: sid }))
+    .mockResolvedValueOnce(Response.json({ id: "student" }));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ status: 401 });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const marker = shared.getItem("synapseitu.browser-session.v1");
+  await session.refresh();
+  finish(Response.json({ error: { code: "not_authenticated" } }, { status: 401 }));
+  await rejected;
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBe(marker);
+  await expect(session.get("/auth/sessions/me")).resolves.toEqual({ id: "student" });
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  expect(accept).not.toHaveBeenCalled();
+  session.dispose();
+});
+
 /** The backend stores exactly one access_jti per family; refresh replaces it. */
 function statefulBackend() {
   const ui = browser();

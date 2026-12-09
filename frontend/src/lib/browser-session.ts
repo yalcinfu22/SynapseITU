@@ -3,6 +3,12 @@
 import { ApiRequestError, getApiBaseUrl } from "@/lib/api";
 import { categories, type NotificationWrite } from "@/lib/notifications";
 
+import type { RunResult } from "@/lib/ai-search";
+
+// Embedding and ranking run in sequence. The checked-in local AI configuration
+// allows 30 s + 90 s; leave another 30 s for eligibility, quota and network overhead.
+const AI_SEARCH_TIMEOUT_MS = 150_000;
+
 type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
 
 async function check(response: Response): Promise<void> {
@@ -36,7 +42,9 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
   let pinned = tab.getItem(key);
   let seen = shared.getItem(key);
   let disposed = false;
+  let generation = 0;
   function invalidate() {
+    generation++;
     access = undefined;
     onInvalidate();
   }
@@ -110,15 +118,22 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
     // Rotation keeps the same account identity. Changing the shared marker here
     // would unnecessarily invalidate every other tab and its in-flight reads.
     if (body) publish();
+    const marker = reconcile();
+    const started = generation;
+    function assertCurrent() {
+      if (disposed || reconcile() !== marker || generation !== started) throw changed();
+    }
     let response;
     try {
       response = await action(body ? "/auth/sessions" : "/auth/sessions/refresh", body, "POST", expected);
     } catch (error) {
+      assertCurrent();
       invalidate();
       if (error instanceof ApiRequestError && [401, 409].includes(error.status)) publish();
       throw error;
     }
     const data = await response.json();
+    assertCurrent();
     if (
       data?.token_type !== "Bearer" ||
       typeof data.access_token !== "string" ||
@@ -130,7 +145,6 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
     ) {
       throw new Error("Invalid authentication response.");
     }
-    if (disposed) throw changed();
     if (body) publish(data.session_id);
     if (reconcile()?.split(":")[0] !== data.session_id) throw changed();
     tab.setItem(key, data.session_id);
@@ -201,6 +215,59 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
         await action("/auth/password-resets/complete", { token, password });
         publish();
       });
+    },
+    async runAiSearch(key: string, accept: (result: RunResult) => void): Promise<void> {
+      const marker = reconcile();
+      const expected = bound();
+      const started = generation;
+      function assertCurrent() {
+        if (disposed || reconcile() !== marker || generation !== started || !access) throw changed();
+      }
+
+      const { pending, credential } = await locked(async () => {
+        assertCurrent();
+        // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
+        await issueLocked(undefined, expected);
+        assertCurrent();
+        const credential = access;
+        const pending = fetch(base + "/ai-search/runs", {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${credential}`,
+            "X-Synapse-Request": "browser",
+          },
+          body: JSON.stringify({ key }),
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+          signal: AbortSignal.timeout(AI_SEARCH_TIMEOUT_MS),
+        }).then((response) => ({ response }), (error: unknown) => ({ error }));
+        // Return the pending request without awaiting it under the lock.
+        return { pending, credential };
+      });
+
+      try {
+        const received = await pending;
+        assertCurrent();
+        if ("error" in received) throw received.error;
+        const { response } = received;
+        await check(response);
+        const result = (await response.json()) as RunResult;
+        assertCurrent();
+        accept(result);
+      } catch (error) {
+        assertCurrent();
+        if (error instanceof ApiRequestError &&
+            (error.status === 401 || error.code === "account_suspended") &&
+            access === credential) {
+          // A late failure is not proof that the shared refresh session was revoked.
+          invalidate();
+        }
+        throw error;
+      }
     },
     async get<T>(path: string): Promise<T> {
       const url = new URL(path, base);

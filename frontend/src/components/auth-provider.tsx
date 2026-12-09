@@ -5,28 +5,40 @@ import { createBrowserSession } from "@/lib/browser-session";
 import type { NotificationWrite } from "@/lib/notifications";
 import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError } from "@/lib/api";
+import { clearAiSearchStorage } from "@/lib/ai-search";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
+type SessionUser = User & { sessionGeneration: number };
 type Session = ReturnType<typeof createBrowserSession>;
 type Auth = { user: User | null; ready: boolean; unavailable: boolean;
   get: <T>(path: string) => Promise<T>;
   updateNotification: <T>(change: NotificationWrite) => Promise<T>;
   patch: <T>(path: string, body: object) => Promise<T>;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
-const Context = createContext<Auth | null>(null);
+const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  function acceptIdentity(identity: User, sessionGeneration: number) {
+    if (!identity.verified || identity.suspended || identity.role !== "student") clearAiSearchStorage();
+    setUser({ ...identity, sessionGeneration });
+  }
   useEffect(() => {
     let live = true;
     try {
       const client = createBrowserSession({
         localDevelopment: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT === "true",
-        onInvalidate: () => { generation.current++; if (live) setUser(null); },
+        onInvalidate: () => {
+          generation.current++;
+          if (live) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        },
       });
       session.current = client;
       async function restore() {
@@ -34,8 +46,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           await client.refresh();
           const identity = await client.get<User>("/auth/sessions/me");
-          if (live && generation.current === started) setUser(identity);
-        } catch { if (live && generation.current === started) setUser(null); }
+          if (live && generation.current === started) acceptIdentity(identity, started);
+        } catch {
+          if (live && generation.current === started) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        }
         finally { if (live) setReady(true); }
       }
       void restore();
@@ -43,7 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return () => { live = false; clearInterval(timer); client.dispose(); session.current = null; };
     } catch {
       // Render an explicit unavailable state when origin/security configuration fails.
-      queueMicrotask(() => { if (live) { setUnavailable(true); setReady(true); } });
+      queueMicrotask(() => { if (live) { clearAiSearchStorage(); setUnavailable(true); setReady(true); } });
       return () => { live = false; };
     }
   }, []);
@@ -55,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const started = generation.current;
     const identity = await client.get<User>("/auth/sessions/me");
     if (generation.current !== started) throw new ApiRequestError(409, "browser_session_changed");
-    setUser(identity);
+    acceptIdentity(identity, started);
     return identity;
   }
   const get = useCallback(<T,>(path: string) => {
