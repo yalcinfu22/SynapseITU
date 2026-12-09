@@ -7,17 +7,22 @@ import { ApiRequestError } from "@/lib/api";
 import { clearAiSearchStorage } from "@/lib/ai-search";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
+type SessionUser = User & { sessionGeneration: number };
 type Session = ReturnType<typeof createBrowserSession>;
 type Auth = { user: User | null; ready: boolean; unavailable: boolean;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
-const Context = createContext<Auth | null>(null);
+const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  function acceptIdentity(identity: User, sessionGeneration: number) {
+    if (!identity.verified || identity.suspended || identity.role !== "student") clearAiSearchStorage();
+    setUser({ ...identity, sessionGeneration });
+  }
   useEffect(() => {
     let live = true;
     try {
@@ -37,7 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           await client.refresh();
           const identity = await client.get<User>("/auth/sessions/me");
-          if (live && generation.current === started) setUser(identity);
+          if (live && generation.current === started) acceptIdentity(identity, started);
         } catch {
           if (live && generation.current === started) {
             clearAiSearchStorage();
@@ -63,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const started = generation.current;
     const identity = await client.get<User>("/auth/sessions/me");
     if (generation.current !== started) throw new ApiRequestError(409, "browser_session_changed");
-    setUser(identity);
+    acceptIdentity(identity, started);
     return identity;
   }
   return <Context.Provider value={{ user, ready, unavailable, run }}>{children}</Context.Provider>;

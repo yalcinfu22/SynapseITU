@@ -99,6 +99,7 @@ function apiError(status: number, code: string): Response {
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
+let identity: Json;
 
 /** Makes every request answer with `response` (a new copy for each request). */
 function answer(response: () => Response | Promise<Response>) {
@@ -145,6 +146,7 @@ async function firstVisit(body: Json = ranked()) {
 
 beforeEach(() => {
   fetchMock = vi.fn();
+  identity = student;
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://synapse.example");
   vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT", "false");
   Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
@@ -159,7 +161,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
-    if (path === "/auth/sessions/me") return json(200, student);
+    if (path === "/auth/sessions/me") return json(200, identity);
     if (path === "/auth/sessions/refresh") {
       return json(200, { token_type: "Bearer", access_token: token, session_id: sessionId });
     }
@@ -380,6 +382,21 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     await screen.findByText(t.loginRequired);
     expect(screen.queryByText(VISION)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+  });
+
+  it.each([
+    [{ verified: false }, t.notVerified],
+    [{ suspended: true }, t.forbidden],
+    [{ role: "owner" }, t.forbidden],
+  ])("does not restore cached results under a changed authorization state", async (change, message) => {
+    await firstVisit();
+    identity = { ...student, ...change };
+    arriveBy("reload");
+    render(<MostFittingPage />);
+    await screen.findByText(message);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
   });
 

@@ -202,7 +202,9 @@ export default function MostFittingPage() {
   const t = texts[language];
   if (!ready) return <LoadingState message={t.loading} />;
   if (!user) return <EmptyState message={t.loginRequired} />;
-  return <MostFittingSearch key={user.id} userId={user.id} />;
+  if (user.suspended || user.role !== "student") return <EmptyState message={t.forbidden} />;
+  if (!user.verified) return <EmptyState message={t.notVerified} />;
+  return <MostFittingSearch key={`${user.sessionGeneration}:${user.id}`} userId={user.id} />;
 }
 
 function MostFittingSearch({ userId }: { userId: string }) {
@@ -227,13 +229,12 @@ function MostFittingSearch({ userId }: { userId: string }) {
     setState({ kind: "loading" });
 
     try {
-      await withSession(async (session) => {
-        const result = await session.runAiSearch(crypto.randomUUID());
+      await withSession((session) => session.runAiSearch(crypto.randomUUID(), (result) => {
         if (!active.current) return;
         const at = new Date().toISOString();
         if (result.outcome === "ok") writeStored(userId, { at, result });
         setState({ kind: "result", result, at });
-      });
+      }));
     } catch (err) {
       if (!active.current) return;
       setState({
