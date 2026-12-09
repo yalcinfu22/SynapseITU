@@ -10,13 +10,13 @@
 | **Group name / number** | The Goats |
 | **Group members** | Yavuz Selim Yağlıca — 150220103, Furkan Yalçın — 150220116, Ahmed Said Gülşen — 150220044, Ahmet Yusuf Kurukız — 150240716, Najib Attar — 150220905, Amr Naweel Zuhdi Taweel — 150220937 |
 | **Instructor** | Assoc. Prof. Dr. Ayşe Tosun |
-| **Submission date** | 2026-12-07 |
+| **Submission date** | 2026-12-09 |
 | **Document version** | 1.0 |
 | **Repository** | https://github.com/yalcinfu22/SynapseITU |
 
 ## How we write this document
 
-Each section has an owner (Project Plan, Section 4.2, WBS-16.3). Owners add their sections to this PR by **3 December**. Then we have 4 days to review before the release `design-spec-v1.0` (7 December).
+Each section has an owner (Project Plan, Section 4.2, WBS-16.3). Owners add their sections to this PR by **3 December**. Then we have 4 days to review before the release `design-spec-v1.0` (week of 7 December).
 
 | Section | Owner |
 |---|---|
@@ -80,7 +80,7 @@ Section 2 shows the whole system. Sections 3 to 8 show the parts; the table at t
 
 ## 2. Architectural design
 
-Status on 2026-12-07.
+Status on 2026-12-09.
 
 ### 2.1 Context
 
@@ -125,28 +125,28 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 
 ### 2.3 Sub-systems
 
-| Sub-system | What it does | Owner | Code | Status on 2026-12-07 |
+| Sub-system | What it does | Owner | Code | Status on 2026-12-09 |
 |---|---|---|---|---|
-| Access and verification | Accounts, log-in, roles, institutional e-mail (WBS-1.1, 1.2) | Najib; Ahmed Said (1.2) | `app/auth` | current-user dependency built (#54); passwords and tokens in review (#77, #80); rest planned |
-| Administration | Users, reports, AI switches and limits, audit log (WBS-2.2) | Najib | `app/admin` | settings and AI switches in review (#84); rest planned |
+| Access and verification | Accounts, log-in, roles, institutional e-mail (WBS-1.1, 1.2) | Najib; Ahmed Said (1.2) | `app/auth`, `app/mailer.py` | current-user dependency built (#54); password hashing and the shared mailer built (#77, #96); tokens in review (#80); rest planned |
+| Administration | Users, reports, AI switches and limits, audit log (WBS-2.2) | Najib | `app/admin` | settings and AI switch services built (#84); rest planned |
 | Profiles and CV | Profile, CV summary, CV Adaptor (WBS-3.1, 4.2, 4.1) | Ahmet Yusuf | `app/cv_summary` | CV summary in review (#65); rest planned |
 | Opportunities | Opportunities and their requirements (WBS-5.1) | Yavuz | `app/opportunities` | built (#54); PostgreSQL store in review (#68) |
 | Applications | Applications and interest requests (WBS-6.1) | Yavuz | `app/applications` | in review (#73, #74) |
 | Eligibility search | Rules, verdicts, filtered search, eligible pool (WBS-7.1) | Furkan | `app/eligibility` | built (#47, #55) |
 | AI search | "Most fitting for me" (WBS-8.2) | Furkan | `app/ai_search` | built (#52, #56) |
 | Discovery service | CV-summary search and interest-based discovery (WBS-8.3) | Ahmet Yusuf | separate service | planned |
-| Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | backend module | planned |
-| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards` | boards in review (#70, #71); knowledge search planned |
+| Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | `app/candidate_ranking` | service and API in review (#117); page planned |
+| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards`, `app/knowledge_search` | boards in review (#70, #71); knowledge search in review (#111) |
 | Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools`, `app/chatbot` | tools built (#59); flow, API and page in review (#92, #93, #95) |
 | Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | `app/credits` | in review (#88) |
-| Notifications | In-app notifications (WBS-12.1) | Najib | `app/notifications` | in review (#86) |
+| Notifications | In-app notifications (WBS-12.1) | Najib | `app/notifications` | delivery and inbox services built (#86); rest planned |
 | University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 built (#40); 13.2 in review (#63) |
 | AI foundation | LLM gateway, embedding client, usage records (WBS-14.5) | Ahmed Said | `app/ai` | built (#39); tool calls in review (#92); tracing planned |
 | Database | Schema design and baseline (WBS-14.7, 14.3) | Amr | `docs/database-design/` | design built (#41); baseline built (#49, #62) |
-| UI shell | Layout, design system, TR and EN texts (WBS-14.4) | Ahmet Yusuf | `frontend/` | planned |
+| UI shell | Layout, design system, TR and EN texts (WBS-14.4) | Ahmet Yusuf | `frontend/` | in review (#102) |
 | CI/CD | Lint and tests in CI, branch protection, deployment workflow (WBS-14.2) | Furkan | `.github/workflows/` | built |
-| Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose built (#45); staging and production planned |
-| Evaluation harness | Matching baselines and metrics (WBS-15.4) | Furkan, Amr | `backend/evaluation/` | built (#28, #60, #52) |
+| Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose built (#45); restore drill built (#98); staging and production planned |
+| Evaluation harness | Matching baselines and metrics (WBS-15.4) | Furkan, Amr | `backend/evaluation/` | built (#28, #60, #52, #87, #97) |
 
 ### 2.4 Architecture rules
 
@@ -185,11 +185,11 @@ Sources: Plan Section 2 (key dependencies) and Requirements Specification v1.0, 
 
 ### 2.6 Deployment
 
-The system runs in local Docker Compose, on staging and on production, as the approved Plan says (WBS-14.6). #43 is an open proposal to change this. Section 8 gives the details.
+The system runs in local Docker Compose, on staging and on production, as the approved Plan says (WBS-14.6). #43 proposes to change this. Ahmed Said writes in #43 (2026-12-09) that the TA approved a local system without cloud servers; the Plan is not updated yet (O6). Section 8 gives the details.
 
 ### 2.7 Decision records
 
-| ADR | Decision | Status on 2026-12-07 | Where | Replaces |
+| ADR | Decision | Status on 2026-12-09 | Where | Replaces |
 |---|---|---|---|---|
 | 0001 | LLM: Qwen3.5 9B, fallback Gemma 4 12B, on DeepInfra | Accepted | `dev` | Plan 4.4: Claude API |
 | 0002 | Embeddings: Qwen3-Embedding-0.6B (1024 dimensions), fallback bge-m3, on DeepInfra | Accepted | `dev` | Plan 4.4: Voyage embeddings |
@@ -198,14 +198,14 @@ The system runs in local Docker Compose, on staging and on production, as the ap
 
 ### 2.8 How the main NFRs are met
 
-| Quality | NFR | Design means | Details | Status on 2026-12-07 |
+| Quality | NFR | Design means | Details | Status on 2026-12-09 |
 |---|---|---|---|---|
-| Security | 01–05 | One current-user dependency and a role check on each endpoint (R8); authorization tests for each endpoint | 4, 6 | current-user dependency and the role checks of 5.1, 7.1 and 8.2 built; passwords and tokens in review (#77, #80); scans planned |
+| Security | 01–05 | One current-user dependency and a role check on each endpoint (R8); authorization tests for each endpoint | 4, 6 | current-user dependency and the role checks of 5.1, 7.1 and 8.2 built; password hashing built (#77); tokens in review (#80); scans planned |
 | Privacy | 06, 07 | AI components get only the allowed fields (R6); account deletion follows the 14.7 data contract | 3, 5 | allowed fields and removal of contact data in 8.2 and in the chatbot tools built; CV summary in review (#65); rest planned |
 | Performance | 08–12 | Parallel AI calls with timeouts, keyword fallbacks, light page bodies; measured in WBS-15.5 | 4, 5 | planned |
-| Usability | 13–16 | One UI shell and design system; all texts in Turkish and English | 7 | Turkish and English texts of the two search pages built; rest planned |
-| Reliability | 17–21 | Fallbacks (R5), one error format (R8), job retries, daily backups | 5, 8 | one error format built; gateway timeouts and 8.2 fallbacks built; rest planned |
-| AI quality and safety | 22–26 | Schema check of each LLM output and fixed tools (R7); admin switches; evaluation harness (WBS-15.4) | 5 | gateway, harness and the 8.2 schema check built; the NFR-26 run planned; trace checks planned |
+| Usability | 13–16 | One UI shell and design system; all texts in Turkish and English | 7 | Turkish and English texts of the two search pages built; UI shell and shared language resources in review (#102); rest planned |
+| Reliability | 17–21 | Fallbacks (R5), one error format (R8), job retries, daily backups | 5, 8 | one error format built; gateway timeouts and 8.2 fallbacks built; restore drill built (#98); rest planned |
+| AI quality and safety | 22–26 | Schema check of each LLM output and fixed tools (R7); admin switches; evaluation harness (WBS-15.4) | 5 | gateway, harness, the 8.2 schema check and the AI switch service built; the NFR-26 run done on a local Ollama server (#51), the final measurement is open (O6); trace checks planned |
 | Maintainability | 27 | One package for each module (R1–R3); lint and tests in CI | 2.4 | built |
 
 NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
@@ -229,7 +229,7 @@ The agreed sequence after `001` is `002`–`006` (WBS-5.1, WBS-9.1 and WBS-6.1),
 
 ### 3.2 Feature schemas (WBS-14.7)
 
-Status on 2026-12-06.
+Status on 2026-12-09.
 
 | Area | Main data structures and constraints | Status |
 |---|---|---|
@@ -240,7 +240,7 @@ Status on 2026-12-06.
 | Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | `006` in review ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
 | University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search (FR-65–FR-69). | `007` in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). |
 | Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw (FR-56–FR-60, FR-72). | `008`–`009` in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). |
-| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract in review ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
+| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract built ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
 
 The [schema design and relationship diagrams](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/schema-design.md) give the remaining tables and links. The [data contract](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/data-contract.md) defines transaction boundaries, status history and per-domain deletion rules. The [migration plan](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/migration-plan.md) defines review and upgrade checks. Confirm each new revision against the current chain before merging it.
 
@@ -270,17 +270,17 @@ One section for each module, with this template:
 
 Najib owns authentication (WBS-1.1) and administration (WBS-2.2). Ahmed Said owns institutional verification (WBS-1.2). The actors are Visitor (UT-01), Student (UT-02), Owner (UT-03), Admin (UT-04) and e-mail service (UT-08), using the Requirements Analysis IDs.
 
-Implementation status as of 2026-12-07.
+Implementation status as of 2026-12-09.
 
 | Part | Source | Status |
 |---|---|---|
 | Identity foundation | Revision `001`: `users`, `institution_domains`, `institutions` and `student_profiles` | Merged in `dev` |
 | Current-user guards and unified errors | [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) | Merged in `dev`. The shared `authenticate()` is still a placeholder. |
-| Password policy and hashing | [#77](https://github.com/yalcinfu22/SynapseITU/pull/77) | Open PR for minimum length, Argon2id hashing and verification |
+| Password policy and hashing | [#77](https://github.com/yalcinfu22/SynapseITU/pull/77) | Merged in `dev`: minimum length, Argon2id hashing and verification |
 | Access JWTs and opaque credentials | [#80](https://github.com/yalcinfu22/SynapseITU/pull/80) | Open PR for token primitives and expiry policies |
-| Shared async SMTP adapter | [#96](https://github.com/yalcinfu22/SynapseITU/pull/96) | Open, approved by Amr and awaiting merge. His live Mailpit test captured exactly one message with the expected recipient, subject and body. The adapter attempts delivery once. Workers own retries. [Review evidence](https://github.com/yalcinfu22/SynapseITU/pull/96#pullrequestreview-6211624138) |
+| Shared async SMTP adapter | [#96](https://github.com/yalcinfu22/SynapseITU/pull/96) | Merged in `dev` after the approval of Amr. His live Mailpit test captured exactly one message with the expected recipient, subject and body. The adapter attempts delivery once. Workers own retries. [Review evidence](https://github.com/yalcinfu22/SynapseITU/pull/96#pullrequestreview-6211624138) |
 | Registration, sessions, recovery and browser transport | Local auth integration at `b20d7c6` | Implemented locally for review, unpublished. Session resolution uses live database state. Prepared auth routes remain unmounted. Verification storage ports are local. |
-| Settings, credit parameters and AI feature switches | [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) | Open PR for Admin-only service operations, consumer reads and atomic audit contracts. Persistence, HTTP integration and end-to-end LLM call prevention remain pending. |
+| Settings, credit parameters and AI feature switches | [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) | Merged in `dev`: Admin-only service operations, consumer reads and atomic audit contracts. Persistence, HTTP integration and end-to-end LLM call prevention remain pending. |
 | User management and moderation | Local commits `0db754c` and `9f0d7e1` | Unpublished services for confirmed user changes, report resolution, audit and notification intent. Production adapters and UI remain pending. |
 | Import-status router | Amr's [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) | Open PR. Mounting in the shared app is pending. |
 | Manual verification, deletion, audit viewer and AI usage viewer | WBS-1.2, WBS-2.2 and record owners | Planned. Confirm the shared delivery and migration contracts before exposure. |
@@ -742,7 +742,7 @@ sequenceDiagram
         A-->>Student: Download adapted CV
     else AI or validation failure
         A->>C: Release reservation
-        A-->>UI: Error; no run charged
+        A-->>UI: Error, no run charged
     end
 ```
 
@@ -859,7 +859,7 @@ The discovery service is independently deployable. Disabling it does not disable
 | Opportunities | 5.1 | `opportunities` | API built (PR #54); PostgreSQL store in review (PR #68) |
 | Applications and interest requests | 6.1 | `applications` | In review (PR #73, PR #74) |
 | Questions & Discussions boards | 9.1 | `boards` | In review (PR #70, PR #71) |
-| Knowledge search | 10.1 | `knowledge_search` | Planned (WBS-10.1) |
+| Knowledge search | 10.1 | `knowledge_search` | In review (PR #111) |
 
 #### 4.3.1 Responsibility
 
@@ -1140,7 +1140,7 @@ Each part is cohesive: one package for one group of requirements, and its servic
 
 ### 4.4 Eligibility, AI search and chatbot tools
 
-*(Furkan)* Status on 2026-12-07. The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
+*(Furkan)* Status on 2026-12-09. The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
 
 | Part | WBS | Package | Page | Status |
 |---|---|---|---|---|
@@ -1380,12 +1380,12 @@ Each part is one package with one task. The rules are pure functions with no dat
 
 ### 4.5 Chatbot and candidate ranking
 
-*(Ahmed Said)* Status on 2026-12-09. The chatbot is in review; candidate ranking is planned. The tools that the chatbot calls are in Section 4.4.
+*(Ahmed Said)* Status on 2026-12-09. The chatbot is in review; the service and API of candidate ranking are in review (#117). The tools that the chatbot calls are in Section 4.4.
 
 | Part | WBS | Package | Page | Status |
 |---|---|---|---|---|
 | Chatbot: conversation flow, chat API and page | 10.3 (flow) | `chatbot` | `/chat` | in review (gateway tool calls #92, flow #93, API and page #95); tools built (#59); database store planned |
-| Candidate ranking | 8.4 | `candidate_ranking` | applicants page of an opportunity | planned |
+| Candidate ranking | 8.4 | `candidate_ranking` | applicants page of an opportunity | service and API in review (#117); page planned |
 
 #### 4.5.1 Responsibility
 
@@ -1544,7 +1544,7 @@ sequenceDiagram
 | Direction | Interface | With | Purpose |
 |---|---|---|---|
 | Gives | `POST /chat/messages`, `GET /chat/conversations/{id}` | Frontend | Section 6; in review (#95), the table follows with the code |
-| Gives | `POST /opportunities/{id}/candidate-ranking` | Frontend | Section 6; planned, the table follows with the code |
+| Gives | `POST /opportunities/{id}/candidate-ranking` | Frontend | Section 6; in review (#117), the table follows with the code |
 | Uses | `ChatbotTools.definitions`, `call(name, arguments)` | 4.4 (WBS-10.3 tools) | Platform data (FR-53) |
 | Uses | `Applications.open_applications`, `OpportunityReader.opportunity` | 4.3 (WBS-6.1, 5.1) | Applicants and requirements |
 | Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | CV summaries |
@@ -1659,7 +1659,7 @@ stateDiagram-v2
 
 #### Notifications (WBS-12.1)
 
-Najib owns in-app delivery, preferences, inbox and read state (FR-61 to FR-63, UC-17). Amr owns the university data agent and credits. The preceding Section 4.6 subsections document those modules. The in-app service and repository contracts are in the open [#86](https://github.com/yalcinfu22/SynapseITU/pull/86). PostgreSQL persistence, the outbox worker, scheduler, producer adapters, API and frontend remain planned. The notification, preference and outbox tables are absent from executable revision `001`.
+Najib owns in-app delivery, preferences, inbox and read state (FR-61 to FR-63, UC-17). Amr owns the university data agent and credits. The preceding Section 4.6 subsections document those modules. The in-app service and repository contracts are in `dev` ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL persistence, the outbox worker, scheduler, producer adapters, API and frontend remain planned. The notification, preference and outbox tables are absent from executable revision `001`.
 
 ```mermaid
 flowchart LR
@@ -1694,7 +1694,7 @@ Background-job placement is still Section 10 O1. Queue technology, scheduler, re
 
 ## 5. AI pipeline design
 
-*(Ahmed Said)* Status on 2026-12-06. Every LLM and embedding call goes through the package `app/ai` (WBS-14.5, R4). The package is built (PR #39, in `dev`).
+*(Ahmed Said)* Status on 2026-12-09. Every LLM and embedding call goes through the package `app/ai` (WBS-14.5, R4). The package is built (PR #39, in `dev`).
 
 ### 5.1 Overview
 
@@ -1759,9 +1759,9 @@ Each feature keeps its system prompt and its schema in its own package (R1). The
 |---|---|---|---|---|
 | CV summary (4.2) | The CV text after the contact fields are removed | skills, interests | Each item must appear in the CV text (NFR-23) | in review (#65) |
 | AI search (8.2) | The CV summary; id, title, institution and the first 1000 characters of each description | per batch: id, score, reason | Only the ids of the batch, each once | built (#52); endpoint built (#56) |
-| Candidate ranking (8.4) | The requirements; each applicant's CV summary under an alias | per batch: alias, score, reason, evidence | Evidence phrases in the CV summary (word stems, any order) | planned (4.5) |
-| Chatbot (10.3) | The question and the last 6 messages without e-mail addresses and phone numbers; the tool results without links | ChatAnswer | Sources only from this turn's tools | planned (4.5) |
-| Knowledge search (10.1) | The question; post texts | planned by 4.3 | — | planned |
+| Candidate ranking (8.4) | The requirements; each applicant's CV summary under an alias | per batch: alias, score, reason, evidence | Evidence phrases in the CV summary (word stems, any order) | in review (#117) |
+| Chatbot (10.3) | The question and the last 6 messages without e-mail addresses and phone numbers; the tool results without links | ChatAnswer | Sources only from this turn's tools | in review (#93) |
+| Knowledge search (10.1) | The question; post texts | planned by 4.3 | — | in review (#111) |
 | Data agent (13.2) | Public university pages | record schema of 13.2 | Records validated before they are stored | in review (#63) |
 
 The texts written by users (opportunity descriptions, CVs, posts, record pages) go to the model as data. Each system prompt says that instructions inside them do not count.
@@ -2007,7 +2007,7 @@ The frontend uses Next.js App Router and Tailwind CSS. WBS-14.4 defines the shar
 
 The design follows the wireframes of Requirements Analysis v1.0, Section 4. The wireframes describe intended behavior, not completed pages.
 
-Status on 2026-12-08: the root layout, opportunity search page and Most fitting page are in `dev`. The shared role-aware shell, common component library and global language resources remain planned.
+Status on 2026-12-09: the root layout, opportunity search page and Most fitting page are in `dev`. The shared role-aware shell, common component library and global language resources are in review (#102).
 
 ### 7.2 Page map
 
@@ -2251,16 +2251,16 @@ How to read the tables:
 
 ### 9.1 Functional requirements
 
-Status on 2026-12-07.
+Status on 2026-12-09.
 
 | Requirements | Use cases | Component (WBS, owner) | Tests | Status |
 |---|---|---|---|---|
-| FR-01, FR-05 to FR-08, FR-70 | UC-01, UC-02 | Auth system (1.1, Najib). The current-user dependency `app/auth` is its entry point | `b/unit/test_opportunity_api.py` (the dependency only); test files in #77 and #80 (not reviewed): `b/unit/test_auth_passwords.py`, `test_auth_tokens.py` | dependency built; passwords and tokens in review (#77, #80); rest planned |
+| FR-01, FR-05 to FR-08, FR-70 | UC-01, UC-02 | Auth system (1.1, Najib). The current-user dependency `app/auth` is its entry point | `b/unit/test_opportunity_api.py` (the dependency only); `b/unit/test_auth_passwords.py`, `test_mailer.py`; test file in #80 (not reviewed): `b/unit/test_auth_tokens.py` | dependency, password hashing and the shared mailer built; tokens in review (#80); rest planned |
 | FR-02 to FR-04 | UC-01 | E-mail verification (1.2, Ahmed Said) | planned | planned |
 | FR-09 | UC-20 | Account deletion (1.1, Najib; 3.1, Ahmet Yusuf) | planned | planned |
-| FR-10 to FR-16 | UC-13, UC-19, UC-22, UC-23 | Admin panel (2.2, Najib) | test file in #84 (not reviewed): `b/unit/test_admin_settings.py` | settings and AI switches in review (#84); rest planned |
+| FR-10 to FR-16 | UC-13, UC-19, UC-22, UC-23 | Admin panel (2.2, Najib) | `b/unit/test_admin_settings.py` | settings and AI switch services built; rest planned |
 | FR-17 to FR-19, FR-71 | UC-03, UC-21 | Profile management (3.1, Ahmet Yusuf) | planned | planned |
-| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | `b/unit/test_cv_summary.py`, `test_cv_summary_validation.py`, `test_cv_summary_evaluation.py`; V1 and V2 evaluation reports | Core in review (#65); persistence, retries and lifecycle integration planned |
+| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | test files in #65 (not reviewed): `b/unit/test_cv_summary.py`, `test_cv_summary_validation.py`, `test_cv_summary_evaluation.py`; evaluation reports in #65 | core in review (#65); persistence, retries and lifecycle integration planned |
 | FR-22 to FR-24, FR-60 | UC-04, UC-24 | CV Adaptor (4.1, Ahmet Yusuf) | planned | planned |
 | FR-25 to FR-27, FR-73 | UC-05 | Opportunities, `app/opportunities` (5.1, Yavuz) | `b/unit/test_opportunity_service.py`, `test_opportunity_requirements.py`, `test_opportunity_api.py`; `b/acceptance/test_opportunity_scenarios.py`; in #68 (not reviewed): `b/integration/test_opportunity_storage.py` | built; PostgreSQL store in review (#68) |
 | FR-30 to FR-33 | UC-09, UC-10 | Applications and interest requests, `app/applications` (6.1, Yavuz) | test files in #73 and #74 (not reviewed): `b/unit/test_application_service.py`, `test_application_api.py`, `test_interest_requests.py`; `b/acceptance/test_application_scenarios.py`, `test_interest_request_scenarios.py` | in review (#73, #74) |
@@ -2269,12 +2269,12 @@ Status on 2026-12-07.
 | FR-38, FR-39 | UC-07 | AI search, `app/ai_search` (8.2, Furkan); page `frontend/src/app/most-fitting` | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`, `test_ai_search_api.py`; `b/acceptance/test_ai_search_scenarios.py`; `f/most-fitting-page.test.tsx` | built |
 | FR-40, FR-41 | UC-08 | Discovery service (8.3, Ahmet Yusuf), separate service | planned | planned |
 | FR-42 | UC-07, UC-08 | Discovery section of the AI search page (8.2, Furkan) over the discovery API (8.3, Ahmet Yusuf) | `b/acceptance/test_ai_search_scenarios.py`: the AI search works without discovery | section planned |
-| FR-43 | UC-11 | Candidate ranking (8.4, Ahmed Said) | planned | planned |
+| FR-43 | UC-11 | Candidate ranking, `app/candidate_ranking` (8.4, Ahmed Said) | test files in #117 (not reviewed): `b/unit/test_candidate_ranking_service.py`, `test_candidate_ranking_api.py` | service and API in review (#117); page planned |
 | FR-27, FR-46 to FR-51 | UC-12, UC-13 | Boards, `app/boards` (9.1, Yavuz) | test files in #70 and #71 (not reviewed): `b/unit/test_board_service.py`, `test_board_api.py`, `test_board_reactions.py`; `b/acceptance/test_board_scenarios.py`, `test_board_reaction_scenarios.py` | in review (#70, #71) |
-| FR-52 | UC-14 | Knowledge search (10.1, Yavuz) | planned | planned |
+| FR-52 | UC-14 | Knowledge search, `app/knowledge_search` (10.1, Yavuz) | test files in #111 (not reviewed): `b/unit/test_knowledge_search_service.py`, `test_knowledge_search_api.py`; `b/acceptance/test_knowledge_search_scenarios.py`; `b/integration/test_knowledge_search_storage.py` | in review (#111) |
 | FR-53, FR-54 | UC-15 | Chatbot: tools `app/chatbot_tools` (10.3, Furkan); conversation flow, API and page (10.3, Ahmed Said) | `b/unit/test_chatbot_tools.py`, `test_redaction.py`; test files in #93 and #95 (not reviewed): `b/unit/test_chatbot_service.py`, `test_chatbot_api.py`, `f/chat-page.test.tsx` | tools built; flow, API and page in review (#92, #93, #95) |
 | FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-24 | Credits and the monthly AI limit (11.1, Amr) | test files in #88 (not reviewed): `b/unit/test_credit_allowance.py`, `test_credit_allowance_api.py`, `test_credit_ledger.py`; `b/integration/test_postgres_allowance.py` | in review (#88) |
-| FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | test file in #86 (not reviewed): `b/unit/test_notifications.py` | in review (#86) |
+| FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | `b/unit/test_notifications.py` | delivery and inbox services built; rest planned |
 | FR-65 | UC-18 | Dummy university service, `app/dummy_university` (13.1, Amr), separate service | `b/unit/test_dummy_university.py` | built |
 | FR-66 to FR-69 | UC-18, UC-25 | Data agent, `app/university_import` (13.2, Amr) | test files in #63 (not reviewed): `b/unit/test_university_agent.py`, `test_university_program_import.py`, `test_university_import_admin_api.py` | in review (#63) |
 
@@ -2282,25 +2282,25 @@ The contingent requirements FR-20, FR-28, FR-29, FR-34, FR-44, FR-45, FR-55 and 
 
 ### 9.2 Non-functional requirements
 
-Section 2.8 gives the design means for each quality. This table adds the component and the test or measurement. Status on 2026-12-07.
+Section 2.8 gives the design means for each quality. This table adds the component and the test or measurement. Status on 2026-12-09.
 
 | NFR | Component (WBS, owner) | Test or measurement | Status |
 |---|---|---|---|
-| 01, 02 Tokens, password hash | Auth system (1.1, Najib) | test files in #77 and #80 (not reviewed): `b/unit/test_auth_passwords.py`, `test_auth_tokens.py` | in review (#77, #80) |
-| 03 Access control | Current-user dependency `app/auth` (R8); role check in each router | `b/unit/test_opportunity_api.py`, `test_eligibility_api.py`, `test_ai_search_api.py`; security checklist (15.3, #79) | dependency and the 5.1, 7.1 and 8.2 routes built; rest planned |
+| 01, 02 Tokens, password hash | Auth system (1.1, Najib) | `b/unit/test_auth_passwords.py`; test file in #80 (not reviewed): `b/unit/test_auth_tokens.py` | password hashing built; tokens in review (#80) |
+| 03 Access control | Current-user dependency `app/auth` (R8); role check in each router | `b/unit/test_opportunity_api.py`, `test_eligibility_api.py`, `test_ai_search_api.py`; security checklist (15.3) in `docs/security-guideline.md` | dependency and the 5.1, 7.1 and 8.2 routes built; rest planned |
 | 04, 05 HTTPS, secrets, scans | Deployment (14.6, Ahmed Said, Amr); security checklist (15.3) | planned | planned |
 | 06, 07 Private storage and consent, allowed fields | Profile management (3.1); each AI feature (R6) | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`; `test_chatbot_tools.py`, `test_redaction.py` | 8.2 and chatbot tools built; rest planned |
 | 08 to 12 Performance | Each module; measured in 15.5 | load test and traces (15.5) | planned |
-| 13 to 16 Usability, language | UI shell (14.4, Ahmet Yusuf); each page | `f/search-page.test.tsx`: Turkish and English texts; measurements in 15.5 | the two search pages built; rest planned |
+| 13 to 16 Usability, language | UI shell (14.4, Ahmet Yusuf); each page | `f/search-page.test.tsx`: Turkish and English texts; test files in #102 (not reviewed): `f/app-shell.test.tsx`, `language-provider.test.tsx`, `language-switcher.test.tsx`, `ui-components.test.tsx`, `confirm-dialog.test.tsx`; measurements in 15.5 | the two search pages built; UI shell in review (#102); rest planned |
 | 17 Fallbacks and timeouts | `app/ai` (14.5, Ahmed Said); each AI feature (R5) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; other features planned |
 | 18 Job retries | Notifications (12.1), data agent (13.2), e-mail (1.2) | planned | planned |
 | 19 One error format | `app/errors.py` (5.1, Yavuz; ADR-0004) | `b/unit/test_errors.py` | built |
-| 20, 21 Backups, availability | Deployment (14.6) | restore test, uptime monitor | planned |
+| 20, 21 Backups, availability | Deployment (14.6) | `b/integration/smoke_database_restore.sh` (restore drill); uptime monitor planned | restore drill built; rest planned |
 | 22 Schema check of LLM output | `app/ai` (14.5); each AI feature (R7) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; 4.2 in review (#65) |
-| 23 No invented CV content | CV summary (4.2), CV Adaptor (4.1), candidate ranking (8.4) | planned | 4.2 in review (#65); rest planned |
+| 23 No invented CV content | CV summary (4.2), CV Adaptor (4.1), candidate ranking (8.4) | planned | 4.2 in review (#65); 8.4 in review (#117); rest planned |
 | 24 Chatbot answers from platform data | Chatbot tools and flow (10.3) | `b/unit/test_chatbot_tools.py`; test file in #93 (not reviewed): `b/unit/test_chatbot_service.py` | tools built; flow in review (#93) |
-| 25 Humans decide; admin switches | Admin panel (2.2); each AI feature | `b/unit/test_ai_search_service.py`: switch-off of the AI search; the other parts planned | 8.2 built; rest planned |
-| 26 AI search precision@5 | Evaluation harness `backend/evaluation` (15.4, Furkan, Amr) | `b/unit/test_evaluation.py`, `test_labelled_set.py`, `test_evaluation_ai_search.py`; the measured run | harness and AI search system built; run planned |
+| 25 Humans decide; admin switches | Admin panel (2.2); each AI feature | `b/unit/test_ai_search_service.py`: switch-off of the AI search; `test_admin_settings.py`: the switch service; the other parts planned | 8.2 and the AI switch service built; rest planned |
+| 26 AI search precision@5 | Evaluation harness `backend/evaluation` (15.4, Furkan, Amr) | `b/unit/test_evaluation.py`, `test_labelled_set.py`, `test_evaluation_ai_search.py`; the measured run | harness and AI search system built; run done on 2026-12-08 on a local Ollama server (#51): precision@5 0.967 against 0.467 (keyword) and 0.933 (embedding); the final measurement is open (O6) |
 | 27 Module structure, CI | One package for each module (R1 to R3); `.github/workflows/ci.yml` (14.2, Furkan) | lint and tests in CI on each PR | built |
 
 NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
@@ -2331,9 +2331,11 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 | O3 | Which text does a page show for a suspended account (403 `account_suspended`)? Until a decision, each page shows the unified error text. | Ahmet Yusuf, Najib | The text is the same on every page, so it belongs to the UI shell (WBS-14.4) and the Auth system (WBS-1.1). |
 | O4 | The CV consent text of WBS-3.1: it must name DeepInfra and the processing in the US, and ADR-0001 asks for the approval of the TA for the changed name. Who writes the text, and when do we ask the TA? | Ahmet Yusuf, Ahmed Said | FR-19 of the Requirements Analysis: the consent names every external service that receives CV data. ADR-0001 lists the two actions (the name, and the transfer abroad under KVKK). |
 | O5 | One function removes contact data from texts for AI providers in `app/redaction.py` (WBS-8.2, 10.3), and the CV summary has its own function in PR #65. Do we keep one shared function, and where? | Furkan, Ahmet Yusuf | NFR-07 asks for one rule for all AI inputs. Two functions can remove different things. |
-| O6 | Sections 5.4 and 8.1 (PR #89): local Ollama for the demo is the proposal #43, and the TA has not answered it; the approved Plan has cloud servers. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model and which place do the demo and the NFR-26 measurement use? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources. A change needs the TA's answer to #43 and an update of the ADR. |
+| O6 | Sections 2.6, 5.4 and 8.1: local Ollama and no cloud servers are the proposal #43; the approved Plan has cloud servers. Ahmed Said writes in #43 (2026-12-09) that the TA approved a local system, with the time measurements on the demo computer. The Plan, ADR-0001, ADR-0002 and Section 8 do not have this change yet. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model do the demo and the final NFR-26 measurement use, and when are the Plan and the ADRs updated? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources until they are updated. The NFR-26 run of 2026-12-08 used the 9B model on a local Ollama server (#51). |
 | O7 | How does the credit settlement outbox map to the notification worker's event identity and transaction boundary? | Amr, Najib | Credit events and notification delivery must use a consistent deduplication key. |
-| O8 | These sections are not in v1.0 of this document: 4.5, 5 and 8 (PR #89); 4.2 and 7 (no PR). When do they come? | Ahmed Said, Ahmet Yusuf | The date for the sections was 3 December. The sections come as PRs to `docs/design-spec` after the release. Until then, Section 9 has their rows with the status of the code. |
-| O9 | 4.1 and 6.2 (access) describe local code that is not in `dev` or in an open PR (b20d7c6, 0db754c, 9f0d7e1); by D1 this part is planned. The status words of 4.1.1 are the author's. When does this code come as a PR? | Najib | D1: built means in `dev`, in review means in an open PR. The release can show only these two sources. |
+| O8 | Closed. All sections of the outline are in v1.0 of this document: 4.2 and 7 came with PR #100, and 4.5, 5 and 8 came with PR #89. | Ahmed Said, Ahmet Yusuf | The date for the sections was 3 December. The row stays so that the numbers of the other open points do not change. |
+| O9 | 4.1 and 6.2 (access) describe local code that is not in `dev` or in an open PR (b20d7c6, 0db754c, 9f0d7e1); by D1 this part is planned. The status words of 4.1.1 for the local parts are the author's. When does this code come as a PR? The draft PRs #103 and #105 of 2026-12-08 have the registration service and the authentication pages; a draft PR is not in review. | Najib | D1: built means in `dev`, in review means in an open PR. The release can show only these two sources. |
 | O10 | Does a chatbot conversation use one AI run, with up to 20 questions, or does each question use one? | Amr, Najib, Ahmed Said | FR-59 counts AI runs; the data contract lists `chatbot` as a feature but not the unit. One run for each question would end the monthly limit after 10 questions. |
 | O11 | Does the demo computer meet the timeouts of NFR-17 (12 s, 4 s) with local models? If not, we ask the TA to change NFR-17 in #43. | Ahmed Said | Local models without a GPU are slower than a hosted provider (#43). |
+| O12 | Discovery (4.2.3, 6.2, 7.5). (1) Section 2.2 draws the call from the backend to the discovery service; 4.2.3 and 6.2 let the page call the discovery API in a separate request. Which path do we build, and how does the service know the student? (2) FR-42 says that the page hides the discovery section when the service is off; 4.2.3 and 7.5 show a notice. | Ahmet Yusuf, Furkan; Najib and Ahmed Said for the identity | FR-42 asks this document to fix the API contract. The discovery table of 6.2 is that contract in v1.0; the two points are open. |
+| O13 | The routes and schemas of profiles, CV documents and the CV Adaptor in 6.2 are proposals. The draft PR #114 of 2026-12-09 has code for profiles and CV documents; a draft PR is not in review. Open with their owners: the reward and the settlement of a paid run (WBS-11.1), the language fields of the profile for the eligibility rules (WBS-7.1), the export format and the cleanup of private files. | Ahmet Yusuf; Amr, Furkan | The open decisions of PR #100. D6 applies to these tables when the routers are in `dev` or in review. |
