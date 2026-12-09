@@ -139,6 +139,33 @@ async def assert_balanced(pool):
     )
 
 
+async def test_profile_reward_follows_the_callers_commit_or_rollback(allowance_context):
+    pool, _ = allowance_context
+    user_id = uuid4()
+    policy = CreditSettings()
+    credits = PostgresCredits(pool, SimpleNamespace())
+
+    with pytest.raises(RuntimeError, match="abort account change"):
+        async with pool.acquire() as connection, connection.transaction():
+            await connection.execute("INSERT INTO users VALUES ($1)", user_id)
+            assert await credits.reward_profile(connection, policy=policy, user_id=user_id) == 10
+            raise RuntimeError("abort account change")
+
+    assert not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", user_id)
+    assert not await pool.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM credit_reward_events WHERE event_key = $1)",
+        f"profile:{user_id}",
+    )
+    assert await credits.balance(str(user_id)) == 0
+
+    async with pool.acquire() as connection, connection.transaction():
+        await connection.execute("INSERT INTO users VALUES ($1)", user_id)
+        assert await credits.reward_profile(connection, policy=policy, user_id=user_id) == 10
+
+    assert await credits.balance(str(user_id)) == 10
+    await assert_balanced(pool)
+
+
 async def test_rewards_boost_and_accepted_answer(allowance_context):
     pool, student = allowance_context
     asker, winner, question, request = UUID(student), uuid4(), uuid4(), uuid4()
@@ -146,7 +173,7 @@ async def test_rewards_boost_and_accepted_answer(allowance_context):
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
     answer = Answer(uuid4(), winner, datetime.now(UTC))
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
         await conn.execute("INSERT INTO users VALUES ($1)", winner)
         await credits.reward_profile(conn, policy=policy, user_id=asker)
         assert await credits.reward_profile(conn, policy=policy, user_id=asker) == 10
@@ -212,7 +239,7 @@ async def test_reward_only_settlement_records_no_boost_payout(allowance_context)
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
     answer = Answer(uuid4(), answerer, datetime.now(UTC))
-    async with pool.acquire() as connection:
+    async with pool.acquire() as connection, connection.transaction():
         await connection.execute("INSERT INTO users VALUES ($1)", answerer)
         for _ in range(2):
             await credits.settle_question(
@@ -239,11 +266,11 @@ async def test_concurrent_boosts_cannot_overspend_the_same_balance(allowance_con
     policy = CreditSettings()
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
-    async with pool.acquire() as connection:
+    async with pool.acquire() as connection, connection.transaction():
         await credits.reward_profile(connection, policy=policy, user_id=asker)
 
     async def boost(question_id, request_id):
-        async with pool.acquire() as connection:
+        async with pool.acquire() as connection, connection.transaction():
             try:
                 await credits.boost_question(
                     connection,
@@ -276,7 +303,7 @@ async def test_unanswered_question_refunds_multiple_boosts(allowance_context):
     policy = CreditSettings()
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
         await credits.reward_profile(conn, policy=policy, user_id=asker)
         for _ in range(2):
             await credits.boost_question(
@@ -302,7 +329,7 @@ async def test_cv_adaptor_charges_only_for_confirmed_success(allowance_context):
     policy = CreditSettings()
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
         await credits.reward_profile(conn, policy=policy, user_id=user)
     reader.credit_parameters.return_value = CreditSettings(monthly_limit=1)
     runs = CVRunCredits(credits)
@@ -337,7 +364,7 @@ async def test_ai_search_and_paid_cv_run_share_quota_and_balance(allowance_conte
     policy = CreditSettings(monthly_limit=1)
     reader = SimpleNamespace(credit_parameters=AsyncMock(return_value=policy))
     credits = PostgresCredits(pool, reader)
-    async with pool.acquire() as connection:
+    async with pool.acquire() as connection, connection.transaction():
         await credits.reward_profile(connection, policy=policy, user_id=user_id)
 
     opportunities, profile = student_world()
