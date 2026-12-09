@@ -10,6 +10,11 @@ Adaptor run.
 - `reserve(student_id, "ai_search", key)` holds one run, or returns `None`
   if the student's shared monthly limit is reached. Other metered features
   use the same student's monthly allowance.
+- Only the caller that creates the reservation starts ranking. If the same
+  key is already reserved or settled, the AI-search endpoint returns `409`
+  with `ai_search_request_already_claimed`. It does not replay results or run
+  ranking again. If the owner releases the reservation, a later retry can
+  claim a new reservation ID for that key.
 - `settle(reservation)` counts the run once. On similarity fallback,
   full-text fallback, failure or cancellation, call `release(reservation)`
   to restore capacity. Repeating a terminal operation keeps the same count.

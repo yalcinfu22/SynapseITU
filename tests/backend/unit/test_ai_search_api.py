@@ -147,7 +147,7 @@ def test_without_the_other_modules_the_endpoint_answers_503_not_configured(sessi
     response = s.run()
     assert response.status_code == 503 and error_code(response) == "not_configured"
     documented = s.app.openapi()["paths"][URL]["post"]["responses"]
-    assert set(documented) == {"200", "401", "403", "404", "422", "503"}
+    assert set(documented) == {"200", "401", "403", "404", "409", "422", "503"}
 
 
 # --- The request (D-EP-4) --------------------------------------------------------------------
@@ -257,10 +257,19 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert s.no_ai_call
 
 
-def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(make_ranker):
-    reservation_id = uuid4()
+@pytest.mark.parametrize("already_claimed", [False, True])
+def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
+    make_ranker, already_claimed
+):
     pool = AsyncMock()
-    pool.fetchval.side_effect = [reservation_id, True, 0]
+    other_reservation = uuid4()
+
+    def fetchval(query, *args):
+        if "reserve_ai_allowance" in query:
+            return other_reservation if already_claimed else args[-1]
+        return True if "finish_ai_allowance" in query else 0
+
+    pool.fetchval.side_effect = fetchval
     _, profile = student_world()
     eligibility = EligibilityService(
         InMemoryStore([], [profile.model_copy(update={"student_id": str(STUDENT.id)})]),
@@ -282,8 +291,14 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(ma
         search = client.post(URL, json={"key": str(uuid4())})
         options = client.get("/credits/ai-allowance")
 
-    assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
     assert options.status_code == 200 and options.json()["remaining_runs"] == 1
-    reserve, release, usage = pool.fetchval.await_args_list
+    reserve, *finishes, usage = pool.fetchval.await_args_list
     assert reserve.args[1] == usage.args[1] == STUDENT.id
-    assert release.args[1:] == (reservation_id, False)
+    if already_claimed:
+        assert search.status_code == 409
+        assert error_code(search) == "ai_search_request_already_claimed"
+        assert finishes == []
+    else:
+        assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
+        [release] = finishes
+        assert release.args[1:] == (reserve.args[-1], False)

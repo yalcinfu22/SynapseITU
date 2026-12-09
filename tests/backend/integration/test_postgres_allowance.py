@@ -10,6 +10,7 @@ import httpx
 import pytest
 from conftest import TODAY, FakeSummaries, FakeSwitch, student_world
 
+from app.ai_search.ports import ReservationAlreadyClaimed
 from app.ai_search.postgres import PostgresAISearch
 from app.auth.current_user import CurrentUser, authenticate
 from app.credits.allowance import AllowancePolicy
@@ -83,12 +84,15 @@ async def test_concurrent_reservations_and_retries(allowance_context):
         )
     )
     [(index, reservation)] = [(i, hold) for i, hold in enumerate(attempts) if hold is not None]
-    assert await second.reserve(student, "ai_search", f"request-{index}") == reservation
+    with pytest.raises(ReservationAlreadyClaimed):
+        await second.reserve(student, "ai_search", f"request-{index}")
     assert await second.reserve(student, "cv_adaptor", "another") is None
     await asyncio.gather(first.release(reservation), second.release(reservation))
     retry = await second.reserve(student, "ai_search", f"request-{index}")
     assert retry is not None and retry != reservation
     await asyncio.gather(first.settle(retry), second.settle(retry))
+    with pytest.raises(ReservationAlreadyClaimed):
+        await second.reserve(student, "ai_search", f"request-{index}")
     await first.release(retry)
     assert (await second.options(student)).remaining_runs == 0
     counts = await pool.fetchrow("SELECT reserved_count, used_count FROM ai_monthly_usage")
@@ -101,12 +105,27 @@ async def test_rollover_keeps_existing_request_and_releases_original_month(allow
     new = PostgresAllowance(pool, settings, balance, lambda: date(2026, 12, 1))
     held = await old.reserve(student, "ai_search", "old")
     assert held is not None
-    assert await new.reserve(student, "ai_search", "old") == held
+    with pytest.raises(ReservationAlreadyClaimed):
+        await new.reserve(student, "ai_search", "old")
     current = await new.reserve(student, "ai_search", "new")
     assert current is not None and current != held
     await new.release(held)
     assert (await old.options(student)).remaining_runs == 1
     assert (await new.options(student)).remaining_runs == 0
+
+
+async def test_matching_request_keys_have_one_postgres_owner(allowance_context):
+    pool, student = allowance_context
+    stores = [PostgresAllowance(pool, settings, balance) for _ in range(2)]
+    claims = await asyncio.gather(
+        *(store.reserve(student, "ai_search", "same-request") for store in stores),
+        return_exceptions=True,
+    )
+    [owner] = [claim for claim in claims if isinstance(claim, str)]
+    assert sum(isinstance(claim, ReservationAlreadyClaimed) for claim in claims) == 1
+    await stores[claims.index(owner)].settle(owner)
+    counts = await pool.fetchrow("SELECT reserved_count, used_count FROM ai_monthly_usage")
+    assert tuple(counts) == (0, 1)
 
 
 async def assert_balanced(pool):

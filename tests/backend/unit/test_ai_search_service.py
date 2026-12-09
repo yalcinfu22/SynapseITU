@@ -4,6 +4,7 @@ The decisions D-8.2-00, 01, 06 and 08 are in the decision log of issue #51.
 """
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 from conftest import (
@@ -17,8 +18,10 @@ from conftest import (
 )
 
 from app.ai.errors import AIProviderError
+from app.ai_search.ports import ReservationAlreadyClaimed
 from app.ai_search.ranking import Mode
 from app.ai_search.service import Outcome
+from app.credits.allowance import AllowancePolicy, InMemoryAllowance
 from app.eligibility.rules import Status
 
 KEY = "request-1"
@@ -150,3 +153,46 @@ async def test_a_run_counts_only_when_the_llm_ranking_succeeds(
     assert result.outcome is Outcome.OK and result.mode is mode
     assert len(parts.allowance.settled) == settled
     assert len(parts.allowance.released) == released
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["settled", "released"])
+async def test_only_the_reservation_owner_ranks(make_search, monkeypatch, fallback):
+    parts = make_search(llm=ScoringLLM(fail_ids={"vision"}) if fallback else None)
+    allowance = InMemoryAllowance(
+        AsyncMock(return_value=AllowancePolicy(monthly_limit=1)), AsyncMock(return_value=0)
+    )
+    parts.search.allowance = allowance
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    rank = parts.ranker.rank
+
+    async def wait_to_rank(summary, opportunities):
+        started.set()
+        await finish.wait()
+        return await rank(summary, opportunities)
+
+    ranking = AsyncMock(side_effect=wait_to_rank)
+    monkeypatch.setattr(parts.ranker, "rank", ranking)
+    owner = asyncio.create_task(parts.search.run(STUDENT, KEY))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        with pytest.raises(ReservationAlreadyClaimed):
+            await parts.search.run(STUDENT, KEY)
+        ranking.assert_awaited_once()
+        assert (await allowance.options(STUDENT)).remaining_runs == 0
+    finally:
+        finish.set()
+        result = await owner
+
+    if fallback:
+        assert result.mode is Mode.SIMILARITY
+        assert (await allowance.options(STUDENT)).remaining_runs == 1
+        # An explicit retry is allowed after the owner releases its reservation.
+        assert (await parts.search.run(STUDENT, KEY)).mode is Mode.SIMILARITY
+        assert ranking.await_count == 2
+    else:
+        assert result.mode is Mode.LLM
+        assert (await allowance.options(STUDENT)).remaining_runs == 0
+        with pytest.raises(ReservationAlreadyClaimed):
+            await parts.search.run(STUDENT, KEY)
+        ranking.assert_awaited_once()

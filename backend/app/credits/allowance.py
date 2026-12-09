@@ -7,6 +7,8 @@ from threading import Lock
 from typing import Literal
 from uuid import uuid4
 
+from app.ai_search.ports import ReservationAlreadyClaimed
+
 
 @dataclass(frozen=True)
 class AllowancePolicy:
@@ -57,7 +59,7 @@ class InMemoryAllowance:
         with self._lock:
             existing = self._requests.get(request)
             if existing is not None and self._reservations[existing].state != "released":
-                return existing
+                raise ReservationAlreadyClaimed
 
             month = self._today().replace(day=1)
             bucket = (student_id, month)

@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
+from app.ai_search.ports import ReservationAlreadyClaimed
 from app.credits.allowance import AllowancePolicy, CreditOptions
 
 
@@ -29,6 +30,7 @@ class PostgresAllowance:
 
     async def reserve(self, student_id: str, feature: str, key: str) -> str | None:
         policy = await self._settings()
+        claim_id = uuid4()
         reservation = await self._connection.fetchval(
             "SELECT reserve_ai_allowance($1, $2, $3, $4, $5, $6)",
             UUID(student_id),
@@ -36,9 +38,14 @@ class PostgresAllowance:
             feature,
             key,
             policy.monthly_limit,
-            uuid4(),
+            claim_id,
         )
-        return str(reservation) if reservation is not None else None
+        if reservation is None:
+            return None
+        # PostgreSQL returns our ID only when this call inserted the reservation.
+        if reservation != claim_id:
+            raise ReservationAlreadyClaimed
+        return str(claim_id)
 
     async def _finish(self, reservation: str, *, settle: bool) -> None:
         try:

@@ -2,6 +2,7 @@ import asyncio
 from datetime import date
 from unittest import IsolatedAsyncioTestCase
 
+from app.ai_search.ports import ReservationAlreadyClaimed
 from app.credits.allowance import AllowancePolicy, CreditOptions, InMemoryAllowance
 
 
@@ -24,12 +25,14 @@ class TestCreditAllowance(IsolatedAsyncioTestCase):
         allowance = Context().allowance
         reservation = await allowance.reserve("alice", "ai_search", "request")
         assert reservation is not None
-        assert await allowance.reserve("alice", "ai_search", "request") == reservation
+        with self.assertRaises(ReservationAlreadyClaimed):
+            await allowance.reserve("alice", "ai_search", "request")
         assert await allowance.reserve("alice", "cv_adaptor", "request") is None
         await allowance.settle(reservation)
         await allowance.settle(reservation)
         await allowance.release(reservation)
-        assert await allowance.reserve("alice", "ai_search", "request") == reservation
+        with self.assertRaises(ReservationAlreadyClaimed):
+            await allowance.reserve("alice", "ai_search", "request")
         assert await allowance.options("alice") == CreditOptions(0, 12, 10, True)
         assert await allowance.options("bob") == CreditOptions(1, 3, 10, False)
 
