@@ -24,7 +24,7 @@ Each section has an owner (Project Plan, Section 4.2, WBS-16.3). Owners add thei
 | 3 Data design | Amr |
 | 4 Behavioral design | Each module owner writes the section of the module |
 | 5 AI pipeline design | Ahmed Said |
-| 6 API specification | Each module owner adds the endpoints of the module; Yavuz the conventions |
+| 6 API specification | Each module owner adds their endpoints. Yavuz owns the conventions. |
 | 7 User interface design | Ahmet Yusuf |
 | 8 Deployment design | Ahmed Said |
 
@@ -80,7 +80,7 @@ Section 2 shows the whole system. Sections 3 to 8 show the parts; the table at t
 
 ## 2. Architectural design
 
-Status on 2026-11-28. We update the status columns on the release day.
+Status on 2026-12-07.
 
 ### 2.1 Context
 
@@ -125,41 +125,41 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 
 ### 2.3 Sub-systems
 
-| Sub-system | What it does | Owner | Code | Status on 2026-11-28 |
+| Sub-system | What it does | Owner | Code | Status on 2026-12-07 |
 |---|---|---|---|---|
-| Access and verification | Accounts, log-in, roles, institutional e-mail (WBS-1.1, 1.2) | Najib; Ahmed Said (1.2) | backend module | planned |
-| Administration | Users, reports, AI switches and limits, audit log (WBS-2.2) | Najib | backend module | planned |
-| Profiles and CV | Profile, CV summary, CV Adaptor (WBS-3.1, 4.2, 4.1) | Ahmet Yusuf | backend module | planned |
-| Opportunities | Opportunities and their requirements (WBS-5.1) | Yavuz | `app/opportunities` | in review (#54) |
-| Applications | Applications and interest requests (WBS-6.1) | Yavuz | backend module | planned |
-| Eligibility search | Rules, verdicts, filtered search, eligible pool (WBS-7.1) | Furkan | `app/eligibility` | in review (#47, #55) |
-| AI search | "Most fitting for me" (WBS-8.2) | Furkan | `app/ai_search` | in review (#52, #56) |
+| Access and verification | Accounts, log-in, roles, institutional e-mail (WBS-1.1, 1.2) | Najib; Ahmed Said (1.2) | `app/auth` | current-user dependency built (#54); passwords and tokens in review (#77, #80); rest planned |
+| Administration | Users, reports, AI switches and limits, audit log (WBS-2.2) | Najib | `app/admin` | settings and AI switches in review (#84); rest planned |
+| Profiles and CV | Profile, CV summary, CV Adaptor (WBS-3.1, 4.2, 4.1) | Ahmet Yusuf | `app/cv_summary` | CV summary in review (#65); rest planned |
+| Opportunities | Opportunities and their requirements (WBS-5.1) | Yavuz | `app/opportunities` | built (#54); PostgreSQL store in review (#68) |
+| Applications | Applications and interest requests (WBS-6.1) | Yavuz | `app/applications` | in review (#73, #74) |
+| Eligibility search | Rules, verdicts, filtered search, eligible pool (WBS-7.1) | Furkan | `app/eligibility` | built (#47, #55) |
+| AI search | "Most fitting for me" (WBS-8.2) | Furkan | `app/ai_search` | built (#52, #56) |
 | Discovery service | CV-summary search and interest-based discovery (WBS-8.3) | Ahmet Yusuf | separate service | planned |
 | Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | backend module | planned |
-| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | backend module | planned |
-| Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools` | tools in review (#59); flow planned |
-| Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | backend module | planned |
-| Notifications | In-app notifications (WBS-12.1) | Najib | backend module | planned |
-| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 in review (#40); 13.2 planned |
-| AI foundation | LLM gateway, embedding client, usage records (WBS-14.5) | Ahmed Said | `app/ai` | in dev; tracing planned |
-| Database | Schema design and baseline (WBS-14.7, 14.3) | Amr | `docs/database-design/` | design in dev; baseline in review (#49) |
+| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards` | boards in review (#70, #71); knowledge search planned |
+| Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools`, `app/chatbot` | tools built (#59); flow, API and page in review (#92, #93, #95) |
+| Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | `app/credits` | in review (#88) |
+| Notifications | In-app notifications (WBS-12.1) | Najib | `app/notifications` | in review (#86) |
+| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 built (#40); 13.2 in review (#63) |
+| AI foundation | LLM gateway, embedding client, usage records (WBS-14.5) | Ahmed Said | `app/ai` | built (#39); tool calls in review (#92); tracing planned |
+| Database | Schema design and baseline (WBS-14.7, 14.3) | Amr | `docs/database-design/` | design built (#41); baseline built (#49, #62) |
 | UI shell | Layout, design system, TR and EN texts (WBS-14.4) | Ahmet Yusuf | `frontend/` | planned |
-| CI/CD | Lint and tests in CI, branch protection, deployment workflow (WBS-14.2) | Furkan | `.github/workflows/` | in dev |
-| Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose in review (#45) |
-| Evaluation harness | Matching baselines and metrics (WBS-15.4) | Furkan, Amr | `backend/evaluation/` | in dev |
+| CI/CD | Lint and tests in CI, branch protection, deployment workflow (WBS-14.2) | Furkan | `.github/workflows/` | built |
+| Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose built (#45); staging and production planned |
+| Evaluation harness | Matching baselines and metrics (WBS-15.4) | Furkan, Amr | `backend/evaluation/` | built (#28, #60, #52) |
 
 ### 2.4 Architecture rules
 
 | Rule | Text | Source |
 |---|---|---|
-| R1 | Each module is one backend package with its own router, schemas, service and tests. | NFR-27; ADR-0004 (Proposed) |
-| R2 | A module owns its tables. Other modules read that data only through the interface of the owner, never from the tables. | NFR-27; ADR-0003 (Proposed) |
-| R3 | A module gets data of another module through a port that it defines, and the owner of the data writes the adapter. The app never wires stand-in data: until the adapter exists, the endpoint answers "not configured". In-memory fakes are for tests only. | NFR-27; ADR-0003 (Proposed) |
+| R1 | Each module is one backend package with its own router, schemas, service and tests. | NFR-27; ADR-0004 |
+| R2 | A module owns its tables. Other modules read that data only through the interface of the owner, never from the tables. | NFR-27; ADR-0003 |
+| R3 | A module gets data of another module through a port that it defines, and the owner of the data writes the adapter. The app never wires stand-in data: until the adapter exists, the endpoint answers "not configured". In-memory fakes are for tests only. | NFR-27; ADR-0003 |
 | R4 | Every LLM and embedding call goes through `app/ai` (WBS-14.5). No feature calls a provider directly, and there is no shared search service. | Plan Section 2, key dependencies |
 | R5 | A failure never looks like an empty result. Each AI feature has its fallback, and "no data" and "error" are different answers. Details in Section 5. | NFR-17, FR-39, FR-54 |
 | R6 | A component that calls an AI provider gets only the allowed fields, never the user record. Details in Section 5. | NFR-07 |
 | R7 | The LLM reads platform data only through fixed read-only tools, and every LLM output is checked against a schema. Details in Section 5. | FR-53, NFR-22 |
-| R8 | All endpoints use one error format and one current-user dependency. | NFR-19; ADR-0004 (Proposed) |
+| R8 | All endpoints use one error format and one current-user dependency. | NFR-19; ADR-0004 |
 
 ### 2.5 Module dependencies
 
@@ -189,30 +189,60 @@ The system runs in local Docker Compose, on staging and on production, as the ap
 
 ### 2.7 Decision records
 
-| ADR | Decision | Status on 2026-11-28 | Where | Replaces |
+| ADR | Decision | Status on 2026-12-07 | Where | Replaces |
 |---|---|---|---|---|
 | 0001 | LLM: Qwen3.5 9B, fallback Gemma 4 12B, on DeepInfra | Accepted | `dev` | Plan 4.4: Claude API |
 | 0002 | Embeddings: Qwen3-Embedding-0.6B (1024 dimensions), fallback bge-m3, on DeepInfra | Accepted | `dev` | Plan 4.4: Voyage embeddings |
-| 0003 | Database access from the backend | Proposed | PR #54 | — |
-| 0004 | API conventions | Proposed | PR #54 | — |
+| 0003 | Database access from the backend | Accepted (2026-12-05) | `dev` | — |
+| 0004 | API conventions | Accepted (2026-12-05) | `dev` | — |
 
 ### 2.8 How the main NFRs are met
 
-| Quality | NFR | Design means | Details | Status on 2026-11-28 |
+| Quality | NFR | Design means | Details | Status on 2026-12-07 |
 |---|---|---|---|---|
-| Security | 01–05 | One current-user dependency and a role check on each endpoint (R8); authorization tests for each endpoint | 4, 6 | checks in review; auth planned |
-| Privacy | 06, 07 | AI components get only the allowed fields (R6); account deletion follows the 14.7 data contract | 3, 5 | in review (8.2, 10.3); rest planned |
+| Security | 01–05 | One current-user dependency and a role check on each endpoint (R8); authorization tests for each endpoint | 4, 6 | current-user dependency and the role checks of 5.1, 7.1 and 8.2 built; passwords and tokens in review (#77, #80); scans planned |
+| Privacy | 06, 07 | AI components get only the allowed fields (R6); account deletion follows the 14.7 data contract | 3, 5 | allowed fields and removal of contact data in 8.2 and in the chatbot tools built; CV summary in review (#65); rest planned |
 | Performance | 08–12 | Parallel AI calls with timeouts, keyword fallbacks, light page bodies; measured in WBS-15.5 | 4, 5 | planned |
-| Usability | 13–16 | One UI shell and design system; all texts in Turkish and English | 7 | planned |
-| Reliability | 17–21 | Fallbacks (R5), one error format (R8), job retries, daily backups | 5, 8 | 8.2 fallbacks in review; rest planned |
-| AI quality and safety | 22–26 | Schema check of each LLM output and fixed tools (R7); admin switches; evaluation harness (WBS-15.4) | 5 | gateway and harness in dev; trace checks planned |
-| Maintainability | 27 | One package for each module (R1–R3); lint and tests in CI | 2.4 | CI in dev |
+| Usability | 13–16 | One UI shell and design system; all texts in Turkish and English | 7 | Turkish and English texts of the two search pages built; rest planned |
+| Reliability | 17–21 | Fallbacks (R5), one error format (R8), job retries, daily backups | 5, 8 | one error format built; gateway timeouts and 8.2 fallbacks built; rest planned |
+| AI quality and safety | 22–26 | Schema check of each LLM output and fixed tools (R7); admin switches; evaluation harness (WBS-15.4) | 5 | gateway, harness and the 8.2 schema check built; the NFR-26 run planned; trace checks planned |
+| Maintainability | 27 | One package for each module (R1–R3); lint and tests in CI | 2.4 | built |
 
 NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 
 ## 3. Data design
 
-*(Amr)* Database design from WBS-14.7: tables, keys, rules and the main data structures.
+### 3.1 Executable foundation (WBS-14.3)
+
+Status on 2026-12-06: built (revision `001`).
+
+PostgreSQL stores structured application data. Alembic tracks schema changes in one revision chain. Revision `001` enables pgvector and creates the baseline tables in `dev` ([#49](https://github.com/yalcinfu22/SynapseITU/pull/49), [#62](https://github.com/yalcinfu22/SynapseITU/pull/62)).
+
+| Area | Tables and keys | Rules |
+|---|---|---|
+| Identity | `institutions.id`, `institution_domains.domain`, `users.id` | Institutional domains and unique user emails use normalized lowercase values. User roles are student, owner or admin. |
+| Student profile | `student_profiles.user_id` is a primary key and a foreign key to `users.id` | At most one profile per user. Education, skills, projects and interests are JSON arrays. Preferences are a JSON object. |
+| Opportunities | `opportunities.id`, institution FK, optional owner FK | Titles contain text. Deadlines are timezone-aware. Status is draft, open, closed or archived. |
+| Opportunity retrieval | `opportunity_embeddings` keyed by opportunity and model | Each 1,024-dimensional vector belongs to a model and content hash. Keyword search uses a GIN index on the opportunity's generated search document. |
+
+The agreed sequence after `001` is `002`–`006` (WBS-5.1, WBS-9.1 and WBS-6.1), followed by catalogue revision `007` (#63, `down_revision = "006"`) and credit revisions `008`–`009` (#88). Revision `008` follows `007`.
+
+### 3.2 Feature schemas (WBS-14.7)
+
+Status on 2026-12-06.
+
+| Area | Main data structures and constraints | Status |
+|---|---|---|
+| Opportunity requirements | Each typed requirement belongs to one opportunity. Its payload is validated according to its rule type. | Executable revision `002` is in review in [#68](https://github.com/yalcinfu22/SynapseITU/pull/68). |
+| Boards and posts | `group_boards` has one board per scope target. A reply in `posts` shares its parent's board and `author_role` preserves the role at posting time (FR-50). | `003` in review ([#70](https://github.com/yalcinfu22/SynapseITU/pull/70)). |
+| Votes, answers, membership and reports | `post_votes` permits one vote per user and post. A composite FK in `accepted_answers` requires a reply to the same question. `memberships` records scoped membership. `reports` permits one open report per reporter and target. | `004` in review ([#71](https://github.com/yalcinfu22/SynapseITU/pull/71)). |
+| Applications and history | `applications` permits one application per student and opportunity. `application_events.seq` orders changes. | `005` in review ([#73](https://github.com/yalcinfu22/SynapseITU/pull/73)). |
+| Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | `006` in review ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
+| University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search (FR-65–FR-69). | `007` in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). |
+| Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw (FR-56–FR-60, FR-72). | `008`–`009` in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). |
+| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract in review ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
+
+The [schema design and relationship diagrams](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/schema-design.md) give the remaining tables and links. The [data contract](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/data-contract.md) defines transaction boundaries, status history and per-domain deletion rules. The [migration plan](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/migration-plan.md) defines review and upgrade checks. Confirm each new revision against the current chain before merging it.
 
 ## 4. Behavioral design
 
@@ -234,13 +264,1127 @@ One section for each module, with this template:
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
 | 4.6 | University data agent, credits and notifications | Amr, Najib |
 
-### 4.5 Chatbot and candidate ranking
+### 4.1 Access, roles and administration
 
-*(Ahmed Said)* Status on 2026-12-06. Both parts are planned; this section is their design. The tools that the chatbot calls are in Section 4.4.
+#### 4.1.1 Responsibility
+
+Najib owns authentication (WBS-1.1) and administration (WBS-2.2). Ahmed Said owns institutional verification (WBS-1.2). The actors are Visitor (UT-01), Student (UT-02), Owner (UT-03), Admin (UT-04) and e-mail service (UT-08), using the Requirements Analysis IDs.
+
+Implementation status as of 2026-12-07.
+
+| Part | Source | Status |
+|---|---|---|
+| Identity foundation | Revision `001`: `users`, `institution_domains`, `institutions` and `student_profiles` | Merged in `dev` |
+| Current-user guards and unified errors | [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) | Merged in `dev`. The shared `authenticate()` is still a placeholder. |
+| Password policy and hashing | [#77](https://github.com/yalcinfu22/SynapseITU/pull/77) | Open PR for minimum length, Argon2id hashing and verification |
+| Access JWTs and opaque credentials | [#80](https://github.com/yalcinfu22/SynapseITU/pull/80) | Open PR for token primitives and expiry policies |
+| Shared async SMTP adapter | [#96](https://github.com/yalcinfu22/SynapseITU/pull/96) | Open, approved by Amr and awaiting merge. His live Mailpit test captured exactly one message with the expected recipient, subject and body. The adapter attempts delivery once. Workers own retries. [Review evidence](https://github.com/yalcinfu22/SynapseITU/pull/96#pullrequestreview-6211624138) |
+| Registration, sessions, recovery and browser transport | Local auth integration at `b20d7c6` | Implemented locally for review, unpublished. Session resolution uses live database state. Prepared auth routes remain unmounted. Verification storage ports are local. |
+| Settings, credit parameters and AI feature switches | [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) | Open PR for Admin-only service operations, consumer reads and atomic audit contracts. Persistence, HTTP integration and end-to-end LLM call prevention remain pending. |
+| User management and moderation | Local commits `0db754c` and `9f0d7e1` | Unpublished services for confirmed user changes, report resolution, audit and notification intent. Production adapters and UI remain pending. |
+| Import-status router | Amr's [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) | Open PR. Mounting in the shared app is pending. |
+| Manual verification, deletion, audit viewer and AI usage viewer | WBS-1.2, WBS-2.2 and record owners | Planned. Confirm the shared delivery and migration contracts before exposure. |
+
+ADR-0003 and ADR-0004 are Accepted in `dev` following #54. Sources for the built parts are [current-user guards](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/backend/app/auth/current_user.py) and [baseline SQL](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/backend/migrations/001_baseline.up.sql). Proposed storage follows the [schema design](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/schema-design.md) and [data contract](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/data-contract.md).
+
+#### 4.1.2 Class diagram
+
+`CurrentUser` is the existing frozen request principal. The service names describe design responsibilities. The durable session and credential adapter exists in the local integration. The team still needs to review migration placement. `AuthSession` and `AuthToken` follow the local authentication SQL draft at `b20d7c6`. Their tables await migration placement.
+
+```mermaid
+classDiagram
+    class CurrentUser {
+        UUID id
+        Role role
+        bool verified
+        bool suspended
+    }
+    class User {
+        UUID id
+        string email
+        string password_hash
+        Role role
+        datetime verified_at
+        datetime suspended_at
+    }
+    class AuthSession {
+        UUID id
+        UUID user_id
+        UUID access_jti
+        datetime expires_at
+        datetime revoked_at
+    }
+    class AuthToken {
+        string digest
+        UUID user_id
+        string purpose
+        datetime expires_at
+        datetime consumed_at
+        datetime revoked_at
+        UUID refresh_family_id
+    }
+    class Report {
+        <<proposed>>
+        UUID id
+        string reason
+        string status
+        datetime created_at
+        datetime resolved_at
+    }
+    class AdminAuditEvent {
+        <<proposed>>
+        UUID id
+        string action
+        datetime occurred_at
+    }
+    class AppSetting {
+        <<proposed>>
+        string key
+        json value
+        datetime updated_at
+    }
+    class AuthService
+    class AdminService
+    class VerificationService
+    User "1" --> "0..*" AuthSession : sessions
+    User "1" --> "0..*" AuthToken : credentials
+    AuthSession "0..1" --> "0..*" AuthToken : refresh family
+    AuthService --> User
+    AuthService --> CurrentUser : resolves
+    AdminService --> User : authorized changes
+    AdminService --> VerificationService : manual decision
+    AdminService --> Report : reviews and resolves
+    AdminService --> AdminAuditEvent : records completed actions
+    AdminService --> AppSetting : validates and updates
+```
+
+`User` also has a name and an optional institution reference. Its verification and suspension timestamps are nullable. Role values remain `student`, `owner`, `admin`.
+
+A refresh credential belongs to one session. The draft foreign key `auth_tokens(refresh_family_id, user_id)` references `auth_sessions(id, user_id)` and enforces the same user on both records. Verification and password-reset credentials have a null family ID. Session-wide revocation is stored in `auth_sessions.revoked_at`. The token row's `consumed_at` and `revoked_at` record individual credential state.
+
+The proposed administration records map to `reports` (Report), `admin_audit_events` (AdminAuditEvent) and `app_settings` (AppSetting). Report resolution time is nullable. The logical schema also gives reports optional reporter, post and target-user references, with exactly one target for an open report. Audit events have an optional administrator reference, target type, opaque target reference and allow-listed details. Settings use `key` as the primary key and validate their JSON value by key. These tables remain proposed.
+
+#### 4.1.3 Detailed design
+
+| Flow | Design and implementation boundary | Trace |
+|---|---|---|
+| Register | Normalize the e-mail consistently with the unique lowercase database constraint. Validate name, a password of at least 10 characters and public Student/Owner role. Store an Argon2id hash and create a pending, unverified account and its verification-delivery intent in one transaction. The local registration flow issues no session. The read-only restriction still applies at login and requires verification-dependent checks in each module. Team-created Admin accounts use a separate provisioning process whose details remain open. | FR-01, FR-70 (Analysis), NFR-02, UC-01 |
+| Verify | WBS-1.1 supplies the SMTP adapter and the local transaction-scoped proof storage. The local proof expires after 24 hours. WBS-1.2 owns the domain allow-list, verification lifecycle, resend, delivery retries and manual-review handoff. Keep the account read-only until verification. WBS-2.2 owns the Admin approval/denial interface and audit. Agree the request and decision interface with Ahmed Said. | FR-02 to FR-04, N-08 (Specification), UC-01 |
+| Log in | Verify the stored hash, block suspension, resolve role and issue JWT access and rotating refresh credentials. Open the role's home page. Access lifetime is at most 15 minutes. The local transport uses memory-only access credentials and a Secure, HttpOnly refresh cookie under a same-origin HTTPS policy. The absolute refresh lifetime and deployment policy still require review. | FR-05, NFR-01, UC-02 |
+| Refresh and logout | Serialize refresh consumption and replacement so concurrent requests cannot spend the same credential twice. Expiry or reuse revokes the session. Logout revokes credentials and returns to login. The local implementation defaults ordinary logout to all sessions and can be configured to end only the current session. Confirm the policy before mounting the routes. | FR-06, NFR-01, UC-02 |
+| Reset password | Send a single-use link valid for 30 minutes. Atomically consume it and replace the password hash. The local service revokes all existing sessions and outstanding reset proofs in the password-change transaction. Reset delivery needs the shared worker. See US-03. | FR-07, NFR-01, UC-02 |
+| Authorize | Implement identity resolution through `authenticate()`. Keep `CurrentUser(id, role, verified, suspended)` and both guards. Required auth rejects missing or suspended users. Optional auth treats suspension as anonymous. Each module checks role, ownership and verification for its own operation. Admin actions and reads require the Admin role. | FR-03, FR-08, FR-16, NFR-03 |
+| Delete account | Confirm password, revoke sessions and coordinate erasure with WBS-3.1 and record owners. Retained posts become anonymous. Keep a durable cleanup job when file deletion fails and show deletion in progress. Confirmation ordering and outstanding credit settlement require agreement. | FR-09, NFR-06, NFR-07, NFR-18, UC-20 |
+| Manage users | List users with their role, verification state and suspension state, with search and filtering (FR-10). Confirm a role change, suspension or reactivation before applying it. Read current status for subsequent authorization. Local auth rechecks live role and status. The production suspension adapter must revoke credentials in the same transaction as suspension and audit. Commit the change with its audit entry. | FR-10, FR-12, UC-22 |
+| Moderate | Show a report queue with each report's reason, post context and author history, using the owning module's interface. Apply hide/remove, warn/suspend or dismissal, resolve the report and write the audit entry together. Emit the applicable notification event. | FR-11, FR-12, UC-13 |
+| Audit and settings | Expose filterable read-only audit records. Validate settings by key, commit each change with an audit entry and apply it to new requests. Give limits/credit parameters to WBS-11.1 and switches to AI features. FR-15 requires disabling a feature to prevent its LLM call. #84 exposes the switch reader. Provider-call prevention still requires wiring and integration tests. Usage reads stay read-only. | FR-12 to FR-15, UC-19, UC-23 |
+| Import status | The Admin UI reads Amr's run summaries and source details. Mount #63 with the shared principal and request-scoped database access after coordination. Report-read failure leaves university records intact. | FR-69, N-07 (Specification), UC-25 |
+
+Refresh transaction in the unpublished authentication integration. The deployment transport and ordinary logout policy still require approval.
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Auth as Auth service
+    participant Store as Session and credential repository
+    Client->>Auth: Present refresh credential
+    Auth->>Store: Begin transaction and lock user, then session and credential
+    alt Valid and unused
+        Auth->>Store: Consume token and store replacement
+        Store-->>Auth: Commit
+        Auth-->>Client: New access and refresh pair
+    else Expired or reused
+        Auth->>Store: Revoke affected session
+        Store-->>Auth: Commit
+        Auth-->>Client: Require login
+    end
+```
+
+The proposed admin transaction groups authorization, the target change, report resolution where relevant, audit and applicable outbox event. A failure rolls back the change. An audit read changes no record. Use module interfaces and one transaction where the operation spans module-owned tables, following ADR-0003 and the data contract.
+
+#### 4.1.4 Interfaces
+
+| Gives or uses | Interface | Owner and status |
+|---|---|---|
+| Gives identity | `authenticate()`, `get_current_user`, `get_optional_user`, `CurrentUser` | 1.1, Najib; guards merged, persistent identity resolution implemented locally |
+| Uses verification | Delivery handoff, pending request and Admin decision | 1.2, Ahmed Said. Local digest-only storage requires a live proof and an authoritative domain match. Durable worker and audited manual-decision integration are pending. |
+| Gives settings | Validated limits/credit parameters and feature switches | 2.2, Najib. Service and audit contract in #84. Credit adapter and AI consumer wiring remain pending. |
+| Uses moderation data | Reports, post context and authorized post actions | 9.1, Yavuz; coordinate transaction boundary with 2.2 |
+| Uses erasure | Profile/CV cleanup, retained-content anonymization and settlement | 3.1, Ahmet Yusuf; record owners including Amr and Yavuz; planned integration |
+| Gives events | Applicable moderation and deletion confirmation events | 2.2/1.1 to 12.1; proposed, see 4.6 |
+| Uses import reads | `create_admin_import_router(get_current_user, get_connection)` | 13.2, Amr; #63, in review |
+
+#63 expects a connection with `fetch` and `fetchrow`. Its bare-list response, local suspension check and `HTTPException` errors need reconciliation with accepted ADR-0003/0004 during integration. The shared required guard already handles suspension. Preserve the router's ownership and verify its generated OpenAPI after mounting.
+
+#### 4.1.5 Errors
+
+The existing shared guard returns 401 `not_authenticated` or 403 `account_suspended`. Module authorization uses the ADR-0004 error envelope. Local authentication errors follow that envelope. Public route contracts are pending shared router integration and generated OpenAPI review.
+
+| Failure | Required handling in the proposed flows |
+|---|---|
+| Duplicate e-mail or weak password | Show the field error and create no account (FR-01, FR-70) |
+| Wrong login credentials | Generic message without identifying the wrong field (FR-05) |
+| Verification expiry or rejected domain | Keep read-only access; reconcile resend behavior with Ahmed Said (FR-02) |
+| Unverified write or unauthorized role/owner | Reject without changing data and explain verification where applicable (FR-03, FR-08, FR-16) |
+| Invalid reset, expired/reused refresh | Reject credential use; follow reset single-use and session revocation rules (FR-06, FR-07) |
+| Admin cancellation, validation or write failure | Keep the prior state; report failure without a partial completed action (FR-10 to FR-14) |
+| Import report unavailable | Show the read error and preserve good records (#63, FR-69) |
+| File cleanup or background delivery failure | Persist pending work with at most three retries after the initial failed attempt (NFR-18) |
+
+Logs and audit details use only allow-listed operational fields. Passwords, raw credentials, CV content and personal payloads stay out of logs (NFR-07, NFR-19). Audit storage retains administrator/action/target/time under FR-12, with retention and anonymization reviewed against FR-09.
+
+#### 4.1.6 Coupling and cohesion
+
+Authentication resolves identity and sessions. Verification owns institutional proof. Administration owns confirmed management actions, settings and their audit. Routers consume the shared principal without coupling to token storage. Repositories follow accepted ADR-0003. Cross-module changes use owner-provided interfaces. Proposed token, audit and settings tables extend the reviewed migration chain after agreement with Amr and Yavuz.
+
+Coordination remains open for browser deployment and logout policy, the suspension adapter's transactional revocation, verification retry and manual requests, deletion confirmation and retention, and migration order. Main FR-06/UC-02 describe session revocation while Analysis FR-06/UC-02 explicitly end all sessions at logout. Main UC-01 distinguishes expiry from domain rejection while Analysis groups both with resend. Main UC-20 sends confirmation after erasure/revocation while N-05 and Analysis UC-20 put confirmation before erasure or use the confirmed e-mail channel. These differences require team resolution before public integration (#29, #31).
+
+### 4.2 Profiles, CV summary, CV Adaptor and discovery
+
+#### 4.2.1 Responsibility
+
+These modules manage student profiles and private CV documents (WBS-3.1), generate validated skills and interests from a CV (WBS-4.2), suggest grounded CV improvements for a selected opportunity (WBS-4.1), and discover opportunities using CV summaries and interests (WBS-8.3).
+
+| Component | Requirements | Status on 2026-12-08 |
+|---|---|---|
+| Student profile and CV lifecycle | FR-17, FR-18, FR-19, FR-71 | Planned; `student_profiles` exists in revision `001` |
+| CV summary core | FR-21, NFR-22, NFR-23 | In review (#65) |
+| Summary persistence, retries and integration | FR-21, NFR-17, NFR-18 | Planned |
+| CV Adaptor | FR-22 to FR-24, FR-60 | Planned |
+| Discovery service | FR-40 to FR-42 | Planned |
+
+The CV summary core is implemented in `app/cv_summary`. The remaining classes and interfaces below describe the proposed integration design, not completed code.
+
+#### 4.2.2 Class diagram
+
+```mermaid
+classDiagram
+    class ProfileService {
+        +get_profile(student_id)
+        +update_profile(student_id, changes)
+        +completeness(profile)
+    }
+
+    class ProfileRepository {
+        <<interface>>
+        +get(student_id)
+        +save(profile)
+    }
+
+    class CvDocumentService {
+        +upload(student_id, file, consent)
+        +replace(student_id, file, consent)
+        +delete(student_id)
+    }
+
+    class PrivateCvStorage {
+        <<interface>>
+        +store(file)
+        +read(storage_key)
+        +delete(storage_key)
+    }
+
+    class PdfTextExtractor {
+        +extract(file) str
+    }
+
+    class CvSummaryService {
+        +generate(cv_text) CvSummaryResult
+    }
+
+    class CvSummary {
+        +list~str~ skills
+        +list~str~ interests
+    }
+
+    class CvSummaryResult {
+        +str status
+        +CvSummary summary
+    }
+
+    class CvSummaryRepository {
+        <<interface>>
+        +get_current(student_id)
+        +save_if_current(document_id, result)
+    }
+
+    class CvSummaryJob {
+        +run(document_id)
+    }
+
+    class CvSummaries {
+        <<interface>>
+        +text(student_id)
+    }
+
+    class CvAdaptorService {
+        +adapt(student_id, opportunity_id, key)
+        +decide(suggestion_id, decision)
+        +export(adaptation_id)
+    }
+
+    class DiscoveryService {
+        +search_summary(student_id)
+        +discover_interests(student_id)
+    }
+
+    class LLMGateway
+    class EmbeddingClient
+    class FeatureSwitch
+    class Allowance
+    class CreditService
+
+    ProfileService --> ProfileRepository
+    ProfileService --> CreditService
+    CvDocumentService --> PrivateCvStorage
+    CvDocumentService --> PdfTextExtractor
+    CvDocumentService --> CvSummaryJob
+    CvSummaryJob --> CvSummaryService
+    CvSummaryJob --> CvSummaryRepository
+    CvSummaryJob --> FeatureSwitch
+    CvSummaryService --> LLMGateway
+    CvSummaryService --> CvSummaryResult
+    CvSummaryResult o-- CvSummary
+    CvSummaries --> CvSummaryRepository
+    CvAdaptorService --> LLMGateway
+    CvAdaptorService --> Allowance
+    CvAdaptorService --> FeatureSwitch
+    DiscoveryService --> EmbeddingClient
+    DiscoveryService --> CvSummaries
+    DiscoveryService --> FeatureSwitch
+```
+
+`CvSummary`, `CvSummaryResult` and `CvSummaryService` are implemented in PR #65. `CvSummaries` is the existing port in `app/ai_search/ports.py`. Its production adapter and the other feature-specific classes are planned.
+
+The persistent entities follow the data design in Section 3: `student_profiles`, `cv_documents`, `cv_summaries`, `cv_adaptations` and `cv_suggestions`.
+
+#### 4.2.3 Detailed design
+
+**Profile management (FR-17, FR-18, UC-21).**
+
+A verified student edits education, skills, projects, interests and preferences. The service validates each section before saving. Missing data remains distinguishable from a failed requirement.
+
+Completeness is the number of valid, populated sections divided by five. The initial reward is 10 credits when at least four sections are complete, including education and skills. A stable user-scoped event key prevents duplicate rewards.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Profile page
+    participant P as ProfileService
+    participant R as ProfileRepository
+    participant C as Credits
+
+    Student->>UI: Edit profile
+    UI->>P: Submit changed sections
+    P->>P: Validate fields
+
+    alt Invalid input
+        P-->>UI: Field errors
+        UI-->>Student: Keep input and show errors
+    else Valid input
+        P->>R: Save profile
+        R-->>P: Saved profile
+        P->>P: Calculate completeness
+        opt First qualifying completion
+            P->>C: Request idempotent reward
+        end
+        P-->>UI: Profile and completeness
+    end
+```
+
+Profile storage uses the existing `student_profiles` table. The profile module provides an adapter for the eligibility engine's `Store.profile(student_id)` port. Structured language data must be agreed with the eligibility owner before its storage contract is extended.
+
+Profile saving and reward delivery must be retry-safe. The transaction or durable event boundary will be agreed with the credit module owner.
+
+**CV upload and lifecycle (FR-19, FR-71, UC-03).**
+
+The student must give explicit consent before upload and AI processing. The service accepts an extractable PDF of at most 10 MB. It validates the file content rather than relying only on the extension.
+
+The original PDF is stored privately. The database records its storage key, size, consent version, consent timestamp and upload timestamp. Storage keys are not returned as public URLs.
+
+A replacement creates a new CV document identity. The previous document, summary and dependent personal data are removed according to the data contract. Background results for an old document cannot update the replacement.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Profile page
+    participant CV as CvDocumentService
+    participant PDF as PdfTextExtractor
+    participant Store as Private storage
+    participant DB as Repository
+    participant Job as Summary job
+
+    Student->>UI: Open CV upload
+    UI-->>Student: Show consent text
+
+    alt Consent declined
+        UI-->>Student: No upload
+    else Consent accepted
+        Student->>UI: Select PDF
+        UI->>CV: Upload PDF and consent
+        CV->>PDF: Validate and extract text
+        alt Invalid file
+            CV-->>UI: File validation error
+        else Valid file
+            CV->>Store: Store privately
+            CV->>DB: Save document and pending summary
+            CV->>Job: Schedule generation
+            CV-->>UI: Document stored, summary pending
+        end
+    end
+```
+
+File cleanup must be recoverable if storage and database operations cannot finish together. Account deletion uses the same cleanup contract.
+
+**CV summary (FR-21, NFR-22, NFR-23).**
+
+The core in PR #65 accepts necessary, consented CV text. It removes recognized personal contact data, calls the existing LLM gateway and validates a strict `CvSummary` schema with two string lists: `skills` and `interests`.
+
+The grounding check retains supported phrases, removes duplicates, handles Turkish Unicode case differences, rejects partial-word matches and applies basic negation and instruction checks. These checks are conservative heuristics, not a complete semantic or privacy guarantee.
+
+The gateway has one immediate retry for retryable failures. An AI failure gives a `pending` result. A valid result gives `ready`, including a legitimate empty summary.
+
+```mermaid
+sequenceDiagram
+    participant Job as Summary job
+    participant Switch as FeatureSwitch
+    participant CV as CvSummaryService
+    participant AI as LLMGateway
+    participant DB as Summary repository
+
+    Job->>Switch: is_on(cv_summary)
+
+    alt Feature disabled
+        Job->>DB: Keep current summary pending
+    else Feature enabled
+        Job->>CV: generate(consented CV text)
+        CV->>CV: Minimize personal data
+        CV->>AI: Extract with CvSummary schema
+
+        opt Retryable failure
+            AI->>AI: One immediate retry
+        end
+
+        alt Valid output
+            AI-->>CV: Validated schema
+            CV->>CV: Ground skills and interests
+            CV-->>Job: Ready summary
+            Job->>DB: Save only if document is current
+        else AI failure
+            CV-->>Job: Pending
+            Job->>DB: Keep pending if document is current
+            Job->>Job: Schedule later retry
+        end
+    end
+```
+
+
+The background retry policy follows NFR-18: a failed background job is retried at most three times. This is separate from the gateway's one immediate retry per generation attempt. Retry state must be durable, and stale jobs must stop when their CV document is replaced or deleted. After the retry budget is exhausted, the summary remains pending. The execution location is still open point O1. The original PDF remains available when the AI fails.
+
+
+The core does not implement persistence, background scheduling, consent enforcement or feature switches. These belong to the integration.
+
+The ready summary is exposed through `CvSummaries.text(student_id)`. Missing or pending summaries return `None`. No original PDF or private contact data is returned through this port.
+
+PR #65 contains 52 automated CV summary and evaluation tests. The V2 synthetic evaluation produced ten ready summaries, nine exact matches and no unexpected items after model warm-up. Cold-start timeouts and one missing item are recorded in `docs/evaluation/cv-summary/`. The final negation change passed automated tests after that evaluation.
+
+**CV Adaptor (FR-22 to FR-24, FR-60, UC-04, UC-24).**
+
+The student chooses an opportunity. The adaptor reads its requirements through the opportunity module and uses the necessary text of the current, consented CV.
+
+Every must-have and plus requirement receives an assessment: `met`, `partly_met` or `missing`. The LLM output contains a structured assessment and grounded suggestions. Unsupported claims are rejected.
+
+The student accepts or rejects each suggestion. Export uses only accepted changes. The original CV remains unchanged. When all suggestions are rejected, the original CV is offered.
+
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Opportunity page
+    participant A as CvAdaptorService
+    participant C as Allowance and credits
+    participant O as Opportunities
+    participant AI as LLMGateway
+
+    Student->>UI: Adapt my CV
+    UI->>A: Start adaptation
+    A->>A: Check CV, consent and feature switch
+    A->>O: Read opportunity requirements
+    A->>C: Reserve monthly run
+
+    alt Monthly reservation available
+        C-->>A: Reservation ID
+    else Monthly limit reached
+        A-->>UI: Extra run cost
+        UI-->>Student: Request confirmation
+
+        opt Student confirms paid run
+            Student->>UI: Confirm
+            UI->>A: Confirm extra run
+            A->>C: Reserve credits
+            C-->>A: Reservation or insufficient balance
+        end
+    end
+
+    break No valid reservation
+        A-->>UI: No adaptation started
+    end
+
+    A->>AI: Assess requirements and suggest changes
+
+    alt Valid grounded output
+        AI-->>A: Assessment and suggestions
+        A->>A: Persist validated adaptation
+        A->>C: Settle reservation once
+        A-->>UI: Show assessment and suggestions
+        Student->>UI: Accept or reject suggestions
+        UI->>A: Save decisions and export
+        A-->>Student: Download adapted CV
+    else AI or validation failure
+        A->>C: Release reservation
+        A-->>UI: Error; no run charged
+    end
+```
+
+
+The initial monthly limit is ten runs and the initial extra CV Adaptor run costs ten credits. These values come from the admin and credit modules, not fixed constants in the adaptor.
+
+Declined paid runs and insufficient credit balances do not start AI processing. Interrupted requests must be reconciled using the shared reservation and settlement contract.
+
+**Discovery service (FR-40 to FR-42, UC-08).**
+
+Discovery runs as an independent service with its own API. It supports matching opportunities using a ready CV summary and matching opportunities using stored interests.
+
+The candidate pool includes previously published opportunities regardless of their open or closed status or the student's eligibility. Private unpublished drafts are excluded.
+
+Discovery uses embedding similarity. If the embedding call fails or exceeds the configured timeout, it falls back to full-text search. The response identifies the matching mode.
+
+When no interests are stored, interest discovery asks the student to add interests. When there is no match, it returns an explicit empty result.
+
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Most fitting page
+    participant AIS as AI search
+    participant D as Discovery service
+    participant O as Opportunity interface
+    participant E as EmbeddingClient
+
+    par Main AI search
+        UI->>AIS: Run eligible opportunity search
+        AIS-->>UI: Ranked results
+        UI-->>Student: Display main results
+    and Independent discovery
+        UI->>D: Request discovery
+
+        alt Discovery unavailable or disabled
+            D-->>UI: Unavailable outcome
+            UI-->>Student: Discovery unavailable notice
+        else Discovery available
+            D->>D: Read allowed summary or interests
+            D->>O: Read visible opportunities
+            D->>E: Compute similarity
+
+            alt Embeddings available
+                E-->>D: Similarity results
+            else Embedding failure
+                D->>D: Full-text fallback
+            end
+
+            D-->>UI: Results, links, status and mode
+            UI-->>Student: Display separate discovery section
+        end
+    end
+```
+
+
+The main AI search does not wait for discovery to succeed. If discovery is unavailable or switched off, the main results remain usable.
+
+Discovery receives only the allowed profile and summary fields through module interfaces. It does not access another module's tables directly (R2, R3).
+
+#### 4.2.4 Interfaces
+
+| Direction | Interface | Owner or consumer | Purpose |
+|---|---|---|---|
+| Gives | `Store.profile(student_id)` adapter | Eligibility (7.1) | Validated education, skills and agreed language fields |
+| Gives | `CvSummaries.text(student_id)` adapter | AI search (8.2) | Ready summary or `None` |
+| Gives | Ready summary interface | Candidate ranking (8.4), discovery (8.3) | Allowed skills and interests |
+| Gives | Current consented CV text interface | CV Adaptor (4.1) | Necessary CV text without public file access |
+| Gives | Profile and CV erasure interface | Auth (1.1) | Account-deletion cleanup |
+| Gives | Discovery HTTP API | AI search page (8.2) | Independent discovery results |
+| Uses | Opportunity read interface | Opportunities (5.1) | Requirements and visible opportunities |
+| Uses | `LLMGateway`, `EmbeddingClient` | AI foundation (14.5) | Schema-validated AI and similarity calls |
+| Uses | `FeatureSwitch.is_on(feature)` | Administration (2.2) | AI feature availability |
+| Uses | Reward and allowance interfaces | Credits (11.1) | Idempotent rewards, reservation, settlement and release |
+| Uses | Shared current-user dependency | Auth (1.1) | Authentication and authorization |
+
+The existing consumer ports are reused. The remaining interfaces and production adapters are planned. Their final signatures are agreed with their owners before implementation.
+
+#### 4.2.5 Errors
+
+| Failure | Handling |
+|---|---|
+| Missing login, wrong role or suspended account | Shared authentication and authorization errors (401 or 403) |
+| Invalid profile fields | 422 with field paths; the frontend keeps input |
+| Consent missing | Reject upload; do not store or process the PDF |
+| Invalid, oversized or non-extractable PDF | Reject file; preserve any previous valid CV |
+| Private storage or database failure | Report failure and perform recoverable cleanup |
+| CV summary timeout or invalid output | Pending state, later retry; preserve original CV |
+| CV replaced or deleted during generation | Discard the stale background result |
+| CV Adaptor has no current CV | Explain that a CV must be uploaded |
+| Monthly allowance exhausted | Offer a confirmed paid run if allowed |
+| CV Adaptor AI failure | Release reservation; no charge |
+| Discovery has no interests or matches | Explicit no-data outcome |
+| Discovery embedding failure | Full-text fallback with mode indicator |
+| Discovery unavailable | Main AI search remains usable |
+| Required adapter unavailable | 503 `not_configured` (R3) |
+
+All HTTP errors follow Section 6.1. Logs must not contain original CV text, personal data or complete AI prompts.
+
+#### 4.2.6 Coupling and cohesion
+
+Each module has one responsibility and owns its data. Profile management owns profile and CV lifecycle operations. The summary service extracts and validates information but does not manage files. The adaptor owns requirement assessments and suggestion decisions. Discovery owns its independent matching and retrieval logic.
+
+Module dependencies use ports and adapters. All provider calls use the shared AI foundation. Credits are handled through the credit service rather than by direct ledger writes.
+
+The discovery service is independently deployable. Disabling it does not disable the main AI search. Shared privacy filtering is an open decision (O5); consent wording and provider disclosure remain open point O4.
+
+### 4.3 Opportunities, applications, boards and knowledge search
+
+*(Yavuz)* The module has four parts. Each part is a package in `backend/app/` with the structure of Section 6.1.
+
+| Part | WBS | Package | State |
+|---|---|---|---|
+| Opportunities | 5.1 | `opportunities` | API built (PR #54); PostgreSQL store in review (PR #68) |
+| Applications and interest requests | 6.1 | `applications` | In review (PR #73, PR #74) |
+| Questions & Discussions boards | 9.1 | `boards` | In review (PR #70, PR #71) |
+| Knowledge search | 10.1 | `knowledge_search` | Planned (WBS-10.1) |
+
+#### 4.3.1 Responsibility
+
+Owners publish opportunities with structured requirements and manage their status (FR-25 to FR-27). Students apply, and owners move each application through its statuses; either side can send an interest request (FR-30 to FR-33). Everyone reads the Questions & Discussions boards; verified users post, vote, accept answers and report posts (FR-46 to FR-51). The knowledge search answers a typed question with snippets from the boards, each linked to its post (FR-52). The module does not decide eligibility (Section 4.4), send notifications (Section 4.6) or move credits (Section 4.6); it uses them through the interfaces in 4.3.4.
+
+#### 4.3.2 Class diagram
+
+Each service holds the rules of its part and reads and writes only through its repository (ADR-0003). Services do not import FastAPI; the routes in `api.py` call them. Every public service method runs in one repository transaction (`transaction()`), and a change locks its record (`SELECT ... FOR UPDATE`) until the transaction ends. `SqlOpportunityRepository` stores opportunities in PostgreSQL (migrations 001 and 002). Without a database (`DATABASE_URL`), the endpoints answer 503 `not_configured`; the in-memory repository is for tests only (Section 2, R3).
+
+```mermaid
+classDiagram
+    direction LR
+    class Opportunity {
+        id
+        owner_id
+        institution_id
+        title
+        description
+        deadline
+        status
+        published_at
+        accepts_applications(now) bool
+        visible_to(user) bool
+    }
+    class Requirement {
+        rule_type
+        threshold
+        must_have
+        weight
+    }
+    class OpportunityService {
+        create(user, data)
+        update(user, id, data)
+        publish(user, id)
+        close(user, id)
+        reopen(user, id)
+        archive(user, id)
+        get(user, id)
+        list_open()
+    }
+    class OpportunityRepository {
+        <<interface>>
+        transaction()
+        get(id, for_update)
+        list_open()
+    }
+    class SqlOpportunityRepository {
+        PostgreSQL
+    }
+    class OpportunityEvents {
+        <<interface>>
+        opportunity_published(opportunity)
+    }
+    class Application {
+        opportunity_id
+        student_id
+        status
+    }
+    class InterestRequest {
+        opportunity_id
+        student_id
+        owner_id
+        initiator
+        status
+    }
+    class ApplicationService {
+        apply(student, opportunity_id)
+        change_status(user, id, status)
+        send_interest(user, data)
+        decide_interest(user, id, decision)
+    }
+    class Board {
+        scope
+        institution_id
+        opportunity_id
+    }
+    class Post {
+        board_id
+        author_id
+        parent_id
+        kind
+        body
+        visibility
+    }
+    class BoardService {
+        post(user, board_id, data)
+        vote(user, post_id, value)
+        accept_answer(user, question_id, answer_id)
+        report(user, post_id, reason)
+    }
+    class KnowledgeSearchService {
+        search(question) Snippets
+        index(post)
+    }
+    class EligibilityService {
+        <<Section 4.4>>
+    }
+    class EmbeddingClient {
+        <<Section 5>>
+    }
+    class Outbox {
+        <<Section 4.6>>
+    }
+
+    Opportunity "1" *-- "0..30" Requirement
+    OpportunityService --> OpportunityRepository
+    SqlOpportunityRepository ..|> OpportunityRepository
+    OpportunityService --> OpportunityEvents
+    BoardService ..|> OpportunityEvents : creates the board
+    ApplicationService --> OpportunityService : reads opportunity
+    ApplicationService --> EligibilityService : verdict
+    ApplicationService --> Outbox : events
+    Opportunity "1" -- "0..*" Application
+    Opportunity "1" -- "0..*" InterestRequest
+    Board "1" *-- "0..*" Post
+    BoardService --> Outbox : events
+    KnowledgeSearchService --> EmbeddingClient
+    KnowledgeSearchService ..> Post : indexes visible posts
+```
+
+#### 4.3.3 Detailed design
+
+**Opportunity status (FR-25, FR-26, FR-73).** An opportunity that was never published is visible only to its owner; after the first publication (`published_at`), anyone can read it, also when it is closed or archived, so that discovery still finds it. Only `open` before the deadline accepts applications (`accepts_applications`).
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft : create (publish = false)
+    [*] --> open : create (publish = true)
+    draft --> open : publish (deadline in the future)
+    open --> closed : close
+    closed --> open : reopen (deadline in the future, FR-73)
+    draft --> archived : archive
+    open --> archived : archive
+    closed --> archived : archive
+    archived --> [*]
+```
+
+An action from any other status returns 409 `invalid_status_change`. An archived opportunity cannot be edited (409 `opportunity_archived`).
+
+**Publishing and the board (FR-27).** The opportunity and its board are written in one transaction (WBS-14.7), so an open opportunity always has a board.
+
+```mermaid
+sequenceDiagram
+    actor Owner
+    participant API as opportunities/api.py
+    participant OS as OpportunityService
+    participant Repo as OpportunityRepository
+    participant BS as BoardService
+    Owner->>API: POST /opportunities/{id}/publish
+    API->>OS: publish(user, id)
+    OS->>Repo: get(id, for_update) locks the opportunity
+    OS->>OS: owner? draft? deadline in the future?
+    OS->>Repo: update(status = open, published_at)
+    OS->>BS: opportunity_published(opportunity)
+    BS->>BS: create the opportunity board (scope = opportunity)
+    Note over OS,BS: one database transaction (repository.transaction()); a failure undoes both
+    API-->>Owner: 200 OpportunityOut
+```
+
+**Application status (FR-31).** Only the owner sets `under_review`, `accepted` or `rejected`; only the student withdraws, and only before a decision. Each change locks the application row, writes an `application_events` row and an outbox event in the same transaction (data contract of WBS-14.7).
+
+```mermaid
+stateDiagram-v2
+    [*] --> submitted : student applies
+    submitted --> under_review : owner
+    submitted --> accepted : owner
+    submitted --> rejected : owner
+    under_review --> accepted : owner
+    under_review --> rejected : owner
+    submitted --> withdrawn : student
+    under_review --> withdrawn : student
+    accepted --> [*]
+    rejected --> [*]
+    withdrawn --> [*]
+```
+
+**Applying (FR-30).** The AI never applies for a student; only the student's own request creates an application.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant AS as ApplicationService
+    participant OS as OpportunityService
+    participant ES as EligibilityService (4.4)
+    participant DB as Repository and outbox
+    Student->>AS: apply(opportunity_id)
+    AS->>AS: verified? (else 403 not_verified)
+    AS->>OS: get(opportunity_id)
+    AS->>AS: accepts_applications(now)? (else 409 opportunity_not_open)
+    AS->>DB: existing application for this student?
+    alt already applied
+        AS-->>Student: 200 the existing application
+    else new
+        AS->>ES: rules.evaluate(opportunity, profile, today)
+        alt not eligible or cannot be checked
+            AS-->>Student: 409 not_eligible, one field error per unmet requirement
+        else eligible
+            AS->>DB: insert application (submitted) + history row + outbox event
+            AS-->>Student: 201 the new application
+        end
+    end
+```
+
+**Interest requests (FR-33).** A request is `pending` until the receiver accepts or declines it, or the sender withdraws it. Only one pending request may exist for each opportunity, student and owner (partial unique index, WBS-14.7); a second request returns the pending one. Every new request and every decision writes an outbox event.
+
+**Boards (FR-46 to FR-51).**
+
+| Rule | Design |
+|---|---|
+| Which boards exist | One general board (seeded by a migration), one per institution (created with the institution) and one per opportunity (created on its first publication, above). Each board has a Questions tab and a Discussions tab: `posts.kind` is `question` or `discussion`; replies have a parent. |
+| Reading | Anyone, without an account; only posts with `visibility = visible` are shown (FR-46). |
+| Posting | Verified users only; published without an AI check (FR-47). A visitor gets 401 and an unverified user 403 `not_verified`, so the page asks them to log in or verify. |
+| Voting | One row per post and voter (`post_votes`). The same value again withdraws the vote; the other value changes it. A vote on one's own post is rejected with 403 `self_vote` (FR-48). An upvote on an answer emits an event for the credits (FR-56). |
+| Best answer | Only the asker accepts, and the answer must be a reply to that question (`accepted_answers`). The service locks the question row, so two acceptances cannot run at the same time (WBS-14.7). Acceptance emits an event for the credits and the boost (FR-49, FR-57). |
+| Author role and member label | Every post shows the author's role (`users.role`). The member label is shown only when `memberships` has a current or former record of the author for the board's opportunity or institution (FR-50). |
+| Owner answers | On an opportunity board, a reply by the opportunity's owner is marked as an owner answer (FR-49). |
+| Reporting | Verified users only. One open report per reporter and post (partial unique index); a second one returns 409 `already_reported`. A new report goes to the admin queue (FR-11, Section 4.1). |
+
+**Knowledge search (FR-52).** It uses the embedding client of Section 5 and PostgreSQL full-text search; it does not call the LLM.
+
+- *Indexing.* When a post is created, edited or hidden, an outbox event starts a background job. The job embeds the post text and stores it with its model and content hash (WBS-14.7, semantic retrieval); a post whose content hash has not changed is not embedded again. Hidden and removed posts are taken out of the index.
+- *Searching.* The question is embedded with a 4 s timeout (MC-12). The service takes the closest visible posts by vector similarity and the best full-text matches, and merges the two lists. Each snippet is a short excerpt of a post with a link that opens the post inside its board. If nothing is relevant, the page shows "no answer found" and offers to post the question.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant KS as KnowledgeSearchService
+    participant EC as EmbeddingClient (5)
+    participant DB as PostgreSQL
+    User->>KS: search(question)
+    KS->>EC: embed(question), timeout 4 s
+    alt embedding returned
+        KS->>DB: nearest visible posts (pgvector) + full-text matches
+        KS->>KS: merge and keep the relevant results
+    else timeout or error
+        KS->>DB: full-text matches only
+    end
+    KS-->>User: snippets with links, or "no answer found"
+```
+
+#### 4.3.4 Interfaces
+
+| Direction | Interface | With | Purpose |
+|---|---|---|---|
+| Gives | `OpportunityService.get` and `Opportunity.accepts_applications` | 4.4, 4.5, 4.2 (discovery) | Read opportunities and their requirements; know whether one accepts applications |
+| Gives | `OpportunityService.list_open()` | 4.4 (eligibility, AI search), 4.5 (chatbot tools) | Every open opportunity with its requirements, newest first |
+| Gives | `OpportunityEvents.opportunity_published` | Boards (inside 4.3) | Create the opportunity's board (FR-27), in the same transaction as the publication |
+| Gives | Outbox events: `application.status_changed`, `interest_request.sent`, `interest_request.decided`, `post.reply_created` | 4.6 notifications | The four core notification types of FR-61 that come from this module |
+| Gives | Outbox events: `post.upvoted`, `answer.accepted` | 4.6 credits | Credit for upvoted and accepted answers, and the boost (FR-56, FR-57) |
+| Gives | Reports | 4.1 admin panel | The admin queue (FR-11) |
+| Uses | `get_current_user`, `get_optional_user` | 4.1 (WBS-1.1) | The current user, role and verification; a suspended account is refused before any route (Section 6.1) |
+| Uses | `rules.evaluate(opportunity, profile, today)` | 4.4 | The eligibility verdict before applying (FR-30) |
+| Uses | `EmbeddingClient` | Section 5 | Embeddings of posts and questions |
+
+The event names are a proposal; they are agreed with the owners of notifications and credits before WBS-6.1 and WBS-9.1 are built.
+
+#### 4.3.5 Errors
+
+All errors use the format of Section 6.1.
+
+| What fails | What the module does |
+|---|---|
+| A field is invalid | 422 with one error per field, so the form shows it next to the field (FR-25) |
+| Not logged in, suspended, not verified, or not the owner | 401, 403 `account_suspended`, 403 `not_verified`, 403 `not_owner` |
+| An action that the current status does not allow | 409 `invalid_status_change`; nothing changes |
+| Applying to a closed opportunity, or when not eligible | 409 `opportunity_not_open`, or 409 `not_eligible` with the unmet requirements |
+| Applying twice, or a second pending interest request | 200 with the existing record, as FR-30 and FR-33 require |
+| Voting on one's own post, or reporting a post twice | 403 `self_vote`, 409 `already_reported` |
+| Two changes to the same opportunity, application or question at the same time | Row lock; the second waits and then sees the new state |
+| No database configured (`DATABASE_URL` not set) | 503 `not_configured` on every endpoint; no stand-in data (Section 2, R3) |
+| The database fails during a change | The transaction rolls back: no half-saved opportunity, application or event; 500 `internal_error` |
+| The embedding call times out (4 s) or fails | The knowledge search uses full-text search only (FR-52, MC-12) |
+| An outbox event cannot be delivered | It stays in the outbox and a background job retries it (FR-61, MC-13) |
+
+#### 4.3.6 Coupling and cohesion
+
+Each part is cohesive: one package for one group of requirements, and its service holds all of its rules. The coupling to other modules is low and goes through narrow interfaces: the services read and write only their own tables, call eligibility through one function, and tell notifications and credits about changes through outbox events instead of calling them. Opportunities do not import boards: boards implement `OpportunityEvents`, so WBS-5.1 was built and tested before WBS-9.1 exists. The one strong coupling is deliberate: publishing an opportunity and creating its board share one database transaction (WBS-14.7).
+
+### 4.4 Eligibility, AI search and chatbot tools
+
+*(Furkan)* Status on 2026-12-07. The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
 
 | Part | WBS | Package | Page | Status |
 |---|---|---|---|---|
-| Chatbot: conversation flow, chat API and page | 10.3 (flow) | `chatbot` | `/chat` | planned; tools in review (#59) |
+| Eligibility search | 7.1 | `eligibility` | `/search` | built (#47, #55) |
+| AI search "Most fitting for me" | 8.2 | `ai_search` | `/most-fitting` | built (#52, #56) |
+| Chatbot tools | 10.3 (tools) | `chatbot_tools` | — | built (#59) |
+
+#### 4.4.1 Responsibility
+
+The eligibility part compares a student's profile with the structured requirements of each open opportunity and gives one verdict: eligible, not eligible or cannot be checked, with one reason for each requirement that is not met (FR-35, FR-36). It also gives the eligible pool to the AI search (FR-37). The AI search ranks the eligible pool by the fit with the student's CV summary and gives one reason for each result (FR-38); when an AI call fails, it gives a simpler order and says so (FR-39). The chatbot tools are five read-only functions over the open opportunities and the university records; the LLM of the chatbot reads platform data only through them (FR-53). The module does not store opportunities or profiles (Sections 4.3, 4.2), does not make the CV summary (4.2), does not count AI runs (4.6) and does not run the conversation (4.5).
+
+#### 4.4.2 Class diagram
+
+```mermaid
+classDiagram
+    direction LR
+    class EligibilityService {
+        search(student_id, query, filters, eligible_only) SearchResult
+        eligible_pool(student_id) Evaluation[]
+    }
+    class Store {
+        <<port>>
+        open_opportunities()
+        profile(student_id)
+    }
+    class Evaluation {
+        opportunity
+        verdict
+        blockers
+        unmet
+        cannot_check
+        missing_plus
+    }
+    class AISearchService {
+        run(student_id, key) Result
+    }
+    class Ranker {
+        rank(summary, pool) Ranking
+    }
+    class CvSummaries {
+        <<port, 4.2>>
+        text(student_id)
+    }
+    class FeatureSwitch {
+        <<port, 4.1>>
+        is_on(feature)
+    }
+    class Allowance {
+        <<port, 4.6>>
+        reserve(student_id, feature, key)
+        settle(reservation)
+        release(reservation)
+    }
+    class EmbeddingClient {
+        <<Section 5>>
+    }
+    class LLMGateway {
+        <<Section 5>>
+    }
+    class ChatbotTools {
+        definitions
+        call(name, arguments) dict
+    }
+    class Opportunities {
+        <<port>>
+        open_opportunities()
+        opportunity(id)
+    }
+    class UniversityRecords {
+        <<port, 4.6>>
+        active(kind)
+        get(id)
+        links(id)
+    }
+
+    EligibilityService --> Store
+    EligibilityService ..> Evaluation : rules.evaluate
+    AISearchService --> EligibilityService : eligible pool
+    AISearchService --> CvSummaries
+    AISearchService --> FeatureSwitch
+    AISearchService --> Allowance
+    AISearchService --> Ranker
+    Ranker --> EmbeddingClient
+    Ranker --> LLMGateway
+    ChatbotTools --> Opportunities
+    ChatbotTools --> UniversityRecords
+    ChatbotTools ..> Evaluation : accepts_applications
+```
+
+A class with `<<port>>` is an interface that this module defines (Section 1.4). The owner of the data writes the adapter (R3). `Store` and `Opportunities` have the same method names, so one adapter of WBS-5.1 serves the three parts.
+
+#### 4.4.3 Detailed design
+
+**Verdict (FR-36).** The rules are pure functions in `eligibility/rules.py`: one function for each rule type of the data contract (WBS-14.7): `degree_level`, `field_of_study`, `skill`, `language`, `grade`. Each function returns met, not met or cannot be checked. `evaluate(opportunity, profile, today)` puts the results together:
+
+```mermaid
+flowchart TD
+    A["Opportunity and profile"] --> B{"Open, and the deadline has not passed?"}
+    B -- no --> N["Not eligible<br/>blocker: not_open or deadline_passed"]
+    B -- yes --> C{"A must-have requirement is not met?"}
+    C -- yes --> N2["Not eligible<br/>one reason for each unmet requirement"]
+    C -- no --> D{"A must-have requirement cannot be checked?"}
+    D -- yes --> X["Cannot be checked<br/>reason: missing_profile_data or invalid_requirement"]
+    D -- no --> E["Eligible"]
+```
+
+- Plus requirements (`must_have = false`) never change the verdict. The results that are not met are kept as `missing_plus` for the AI search page.
+- Text values are compared in one normal form: the Turkish letters are folded, the case does not matter, and the word order does not matter. A skill is met when all words of the required skill are in one skill of the student. A field of study must have the same words: a wrong "met" would put an opportunity into the eligible pool.
+- A profile entry with an unknown level is not used. A requirement with an invalid threshold gives cannot be checked with the reason `invalid_requirement` and one warning in the log, with no profile data (NFR-19).
+- The search keeps opportunities that share a term with the keywords, most shared terms first, and applies the institution filter. With no result, it returns the hint `relax_filters` (UC-06 A1).
+
+**One AI search run (UC-07).** The page sends a new key for each run. The service reserves one run before the work, settles it only after an LLM ranking, and releases it in every other case, so a fallback does not use a run (FR-59, data contract of WBS-14.7).
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant API as ai_search/api.py
+    participant S as AISearchService
+    participant AL as Allowance (4.6)
+    participant ES as EligibilityService
+    participant R as Ranker
+    participant AI as app/ai (5)
+    Student->>API: POST /ai-search/runs with a key
+    API->>S: run(student_id, key)
+    S->>S: switch on? CV summary ready?
+    S->>AL: reserve(student_id, "ai_search", key)
+    alt limit reached
+        S-->>Student: outcome limit_reached
+    else reserved
+        S->>ES: eligible_pool(student_id)
+        alt empty pool
+            S->>AL: release
+            S-->>Student: outcome empty_pool
+        else pool has opportunities
+            S->>R: rank(summary, pool)
+            R->>AI: embed the CV summary and the new opportunity texts (4 s)
+            R->>R: shortlist: the 20 most similar
+            R->>AI: score batches of 5 in parallel, schema checked (12 s)
+            alt LLM ranking
+                S->>AL: settle
+                S-->>Student: outcome ok, mode llm, a reason for each item
+            else LLM failed
+                S->>AL: release
+                S-->>Student: outcome ok, mode similarity
+            else embedding failed
+                S->>AL: release
+                S-->>Student: outcome ok, mode full_text
+            end
+        end
+    end
+```
+
+| Design point | How | Why |
+|---|---|---|
+| Shortlist | Cosine similarity between the CV summary vector and the opportunity vectors; the best 20 go to the LLM | NFR-09: the LLM reads a fixed, small number of texts |
+| Batches | The shortlist is cut into batches of 5 with a similar mix; one LLM call for each batch, all in parallel; the first error stops the others | NFR-09; one bad batch must not give a half ranking |
+| Output check | Each batch has its own schema: only the ids of the batch, each exactly once, score 0–100, a reason of 1–400 characters | NFR-22 |
+| Order | By score; equal scores keep the similarity order | The same input gives the same order |
+| What the LLM gets | The CV summary; for each opportunity the id, title, institution and the first 1000 characters of the description. E-mail addresses and phone numbers are removed from these texts before the prompt and before the embedding call. No user record | NFR-07, R6 |
+| Vector cache | Opportunity vectors are kept in memory by model and text hash (at most 5000). The CV summary vector is never kept | NFR-09. NFR-06: no copy of personal data outside the private storage |
+| Fallbacks | LLM fails: similarity order, no reasons. Embedding fails: order by shared terms. The response gives the mode, and the page shows a note | FR-39, NFR-17, R5 |
+
+The page runs the search when it opens, shows the missing plus requirements of each result, and has a "Run again" button. It keeps a result in the session storage of the tab for 15 minutes, by user, and uses it only on a reload or on "back", so a reload does not use a second run.
+
+**One tool call (FR-53, FR-54).** The conversation flow (Section 4.5) gives the tool definitions to the LLM and calls `ChatbotTools.call(name, arguments)` for each tool call of the LLM.
+
+```mermaid
+sequenceDiagram
+    participant F as Conversation flow (4.5)
+    participant T as ChatbotTools
+    participant P as Opportunities or UniversityRecords
+    F->>T: call(name, arguments)
+    alt unknown tool or invalid arguments
+        T-->>F: found false, error unknown_tool or invalid_arguments
+    else valid call
+        T->>P: read
+        alt the store fails
+            P--xT: exception
+            T--xF: exception (not "no data")
+        else data read
+            T->>T: keep the allowed fields
+            T-->>F: found, results, sources
+        end
+    end
+```
+
+| Tool | Input | Result |
+|---|---|---|
+| `search_opportunities` | `query`, `institution`, `deadline_from`, `limit` (1–10) | Open opportunities: id, title, institution, deadline, summary |
+| `get_opportunity` | `id` | One open opportunity with its description and requirements |
+| `compare_opportunities` | `ids` (2–5, different) | The same fields for each id; `not_found` lists the other ids |
+| `search_university_records` | `query`, `kind`, `institution`, `limit` | Programs, labs and positions: id, kind, name, institution, summary, source URL |
+| `get_university_record` | `id` | One record with its allowed details and its links (a position to its lab and program) |
+
+- Every answer has the same frame: `found`, `results`, `sources`. `sources` names each record that the answer used (type, id, title, source URL), so the chat can link to it (NFR-24). `found: false` means that no record matches; the chat then says "not in our data" (FR-54).
+- The tools take no user data and return no personal data. `details` of a university record has only the allowed fields of its kind: program (`department`, `degree_level`), lab (`research_areas`), position (`position_type`, `status`, `application_deadline`). All other keys are dropped. A requirement threshold has only the keys of its rule type. E-mail addresses and phone numbers are removed from every text; names are not found by this function. A source URL is an http(s) address, or it is `null` (NFR-07, R6).
+- The tools search by keywords only and make no AI call. They show only opportunities that accept applications, by the same rule as the blockers of the verdict (`accepts_applications`).
+- The `institution` filter matches a name that has all words of the filter, or when one is the initials of the other. When no institution matches, the answer has the error `unknown_institution` with at most 20 known names, so the LLM can correct the name.
+- A summary has at most 300 characters. A description in `get_opportunity`, `compare_opportunities` and `get_university_record` has at most 1,500 characters.
+
+#### 4.4.4 Interfaces
+
+| Direction | Interface | With | Purpose |
+|---|---|---|---|
+| Gives | `EligibilityService.eligible_pool(student_id)` | AI search (inside 4.4) | The one way to the eligible pool (FR-37) |
+| Gives | `rules.evaluate(opportunity, profile, today)` | 4.3 applications | The verdict before applying (FR-30) |
+| Gives | `ChatbotTools.definitions` and `call(name, arguments)` | 4.5 chatbot | Fixed read-only tools (FR-53) |
+| Gives | `GET /eligibility/opportunities`, `POST /ai-search/runs` | Frontend | Section 6.2 |
+| Uses | `Store` / `Opportunities`: open opportunities with requirements; the student's profile | 4.3 (WBS-5.1), 4.2 (WBS-3.1) | Input of the rules |
+| Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | The ready CV summary |
+| Uses | `FeatureSwitch.is_on("ai_search")` | 4.1 (WBS-2.2) | The admin switch (FR-15) |
+| Uses | `Allowance.reserve`, `settle`, `release` | 4.6 (WBS-11.1) | The monthly AI limit (FR-59) |
+| Uses | `UniversityRecords.active`, `get`, `links` | 4.6 (WBS-13.2) | Active university records |
+| Uses | `EmbeddingClient`, `LLMGateway` | Section 5 (WBS-14.5) | Every AI call (R4) |
+| Uses | `get_current_user`, `ApiError` | 4.1; Section 6.1 | Current user and error format (R8) |
+
+The discovery section of the AI search page (FR-42) is planned. The adapters of the ports are planned too; until they exist, both endpoints answer 503 `not_configured` (R3).
+
+#### 4.4.5 Errors
+
+| What fails | What the module does |
+|---|---|
+| Not logged in; suspended account; not a student; AI search without a verified e-mail | 401; 403 `account_suspended` (Section 6.1); 403 `forbidden`; 403 `not_verified` |
+| The student has no profile | 404 `profile_not_found`; the page links to the profile page |
+| A port has no adapter yet | 503 `not_configured` |
+| The profile does not have the data for a requirement | Cannot be checked, reason `missing_profile_data`; the page asks the student to complete the profile |
+| A requirement has an invalid threshold | Cannot be checked, reason `invalid_requirement`; one warning in the log; the search continues |
+| The AI switch is off, no CV summary, the limit is reached, or the pool is empty | 200 with the outcome `switch_off`, `no_cv_summary`, `limit_reached` or `empty_pool`. These are the alternative flows of UC-07, not errors |
+| The LLM call fails, times out (12 s) or returns an invalid output | Similarity order with a note; the run is released (FR-39) |
+| The embedding call fails or times out (4 s) | Order by shared terms with a note; the run is released (FR-39) |
+| The LLM calls a tool that does not exist, with invalid arguments, or with an institution that is not in the data | The answer has `error` with `unknown_tool`, `invalid_arguments` or `unknown_institution`, so the LLM can correct the call |
+| A store fails | The exception goes up: 500 `internal_error` with no details for an endpoint; an exception to the conversation flow for a tool. It is never an empty result (R5) |
+
+#### 4.4.6 Coupling and cohesion
+
+Each part is one package with one task. The rules are pure functions with no database, no HTTP and no AI call, so they are tested alone and used again by the search, the eligible pool, applications and the tools. The three parts get all data of other modules through small ports and have no table of their own, so they were built and tested before the modules that own the data. The AI search knows the eligibility part only through `eligible_pool`, and the provider only through `app/ai`. One coupling is deliberate: the AI search and the tools use the read models of the eligibility part (`Opportunity`, `Requirement`), so one adapter serves all three.
+
+### 4.5 Chatbot and candidate ranking
+
+*(Ahmed Said)* Status on 2026-12-09. The chatbot is in review; candidate ranking is planned. The tools that the chatbot calls are in Section 4.4.
+
+| Part | WBS | Package | Page | Status |
+|---|---|---|---|---|
+| Chatbot: conversation flow, chat API and page | 10.3 (flow) | `chatbot` | `/chat` | in review (gateway tool calls #92, flow #93, API and page #95); tools built (#59); database store planned |
 | Candidate ranking | 8.4 | `candidate_ranking` | applicants page of an opportunity | planned |
 
 #### 4.5.1 Responsibility
@@ -315,11 +1459,11 @@ classDiagram
     CandidateRankingService --> LLMGateway
 ```
 
-`ConversationStore` is the only store that the module owns (R2): two tables, `conversations` (student, created time) and `chat_messages` (conversation, order, role, text, sources, created time). They are deleted with the account (FR-09). Their migration follows the 14.7 plan.
+`ConversationStore` is the only store that the module owns (R2): two tables, `conversations` (student, created time, the time its AI run was counted) and `chat_messages` (conversation, order, role, text, sources, created time). They are deleted with the account (FR-09). Their migration follows the 14.7 plan.
 
 #### 4.5.3 Detailed design
 
-**One chat turn (UC-15).** The page sends the question with a new key. A new conversation reserves one AI run; the follow-up questions of the same conversation use no new run, up to 20 questions (open point O5).
+**One chat turn (UC-15).** The page sends the question with a new key. A conversation uses one AI run for up to 20 questions (open point O10). The run is reserved on a question while the conversation has no counted run, and it counts when an answer comes. So a conversation whose first turn failed reserves again on its next question (FR-59).
 
 ```mermaid
 sequenceDiagram
@@ -332,11 +1476,11 @@ sequenceDiagram
     Student->>API: POST /chat/messages (conversation, text, key)
     API->>C: send(...)
     C->>C: switch on? (FR-15)
-    opt new conversation
+    opt no counted run in the conversation
         C->>AL: reserve(student_id, "chatbot", key)
     end
     C->>G: system prompt, last 6 messages, question, tool definitions
-    loop at most 3 tool rounds
+    loop at most 2 tool rounds
         G-->>C: tool calls
         C->>T: call(name, arguments)
         T-->>C: found, results, sources
@@ -344,7 +1488,7 @@ sequenceDiagram
     end
     G-->>C: ChatAnswer (schema checked)
     C->>C: check the sources, save both messages
-    opt new conversation
+    opt a run was reserved
         C->>AL: settle
     end
     C-->>Student: answer with its source links
@@ -352,7 +1496,7 @@ sequenceDiagram
 
 | Design point | How | Why |
 |---|---|---|
-| Tool calls | The gateway gives the neutral tool definitions of 4.4 to the provider in its function-calling form. At most 3 tool rounds; then the model must answer | FR-53; a fixed cost for each turn (NFR-11) |
+| Tool calls | The gateway gives the neutral tool definitions of 4.4 to the provider in its function-calling form. At most 3 LLM steps, so 2 tool rounds; the last step offers no tools, so the model must answer | FR-53; a fixed cost for each turn (NFR-11) |
 | Answer schema | `kind` (answer, clarify, not_in_data), `language` (tr, en), `text` (1–1500 characters), `source_ids` | NFR-22 |
 | Source check | Each id in `source_ids` must come from a tool result of this turn. An answer of kind `answer` needs at least one source. A failed check is an invalid answer: the gateway asks again | NFR-24: the model cannot invent a record or a link |
 | Links | The reply carries the sources (type, id, title, source URL); the page makes the links from them (#57) | The backend does not depend on page routes |
@@ -389,7 +1533,7 @@ sequenceDiagram
 | Design point | How | Why |
 |---|---|---|
 | What the LLM gets | The requirements of the opportunity; for each applicant an alias (C1, C2, …) and the CV summary. No name, e-mail or user id | NFR-07, R6 |
-| Batches | 5 applicants for each call, in parallel; at most 20 applicants are ranked in one run; the others are listed as "not ranked" | NFR-09; the same pattern as 8.2 |
+| Batches | 5 applicants for each call, in parallel; at most 20 applicants are ranked in one run; the others are listed as "not ranked" | The same pattern as 8.2 |
 | Output check | Each batch has its own schema: only the aliases of the batch, each once; score 0–100; a reason of 1–400 characters; 1–5 evidence items, each a requirement id and a phrase from the CV summary | NFR-22 |
 | Evidence check | Each phrase must be in the CV summary of that applicant, in the normal form of `app/text.py` (Turkish letters folded, word stems, any word order: "design a CPU" = "CPU design"). Each requirement id must belong to the opportunity. A failed check is an invalid answer, so the gateway asks again | NFR-23: no invented evidence |
 | Decisions | The service reads applications through a read-only port and has no write method. The page keeps the status menus manual | NFR-25, FR-43 |
@@ -399,8 +1543,8 @@ sequenceDiagram
 
 | Direction | Interface | With | Purpose |
 |---|---|---|---|
-| Gives | `POST /chat/messages`, `GET /chat/conversations/{id}` | Frontend | Section 6 |
-| Gives | `POST /opportunities/{id}/candidate-ranking` | Frontend | Section 6 |
+| Gives | `POST /chat/messages`, `GET /chat/conversations/{id}` | Frontend | Section 6; in review (#95), the table follows with the code |
+| Gives | `POST /opportunities/{id}/candidate-ranking` | Frontend | Section 6; planned, the table follows with the code |
 | Uses | `ChatbotTools.definitions`, `call(name, arguments)` | 4.4 (WBS-10.3 tools) | Platform data (FR-53) |
 | Uses | `Applications.open_applications`, `OpportunityReader.opportunity` | 4.3 (WBS-6.1, 5.1) | Applicants and requirements |
 | Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | CV summaries |
@@ -415,17 +1559,138 @@ The ports use the same method names as in Section 4.4, so one adapter serves bot
 
 | What fails | What the module does |
 |---|---|
-| Not logged in; wrong role; the opportunity of another owner | 401; 403 `forbidden`; 403 `not_owner` (ADR-0004) |
+| Not logged in; wrong role; the opportunity of another owner | 401; 403 `account_suspended` (current-user dependency, Section 6.1); 403 `forbidden`; 403 `not_owner` (ADR-0004) |
 | The switch is off | 200 with the outcome `switch_off`; no AI call (FR-15) |
-| The monthly limit is reached (new conversation) | 200 with the outcome `limit_reached` and the credit options (FR-59) |
+| The monthly limit is reached (a conversation with no counted run) | 200 with the outcome `limit_reached` and the credit options (FR-59) |
 | A tool call is wrong (unknown tool, invalid arguments) | The tool returns the error as data, and the model can correct the call (4.4) |
 | A tool store fails | 503 `ai_unavailable`; the question is saved; no "not in our data" (R5) |
-| The LLM fails, times out or keeps giving invalid answers | Chat: 503 `ai_unavailable`, the question is saved, the conversation stays, and the reservation of a new conversation is released (FR-54). Ranking: unranked list and an error note (UC-11 E1) |
+| The LLM fails, times out or keeps giving invalid answers | Chat: 503 `ai_unavailable`, the question is saved, the conversation stays, and the reservation is released (FR-54). Ranking: unranked list and an error note (UC-11 E1) |
 | An applicant has no CV summary | "Not ranked" for that applicant (UC-11 A1) |
 
 #### 4.5.6 Coupling and cohesion
 
 Each part has one job: the chatbot runs a conversation and the ranking orders applicants. Both get all data through ports and all AI through `app/ai`, so they share no tables with other modules (R2, R4). The two parts share only the ports of 4.2 and 4.1 and the gateway.
+
+### 4.6 University data agent, credits and notifications
+
+#### University data agent (WBS-13.2)
+
+**Responsibility.** The Data Agent keeps programmes, labs and positions current and preserves provenance (FR-65–FR-69, UC-18, UC-25). Status on 2026-12-06: in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). The integration smoke test covers live MIT import through local Ollama.
+
+```mermaid
+classDiagram
+    ImportAgent --> ImportSource : reads enabled sources
+    ImportAgent --> CatalogueStore : stores validated snapshots
+    CatalogueStore --> UniversityRecord : persists records and links
+    ImportAgent --> ImportRun : records outcomes
+```
+
+**Detailed design.** PR #63 runs the agent in its own Compose service, `university-agent`, with `python -m app.university_import.agent --interval-seconds 3600` by default. The shared deployment decision is tracked in Section 10.2 (O1). A PostgreSQL advisory lock prevents overlapping runs. The Dummy University adapter reads all three catalogue endpoints, validates ownership and links, then stores parents before positions in one transaction. Only a complete, authoritative catalogue can archive missing records. The MIT adapter asks the LLM gateway to select a numbered passage and stores the selected source text with its URL.
+
+```mermaid
+sequenceDiagram
+    participant Agent
+    participant Source
+    participant DB as PostgreSQL
+    Agent->>DB: Acquire run lock and read sources
+    Agent->>Source: Fetch catalogue
+    Agent->>Agent: Validate the complete snapshot
+    alt Valid snapshot
+        Agent->>DB: Upsert, archive and record source success
+    else Fetch or validation fails
+        Agent->>Agent: Retry with bounded backoff
+        Agent->>DB: Record exhausted attempts
+    end
+```
+
+**Interfaces.**
+
+| Direction | Interface | Consumer or dependency |
+|---|---|---|
+| Uses | HTTP catalogue and public page | WBS-13.1 and configured university sources |
+| Provides | Active records, typed links and source URLs | Chatbot tools (4.4). The adapter strips email addresses and phone numbers from text and caps descriptions at 300 characters before forwarding them (NFR-07). |
+| Provides | Import run status | Admin routes (6.2, FR-69) |
+
+**Errors.** A source gets one initial attempt and up to three retries (NFR-18). Exhaustion keeps stored records and the last success timestamp intact and does not stop the other sources. The smoke test in #63 covers repeat imports, update and archival, chatbot reads, and an HTTP 503 during a partial snapshot.
+
+**Coupling and cohesion.** The worker owns ingestion and provenance. Shared authentication, the API connection dependency, and the mounted chatbot store are integration points.
+
+#### Credits and AI allowance (WBS-11.1)
+
+**Responsibility.** AI features share a monthly allowance (FR-59). The credit ledger records rewards, boosts and confirmed paid CV Adaptor runs (FR-56–FR-60, FR-72, UC-16, UC-24). Status on 2026-12-06: allowance and ledger in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). PostgreSQL tests cover concurrent reservations and credit spending. Shared app wiring is planned.
+
+```mermaid
+classDiagram
+    class Allowance {
+        reserve(student_id, feature, key)
+        settle(reservation)
+        release(reservation)
+    }
+    InMemoryAllowance ..|> Allowance
+    PostgresAllowance ..|> Allowance
+    AISearch ..> Allowance : feature ai_search
+    ChatService ..> Allowance : feature chatbot
+    CVRunCredits --> PostgresCredits : uses policy and ledger
+```
+
+**Detailed design.** The PostgreSQL reservation operation checks used and reserved runs while updating the student's month row. Repeated reservation keys reuse the active or settled reservation. Settlement moves one reserved run to used. Release returns capacity. The credit posting transaction updates account balances and inserts two balanced entries. Paid CV runs reserve funds only after cost confirmation and settle or refund on completion.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserved : Run capacity available
+    Reserved --> Settled : Successful AI result
+    Reserved --> Released : Fallback, failure or cancellation
+    Settled --> [*]
+    Released --> [*]
+```
+
+**Interfaces.**
+
+| Direction | Interface | Consumer or dependency |
+|---|---|---|
+| Provides | `Allowance.reserve`, `settle`, `release` | One adapter serves AI Search (4.4, `ai_search`) and the planned chatbot integration (4.5, `chatbot`). |
+| Uses | Credit policy and feature switches | WBS-2.2 ([#84](https://github.com/yalcinfu22/SynapseITU/pull/84)) |
+| Uses | Vote, post, acceptance and profile events | Community and profile modules |
+| Provides | Question settlement outbox event | Notification delivery (WBS-12.1). The handoff is planned (O7). |
+
+**Errors.** An exhausted allowance returns no reservation. The ledger refuses overdrafts and conflicting reuses of a credit event key. Failed or cancelled work releases its allowance or refunds the paid hold.
+
+**Coupling and cohesion.** Policy reading, credit posting and feature execution use separate interfaces. Recovery of abandoned reservations needs the feature runner's durable result.
+
+#### Notifications (WBS-12.1)
+
+Najib owns in-app delivery, preferences, inbox and read state (FR-61 to FR-63, UC-17). Amr owns the university data agent and credits. The preceding Section 4.6 subsections document those modules. The in-app service and repository contracts are in the open [#86](https://github.com/yalcinfu22/SynapseITU/pull/86). PostgreSQL persistence, the outbox worker, scheduler, producer adapters, API and frontend remain planned. The notification, preference and outbox tables are absent from executable revision `001`.
+
+```mermaid
+flowchart LR
+    APP["Applications and interest requests (6.1)"] --> O["Proposed durable outbox"]
+    BOARD["Answers (9.1)"] --> O
+    ADMIN["Moderation (2.2)"] --> O
+    CREDIT["Boost settlement (11.1)"] --> O
+    DEADLINE["Deadline producer (12.1)"] --> O
+    O --> WORK["Notification consumer (12.1)"]
+    PREF["Per-type preferences"] --> WORK
+    WORK --> INBOX["Notifications and read state"]
+```
+
+| Responsibility | Design and implementation boundary | Source |
+|---|---|---|
+| Event production | The owning module writes a stable event key and minimal validated payload with the originating change. Agree recipient/object references and payload shape with each producer. | FR-31, FR-33, FR-61, N-12; data contract |
+| Delivery | A consumer reads durable events, checks recipient existence and per-type preference, then inserts once per recipient/event key. The proposed repository contract makes delivery atomic. Outbox completion or an equivalent terminal receipt prevents retries from reviving previously skipped events. | FR-61, FR-63; schema design |
+| Unread state | Use nullable `read_at` as the source of truth. Derive the recipient's unread count from unread rows. Mark-read is idempotent and scoped to that recipient. | FR-61, FR-62; proposed `notifications` table |
+| Inbox | Read only the caller's notifications, newest first, with object links. Recheck access to the linked object through its module. #86 defines recipient-scoped pagination and safe object references. Agree the frontend navigation contract. | FR-62, NFR-03, UC-17 |
+| Preferences | Store per-user/per-event-type enabled state. A disabled type produces no notification. #86 checks preferences at delivery and proposes enabled when no row exists. Review the default and persistent contract. | FR-63; proposed `notification_preferences` table |
+| Deadlines | A scheduled producer identifies eligible recipients and deadlines within the next 48 hours. Use a stable key for each reminder event. Agree recipients, deadline changes and timezone handling with 5.1/6.1. | FR-61, UC-17 |
+| Retry | Retain failed work and count attempts, allowing at most three retries after the initial failed attempt (NFR-18). Keep failed delivery observable for recovery without losing the event. Recovery ownership and scheduling remain open. | FR-61, NFR-18; proposed `outbox_events` table |
+| Deletion | Coordinate confirmation before erasure/token revocation or through the confirmed e-mail channel as N-05 permits. Do not retain erased personal data for later notification delivery. Scrub affected payloads with record owners. | FR-09, FR-61, N-05, NFR-07; data contract |
+
+#86 implements service contracts for six event categories: application status, answers, interest requests, approaching deadlines, moderation outcomes and paid question boosts. It provides inbox pagination, unread counts, idempotent mark-read and per-category preferences. US-47, US-48 and SC-FR-62 remain acceptance targets for the integrated system.
+
+The credit handoff remains [open point O7](#102-open-points). [#88](https://github.com/yalcinfu22/SynapseITU/pull/88) writes the outbox event key `question-settled:<question_id>`. [#86](https://github.com/yalcinfu22/SynapseITU/pull/86) takes a settlement UUID for its `boost:<settlement_id>` deduplication key. The adapter needs an agreed stable mapping so retries produce the same deduplication key.
+
+Core producers cover application status, answers, interest requests and approaching deadlines. Moderation and boost outcomes use the same delivery boundary. Opportunity announcements enter this flow only if WBS-5.2 is selected. WBS-12.2 e-mail copies are contingent. Registration/reset mail remains with WBS-1.1/1.2.
+
+Background-job placement is still Section 10 O1. Queue technology, scheduler, retry timing and recovery operation need agreement with Amr and Ahmed Said. This proposal follows the [WBS-14.7 notification and outbox design](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/schema-design.md) and [deletion contract](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/data-contract.md).
 
 ## 5. AI pipeline design
 
@@ -484,7 +1749,7 @@ Planned (WBS-10.3, with 14.5): `call_with_tools`, which gives the neutral tool d
 
 - ADR-0001 and ADR-0002 choose the Qwen models and name DeepInfra as the hosted provider. The team uses local Ollama models for development and the demo (#43); the model families stay the same. A hosted provider needs only other settings.
 - Keys live in environment variables and GitHub environment secrets, never in the repository (NFR-04).
-- On a laptop without a GPU, the local model is slower than the hosted one. `.env.example` sets longer timeouts for development; the demo computer is measured against NFR-17 (open point O6).
+- On a laptop without a GPU, the local model is slower than the hosted one. `.env.example` sets longer timeouts for development; the demo computer is measured against NFR-17 (open point O11).
 
 ### 5.5 Prompts and schemas of the features
 
@@ -493,9 +1758,9 @@ Each feature keeps its system prompt and its schema in its own package (R1). The
 | Feature | Input to the provider | Output schema | Check after the schema | Status |
 |---|---|---|---|---|
 | CV summary (4.2) | The CV text after the contact fields are removed | skills, interests | Each item must appear in the CV text (NFR-23) | in review (#65) |
-| AI search (8.2) | The CV summary; id, title, institution and the first 1000 characters of each description | per batch: id, score, reason | Only the ids of the batch, each once | in review (#52) |
+| AI search (8.2) | The CV summary; id, title, institution and the first 1000 characters of each description | per batch: id, score, reason | Only the ids of the batch, each once | built (#52); endpoint built (#56) |
 | Candidate ranking (8.4) | The requirements; each applicant's CV summary under an alias | per batch: alias, score, reason, evidence | Evidence phrases in the CV summary (word stems, any order) | planned (4.5) |
-| Chatbot (10.3) | The question, the last 6 messages, the tool results | ChatAnswer | Sources only from this turn's tools | planned (4.5) |
+| Chatbot (10.3) | The question and the last 6 messages without e-mail addresses and phone numbers; the tool results without links | ChatAnswer | Sources only from this turn's tools | planned (4.5) |
 | Knowledge search (10.1) | The question; post texts | planned by 4.3 | — | planned |
 | Data agent (13.2) | Public university pages | record schema of 13.2 | Records validated before they are stored | in review (#63) |
 
@@ -520,6 +1785,7 @@ A failure never looks like an empty result (R5). Each feature catches `AIError`:
 - A component that calls a provider gets only the fields of the table in 5.5, never the user record (R6).
 - The usage records and the logs hold counts, never prompts, answers or CV text (NFR-07).
 - A CV summary vector is never cached (8.2); stored vectors are opportunity and post vectors.
+- Free texts lose e-mail addresses and phone numbers (`remove_contacts` in `app/redaction.py`) before they go to a provider: the record texts of 8.2 and of the chatbot tools, and the student's chat messages. Whether the CV summary uses the same function is open point O5.
 - With local Ollama, no CV data leaves the computer. A hosted provider must be named in the CV consent text before it gets CV data (FR-19, open point O4).
 
 ### 5.8 Tests and tracing
@@ -530,11 +1796,370 @@ A failure never looks like an empty result (R5). Each feature catches `AIError`:
 
 ## 6. API specification
 
-*(Yavuz: conventions; module owners: their endpoints)* The conventions of ADR-0004, one table for each endpoint generated from `/openapi.json`, and the discovery API contract (FR-42).
+*(Yavuz: conventions; module owners: their endpoints)*
+
+### 6.1 Conventions
+
+Every endpoint follows ADR-0004, API conventions (status: *Accepted*; added by [PR #54](https://github.com/yalcinfu22/SynapseITU/pull/54), file `docs/adr/0004-api-conventions.md`). The main rules:
+
+| Topic | Rule |
+|---|---|
+| URLs | Plural nouns (`/opportunities/{id}`). A state change that is more than a field update is an action: `POST /opportunities/{id}/close`. The current user's own records: `/opportunities/mine`. |
+| Methods | `POST` creates (201), `GET` reads (200), `PATCH` changes only the fields that are sent (200), `DELETE` removes (204). |
+| JSON | `snake_case` names, UUID IDs made by the backend, ISO 8601 times with a time zone. A list is `{"items": [...]}`. |
+| Errors | One body for every error: `{"error": {"code", "message", "fields"}}` (NFR-19). `code` is stable; the frontend shows the Turkish or English text for it. `fields` lists each invalid field by its path in the request, for example `requirements.1.threshold`, so the form shows the error next to the field (FR-25). |
+| Status codes | 401 not logged in, 403 not allowed (FR-08) or account suspended (FR-05), 404 not found or not visible to this user, 409 the record's state does not allow the action, 422 invalid field, 500 unexpected error, 503 a service the endpoint needs is not configured or not available (`not_configured`). |
+| Current user | Two layers in `backend/app/auth/current_user.py`. `authenticate` finds out who sends the request; the Auth system (WBS-1.1) implements it, and tests replace it. On top of it, `get_current_user` (login required) answers 401 `not_authenticated` without a user and 403 `account_suspended` for a suspended account (FR-05, NFR-03); `get_optional_user` (login optional) treats a suspended account as a visitor. Routes use only these two and never check suspension themselves. |
+| Code structure | One package for each module in `backend/app/<module>/`: `schemas.py` (API contract), `models.py`, `service.py` (rules), `repository.py` (storage, ADR-0003), `api.py` (routes). |
+
+**API document.** FastAPI generates the OpenAPI document from the code at `/openapi.json` (interactive view: `/docs`). It is the reference; the tables below are taken from it. Every error response in it uses the `ErrorBody` schema above.
+
+### 6.2 Endpoints
+
+#### Opportunities (WBS-5.1)
+
+Code: `backend/app/opportunities/` (API: built; PostgreSQL storage: PR #68). Status changes: Section 4.3.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/opportunities` | Create a draft, or publish it as open (FR-25) | Verified owner | `OpportunityCreate` | 201 `OpportunityOut` | 401, 403, 422, 503 |
+| `GET` | `/opportunities/mine` | The owner's opportunities, drafts included, newest first | Required | — | 200 `OpportunityList` | 401, 403, 503 |
+| `GET` | `/opportunities/{opportunity_id}` | Read one; a draft only by its owner | Optional | — | 200 `OpportunityOut` | 404, 422, 503 |
+| `PATCH` | `/opportunities/{opportunity_id}` | Change the sent fields; `requirements` replaces the list (FR-26) | Owner of the record | `OpportunityUpdate` | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/publish` | Draft → open; requests the board (FR-27) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/close` | Open → closed (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/reopen` | Closed → open; needs a future deadline (FR-73) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/archive` | Draft, open or closed → archived; no more edits (FR-26) | Owner of the record | — | 200 `OpportunityOut` | 401, 403, 404, 409, 422, 503 |
+
+A 422 on a route with `{opportunity_id}` also covers an ID that is not a UUID. Every route answers 503 `not_configured` while no database is configured (Section 2, R3).
+
+**Request bodies.** `OpportunityCreate` has `title`, `description`, `institution_id`, `deadline` (with a time zone), `requirements` (at most 30) and `publish` (true: open; false: draft). `OpportunityUpdate` has the same fields except `publish`, all optional; a field that is sent cannot be `null`. Unknown fields are rejected.
+
+Each requirement has `rule_type`, `threshold`, `must_have` (default true) and `weight` (0–100, default 1). The threshold depends on the rule type (data contract of WBS-14.7, Section 3; evaluated by eligibility, Section 4.4):
+
+| `rule_type` | `threshold` | Example |
+|---|---|---|
+| `degree_level` | `min`: a degree level | `{"min": "bachelor_student"}` |
+| `field_of_study` | `fields`: 1–20 accepted fields | `{"fields": ["Computer Engineering"]}` |
+| `skill` | `skill`: one term | `{"skill": "PyTorch"}` |
+| `language` | `code` (ISO 639-1) and `min` (CEFR A1–C2) | `{"code": "tr", "min": "C1"}` |
+| `grade` | `min` and `scale`; `min` ≤ `scale` | `{"min": 3.0, "scale": 4.0}` |
+
+**Module error codes** (in addition to ADR-0004 and the `account_suspended` and `not_configured` codes of Section 6.1): `opportunity_not_found` (404), `not_owner` and `not_verified` (403), `invalid_status_change` and `opportunity_archived` (409), `invalid_threshold`, `unknown_institution` and `deadline_in_past` (422 field errors).
+
+#### Eligibility search (WBS-7.1)
+
+Code: `backend/app/eligibility/`. Design: Section 4.4.
+
+| Method | Path | What it does | Login | Request | Success | Errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/eligibility/opportunities` | Search the open opportunities; each result has its verdict and reasons (FR-35, FR-36) | Student, not suspended (verification not needed) | Query: `q` (at most 200 characters), `institution`, `eligible_only` (default false) | 200 `SearchOut` | 401, 403, 404, 422, 503 |
+
+`SearchOut` has `items` and `hint`. `hint` is `relax_filters` when there is no result, otherwise `null`. Each item is a `SearchItemOut`:
+
+| Field | Content |
+|---|---|
+| `opportunity` | An `OpportunityBrief`: `id`, `title`, `description`, `institution`, `deadline` (a date or `null`) |
+| `verdict` | `eligible`, `not_eligible` or `cannot_check` |
+| `blockers` | `not_open`, `deadline_passed`; empty for an opportunity that accepts applications |
+| `unmet` | Must-have requirements that are not met |
+| `cannot_check` | Must-have requirements that cannot be checked |
+
+Each requirement in `unmet` and `cannot_check` is a `RequirementResult`. It has `requirement_id`, `rule_type`, `threshold`, `status` (`not_met` or `cannot_check`) and `reason`. The page builds the text from these fields in Turkish or English.
+
+**Reason codes:** `degree_too_low`, `field_not_accepted`, `skill_missing`, `language_missing`, `language_too_low`, `grade_too_low` (not met); `grade_scale_differs`, `missing_profile_data`, `invalid_requirement` (cannot be checked).
+
+**Module error codes:** `forbidden` (403: not a student), `profile_not_found` (404), `not_configured` (503).
+
+#### AI search (WBS-8.2)
+
+Code: `backend/app/ai_search/`. Design: Section 4.4.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/ai-search/runs` | Run "Most fitting for me" once (FR-38, FR-39) | Verified student, not suspended | `RunIn` | 200 `RunOut` | 401, 403, 404, 422, 503 |
+
+`RunIn` has `key`: a UUID that the page makes new for each run. `RunOut` has `outcome`, `mode` and `items`.
+
+| `outcome` | Meaning | `mode` and `items` |
+|---|---|---|
+| `ok` | A ranked list | `mode` is `llm` (AI ranking), `similarity` or `full_text` (fallbacks, FR-39); `items` in rank order |
+| `switch_off` | An admin turned the feature off (FR-15) | `null`, empty |
+| `no_cv_summary` | The student has no ready CV summary | `null`, empty |
+| `limit_reached` | The monthly limit is reached (FR-59) | `null`, empty |
+| `empty_pool` | The student is eligible for no open opportunity | `null`, empty |
+
+Every outcome is a 200: the last four are the alternative flows of UC-07, not errors. Each item has `opportunity` (an `OpportunityBrief`), `reason` (text of the LLM; `null` in a fallback) and `missing_plus` (plus requirements that are not met or cannot be checked, each a `RequirementResult`). Only an `ok` with the mode `llm` uses one run of the monthly limit.
+
+**Module error codes:** `forbidden` and `not_verified` (403), `profile_not_found` (404), `not_configured` (503).
+
+For both endpoints, a suspended account gets 403 `account_suspended` from the current-user dependency before the module runs (Section 6.1).
+
+The chatbot tools (WBS-10.3) have no HTTP endpoint: the conversation flow calls them in the process (Section 4.4).
+
+#### Data Agent and credit options (WBS-13.2 and WBS-11.1)
+
+Status on 2026-12-06: the import status routes are in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)) and shared app mounting is planned. The credit options route is in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)).
+
+| Endpoint | Access and request | 200 response | Current errors |
+|---|---|---|---|
+| `GET /admin/university-import/runs` | Active admin. Optional `limit` from 1 to 100, default 20. | Array of runs, newest first, with timestamps, outcome and successful and failed source counts. | 401 login required, 403 forbidden, 422 invalid limit, 503 store unavailable. |
+| `GET /admin/university-import/runs/{run_id}` | Active admin. `run_id` is a UUID. | Run summary and per-source status, source URL, attempts, counts and last successful sync. | 401 login required, 403 forbidden, 404 unknown run, 422 invalid UUID, 503 store unavailable. |
+| `GET /credits/ai-allowance` | Active, verified student. Uses identity from the shared login. | `remaining_runs`, `credit_balance`, `extra_cv_adaptor_run_cost`, `can_buy_extra_cv_adaptor_run`. | 401 login required, 403 forbidden or unverified, 503 credit options unavailable. |
+
+The table describes the route code in the cited branches. The import router's error envelopes and list response still need review against ADR-0004 and verification in the shared app's generated OpenAPI once mounted.
+
+#### Access, administration and notifications (WBS-1.1, 2.2, 12.1)
+
+The merged current-user guards in [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) are internal dependencies. The local authentication integration prepares registration, session and recovery routers for review. These routers are unmounted in the shared app and are not deployed. [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) and [#86](https://github.com/yalcinfu22/SynapseITU/pull/86) expose service and repository contracts. Endpoint tables for these modules remain pending integration and generated OpenAPI from the mounted app.
+
+Amr owns the import-status endpoints in [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) (WBS-13.2, FR-69, UC-25). They remain unmounted in the shared app. See the Data Agent and credit options subsection above. WBS-2.2 owns the Admin UI integration with that router.
+
+#### Profiles and CV documents (WBS-3.1, WBS-4.2)
+
+Status on 2026-12-08: planned HTTP API. The CV summary core in PR #65 has no public HTTP endpoint. The following routes are proposed contracts, not routes currently exposed by OpenAPI.
+
+| Method | Path | What it does | Login | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/profiles/me` | Read the current student's profile | Verified student | — | 200 `ProfileOut` | 401, 403, 503 |
+| `PATCH` | `/profiles/me` | Update profile sections | Verified student | `ProfileUpdate` | 200 `ProfileOut` | 401, 403, 422, 503 |
+| `GET` | `/profiles/me/cv` | Read current CV metadata | Verified student | — | 200 `CvDocumentOut` | 401, 403, 404, 503 |
+| `POST` | `/profiles/me/cv` | Upload or replace the current CV | Verified student | Multipart PDF and consent | 201 `CvDocumentOut` | 401, 403, 422, 503 |
+| `DELETE` | `/profiles/me/cv` | Delete the CV and dependent personal data | Verified student | — | 204 | 401, 403, 503 |
+| `GET` | `/profiles/me/cv/summary` | Read the current summary state | Verified student | — | 200 `CvSummaryResult` | 401, 403, 404, 503 |
+
+`ProfileUpdate` contains education, skills, projects, interests and preferences. Only supplied sections are changed. Each supplied section is validated.
+
+`ProfileOut` contains the saved sections and derived completeness information. The reward is issued through the credit module.
+
+`CvDocumentOut` contains the document ID, size, upload timestamp and consent metadata. It does not expose a private storage key.
+
+`CvSummaryResult` contains `status` and `summary`, following the schema of PR #65. A pending summary has no summary value. A ready summary contains skills and interests, which may be empty lists.
+
+Every route derives the student identity from the shared current-user dependency. The client cannot provide another student's ID to access their CV.
+
+#### CV Adaptor (WBS-4.1)
+
+Status on 2026-12-08: planned API.
+
+| Method | Path | What it does | Login | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/cv-adaptations` | Generate an adaptation for an opportunity | Verified student | `AdaptationIn` | 201 `AdaptationOut` | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/cv-adaptations/{adaptation_id}` | Read an adaptation and decisions | Student owning record | — | 200 `AdaptationOut` | 401, 403, 404, 503 |
+| `PATCH` | `/cv-adaptations/{adaptation_id}/suggestions/{suggestion_id}` | Accept or reject a suggestion | Student owning record | `SuggestionDecision` | 200 `SuggestionOut` | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/cv-adaptations/{adaptation_id}/export` | Download the adapted CV | Student owning record | — | 200 file response | 401, 403, 404, 409, 503 |
+
+`AdaptationIn` contains `opportunity_id`, an idempotency key and explicit confirmation when purchasing an extra run.
+
+`AdaptationOut` contains the adaptation ID, current CV document reference, requirement assessments and suggestions.
+
+Each assessment refers to an opportunity requirement and gives its status (`met`, `partly_met`, `missing`) and grounded explanation.
+
+Each suggestion has an ID, validated change content and decision (`pending`, `accepted`, `rejected`).
+
+The credit options endpoint of WBS-11.1, currently in review (#88), supplies the remaining runs and extra-run cost.
+
+The exact export format and validated suggestion operations will be confirmed before implementation. Export never overwrites the original PDF.
+
+#### Discovery service (WBS-8.3)
+
+Status on 2026-12-08: proposed independent service contract (FR-42).
+
+| Method | Path | What it does | Access | Request | Success | Proposed errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/discovery/search` | Match opportunities using the student's CV summary | Verified student | `DiscoveryIn` | 200 `DiscoveryOut` | 401, 403, 422, 503 |
+| `POST` | `/discovery/interests` | Match opportunities using the student's stored interests | Verified student | — | 200 `DiscoveryOut` | 401, 403, 503 |
+
+`DiscoveryIn` optionally contains a result limit. Student identity comes from trusted authentication rather than an arbitrary request field.
+
+`DiscoveryOut` contains `outcome`, `mode` and `items`.
+
+| Outcome | Meaning |
+|---|---|
+| `ok` | Matching opportunities found |
+| `empty` | No matching opportunities |
+| `no_interests` | The student has no stored interests |
+| `no_cv_summary` | No ready CV summary exists |
+| `switch_off` | Discovery is disabled |
+
+The matching mode is `similarity` or `full_text` for a completed search. It is `null` when no search runs.
+
+Each item contains the opportunity ID, title, institution, publication status, deadline when available and a link to its detail page. A result is not a statement that the student is eligible.
+
+The service never exposes private drafts or original CV text.
+
+The frontend retrieves discovery separately from `/ai-search/runs`. A failed discovery request does not remove or invalidate the main AI search results.
+
+The exact transport of authenticated identity between the main application and the independent service must be agreed with the authentication and deployment owners.
+
+All planned contracts above require verification against the generated OpenAPI document when their routers are implemented and mounted.
+
+#### Other modules
+
+The remaining module owners add their endpoint tables in the same form.
+
 
 ## 7. User interface design
 
-*(Ahmet Yusuf)* Page map, the UI principles we apply, and links to the WBS-14.4 design system and the Requirements Analysis wireframes.
+### 7.1 Structure and implementation status
+
+The frontend uses Next.js App Router and Tailwind CSS. WBS-14.4 defines the shared application shell, navigation, reusable components and Turkish and English text resources.
+
+The design follows the wireframes of Requirements Analysis v1.0, Section 4. The wireframes describe intended behavior, not completed pages.
+
+Status on 2026-12-08: the root layout, opportunity search page and Most fitting page are in `dev`. The shared role-aware shell, common component library and global language resources remain planned.
+
+### 7.2 Page map
+
+| Page | User | Route | Wireframe | Status |
+|---|---|---|---|---|
+| Home | Visitor and authenticated user | `/` | — | Basic page built |
+| Registration and verification | Visitor | `/register` | UI-01 | Planned |
+| Login | Visitor | `/login` | UI-01 | Planned |
+| Student profile and CV | Student | `/profile` | UI-02 | Planned |
+| Opportunity search | Student | `/search` | UI-03 | Built (#55); production adapters planned |
+| Most fitting for me | Student | `/most-fitting` | UI-04 | Built (#56); production adapters and discovery planned |
+| Opportunity details and CV Adaptor | Student | `/opportunities/{id}` | UI-05 | Planned |
+| My applications | Student | `/applications` | UC-09 | Planned |
+| Owner opportunities | Owner | `/owner/opportunities` | UI-06 | Planned |
+| Applicants and candidate ranking | Owner | `/owner/opportunities/{id}/applicants` | UI-06 | Planned |
+| Questions and Discussions | Authenticated user | `/boards` | UI-07 | Planned |
+| University chatbot | Authenticated user | `/chat` | UI-08 | Page in review (#95) |
+| Notifications | Authenticated user | `/notifications` | FR-61 | Planned |
+| Administration | Admin | `/admin` | UI-09 | Planned |
+
+The built routes match the current frontend. Other route names are proposed and must be checked with their module owners before implementation.
+
+The proposed profile route `/profile` matches the existing CV-upload link on the Most fitting page (#51).
+
+```mermaid
+flowchart TD
+    HOME["Home"] --> AUTH["Login / Registration"]
+    AUTH --> ROLE{"Authenticated role"}
+
+    ROLE --> S["Student navigation"]
+    ROLE --> O["Owner navigation"]
+    ROLE --> A["Admin navigation"]
+
+    S --> PROFILE["Profile and CV"]
+    S --> SEARCH["Opportunity search"]
+    S --> FIT["Most fitting for me"]
+    S --> APPS["My applications"]
+
+    SEARCH --> DETAIL["Opportunity details"]
+    FIT --> DETAIL
+    FIT --> DISC["Also interesting"]
+    DISC --> DETAIL
+
+    DETAIL --> ADAPT["CV Adaptor"]
+    DETAIL --> APPLY["Apply"]
+
+    O --> OWN["Manage opportunities"]
+    OWN --> RANK["Applicants and ranking"]
+
+    A --> USERS["Users and verification"]
+    A --> REPORTS["Reports and audit"]
+    A --> SETTINGS["AI switches and limits"]
+    A --> IMPORT["University import status"]
+
+    S --> COMMON["Boards, chatbot, notifications"]
+    O --> COMMON
+```
+
+### 7.3 Shared application shell and components
+
+The shared shell provides the same page structure and navigation conventions across modules. Navigation depends on the authenticated role. The backend still enforces every permission; hiding a frontend control is not authorization.
+
+| Planned shared component | Responsibility |
+|---|---|
+| `AppShell` | Common header, navigation and content area |
+| `RoleNavigation` | Navigation items allowed for the current role |
+| `LanguageSwitcher` | Runtime Turkish and English selection |
+| `Button` | Consistent actions, disabled and busy states |
+| `FormField` | Label, help text, value and validation errors |
+| `Card` | Common content grouping |
+| `StatusBadge` | Status text with consistent visual meaning |
+| `LoadingState` | Progress indication during asynchronous operations |
+| `EmptyState` | Explain why no data is available and suggest an allowed action |
+| `ErrorState` | Localized error message and retry action when appropriate |
+| `ConfirmDialog` | Confirmation before deletion, replacement or paid AI runs |
+
+These names are proposed design names. The shared components will be used by at least two modules, as required by WBS-14.4.
+
+Existing search and Most fitting pages will be migrated to these shared components without changing their feature-specific behavior.
+
+### 7.4 Language resources
+
+Every interface string has a Turkish and English resource (NFR-16). Components use resource keys instead of hard-coded visible text.
+
+The initial resource migration includes:
+
+- `frontend/src/app/search/texts.ts`
+- `frontend/src/app/most-fitting/texts.ts`
+
+The selected language applies across navigation, forms, errors, validation messages and feature states. Changing language does not discard unsaved form input.
+
+The document language attribute follows the selected language. Backend error codes remain stable and are mapped to localized frontend messages.
+
+The shared authentication interface in `frontend/src/lib/current-user.ts` is reused. The UI shell does not create a competing authentication state.
+
+### 7.5 Main user workflows
+
+**Profile and CV (UI-02).** The page shows the five editable profile sections, their completeness and the current private CV. Upload first displays the consent text. A pending summary is distinguishable from a ready summary and from an upload failure. Replacement and deletion require confirmation.
+
+**Opportunity search (UI-03).** Filters and eligibility indicators use a consistent layout. Reasons for unmet and unchecked requirements are visible. Eligibility is not communicated using color alone.
+
+**Most fitting for me (UI-04).** Main results show ranking reasons and missing plus requirements. The page identifies fallback modes and remaining allowance. Discovery appears in a separate "Also interesting" section with its own loading, empty, disabled and failure states.
+
+**CV Adaptor (UI-05).** Each requirement has a textual assessment. Each suggestion has an accept and reject action. The page indicates which changes will be included in the export. An extra paid run requires confirmation before processing.
+
+**Owner ranking (UI-06).** The ranking is advisory. The owner makes all acceptance and rejection decisions manually. Applicants without a ready summary are clearly identified.
+
+### 7.6 Responsive design and accessibility
+
+The shared layout supports phone and desktop viewports. Navigation collapses on small screens, content cards wrap and forms remain readable without horizontal scrolling.
+
+| Criterion | Design and verification target |
+|---|---|
+| Responsive layout (NFR-13, MC-08) | No horizontal scrolling at 375 px and 1366 px |
+| Accessibility (NFR-14, MC-09) | Lighthouse accessibility score at least 90 on every main page |
+| Keyboard interaction | Every interactive control reachable and usable by keyboard |
+| Form accessibility | Associated labels, visible focus and identifiable field errors |
+| Status communication | Text and icons accompany color-based indicators |
+| Usability (NFR-15, MC-10) | Mean SUS score at least 68 from at least five users |
+| Language completeness (NFR-16, MC-11) | All UI resource keys available in both languages |
+| Loading performance (MC-07) | Largest Contentful Paint at most 2.5 seconds on each main page |
+
+These are acceptance targets, not measured results. Measurements and defects are recorded in WBS-15.5 and the Test Report (WBS-16.4).
+
+### 7.7 Error and loading behavior
+
+The frontend uses the shared error envelope of Section 6.1. Invalid form input remains available for correction. Asynchronous actions show a busy state and prevent accidental duplicate submission.
+
+A failed request must not appear as an empty result. AI fallback modes are identified separately from successful AI responses.
+
+The suspended-account message is shared between modules. Its final Turkish and English wording remains open point O3.
+
+Consent text and private CV information must not be exposed in public pages or general-purpose frontend logs.
+
+### 7.8 Design references
+
+The wireframes and prototype are in the released [Requirements Analysis v1.0](https://github.com/yalcinfu22/SynapseITU/blob/requirements-analysis-v1.0/docs/RequirementsAnalysis.md), Section 4.
+
+| Reference | Design |
+|---|---|
+| UI-01 | Registration and verification |
+| UI-02 | Student profile and CV |
+| UI-03 | Opportunity search |
+| UI-04 | Most fitting for me and discovery |
+| UI-05 | Opportunity details and CV Adaptor |
+| UI-06 | Owner applicants and ranking |
+| UI-07 | Questions and Discussions |
+| UI-08 | University chatbot |
+| UI-09 | Administration |
+
+The shared design system will be implemented under `frontend/` in WBS-14.4. The component and language-resource paths will be linked here when their implementation is available.
+
 
 ## 8. Deployment design
 
@@ -626,56 +2251,56 @@ How to read the tables:
 
 ### 9.1 Functional requirements
 
-Status on 2026-12-05.
+Status on 2026-12-07.
 
 | Requirements | Use cases | Component (WBS, owner) | Tests | Status |
 |---|---|---|---|---|
-| FR-01, FR-05 to FR-08, FR-70 | UC-01, UC-02 | Auth system (1.1, Najib). The current-user dependency `app/auth` is its entry point | `b/unit/test_opportunity_api.py` (the dependency only) | dependency built; rest planned |
+| FR-01, FR-05 to FR-08, FR-70 | UC-01, UC-02 | Auth system (1.1, Najib). The current-user dependency `app/auth` is its entry point | `b/unit/test_opportunity_api.py` (the dependency only); test files in #77 and #80 (not reviewed): `b/unit/test_auth_passwords.py`, `test_auth_tokens.py` | dependency built; passwords and tokens in review (#77, #80); rest planned |
 | FR-02 to FR-04 | UC-01 | E-mail verification (1.2, Ahmed Said) | planned | planned |
 | FR-09 | UC-20 | Account deletion (1.1, Najib; 3.1, Ahmet Yusuf) | planned | planned |
-| FR-10 to FR-16 | UC-13, UC-19, UC-22, UC-23 | Admin panel (2.2, Najib) | planned | planned |
+| FR-10 to FR-16 | UC-13, UC-19, UC-22, UC-23 | Admin panel (2.2, Najib) | test file in #84 (not reviewed): `b/unit/test_admin_settings.py` | settings and AI switches in review (#84); rest planned |
 | FR-17 to FR-19, FR-71 | UC-03, UC-21 | Profile management (3.1, Ahmet Yusuf) | planned | planned |
-| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | test files in #65 (not reviewed): `b/unit/test_cv_summary.py`, `test_cv_summary_evaluation.py` | in review (#65) |
+| FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | `b/unit/test_cv_summary.py`, `test_cv_summary_validation.py`, `test_cv_summary_evaluation.py`; V1 and V2 evaluation reports | Core in review (#65); persistence, retries and lifecycle integration planned |
 | FR-22 to FR-24, FR-60 | UC-04, UC-24 | CV Adaptor (4.1, Ahmet Yusuf) | planned | planned |
 | FR-25 to FR-27, FR-73 | UC-05 | Opportunities, `app/opportunities` (5.1, Yavuz) | `b/unit/test_opportunity_service.py`, `test_opportunity_requirements.py`, `test_opportunity_api.py`; `b/acceptance/test_opportunity_scenarios.py`; in #68 (not reviewed): `b/integration/test_opportunity_storage.py` | built; PostgreSQL store in review (#68) |
 | FR-30 to FR-33 | UC-09, UC-10 | Applications and interest requests, `app/applications` (6.1, Yavuz) | test files in #73 and #74 (not reviewed): `b/unit/test_application_service.py`, `test_application_api.py`, `test_interest_requests.py`; `b/acceptance/test_application_scenarios.py`, `test_interest_request_scenarios.py` | in review (#73, #74) |
-| FR-35, FR-36 | UC-06 | Eligibility search, `app/eligibility` (7.1, Furkan); page `frontend/src/app/search` | `b/unit/test_eligibility_rules.py`, `test_eligibility_verdict.py`; `b/acceptance/test_eligibility_scenarios.py`; `b/unit/test_eligibility_api.py` and `f/search-page.test.tsx` (#55) | rules, verdicts and search service built; endpoint and page in review (#55) |
-| FR-37 | UC-06, UC-07 | Eligible pool, `EligibilityService.eligible_pool` in `app/eligibility` (7.1, Furkan) | `b/acceptance/test_eligibility_scenarios.py`; `b/unit/test_ai_search_service.py` (#52) | built; its use by 8.2 in review (#52) |
-| FR-38, FR-39 | UC-07 | AI search, `app/ai_search` (8.2, Furkan); page `frontend/src/app/most-fitting` | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`; `b/acceptance/test_ai_search_scenarios.py` (#52); `b/unit/test_ai_search_api.py`, `f/most-fitting-page.test.tsx` (#56) | in review (#52, #56) |
+| FR-35, FR-36 | UC-06 | Eligibility search, `app/eligibility` (7.1, Furkan); page `frontend/src/app/search` | `b/unit/test_eligibility_rules.py`, `test_eligibility_verdict.py`, `test_eligibility_api.py`; `b/acceptance/test_eligibility_scenarios.py`; `f/search-page.test.tsx` | built |
+| FR-37 | UC-06, UC-07 | Eligible pool, `EligibilityService.eligible_pool` in `app/eligibility` (7.1, Furkan) | `b/acceptance/test_eligibility_scenarios.py`; `b/unit/test_ai_search_service.py` | built |
+| FR-38, FR-39 | UC-07 | AI search, `app/ai_search` (8.2, Furkan); page `frontend/src/app/most-fitting` | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`, `test_ai_search_api.py`; `b/acceptance/test_ai_search_scenarios.py`; `f/most-fitting-page.test.tsx` | built |
 | FR-40, FR-41 | UC-08 | Discovery service (8.3, Ahmet Yusuf), separate service | planned | planned |
-| FR-42 | UC-07, UC-08 | Discovery section of the AI search page (8.2, Furkan) over the discovery API (8.3, Ahmet Yusuf) | `b/acceptance/test_ai_search_scenarios.py` (#52): the AI search works without discovery | section planned |
+| FR-42 | UC-07, UC-08 | Discovery section of the AI search page (8.2, Furkan) over the discovery API (8.3, Ahmet Yusuf) | `b/acceptance/test_ai_search_scenarios.py`: the AI search works without discovery | section planned |
 | FR-43 | UC-11 | Candidate ranking (8.4, Ahmed Said) | planned | planned |
 | FR-27, FR-46 to FR-51 | UC-12, UC-13 | Boards, `app/boards` (9.1, Yavuz) | test files in #70 and #71 (not reviewed): `b/unit/test_board_service.py`, `test_board_api.py`, `test_board_reactions.py`; `b/acceptance/test_board_scenarios.py`, `test_board_reaction_scenarios.py` | in review (#70, #71) |
 | FR-52 | UC-14 | Knowledge search (10.1, Yavuz) | planned | planned |
-| FR-53, FR-54 | UC-15 | Chatbot: tools `app/chatbot_tools` (10.3, Furkan); conversation flow, API and page (10.3, Ahmed Said) | `b/unit/test_chatbot_tools.py` (#59) | tools in review (#59); flow planned |
-| FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-24 | Credits and the monthly AI limit (11.1, Amr) | planned | planned |
-| FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | planned | planned |
-| FR-65 | UC-18 | Dummy university service, `app/dummy_university` (13.1, Amr), separate service | test file in #40 (not reviewed): `b/unit/test_dummy_university.py` | in review (#40) |
+| FR-53, FR-54 | UC-15 | Chatbot: tools `app/chatbot_tools` (10.3, Furkan); conversation flow, API and page (10.3, Ahmed Said) | `b/unit/test_chatbot_tools.py`, `test_redaction.py`; test files in #93 and #95 (not reviewed): `b/unit/test_chatbot_service.py`, `test_chatbot_api.py`, `f/chat-page.test.tsx` | tools built; flow, API and page in review (#92, #93, #95) |
+| FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-24 | Credits and the monthly AI limit (11.1, Amr) | test files in #88 (not reviewed): `b/unit/test_credit_allowance.py`, `test_credit_allowance_api.py`, `test_credit_ledger.py`; `b/integration/test_postgres_allowance.py` | in review (#88) |
+| FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | test file in #86 (not reviewed): `b/unit/test_notifications.py` | in review (#86) |
+| FR-65 | UC-18 | Dummy university service, `app/dummy_university` (13.1, Amr), separate service | `b/unit/test_dummy_university.py` | built |
 | FR-66 to FR-69 | UC-18, UC-25 | Data agent, `app/university_import` (13.2, Amr) | test files in #63 (not reviewed): `b/unit/test_university_agent.py`, `test_university_program_import.py`, `test_university_import_admin_api.py` | in review (#63) |
 
 The contingent requirements FR-20, FR-28, FR-29, FR-34, FR-44, FR-45, FR-55 and FR-64 (WBS-3.2, 5.2, 5.3, 6.2, 8.5, 8.8, 10.2, 12.2) are not in a sprint. They have no component in this document.
 
 ### 9.2 Non-functional requirements
 
-Section 2.8 gives the design means for each quality. This table adds the component and the test or measurement. Status on 2026-12-05.
+Section 2.8 gives the design means for each quality. This table adds the component and the test or measurement. Status on 2026-12-07.
 
 | NFR | Component (WBS, owner) | Test or measurement | Status |
 |---|---|---|---|
-| 01, 02 Tokens, password hash | Auth system (1.1, Najib) | planned | planned |
-| 03 Access control | Current-user dependency `app/auth` (R8); role check in each router | `b/unit/test_opportunity_api.py`; `test_eligibility_api.py` (#55), `test_ai_search_api.py` (#56); security checklist (15.3) | dependency built; our routes in review |
+| 01, 02 Tokens, password hash | Auth system (1.1, Najib) | test files in #77 and #80 (not reviewed): `b/unit/test_auth_passwords.py`, `test_auth_tokens.py` | in review (#77, #80) |
+| 03 Access control | Current-user dependency `app/auth` (R8); role check in each router | `b/unit/test_opportunity_api.py`, `test_eligibility_api.py`, `test_ai_search_api.py`; security checklist (15.3, #79) | dependency and the 5.1, 7.1 and 8.2 routes built; rest planned |
 | 04, 05 HTTPS, secrets, scans | Deployment (14.6, Ahmed Said, Amr); security checklist (15.3) | planned | planned |
-| 06, 07 Private storage and consent, allowed fields | Profile management (3.1); each AI feature (R6) | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py` (#52); `test_chatbot_tools.py` (#59) | 8.2 and tools in review; rest planned |
+| 06, 07 Private storage and consent, allowed fields | Profile management (3.1); each AI feature (R6) | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`; `test_chatbot_tools.py`, `test_redaction.py` | 8.2 and chatbot tools built; rest planned |
 | 08 to 12 Performance | Each module; measured in 15.5 | load test and traces (15.5) | planned |
-| 13 to 16 Usability, language | UI shell (14.4, Ahmet Yusuf); each page | `f/search-page.test.tsx` (#55): Turkish and English texts; measurements in 15.5 | planned; our pages in review |
-| 17 Fallbacks and timeouts | `app/ai` (14.5, Ahmed Said); each AI feature (R5) | `b/unit/test_ai_llm.py`; `test_ai_search_ranking.py` (#52) | gateway built; 8.2 in review |
+| 13 to 16 Usability, language | UI shell (14.4, Ahmet Yusuf); each page | `f/search-page.test.tsx`: Turkish and English texts; measurements in 15.5 | the two search pages built; rest planned |
+| 17 Fallbacks and timeouts | `app/ai` (14.5, Ahmed Said); each AI feature (R5) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; other features planned |
 | 18 Job retries | Notifications (12.1), data agent (13.2), e-mail (1.2) | planned | planned |
 | 19 One error format | `app/errors.py` (5.1, Yavuz; ADR-0004) | `b/unit/test_errors.py` | built |
 | 20, 21 Backups, availability | Deployment (14.6) | restore test, uptime monitor | planned |
-| 22 Schema check of LLM output | `app/ai` (14.5); each AI feature (R7) | `b/unit/test_ai_llm.py`; `test_ai_search_ranking.py` (#52) | gateway built; 8.2 in review (#52), 4.2 in review (#65) |
+| 22 Schema check of LLM output | `app/ai` (14.5); each AI feature (R7) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; 4.2 in review (#65) |
 | 23 No invented CV content | CV summary (4.2), CV Adaptor (4.1), candidate ranking (8.4) | planned | 4.2 in review (#65); rest planned |
-| 24 Chatbot answers from platform data | Chatbot tools and flow (10.3) | `b/unit/test_chatbot_tools.py` (#59) | tools in review; flow planned |
-| 25 Humans decide; admin switches | Admin panel (2.2); each AI feature | `b/unit/test_ai_search_service.py` (#52): switch-off of the AI search; the other parts planned | 8.2 in review; rest planned |
-| 26 AI search precision@5 | Evaluation harness `backend/evaluation` (15.4, Furkan, Amr) | `b/unit/test_evaluation.py`, `test_labelled_set.py`; `test_evaluation_ai_search.py` (#52); the measured run | harness built; AI search system in review (#52); run planned |
+| 24 Chatbot answers from platform data | Chatbot tools and flow (10.3) | `b/unit/test_chatbot_tools.py`; test file in #93 (not reviewed): `b/unit/test_chatbot_service.py` | tools built; flow in review (#93) |
+| 25 Humans decide; admin switches | Admin panel (2.2); each AI feature | `b/unit/test_ai_search_service.py`: switch-off of the AI search; the other parts planned | 8.2 built; rest planned |
+| 26 AI search precision@5 | Evaluation harness `backend/evaluation` (15.4, Furkan, Amr) | `b/unit/test_evaluation.py`, `test_labelled_set.py`, `test_evaluation_ai_search.py`; the measured run | harness and AI search system built; run planned |
 | 27 Module structure, CI | One package for each module (R1 to R3); `.github/workflows/ci.yml` (14.2, Furkan) | lint and tests in CI on each PR | built |
 
 NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
@@ -705,5 +2330,10 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 | O2 | Do the log lines (and, if agreed, the error body) carry one request id? | Yavuz, Ahmed Said | NFR-19 asks for errors that are logged without personal data. One id for each request lets us join the lines of one request. |
 | O3 | Which text does a page show for a suspended account (403 `account_suspended`)? Until a decision, each page shows the unified error text. | Ahmet Yusuf, Najib | The text is the same on every page, so it belongs to the UI shell (WBS-14.4) and the Auth system (WBS-1.1). |
 | O4 | The CV consent text of WBS-3.1: it must name DeepInfra and the processing in the US, and ADR-0001 asks for the approval of the TA for the changed name. Who writes the text, and when do we ask the TA? | Ahmet Yusuf, Ahmed Said | FR-19 of the Requirements Analysis: the consent names every external service that receives CV data. ADR-0001 lists the two actions (the name, and the transfer abroad under KVKK). |
-| O5 | Does a chatbot conversation use one AI run, with up to 20 questions, or does each question use one? | Amr, Najib, Ahmed Said | FR-59 counts AI runs; the data contract lists `chatbot` as a feature but not the unit. One run for each question would end the monthly limit after 10 questions. |
-| O6 | Does the demo computer meet the timeouts of NFR-17 (12 s, 4 s) with local models? If not, we ask the TA to change NFR-17 in #43. | Ahmed Said | Local models without a GPU are slower than a hosted provider (#43). |
+| O5 | One function removes contact data from texts for AI providers in `app/redaction.py` (WBS-8.2, 10.3), and the CV summary has its own function in PR #65. Do we keep one shared function, and where? | Furkan, Ahmet Yusuf | NFR-07 asks for one rule for all AI inputs. Two functions can remove different things. |
+| O6 | Sections 5.4 and 8.1 (PR #89): local Ollama for the demo is the proposal #43, and the TA has not answered it; the approved Plan has cloud servers. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model and which place do the demo and the NFR-26 measurement use? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources. A change needs the TA's answer to #43 and an update of the ADR. |
+| O7 | How does the credit settlement outbox map to the notification worker's event identity and transaction boundary? | Amr, Najib | Credit events and notification delivery must use a consistent deduplication key. |
+| O8 | These sections are not in v1.0 of this document: 4.5, 5 and 8 (PR #89); 4.2 and 7 (no PR). When do they come? | Ahmed Said, Ahmet Yusuf | The date for the sections was 3 December. The sections come as PRs to `docs/design-spec` after the release. Until then, Section 9 has their rows with the status of the code. |
+| O9 | 4.1 and 6.2 (access) describe local code that is not in `dev` or in an open PR (b20d7c6, 0db754c, 9f0d7e1); by D1 this part is planned. The status words of 4.1.1 are the author's. When does this code come as a PR? | Najib | D1: built means in `dev`, in review means in an open PR. The release can show only these two sources. |
+| O10 | Does a chatbot conversation use one AI run, with up to 20 questions, or does each question use one? | Amr, Najib, Ahmed Said | FR-59 counts AI runs; the data contract lists `chatbot` as a feature but not the unit. One run for each question would end the monthly limit after 10 questions. |
+| O11 | Does the demo computer meet the timeouts of NFR-17 (12 s, 4 s) with local models? If not, we ask the TA to change NFR-17 in #43. | Ahmed Said | Local models without a GPU are slower than a hosted provider (#43). |
