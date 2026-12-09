@@ -1,6 +1,6 @@
 """One chat turn of the university chatbot (WBS-10.3, UC-15; Design Spec 4.5.3).
 
-    switch on? → new conversation: reserve an AI run → save the question
+    switch on? → no counted run in the conversation yet: reserve one → save the question
     → at most 3 steps with the tools (the last step offers no tools, so the model must answer)
     → check the answer → save it → settle the run (or release it on any failure)
 
@@ -21,6 +21,7 @@ from app.ai.llm import LLMGateway, Message
 from app.ai.tools import ToolCall, tool_result_message
 from app.chatbot.ports import Allowance, ChatTools, FeatureSwitch
 from app.chatbot.store import ConversationStore, Source, StoredMessage
+from app.redaction import remove_contacts
 
 __all__ = [
     "HISTORY_MESSAGES",
@@ -34,7 +35,7 @@ __all__ = [
 ]
 
 FEATURE = "chatbot"
-MAX_ROUNDS = 3  # LLM steps in one turn; the last one offers no tools
+MAX_ROUNDS = 3  # LLM steps in one turn; the last one offers no tools, so 2 tool rounds
 HISTORY_MESSAGES = 6  # earlier messages that go to the model (NFR-11; small local context)
 MAX_QUESTIONS = 20  # questions in one conversation, which uses one AI run (open point O5)
 TEXT_LIMIT = 1500
@@ -148,16 +149,19 @@ class ChatService:
         if not await self.switch.is_on(FEATURE):
             return ChatResult(Outcome.SWITCH_OFF, conversation_id)
 
-        reservation = None
-        if conversation_id is None:
-            reservation = await self.allowance.reserve(student_id, FEATURE, key)
-            if reservation is None:
-                return ChatResult(Outcome.LIMIT_REACHED)
-        else:
+        if conversation_id is not None:
             if await self.store.owner(conversation_id) != student_id:
                 raise ConversationNotFound(conversation_id)
             if await self.store.question_count(conversation_id) >= MAX_QUESTIONS:
                 return ChatResult(Outcome.CONVERSATION_FULL, conversation_id)
+
+        # A conversation uses one AI run. It counts when an answer comes, so a conversation whose
+        # first turns failed reserves again on its next question (FR-59).
+        reservation = None
+        if conversation_id is None or not await self.store.run_counted(conversation_id):
+            reservation = await self.allowance.reserve(student_id, FEATURE, key)
+            if reservation is None:
+                return ChatResult(Outcome.LIMIT_REACHED, conversation_id)
 
         settled = False
         try:
@@ -177,6 +181,7 @@ class ChatService:
             if reservation is not None:
                 await self.allowance.settle(reservation)
                 settled = True
+                await self.store.mark_run_counted(conversation_id)
             return ChatResult(
                 Outcome.OK, conversation_id, reply.kind, reply.language, reply.text, reply.sources
             )
@@ -186,8 +191,9 @@ class ChatService:
 
     async def _answer(self, history: list[StoredMessage], question: str) -> _Reply:
         messages: list[Message] = [{"role": "system", "content": SYSTEM_PROMPT}]
-        messages += [{"role": m.role, "content": m.text} for m in history]
-        messages.append({"role": "user", "content": question})
+        # The student's texts lose e-mail addresses and phone numbers on the way out (NFR-07).
+        messages += [{"role": m.role, "content": remove_contacts(m.text)} for m in history]
+        messages.append({"role": "user", "content": remove_contacts(question)})
         allow_clarify = not (history and history[-1].kind == "clarify")
         found: dict[str, Source] = {}  # "type:id" -> source, from the tools of this turn
         done: set[tuple[str, str]] = set()
@@ -205,7 +211,7 @@ class ChatService:
             messages.append(step.assistant_message)
             for call in step.tool_calls:
                 result = await self._run_tool(call, done, found)
-                messages.append(tool_result_message(call, result))
+                messages.append(tool_result_message(call, _without_links(result)))
 
         raise AIResponseError("the model asked for tools in the last step")
 
@@ -232,3 +238,12 @@ def _canonical(call: ToolCall) -> str:
     if call.arguments is None:
         return call.raw_arguments
     return json.dumps(call.arguments, sort_keys=True, ensure_ascii=False)
+
+
+def _without_links(value: Any) -> Any:
+    """The model names sources by type and id; the app keeps the links (NFR-24)."""
+    if isinstance(value, dict):
+        return {k: _without_links(v) for k, v in value.items() if k != "source_url"}
+    if isinstance(value, list):
+        return [_without_links(v) for v in value]
+    return value
