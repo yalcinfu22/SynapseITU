@@ -26,6 +26,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
+| `backend/app/profiles/` | Student profile management and private CV lifecycle (WBS-3.1). See [module documentation](docs/profile-management.md). |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
 | `tests/` | All tests (course rule): `tests/backend/` (pytest) and `tests/frontend/` (Vitest). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
