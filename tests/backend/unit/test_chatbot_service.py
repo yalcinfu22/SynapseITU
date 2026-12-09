@@ -377,3 +377,23 @@ async def test_contact_data_of_the_student_does_not_reach_the_model():
     assert "[removed]" in sent
     stored = await w.store.messages(first.conversation_id, last=HISTORY_MESSAGES)
     assert stored[0].text == question  # the conversation keeps what the student wrote
+
+
+# ---- history (GET /chat/conversations/{id}) ----------------------------------------------------
+
+
+async def test_the_history_has_all_messages_of_the_conversation():
+    w = world([NOT_IN_DATA] * 8)
+    first = await ask(w)
+    for n in range(7):
+        await ask(w, f"Question {n}", conversation=first.conversation_id, key=f"k{n + 2}")
+    history = await w.service.history(STUDENT, first.conversation_id)
+    assert len(history) == 16  # not only the last messages that go to the model
+    assert history[0] == StoredMessage("user", "Which labs work on robotics?")
+
+
+async def test_the_history_of_another_student_is_not_found():
+    w = world([NOT_IN_DATA])
+    first = await ask(w)
+    with pytest.raises(ConversationNotFound):
+        await w.service.history(OTHER, first.conversation_id)

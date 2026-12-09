@@ -189,6 +189,12 @@ class ChatService:
             if reservation is not None and not settled:
                 await self.allowance.release(reservation)
 
+    async def history(self, student_id: str, conversation_id: str) -> list[StoredMessage]:
+        """All messages of the student's conversation, oldest first."""
+        if await self.store.owner(conversation_id) != student_id:
+            raise ConversationNotFound(conversation_id)
+        return await self.store.messages(conversation_id, last=2 * MAX_QUESTIONS)
+
     async def _answer(self, history: list[StoredMessage], question: str) -> _Reply:
         messages: list[Message] = [{"role": "system", "content": SYSTEM_PROMPT}]
         # The student's texts lose e-mail addresses and phone numbers on the way out (NFR-07).
