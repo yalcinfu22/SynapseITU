@@ -12,8 +12,6 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE = "node:22.19.0-alpine"
-PYTHON = "python:3.13.6-slim-bookworm"
-UV = "ghcr.io/astral-sh/uv:0.13.0"
 ZAP = "ghcr.io/zaproxy/zaproxy:stable"
 PIP_AUDIT = "2.10.1"
 SCOPES = ("frontend-all", "frontend-runtime", "backend-all", "backend-runtime", "zap")
@@ -140,15 +138,36 @@ def dependencies(scope, out, meta):
                       "--omit=dev" if runtime else "--include=dev"], check=False)
         return npm_result(save_process(out, "npm-audit", result), result.returncode)
 
-    uv = image(meta, UV)
-    python = image(meta, PYTHON)
+    # The uv distribution image is distroless: uv needs a real interpreter
+    # and Linux userland for project export. Reuse the application's base stage.
+    tag = f"synapse-security-python:{uuid.uuid4().hex[:12]}"
+    build = run(["docker", "build", "-f", "backend/Dockerfile", "--target", "base",
+                 "-t", tag, "."], check=False)
+    (out / "audit-base.stdout.txt").write_bytes(build.stdout)
+    (out / "audit-base.stderr.txt").write_bytes(build.stderr)
+    require(build.returncode == 0, "Python audit base build failed")
+    python = image(meta, tag, pull=False)
+    meta["python_version"] = run(["docker", "run", "--rm", python, "python", "--version"]
+                                 ).stdout.decode().strip()
+    meta["uv_version"] = run(["docker", "run", "--rm", python, "uv", "--version"]
+                             ).stdout.decode().strip()
     meta["pip_audit_version"] = PIP_AUDIT
-    export = run(["docker", "run", "--rm", "--entrypoint", "/uv",
-                  "-v", f"{ROOT / 'backend'}:/project:ro", "-w", "/project",
-                  uv, "export", "--locked", "--no-emit-project", "--no-hashes",
+    project = out / "uv-input"
+    project.mkdir()
+    inputs = {name: (ROOT / "backend" / name).read_bytes()
+              for name in ("pyproject.toml", "uv.lock")}
+    for name, content in inputs.items():
+        (project / name).write_bytes(content)
+    export = run(["docker", "run", "--rm", "-v", f"{project}:/project:rw",
+                  "-w", "/project", python, "uv", "export", "--locked",
+                  "--python", "/usr/local/bin/python", "--no-python-downloads",
+                  "--no-emit-project", "--no-hashes",
                   "--no-default-groups" if runtime else "--all-groups"], check=False)
     (out / "uv-export.stderr.txt").write_bytes(export.stderr)
+    (out / "uv-export.exit.txt").write_text(str(export.returncode) + "\n")
     require(export.returncode == 0 and export.stdout.strip(), "locked uv export failed")
+    require(all((project / name).read_bytes() == content for name, content in inputs.items()),
+            "locked uv inputs changed")
     (out / "requirements.txt").write_bytes(export.stdout)
     result = run(["docker", "run", "--rm", "-v", f"{out}:/evidence:ro", python,
                   "sh", "-ec",
