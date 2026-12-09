@@ -1,0 +1,68 @@
+name: Security scans
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report-tests:
+    name: Security report classification tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts/security -p 'test_*.py' -v
+  dependencies:
+    name: Dependency audit (${{ matrix.scope }})
+    needs: report-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [frontend-all, frontend-runtime, backend-all, backend-runtime]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Audit locked dependencies
+        env:
+          AUDIT_SCOPE: ${{ matrix.scope }}
+        run: python3 scripts/security/scan.py "$AUDIT_SCOPE" security-evidence
+      - name: Retain audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-${{ matrix.scope }}-${{ github.run_attempt }}
+          path: security-evidence/
+          if-no-files-found: error
+          retention-days: 30
+  baseline:
+    name: OWASP ZAP passive baseline (isolated public surfaces)
+    needs: report-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and scan disposable applications
+        run: python3 scripts/security/scan.py zap security-evidence
+      - name: Retain baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-zap-${{ github.run_attempt }}
+          path: security-evidence/
+          if-no-files-found: error
+          retention-days: 30
