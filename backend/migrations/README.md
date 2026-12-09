@@ -52,3 +52,21 @@ With the `db` service running and the migration image built:
 The tests use separate temporary databases, verify upgrade/downgrade/upgrade,
 and cover stamping a manually initialized database with existing data. Without
 the flag, the regular backend suite skips these Docker-backed tests.
+
+### Backup restore drill (WBS-14.6)
+
+Run against a local or dedicated test Compose database. The drill creates and
+removes uniquely named databases. It does not restore over the application DB.
+
+```bash
+docker compose up -d --wait db
+docker compose build migrate
+bash tests/backend/integration/smoke_database_restore.sh
+```
+
+For the integrated catalogue and credits chain, add `--rollback 006` to test
+rolling back `007` through `009` and re-upgrading before backup. To verify a
+trusted custom-format dump from the backup job, use `--backup /path/to/backup.dump`
+from a checkout at the matching Alembic head. Record the backup timestamp, source,
+expected revision, and command result in the Test Report. Scheduling daily backups
+and an uptime monitor requires the deployment environment.
