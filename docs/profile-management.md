@@ -617,7 +617,7 @@ Local verification reported on 2026-12-09:
 
 The Docker and npm evidence corresponds to commit `618bf41`.
 
-### Subsequent privacy and browser verification ? 2026-12-09
+### Subsequent privacy and browser verification - 2026-12-09
 
 | Check | Result |
 | --- | --- |
