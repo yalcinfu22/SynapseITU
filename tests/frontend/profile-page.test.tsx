@@ -1242,3 +1242,170 @@ describe("profile localization", () => {
     ).toBe("en");
   });
 });
+
+describe("profile privacy hardening", () => {
+  it("prevents profile mutations after an observed account change", async () => {
+    renderPage();
+
+    const skills = await screen.findByRole("textbox", {
+      name: t.skills,
+    });
+
+    fireEvent.change(skills, {
+      target: { value: "Unsaved private skill" },
+    });
+
+    vi.mocked(getCurrentUserId).mockReturnValue(
+      "different-student",
+    );
+
+    saveSection(t.skills);
+
+    expect(
+      await screen.findByText(t.errors.accountChanged),
+    ).toBeTruthy();
+
+    expect(requests("PATCH", PROFILE_URL)).toHaveLength(0);
+
+    expect(
+      screen.queryByDisplayValue("Unsaved private skill"),
+    ).toBeNull();
+  });
+
+  it("prevents a CV upload after an observed account change", async () => {
+    renderPage();
+
+    await screen.findByText(t.noCv);
+
+    selectPdf();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: t.accepted,
+      }),
+    );
+
+    vi.mocked(getCurrentUserId).mockReturnValue(
+      "different-student",
+    );
+
+    submitCv(t.upload);
+
+    expect(
+      await screen.findByText(t.errors.accountChanged),
+    ).toBeTruthy();
+
+    expect(requests("POST", CV_URL)).toHaveLength(0);
+  });
+
+  it("removes private content when the window regains focus after logout", async () => {
+    currentDocument = { ...INITIAL_CV };
+    summaryResult = READY;
+
+    renderPage();
+
+    await screen.findByText("Extracted Python skill");
+
+    vi.mocked(getCurrentUserId).mockReturnValue(null);
+    vi.mocked(getCurrentUserRole).mockReturnValue(null);
+
+    fireEvent(window, new Event("focus"));
+
+    expect(
+      await screen.findByText(t.errors.accountChanged),
+    ).toBeTruthy();
+
+    expect(
+      screen.queryByText("Extracted Python skill"),
+    ).toBeNull();
+  });
+
+  it("blocks renewed upload attempts until stale consent is refreshed", async () => {
+    uploadFailure = {
+      status: 422,
+      code: "cv_consent_outdated",
+    };
+
+    renderPage();
+
+    await screen.findByText(t.noCv);
+
+    selectPdf();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: t.accepted,
+      }),
+    );
+
+    submitCv(t.upload);
+
+    await screen.findByText(t.errors.consentOutdated);
+
+    const checkbox = screen.getByRole("checkbox", {
+      name: t.accepted,
+    }) as HTMLInputElement;
+
+    expect(checkbox.checked).toBe(false);
+
+    expect(
+      checkbox.matches(":disabled"),
+    ).toBe(true);
+
+    submitCv(t.upload);
+
+    expect(requests("POST", CV_URL)).toHaveLength(1);
+
+    uploadFailure = null;
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: t.refresh,
+      }),
+    );
+
+    await screen.findByText(t.noCv);
+
+    selectPdf();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: t.accepted,
+      }),
+    );
+
+    submitCv(t.upload);
+
+    await screen.findByText(t.uploaded);
+
+    expect(requests("POST", CV_URL)).toHaveLength(2);
+  });
+
+  it("does not fetch or show a summary without a compatible consent disclosure", async () => {
+    currentDocument = { ...INITIAL_CV };
+    summaryResult = READY;
+
+    consentFailure = {
+      status: 503,
+      code: "cv_consent_not_configured",
+    };
+
+    renderPage();
+
+    await screen.findByText(t.noSummary);
+
+    expect(
+      screen.queryByText("Extracted Python skill"),
+    ).toBeNull();
+
+    expect(
+      requests("GET", `${CV_URL}/summary`),
+    ).toHaveLength(0);
+
+    expect(
+      screen.getByRole("button", {
+        name: t.delete,
+      }),
+    ).toBeTruthy();
+  });
+});

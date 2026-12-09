@@ -144,6 +144,22 @@ function ProfileWorkspace({
     [userId],
   );
 
+  useEffect(() => {
+    function checkSession() {
+      handleAccessError(undefined);
+    }
+
+    window.addEventListener("focus", checkSession);
+    window.addEventListener("pageshow", checkSession);
+    document.addEventListener("visibilitychange", checkSession);
+
+    return () => {
+      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("pageshow", checkSession);
+      document.removeEventListener("visibilitychange", checkSession);
+    };
+  }, [handleAccessError]);
+
   if (accessError !== null) {
     return (
       <EmptyState

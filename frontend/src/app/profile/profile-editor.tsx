@@ -697,6 +697,10 @@ export function ProfileEditor({
   async function save(
     changes: Partial<ProfileData>,
   ): Promise<ProfileOut> {
+    if (onAccessError(undefined)) {
+      throw new Error("Profile session is no longer active.");
+    }
+
     if (active.current) {
       throw new Error("A profile update is already running.");
     }

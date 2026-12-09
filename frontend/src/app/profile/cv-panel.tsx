@@ -72,6 +72,7 @@ export function CvPanel({
 
   const [file, setFile] = useState<File | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const [consentStale, setConsentStale] = useState(false);
 
   const [mutation, setMutation] =
     useState<Mutation | null>(null);
@@ -145,7 +146,12 @@ export function CvPanel({
         summaryError: null,
       };
 
-      if (next.document !== null) {
+      if (
+        next.document !== null &&
+        next.consent !== null &&
+        next.document.consent_version ===
+          next.consent.consent_version
+      ) {
         try {
           next.summary = await getCvSummary(
             controller.signal,
@@ -174,6 +180,7 @@ export function CvPanel({
 
   function refresh() {
     setSnapshot(null);
+    setConsentStale(false);
     setFile(null);
     setAccepted(false);
     setError(null);
@@ -210,8 +217,11 @@ export function CvPanel({
   ) {
     event.preventDefault();
 
+    if (onAccessError(undefined)) return;
+
     if (
       active.current ||
+      consentStale ||
       snapshot?.consent == null ||
       snapshot.documentError !== null ||
       file === null ||
@@ -253,6 +263,10 @@ export function CvPanel({
 
         setError(key);
 
+        if (key === "consentOutdated") {
+          setConsentStale(true);
+        }
+
         if (
           key === "consentOutdated" ||
           key === "consentRequired"
@@ -270,6 +284,8 @@ export function CvPanel({
   }
 
   async function confirmRemoval() {
+    if (onAccessError(undefined)) return;
+
     if (
       active.current ||
       snapshot?.document == null
@@ -435,6 +451,7 @@ export function CvPanel({
                     <fieldset
                       disabled={
                         busy ||
+                        consentStale ||
                         snapshot.documentError !== null
                       }
                       className="flex min-w-0 flex-col gap-4"
@@ -523,6 +540,7 @@ export function CvPanel({
                         busy={mutation === "upload"}
                         disabled={
                           busy ||
+                          consentStale ||
                           file === null ||
                           !accepted
                         }
@@ -580,7 +598,7 @@ export function CvPanel({
                 <p className="text-sm text-[var(--muted)]">
                   {t.oldConsent}
                 </p>
-              ) : summary === null ? (
+              ) : consent === null || summary === null ? (
                 <EmptyState message={t.noSummary} />
               ) : summary.status === "pending" ? (
                 <div className="flex flex-col items-start gap-3">
