@@ -2,6 +2,8 @@
 
 import { ApiRequestError, getApiBaseUrl } from "@/lib/api";
 
+import type { RunResult } from "@/lib/ai-search";
+
 type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
 
 async function check(response: Response): Promise<void> {
@@ -35,7 +37,9 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
   let pinned = tab.getItem(key);
   let seen = shared.getItem(key);
   let disposed = false;
+  let generation = 0;
   function invalidate() {
+    generation++;
     access = undefined;
     onInvalidate();
   }
@@ -174,6 +178,47 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
         publish(reconcile()?.split(":")[0]);
         await action("/auth/password-resets/complete", { token, password });
         publish();
+      });
+    },
+    async runAiSearch(key: string): Promise<RunResult> {
+      const marker = reconcile();
+      const expected = bound();
+      const started = generation;
+      function assertCurrent() {
+        if (reconcile() !== marker || generation !== started || !access) throw changed();
+      }
+      return locked(async () => {
+        assertCurrent();
+        // Acquire the current credential before submitting the quota-bearing request once.
+        await issueLocked(undefined, expected);
+        assertCurrent();
+        const response = await fetch(base + "/ai-search/runs", {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${access}`,
+            "X-Synapse-Request": "browser",
+          },
+          body: JSON.stringify({ key }),
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        });
+        assertCurrent();
+        if (response.status === 401) publish();
+        try {
+          await check(response);
+        } catch (error) {
+          if (response.status !== 401) assertCurrent();
+          if (error instanceof ApiRequestError && error.code === "account_suspended") invalidate();
+          throw error;
+        }
+        const result = (await response.json()) as RunResult;
+        assertCurrent();
+        return result;
       });
     },
     async get<T>(path: string): Promise<T> {

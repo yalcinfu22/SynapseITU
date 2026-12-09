@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession } from "@/lib/browser-session";
 import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError } from "@/lib/api";
+import { clearAiSearchStorage } from "@/lib/ai-search";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
 type Session = ReturnType<typeof createBrowserSession>;
@@ -22,7 +23,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const client = createBrowserSession({
         localDevelopment: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT === "true",
-        onInvalidate: () => { generation.current++; if (live) setUser(null); },
+        onInvalidate: () => {
+          generation.current++;
+          if (live) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        },
       });
       session.current = client;
       async function restore() {
@@ -31,7 +38,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await client.refresh();
           const identity = await client.get<User>("/auth/sessions/me");
           if (live && generation.current === started) setUser(identity);
-        } catch { if (live && generation.current === started) setUser(null); }
+        } catch {
+          if (live && generation.current === started) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        }
         finally { if (live) setReady(true); }
       }
       void restore();
@@ -39,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return () => { live = false; clearInterval(timer); client.dispose(); session.current = null; };
     } catch {
       // Render an explicit unavailable state when origin/security configuration fails.
-      queueMicrotask(() => { if (live) { setUnavailable(true); setReady(true); } });
+      queueMicrotask(() => { if (live) { clearAiSearchStorage(); setUnavailable(true); setReady(true); } });
       return () => { live = false; };
     }
   }, []);
