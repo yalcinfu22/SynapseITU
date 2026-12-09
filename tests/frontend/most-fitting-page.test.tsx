@@ -1,9 +1,12 @@
+// @vitest-environment-options {"url":"https://synapse.example"}
+
 
 // WBS-8.2 "Most fitting for me" page (UC-07, FR-38, FR-39, FR-59).
 // Decisions: D-EP-5 (changed) with the conditions S1 and S2, C2, EP-3.
 // Shared TR/EN language resources (WBS-14.4).
 import { StrictMode } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render as renderBase,
@@ -19,6 +22,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { AuthProvider, useAuth } from "@/components/auth-provider";
 import MostFittingPage from "@/app/most-fitting/page";
 import {
   DEFAULT_LANGUAGE,
@@ -29,19 +33,22 @@ import { texts } from "@/i18n/resources/most-fitting";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
-    wrapper: LanguageProvider,
+    wrapper: ({ children }) => (
+      <LanguageProvider><AuthProvider>{children}</AuthProvider></LanguageProvider>
+    ),
   });
 }
 
-// The logged-in user of the browser.
-// WBS-1.1 gives the real value; null means "not known".
-const session = vi.hoisted(() => ({
-  userId: "user-a" as string | null,
-}));
+const sessionKey = "synapseitu.browser-session.v1";
+const sessionId = "a0000000-0000-4000-8000-000000000001";
+const token = "synthetic.header.signature";
+const storagePrefix = "synapseitu.most-fitting.";
+const student = { id: "user-a", role: "student", verified: true, suspended: false };
 
-vi.mock("@/lib/current-user", () => ({
-  getCurrentUserId: () => session.userId,
-}));
+function Logout() {
+  const { run } = useAuth();
+  return <button onClick={() => void run((session) => session.logout())}>Sign out</button>;
+}
 
 const t = texts[DEFAULT_LANGUAGE];
 const UUID =
@@ -92,6 +99,7 @@ function apiError(status: number, code: string): Response {
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
+let identity: Json;
 
 /** Makes every request answer with `response` (a new copy for each request). */
 function answer(response: () => Response | Promise<Response>) {
@@ -101,8 +109,10 @@ function answer(response: () => Response | Promise<Response>) {
 /** The key of each request that the page sent, after a check of the request itself. */
 function sentKeys(): string[] {
   return fetchMock.mock.calls.map(([input, init]) => {
-    expect(String(input)).toBe("http://api.test/ai-search/runs");
+    expect(String(input)).toBe("https://synapse.example/ai-search/runs");
     expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    expect(init.credentials).toBe("omit");
     expect(new Headers(init.headers).get("Content-Type")).toContain("application/json");
     const body = JSON.parse(init.body);
     expect(Object.keys(body)).toEqual(["key"]);
@@ -136,12 +146,33 @@ async function firstVisit(body: Json = ranked()) {
 
 beforeEach(() => {
   fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
+  identity = student;
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://synapse.example");
+  vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT", "false");
+  Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+  let last: Promise<unknown> = Promise.resolve();
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request: (_name: string, work: () => Promise<unknown>) => {
+      const result = last.then(work);
+      last = result.catch(() => {});
+      return result;
+    } },
+  });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/auth/sessions/me") return json(200, identity);
+    if (path === "/auth/sessions/refresh") {
+      return json(200, { token_type: "Bearer", access_token: token, session_id: sessionId });
+    }
+    if (path === "/auth/sessions/current") return new Response(null, { status: 204 });
+    return fetchMock(url, init);
+  });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
   window.sessionStorage.clear();
-  session.userId = "user-a";
+  window.sessionStorage.setItem(sessionKey, sessionId);
+  window.localStorage.setItem(sessionKey, sessionId + ":test");
   arriveBy("navigate");
 });
 
@@ -158,7 +189,7 @@ describe("opening the page starts one run (FR-38, D-EP-5)", () => {
     answer(() => new Promise<Response>((resolve) => (finish = resolve)));
     render(<MostFittingPage />);
     expect(await screen.findByText(t.loading)).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(sentKeys()[0]).toMatch(UUID);
 
     finish(json(200, ranked()));
@@ -254,6 +285,18 @@ describe("outcomes without a result (UC-07 A1, A2)", () => {
 });
 
 describe("errors (NFR-19, EP-3)", () => {
+  it.each([
+    [401, "not_authenticated", t.loginRequired],
+    [409, "ai_search_request_already_claimed", t.requestAlreadyClaimed],
+    [503, "not_configured", t.error],
+  ])("does not replay the POST after HTTP %i", async (status, code, message) => {
+    answer(() => apiError(status, code));
+    render(<MostFittingPage />);
+    await screen.findByText(message);
+    expect(sentKeys()).toHaveLength(1);
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+  });
+
   it("sends a student without a profile to the profile page, not to the error text", async () => {
     answer(() => apiError(404, "profile_not_found"));
     render(<MostFittingPage />);
@@ -326,19 +369,72 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
 
   it("puts the user id in every storage key (S2)", async () => {
     await firstVisit();
-    const keys = Object.keys(window.sessionStorage);
+    const keys = Object.keys(window.sessionStorage).filter((key) => key.startsWith(storagePrefix));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) expect(key).toContain("user-a");
   });
 
-  it("stores nothing when the user id is not known (S2)", async () => {
-    session.userId = null;
-    await firstVisit();
-    expect(window.sessionStorage.length).toBe(0);
-
+  it("clears a previous result and sends no POST when signed out", async () => {
+    window.localStorage.removeItem(sessionKey);
+    window.sessionStorage.setItem(storagePrefix + student.id, JSON.stringify({ at: START, result: ranked() }));
     arriveBy("reload");
     render(<MostFittingPage />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await screen.findByText(t.loginRequired);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+  });
+
+  it.each([
+    [{ verified: false }, t.notVerified],
+    [{ suspended: true }, t.forbidden],
+    [{ role: "owner" }, t.forbidden],
+  ])("does not restore cached results under a changed authorization state", async (change, message) => {
+    await firstVisit();
+    identity = { ...student, ...change };
+    arriveBy("reload");
+    render(<MostFittingPage />);
+    await screen.findByText(message);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+  });
+
+  it("removes the displayed and stored result on logout", async () => {
+    answer(() => json(200, ranked()));
+    render(<><Logout /><MostFittingPage /></>);
+    await result(VISION);
+    window.sessionStorage.setItem("unrelated", "keep");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText(t.loginRequired);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+    expect(window.sessionStorage.getItem("unrelated")).toBe("keep");
+  });
+
+  it("discards an in-flight response after another tab changes accounts", async () => {
+    let finish!: (response: Response) => void;
+    answer(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<MostFittingPage />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      window.localStorage.setItem(sessionKey, "another-session:changed");
+      finish(json(200, ranked()));
+    });
+    await screen.findByText(t.loginRequired);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore a result stored for a different user", async () => {
+    window.sessionStorage.setItem(storagePrefix + "user-b", JSON.stringify({ at: START, result: ranked() }));
+    arriveBy("reload");
+    answer(() => json(200, ranked("llm", [NLP])));
+    render(<MostFittingPage />);
+    await result(NLP);
+    expect(screen.queryByText(VISION)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
