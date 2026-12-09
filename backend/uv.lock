@@ -491,9 +491,11 @@ name = "synapseitu-backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "asyncpg" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -514,9 +516,11 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "asyncpg", specifier = "==0.31.0" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pydantic", specifier = ">=2.14.3" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.0.48" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 

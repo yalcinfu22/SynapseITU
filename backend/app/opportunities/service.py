@@ -72,14 +72,21 @@ class OpportunityService:
 
     # --- Reading ---
 
+    # Every public method runs in one repository transaction (repository.py).
+
     async def get(self, user: CurrentUser | None, opportunity_id: UUID) -> Opportunity:
-        opportunity = await self.repository.get(opportunity_id)
-        if opportunity is None or not opportunity.visible_to(user):
-            raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.")
-        return opportunity
+        async with self.repository.transaction():
+            return await self._visible(user, opportunity_id)
 
     async def list_mine(self, user: CurrentUser) -> list[Opportunity]:
-        return await self.repository.list_by_owner(user.id)
+        async with self.repository.transaction():
+            return await self.repository.list_by_owner(user.id)
+
+    async def list_open(self) -> list[Opportunity]:
+        """Every open opportunity with its requirements, newest first: what eligibility
+        (WBS-7.1), AI search (8.2) and the chatbot tools (10.3) search in."""
+        async with self.repository.transaction():
+            return await self.repository.list_open()
 
     # --- Creating and editing ---
 
@@ -100,27 +107,31 @@ class OpportunityService:
             published_at=now if data.publish else None,
             requirements=_requirements(data.requirements),
         )
-        await self._check_fields(opportunity)
-        await self.repository.add(opportunity)
-        if data.publish:
-            await self.events.opportunity_published(opportunity)
+        async with self.repository.transaction():
+            await self._check_fields(opportunity)
+            await self.repository.add(opportunity)
+            if data.publish:  # the board is created in the same transaction (WBS-14.7)
+                await self.events.opportunity_published(opportunity)
         return opportunity
 
     async def update(
         self, user: CurrentUser, opportunity_id: UUID, data: OpportunityUpdate
     ) -> Opportunity:
-        opportunity = await self._own(user, opportunity_id)
-        if opportunity.status == "archived":
-            raise ApiError(409, "opportunity_archived", "An archived opportunity cannot be edited.")
-        sent = data.model_fields_set
-        for name in ("title", "description", "institution_id", "deadline"):
-            if name in sent:
-                setattr(opportunity, name, getattr(data, name))
-        if "requirements" in sent and data.requirements is not None:
-            opportunity.requirements = _requirements(data.requirements)
-        await self._check_fields(opportunity)
-        opportunity.updated_at = self.clock()
-        await self.repository.update(opportunity)
+        async with self.repository.transaction():
+            opportunity = await self._own(user, opportunity_id)
+            if opportunity.status == "archived":
+                raise ApiError(
+                    409, "opportunity_archived", "An archived opportunity cannot be edited."
+                )
+            sent = data.model_fields_set
+            for name in ("title", "description", "institution_id", "deadline"):
+                if name in sent:
+                    setattr(opportunity, name, getattr(data, name))
+            if "requirements" in sent and data.requirements is not None:
+                opportunity.requirements = _requirements(data.requirements)
+            await self._check_fields(opportunity)
+            opportunity.updated_at = self.clock()
+            await self.repository.update(opportunity)
         return opportunity
 
     # --- Status changes ---
@@ -140,24 +151,25 @@ class OpportunityService:
     async def _change_status(
         self, user: CurrentUser, opportunity_id: UUID, action: str
     ) -> Opportunity:
-        opportunity = await self._own(user, opportunity_id)
-        sources, target = TRANSITIONS[action]
-        if opportunity.status not in sources:
-            raise ApiError(
-                409,
-                "invalid_status_change",
-                f"A {opportunity.status} opportunity cannot be changed with '{action}'.",
-            )
-        now = self.clock()
-        opportunity.status = target
-        opportunity.updated_at = now
-        if target == "open":  # publish or reopen: the deadline must be in the future
-            await self._check_fields(opportunity)
-        if action == "publish":
-            opportunity.published_at = opportunity.published_at or now
-        await self.repository.update(opportunity)
-        if action == "publish":
-            await self.events.opportunity_published(opportunity)
+        async with self.repository.transaction():
+            opportunity = await self._own(user, opportunity_id)
+            sources, target = TRANSITIONS[action]
+            if opportunity.status not in sources:
+                raise ApiError(
+                    409,
+                    "invalid_status_change",
+                    f"A {opportunity.status} opportunity cannot be changed with '{action}'.",
+                )
+            now = self.clock()
+            opportunity.status = target
+            opportunity.updated_at = now
+            if target == "open":  # publish or reopen: the deadline must be in the future
+                await self._check_fields(opportunity)
+            if action == "publish":
+                opportunity.published_at = opportunity.published_at or now
+            await self.repository.update(opportunity)
+            if action == "publish":  # the board is created in the same transaction (WBS-14.7)
+                await self.events.opportunity_published(opportunity)
         return opportunity
 
     # --- Checks ---
@@ -168,10 +180,19 @@ class OpportunityService:
         if not user.verified:
             raise ApiError(403, "not_verified", "Verify your institutional e-mail first.")
 
+    async def _visible(
+        self, user: CurrentUser | None, opportunity_id: UUID, *, for_update: bool = False
+    ) -> Opportunity:
+        opportunity = await self.repository.get(opportunity_id, for_update=for_update)
+        if opportunity is None or not opportunity.visible_to(user):
+            raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.")
+        return opportunity
+
     async def _own(self, user: CurrentUser, opportunity_id: UUID) -> Opportunity:
-        """The opportunity, if the user is its owner (FR-08)."""
+        """The opportunity, locked until the transaction ends, if the user is its owner
+        (FR-08). The lock makes two changes to one opportunity run one after the other."""
         self._check_can_publish_opportunities(user)
-        opportunity = await self.get(user, opportunity_id)
+        opportunity = await self._visible(user, opportunity_id, for_update=True)
         if opportunity.owner_id != user.id:
             raise ApiError(403, "not_owner", "Only the owner of this opportunity can change it.")
         return opportunity
