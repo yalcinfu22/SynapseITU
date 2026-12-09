@@ -250,6 +250,30 @@ async def test_a_new_conversation_uses_one_run_and_a_follow_up_uses_none():
     assert w.allowance.settled == ["reservation-1"]
 
 
+async def test_a_failed_first_turn_counts_the_run_on_the_next_answer():
+    # Furkan's finding on #93: after a failed first turn the conversation had no counted run.
+    w = world([AIProviderError("503", retryable=False), search(), answer(), search(), answer()])
+    with pytest.raises(ChatUnavailable) as err:
+        await ask(w)
+    conversation = err.value.conversation_id
+    await ask(w, "Which labs work on robotics?", conversation=conversation, key="k2")
+    await ask(w, "And the next one?", conversation=conversation, key="k3")
+    assert w.allowance.reserved == [(STUDENT, "chatbot", "k1"), (STUDENT, "chatbot", "k2")]
+    assert w.allowance.released == ["reservation-1"]
+    assert w.allowance.settled == ["reservation-2"]
+
+
+async def test_a_conversation_without_a_counted_run_needs_a_run_left():
+    w = world([AIProviderError("503", retryable=False)], runs_left=1)
+    with pytest.raises(ChatUnavailable) as err:
+        await ask(w)
+    w.allowance.runs_left = 0  # the student used the run elsewhere in the meantime
+    result = await ask(w, "Again", conversation=err.value.conversation_id, key="k2")
+    assert result.outcome is Outcome.LIMIT_REACHED
+    assert result.conversation_id == err.value.conversation_id
+    assert len(w.llm.calls) == 1
+
+
 async def test_limit_reached_starts_no_conversation():
     w = world([], runs_left=0)
     result = await ask(w)
@@ -331,6 +355,28 @@ async def test_the_answer_and_its_sources_are_stored():
     assert stored[-1].role == "assistant"
     assert stored[-1].kind == "answer"
     assert stored[-1].sources == [Source("lab", "r1", "Robotics Lab", "https://uni.test/r1")]
+
+
+async def test_tool_results_go_to_the_model_without_links():
+    # The model names sources by type and id; the app keeps the links (#93 review, #79).
+    w = world([search(), answer()])
+    result = await ask(w)
+    sent = tool_messages(w.llm.calls[1])[0]["content"]
+    assert "source_url" not in sent and "https://" not in sent
+    assert "lab" in sent and "r1" in sent
+    assert result.sources[0].source_url == "https://uni.test/r1"
+
+
+async def test_contact_data_of_the_student_does_not_reach_the_model():
+    w = world([NOT_IN_DATA, NOT_IN_DATA])
+    question = "Mail me at elif.k@itu.edu.tr or call 0532 123 45 67"
+    first = await ask(w, question)
+    await ask(w, "Any news?", conversation=first.conversation_id, key="k2")
+    sent = json.dumps([call["messages"] for call in w.llm.calls], ensure_ascii=False)
+    assert "elif.k@itu.edu.tr" not in sent and "0532 123 45 67" not in sent
+    assert "[removed]" in sent
+    stored = await w.store.messages(first.conversation_id, last=HISTORY_MESSAGES)
+    assert stored[0].text == question  # the conversation keeps what the student wrote
 
 
 # ---- history (GET /chat/conversations/{id}) ----------------------------------------------------

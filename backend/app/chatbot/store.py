@@ -39,11 +39,18 @@ class ConversationStore(Protocol):
 
     async def append(self, conversation_id: str, message: StoredMessage) -> None: ...
 
+    async def run_counted(self, conversation_id: str) -> bool:
+        """Whether an AI run of this conversation is settled (FR-59)."""
+        ...
+
+    async def mark_run_counted(self, conversation_id: str) -> None: ...
+
 
 class InMemoryConversationStore:
     def __init__(self) -> None:
         self._owners: dict[str, str] = {}
         self._messages: dict[str, list[StoredMessage]] = {}
+        self._counted: set[str] = set()
 
     async def create(self, student_id: str) -> str:
         conversation_id = uuid4().hex
@@ -62,3 +69,9 @@ class InMemoryConversationStore:
 
     async def append(self, conversation_id: str, message: StoredMessage) -> None:
         self._messages[conversation_id].append(message)
+
+    async def run_counted(self, conversation_id: str) -> bool:
+        return conversation_id in self._counted
+
+    async def mark_run_counted(self, conversation_id: str) -> None:
+        self._counted.add(conversation_id)
