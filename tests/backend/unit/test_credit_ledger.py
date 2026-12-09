@@ -39,12 +39,49 @@ def test_credit_settings_reject_invalid_policy_values():
         CreditSettings(extra_cv_adaptor_run_cost=-1)
 
 
+@pytest.mark.parametrize(
+    "operation",
+    ["reward_upvote", "reward_profile", "reward_post", "boost_question", "settle_question"],
+)
+async def test_credit_writes_require_a_caller_transaction(operation):
+    asker, author, question = uuid4(), uuid4(), uuid4()
+    args = {
+        "reward_upvote": {"answer_id": uuid4(), "voter_id": asker, "author_id": author},
+        "reward_profile": {"user_id": asker},
+        "reward_post": {"post_id": uuid4(), "author_id": author, "verified": True},
+        "boost_question": {
+            "question_id": question,
+            "asker_id": asker,
+            "actor_id": asker,
+            "request_id": uuid4(),
+            "amount": 5,
+        },
+        "settle_question": {
+            "question_id": question,
+            "asker_id": asker,
+            "actor_id": asker,
+            "answers": [],
+        },
+    }
+    connection = MagicMock()
+    connection.is_in_transaction.return_value = False
+    credits = PostgresCredits(None, None)
+
+    with pytest.raises(CreditError, match="active caller transaction"):
+        await getattr(credits, operation)(connection, policy=CreditSettings(), **args[operation])
+
+    connection.is_in_transaction.assert_called_once_with()
+    connection.transaction.assert_not_called()
+    connection.execute.assert_not_called()
+
+
 @pytest.mark.parametrize("boost_payout", [0, 5])
 async def test_settlement_outbox_keeps_boost_payout_separate_from_reward(monkeypatch, boost_payout):
     asker, answerer, question = uuid4(), uuid4(), uuid4()
     answer = Answer(uuid4(), answerer, datetime.now(UTC))
     transaction = MagicMock()
     connection = SimpleNamespace(
+        is_in_transaction=lambda: True,
         transaction=transaction,
         fetchval=AsyncMock(return_value=boost_payout),
         fetch=AsyncMock(),
