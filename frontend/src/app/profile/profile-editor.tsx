@@ -714,12 +714,12 @@ export function ProfileEditor({
         changes,
         controller.signal,
       );
-        if (
+      if (
         controller.signal.aborted ||
         onAccessError(undefined)
-        ) {
+      ) {
         throw new Error("Profile session is no longer active.");
-        }      
+      }
       setProfile(result);
 
       return result;
