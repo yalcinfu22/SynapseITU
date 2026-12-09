@@ -50,6 +50,9 @@ def _validate_adaptation(
     if current_evidence.source_digest != result.evidence.source_digest:
         raise ValueError("The source CV has changed.")
 
+    if current_evidence.requirements_digest != result.evidence.requirements_digest:
+        raise ValueError("The opportunity requirements have changed.")
+
     if current_evidence != result.evidence:
         raise ValueError("Adaptation evidence is inconsistent.")
 

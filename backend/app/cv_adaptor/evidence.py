@@ -12,6 +12,7 @@ from hashlib import sha256
 
 from app.cv_adaptor.models import SuggestionKind
 from app.cv_adaptor.operations import reorder_section_ranges
+from app.cv_adaptor.security import requirements_digest
 from app.cv_adaptor.validation import EvidenceStrength
 from app.eligibility.models import (
     CEFR_LEVELS,
@@ -60,6 +61,8 @@ class EvidenceBundle:
     source_spans: dict[str, tuple[int, int]]
 
     source_digest: str
+
+    requirements_digest: str
 
     keyword_additions: dict[str, str]
 
@@ -588,6 +591,9 @@ def build_evidence(
         source_digest=sha256(
             cv_text.encode("utf-8"),
         ).hexdigest(),
+        requirements_digest=requirements_digest(
+            requirements,
+        ),
         keyword_additions=keyword_additions,
         rewordings=rewordings,
     )

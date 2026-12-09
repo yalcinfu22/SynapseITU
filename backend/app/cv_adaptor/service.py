@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from app.ai.llm import LLMGateway
 from app.cv_adaptor.evidence import EvidenceBundle, build_evidence
 from app.cv_adaptor.models import AdaptationDraft
+from app.cv_adaptor.security import validate_prompt_privacy
 from app.cv_adaptor.validation import validate_draft
 from app.eligibility.models import Requirement
 
@@ -176,6 +177,9 @@ class CvAdaptorService:
             requirements,
             evidence,
         )
+
+        # Reject detectable personal data before AI dispatch.
+        validate_prompt_privacy(prompt)
 
         response = await self._gateway.call(
             prompt,
