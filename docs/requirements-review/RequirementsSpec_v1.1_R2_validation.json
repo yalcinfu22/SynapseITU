@@ -1,0 +1,37 @@
+{
+  "previous_clauses": 197,
+  "current_clauses": 205,
+  "acceptance_cases": 205,
+  "families": 73,
+  "nfrs": 28,
+  "use_cases": 25,
+  "diagrams": 7,
+  "new_ids": [
+    "FR-14.5",
+    "FR-14.6",
+    "FR-17.4",
+    "FR-28.4",
+    "FR-61.5",
+    "FR-64.3",
+    "FR-66.6",
+    "FR-66.7"
+  ],
+  "revised_requirements": 47,
+  "additional_test_only_revisions": 6,
+  "legacy_wbs_rows": 27,
+  "validation": "PASS: identifier uniqueness, complete prior-ID preservation, exact case and trace joins, diagram edge consistency, markdown table arity. No rendering or acceptance execution.",
+  "files": {
+    "RequirementsSpec_v1.1_R2.md": {
+      "bytes": 57687,
+      "sha256": "de48902054ee92b244e3a2da2d9a72404a952cdc6833f9d8e6de2b913299e355"
+    },
+    "RequirementsSpec_v1.1_R2_acceptance.md": {
+      "bytes": 34386,
+      "sha256": "1dcd4394e8c1251904649d5439e2ec7537993d0ccbf339927a25f9673ed418df"
+    },
+    "RequirementsSpec_v1.1_R2_reconciliation.md": {
+      "bytes": 10718,
+      "sha256": "5a7b9553da57bba1e9bbcf0fd4e9876035b0bf78cbe87926848339b930ca533a"
+    }
+  }
+}
