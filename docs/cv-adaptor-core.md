@@ -780,3 +780,113 @@ this final revision.
 The contextual guard remains conservative and does not
 establish comprehensive interpretation of arbitrary
 natural-language CVs.
+
+### 12.10 Final integrated verification
+
+Verification date: 2026-12-11.
+
+- Review correction commit: 3f5e07f.
+- Integration merge commit: 1cd256f.
+- Integrated origin/dev commit: 662e3b3.
+- Merge conflicts: none.
+- Working tree after verification: clean.
+
+The updated development branch includes the grounded CV
+Summary core, shared bilingual UI shell, authentication
+primitives, pending registration, email delivery corrections
+and additional labelled evaluation datasets.
+
+Backend dependencies were synchronized from the updated
+lockfile using Python 3.13.6 and uv.
+
+| Backend verification | Result |
+|---|---|
+| Ruff lint | Passed |
+| Ruff formatting | 133 files formatted |
+| Focused CV Adaptor regression | 292 passed |
+| Focused regression duration | 2.93 s |
+| Standard backend suite | 835 passed, 6 skipped |
+| Standard backend duration | 9.91 s |
+| PostgreSQL-enabled backend suite | 841 passed, 0 skipped |
+| PostgreSQL-enabled duration | 54.50 s |
+
+The six PostgreSQL-dependent tests were executed against
+temporary databases using the local Compose PostgreSQL
+service and rebuilt migration image.
+
+These tests verify existing database infrastructure, not
+production CV Adaptor persistence or accounting acceptance.
+
+Frontend verification used Node.js 22.23.5, npm 10.9.9
+and Next.js 16.4.6.
+
+| Frontend verification | Result |
+|---|---|
+| Locked dependency installation | Passed |
+| ESLint | Passed |
+| TypeScript before production build | Passed |
+| Automated test files | 9 passed |
+| Automated tests | 66 passed |
+| Test duration | 7.82 s |
+| Production build | Passed |
+| Clean production build | Passed |
+| TypeScript after production build | Passed |
+| Production-only npm audit | 0 vulnerabilities reported |
+
+The complete npm dependency audit reported eight vulnerabilities
+(seven moderate and one critical). Inherited dependency maintenance
+remains coordinated separately under issue #118.
+
+The combined local backend and frontend suites completed
+907 automated tests without failures or skips.
+
+Docker verification used Docker Engine 27.2.0 with the
+Linux container environment.
+
+| Docker build | Result | Duration |
+|---|---|---:|
+| Migration service | Passed | 14.9 s |
+| Backend test target | Passed | 46.9 s |
+| Frontend test target | Passed (cached) | 4.3 s |
+| Backend production image | Passed | 12.3 s |
+| Frontend production image | Passed | 31.9 s |
+
+The backend Docker test layer executed again. The frontend
+Docker test target reused previously successful cached layers.
+
+The compact Docker output did not report individual container
+test counts. Local automated test counts are recorded separately.
+
+Final Git whitespace checks passed. Before this verification
+documentation commit, the feature branch was six commits ahead
+and zero commits behind the fetched origin/dev.
+
+These results support renewed review of the standalone core.
+They do not establish acceptance of the complete production
+CV Adaptor workflow.
+
+### 12.11 AI-assisted development disclosure
+
+ChatGPT GPT-6.2 assisted with review interpretation, source
+inspection, regression test design, contextual qualification
+validation, resource limits, privacy checks, evaluation
+extension and documentation preparation.
+
+Ahmet Yusuf Kurukiz executed and inspected the local changes,
+observed RED/GREEN test results, ran the synthetic evaluations,
+performed branch synchronization and completed local automated
+and Docker verification.
+
+The final source review identified additional contextual
+defects involving retrospective disclaimers and technical
+learning terminology. These were corrected and independently
+regression-tested in the local environment.
+
+No real student CV data was used in the live evaluations.
+
+No unmeasured human effort duration or AI token consumption
+is claimed in this record.
+
+Production privacy, provider authorization, latency,
+persistence, accounting and downloadable CV acceptance
+remain outstanding integration requirements under #120.
