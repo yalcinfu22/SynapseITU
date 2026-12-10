@@ -1,7 +1,7 @@
+
 "use client";
 
 // Search eligible opportunities (WBS-7.1, UC-06, UI-03; decisions D-EP-3, EP-2).
-// Page body only: the layout, navigation and language switch come with WBS-14.4.
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
@@ -12,9 +12,22 @@ import {
   type SearchItem,
   type SearchQuery,
 } from "@/lib/eligibility";
-import { LANG, texts } from "./texts";
+import { useLanguage } from "@/i18n/language-provider";
+import { texts } from "@/i18n/resources/search";
+import { commonTexts } from "@/i18n/resources/common";
 
-const t = texts[LANG];
+import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
+import { Card } from "@/components/ui/card";
+import {
+  StatusBadge,
+  type StatusTone,
+} from "@/components/ui/status-badge";
+import {
+  LoadingState,
+  EmptyState,
+  ErrorState,
+} from "@/components/ui/states";
 
 type State =
   | { kind: "idle" }
@@ -22,138 +35,263 @@ type State =
   | { kind: "done"; items: SearchItem[] }
   | { kind: "error" | "login" | "profile" };
 
-const BADGE: Record<SearchItem["verdict"], string> = {
-  eligible: "bg-green-100 text-green-800",
-  not_eligible: "bg-red-100 text-red-800",
-  cannot_check: "bg-yellow-100 text-yellow-800",
+const BADGE: Record<SearchItem["verdict"], StatusTone> = {
+  eligible: "success",
+  not_eligible: "error",
+  cannot_check: "warning",
 };
 
-function reasonText(r: RequirementOut): string {
-  const label = t.reasons[r.reason as keyof typeof t.reasons] ?? r.reason ?? "";
+function reasonText(
+  r: RequirementOut,
+  t: (typeof texts)[keyof typeof texts],
+): string {
+  const label =
+    t.reasons[r.reason as keyof typeof t.reasons] ??
+    r.reason ??
+    "";
+
   const detail = requirementDetail(r);
   return detail ? `${label}: ${detail}` : label;
 }
 
 function Result({ item }: { item: SearchItem }) {
+  const { language } = useLanguage();
+  const t = texts[language];
+
   const { opportunity: o } = item;
+
   return (
-    <li className="rounded border p-4">
-      <div className="flex items-start justify-between gap-4">
-        <h3 className="font-semibold">{o.title}</h3>
-        <span className={`rounded px-2 py-0.5 text-sm ${BADGE[item.verdict]}`}>
+    <Card as="li">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="min-w-0 font-semibold">
+          {o.title}
+        </h2>
+
+        <StatusBadge tone={BADGE[item.verdict]}>
           {t.verdict[item.verdict]}
-        </span>
+        </StatusBadge>
       </div>
-      <p className="text-sm text-gray-600">
-        {[o.institution, o.deadline && `${t.deadline}: ${o.deadline}`].filter(Boolean).join(" · ")}
+
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        {[
+          o.institution,
+          o.deadline && `${t.deadline}: ${o.deadline}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
-      {(item.blockers.length > 0 || item.unmet.length > 0 || item.cannot_check.length > 0) && (
+
+      {(item.blockers.length > 0 ||
+        item.unmet.length > 0 ||
+        item.cannot_check.length > 0) && (
         <ul className="mt-2 list-disc pl-5 text-sm">
           {item.blockers.map((b) => (
-            <li key={b}>{t.blockers[b as keyof typeof t.blockers] ?? b}</li>
-          ))}
-          {item.unmet.map((r) => (
-            <li key={r.requirement_id} className="text-red-800">
-              {reasonText(r)}
+            <li key={b}>
+              {t.blockers[b as keyof typeof t.blockers] ?? b}
             </li>
           ))}
+
+          {item.unmet.map((r) => (
+            <li
+              key={r.requirement_id}
+              className="text-[var(--error-foreground)]"
+            >
+              {reasonText(r, t)}
+            </li>
+          ))}
+
           {item.cannot_check.map((r) => (
-            <li key={r.requirement_id} className="text-yellow-800">
-              {reasonText(r)}
+            <li
+              key={r.requirement_id}
+              className="text-[var(--warning-foreground)]"
+            >
+              {reasonText(r, t)}
             </li>
           ))}
         </ul>
       )}
-      {/* Only a gap in the profile can be fixed on the profile page (not invalid_requirement). */}
-      {item.cannot_check.some((r) => r.reason === "missing_profile_data") && (
-        <Link href="/profile" className="mt-2 inline-block text-sm underline">
+
+      {/* Only missing profile data can be fixed on the profile page. */}
+      {item.cannot_check.some(
+        (r) => r.reason === "missing_profile_data",
+      ) && (
+        <Link
+          href="/profile"
+          className="mt-3 inline-block text-sm font-medium text-[var(--primary)] underline"
+        >
           {t.completeProfile}
         </Link>
       )}
-    </li>
+    </Card>
   );
 }
 
 export default function SearchPage() {
+  const { language } = useLanguage();
+  const t = texts[language];
+  const common = commonTexts[language];
+
   const [q, setQ] = useState("");
   const [institution, setInstitution] = useState("");
   const [eligibleOnly, setEligibleOnly] = useState(false);
-  const [state, setState] = useState<State>({ kind: "idle" });
+  const [state, setState] = useState<State>({
+    kind: "idle",
+  });
 
   async function run(query: SearchQuery) {
     setState({ kind: "loading" });
+
     try {
       const result = await searchOpportunities(query);
-      setState({ kind: "done", items: result.items });
+
+      setState({
+        kind: "done",
+        items: result.items,
+      });
     } catch (err) {
-      if (err instanceof ApiRequestError && err.status === 401) setState({ kind: "login" });
-      else if (err instanceof ApiRequestError && err.code === "profile_not_found")
+      if (
+        err instanceof ApiRequestError &&
+        err.status === 401
+      ) {
+        setState({ kind: "login" });
+      } else if (
+        err instanceof ApiRequestError &&
+        err.code === "profile_not_found"
+      ) {
         setState({ kind: "profile" });
-      else setState({ kind: "error" });
+      } else {
+        setState({ kind: "error" });
+      }
     }
   }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+
+    if (state.kind === "loading") return;
+
     void run({ q, institution, eligibleOnly });
   }
 
   function onEligibleOnly(value: boolean) {
+    if (state.kind === "loading") return;
+
     setEligibleOnly(value);
+
     // The server applies the filter; after a search, ask it again.
-    if (state.kind !== "idle") void run({ q, institution, eligibleOnly: value });
+    if (state.kind !== "idle") {
+      void run({
+        q,
+        institution,
+        eligibleOnly: value,
+      });
+    }
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl gap-6 px-4 py-8">
-      <form onSubmit={onSubmit} className="flex w-56 shrink-0 flex-col gap-3">
-        <label className="flex flex-col text-sm">
-          {t.keywords}
-          <input className="rounded border px-2 py-1" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <label className="flex flex-col text-sm">
-          {t.institution}
-          <input
-            className="rounded border px-2 py-1"
-            value={institution}
-            onChange={(e) => setInstitution(e.target.value)}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={eligibleOnly}
-            onChange={(e) => onEligibleOnly(e.target.checked)}
-          />
-          {t.eligibleOnly}
-        </label>
-        <button type="submit" className="rounded bg-gray-900 px-3 py-1 text-white">
-          {t.search}
-        </button>
-      </form>
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6"
+    >
+      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
+        {t.title}
+      </h1>
 
-      <section className="flex-1" aria-live="polite">
-        <h1 className="mb-4 text-2xl font-semibold">{t.title}</h1>
-        {state.kind === "loading" && <p>{t.loading}</p>}
-        {state.kind === "error" && <p>{t.error}</p>}
-        {state.kind === "login" && <p>{t.loginRequired}</p>}
-        {state.kind === "profile" && (
-          <p>
-            {t.profileMissing}{" "}
-            <Link href="/profile" className="underline">
-              {t.completeProfile}
-            </Link>
+      <div className="flex flex-col items-start gap-6 md:flex-row">
+        <Card className="w-full md:w-64 md:shrink-0">
+          <form
+            onSubmit={onSubmit}
+            className="flex flex-col gap-4"
+          >
+            <FormField
+              id="search-keywords"
+              label={t.keywords}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+
+            <FormField
+              id="search-institution"
+              label={t.institution}
+              value={institution}
+              onChange={(e) =>
+                setInstitution(e.target.value)
+              }
+            />
+
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={eligibleOnly}
+                disabled={state.kind === "loading"}
+                onChange={(e) =>
+                  onEligibleOnly(e.target.checked)
+                }
+                className="size-4 shrink-0 accent-[var(--primary)]"
+              />
+
+              {t.eligibleOnly}
+            </label>
+
+            <Button
+              type="submit"
+              busy={state.kind === "loading"}
+            >
+              {t.search}
+            </Button>
+          </form>
+        </Card>
+
+        <section className="w-full min-w-0 flex-1">
+          <p role="status" className="sr-only">
+            {state.kind === "done" &&
+            state.items.length > 0
+              ? `${common.resultsCount} ${state.items.length}`
+              : ""}
           </p>
-        )}
-        {state.kind === "done" && state.items.length === 0 && <p>{t.empty}</p>}
-        {state.kind === "done" && state.items.length > 0 && (
-          <ul className="flex flex-col gap-3">
-            {state.items.map((item) => (
-              <Result key={item.opportunity.id} item={item} />
-            ))}
-          </ul>
-        )}
-      </section>
+
+          {state.kind === "loading" && (
+            <LoadingState message={t.loading} />
+          )}
+
+          {state.kind === "error" && (
+            <ErrorState message={t.error} />
+          )}
+
+          {state.kind === "login" && (
+            <EmptyState message={t.loginRequired} />
+          )}
+
+          {state.kind === "profile" && (
+            <EmptyState message={t.profileMissing}>
+              <Link
+                href="/profile"
+                className="font-medium text-[var(--primary)] underline"
+              >
+                {t.completeProfile}
+              </Link>
+            </EmptyState>
+          )}
+
+          {state.kind === "done" &&
+            state.items.length === 0 && (
+              <EmptyState message={t.empty} />
+            )}
+
+          {state.kind === "done" &&
+            state.items.length > 0 && (
+              <ul className="flex flex-col gap-3">
+                {state.items.map((item) => (
+                  <Result
+                    key={item.opportunity.id}
+                    item={item}
+                  />
+                ))}
+              </ul>
+            )}
+        </section>
+      </div>
     </main>
   );
 }
