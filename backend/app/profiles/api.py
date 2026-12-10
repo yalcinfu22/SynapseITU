@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.errors import ApiError, error_responses
@@ -54,6 +54,7 @@ async def get_profile_service(
     responses=error_responses(401, 403, 503),
 )
 async def get_my_profile(
+    response: Response,
     student: Annotated[CurrentUser, Depends(require_verified_student)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ProfileOut:
@@ -67,6 +68,8 @@ async def get_my_profile(
             "This account cannot access a student profile.",
         ) from err
 
+    response.headers["Cache-Control"] = "no-store"
+
     return ProfileOut.of(result)
 
 
@@ -77,6 +80,7 @@ async def get_my_profile(
 )
 async def update_my_profile(
     data: ProfileUpdate,
+    response: Response,
     student: Annotated[CurrentUser, Depends(require_verified_student)],
     service: Annotated[ProfileService, Depends(get_profile_service)],
 ) -> ProfileOut:
@@ -89,5 +93,7 @@ async def update_my_profile(
             "forbidden",
             "This account cannot update a student profile.",
         ) from err
+
+    response.headers["Cache-Control"] = "no-store"
 
     return ProfileOut.of(result)

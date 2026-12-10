@@ -284,3 +284,41 @@ def test_no_endpoint_for_arbitrary_student_profile(
 
     service.get.assert_not_awaited()
     service.update.assert_not_awaited()
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH"])
+def test_private_profile_response_is_not_cacheable(
+    client,
+    service,
+    student,
+    method,
+):
+    profile = ProfileData(
+        skills=["Python", "SQL"],
+        interests=["Research"],
+    )
+
+    service.get.return_value = result_for(profile)
+    service.update.return_value = result_for(profile)
+
+    kwargs = {"json": {"skills": ["Python", "SQL"]}} if method == "PATCH" else {}
+
+    response = client.request(
+        method,
+        PROFILE_URL,
+        **kwargs,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["skills"] == ["Python", "SQL"]
+
+    assert response.headers.get("Cache-Control") == "no-store"
+
+    if method == "GET":
+        service.get.assert_awaited_once_with(student.id)
+        service.update.assert_not_awaited()
+    else:
+        service.update.assert_awaited_once()
+        assert service.update.await_args.args[0] == student.id
+        service.get.assert_not_awaited()
