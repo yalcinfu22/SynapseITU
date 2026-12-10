@@ -47,19 +47,24 @@ real settings reader, verified profile and community events, and CV runner.
 ## WBS-14.6 · Migration and recovery
 
 On the integrated checkout, inspect the graph and render both directions before
-running the live tests. Expected head for the combined importer and credits work
-is `009`.
+running the live tests. The assembled release candidate must report exactly one
+current Alembic head. Use that revision as the offline rollback start.
 
 ```bash
-(cd backend && uv run --locked --group migrations alembic heads && \
-  uv run --locked --group migrations alembic upgrade head --sql > /tmp/synapseitu-upgrade.sql && \
-  uv run --locked --group migrations alembic downgrade 009:006 --sql > /tmp/synapseitu-rollback.sql)
+(
+  cd backend || exit 1
+  heads=$(uv run --locked --group migrations alembic heads) || exit 1
+  printf '%s\n' "$heads"
+  release_head=$(printf '%s\n' "$heads" | awk 'NF { head = $1; count++ } END { if (count != 1) exit 1; print head }') || exit 1
+  uv run --locked --group migrations alembic upgrade head --sql > /tmp/synapseitu-upgrade.sql &&
+    uv run --locked --group migrations alembic downgrade "${release_head}:006" --sql > /tmp/synapseitu-rollback.sql
+)
 docker compose up -d --wait db
 docker compose build migrate
 bash tests/backend/integration/smoke_database_restore.sh --rollback 006
 ```
 
-For a staging backup verification, run `smoke_database_restore.sh --backup DUMP`
+For a release backup verification, run `smoke_database_restore.sh --backup DUMP`
 against an isolated Compose instance using the matching revision. Record the
 backup timestamp and restored revision. See the [migration guide](../../backend/migrations/README.md).
 
@@ -84,7 +89,7 @@ shell, then run the labelled benchmark. The JSON is written on either outcome.
 Pass requires LLM ranking on every query and precision@5 strictly above both
 baselines. Save the JSON with the tested commit and provider configuration.
 
-## WBS-15.2 and WBS-16.4 · Staging and Test Report
+## WBS-15.2 and WBS-16.4 · Demo deployment and Test Report
 
 ```bash
 bash tests/backend/integration/smoke_deployment.sh "$BACKEND_URL" "$FRONTEND_URL"
@@ -92,4 +97,5 @@ bash tests/backend/integration/smoke_deployment.sh "$BACKEND_URL" "$FRONTEND_URL
 
 Run cases E01 through E10 in the [Test Specification](TestSpecification.md).
 Health checks establish reachability and service identity. Complete workflow
-and metric results go in the report with a link to their staging evidence.
+and metric results go in the report with a link to the demo evidence. Record the
+machine, model, timeout settings and measurement window for AI results.
