@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -34,6 +35,15 @@ def test_labelled_set_has_ten_students_with_valid_labels(dataset_path):
         assert len(candidates) == len(query["candidates"]) == 18, query["id"]
         assert len(relevant) == len(query["relevant"]), query["id"]
         assert relevant and relevant < candidates <= documents.keys(), query["id"]
+
+
+@pytest.mark.parametrize("batch", BATCHES[1:])
+def test_new_opportunity_ids_are_opaque_uuids(batch):
+    documents, _ = load(DATA_DIR / f"labelled_set_{batch}.json")
+
+    for doc_id in documents:
+        parsed = UUID(doc_id)
+        assert parsed.version == 4 and str(parsed) == doc_id
 
 
 def test_labelled_set_covers_both_cross_language_directions(dataset_path):

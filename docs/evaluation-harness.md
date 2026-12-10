@@ -70,6 +70,24 @@ different work, such as library outreach for a student interested in loan-policy
 assessment. Labels were assigned before running the harness based on the profile's
 skills and stated research interests. Candidate eligibility is synthetic.
 
+The additional batches use fixed, randomly assigned UUIDs for opportunity IDs.
+The LLM sees the IDs when ranking, so the UUIDs carry no topic or language hint.
+The ID correction preserved every document text and the ordered candidate and
+relevant lists after translating their IDs. The historical v1 file is unchanged.
+
+Offline keyword results after the ID correction:
+
+| Batch | Harness precision@5 | MRR@10 |
+|---|---:|---:|
+| v1 | 0.4667 | 0.6143 |
+| Computing | 0.6000 | 1.0000 |
+| Engineering | 0.7000 | 1.0000 |
+| Interdisciplinary | 0.5500 | 1.0000 |
+
+Equal retrieval scores can be ordered by ID, so use the corrected datasets for
+new comparisons. The table records keyword-only diagnostics. Embedding and LLM
+scores for these corrected batches still need provider runs.
+
 Compare both baseline scores by batch and use the per-query scores to identify
 profiles that need a closer look. Keep v1 as the historical reference.
 From `backend/`, with the embedding provider configured, run:

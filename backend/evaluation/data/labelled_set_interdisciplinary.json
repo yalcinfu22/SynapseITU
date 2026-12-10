@@ -1,99 +1,99 @@
 {
   "documents": [
     {
-      "id": "interdisciplinary-behavior-tr",
+      "id": "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
       "text": "Bilişsel psikoloji stajı. Görsel bellek görevlerinde tepki sürelerini ve katılımcıların karar güvenini karşılaştırın."
     },
     {
-      "id": "interdisciplinary-libraries-tr",
+      "id": "b01d442c-b456-4da4-9fa9-93bc382357f1",
       "text": "Kütüphane hizmetleri araştırması. Ödünç alma kurallarının ders kaynaklarına erişim üzerindeki etkisini kimliksiz kullanım kayıtlarıyla değerlendirin."
     },
     {
-      "id": "interdisciplinary-law-tr",
+      "id": "ce834902-fc75-49c0-a3f7-ca931536ef92",
       "text": "Hukuk bilişimi araştırması. Mahkeme kararlarından atıfları çıkarıp içtihat bağlantılarını haritalayın."
     },
     {
-      "id": "interdisciplinary-food-en",
+      "id": "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
       "text": "Food access research placement. Use household survey microdata to compare the affordability of a nutritious food basket."
     },
     {
-      "id": "interdisciplinary-soils-en",
+      "id": "19ca7cec-7a72-424b-b3d9-2e6365833cce",
       "text": "Soil water retention placement. Measure how surface cover and organic content affect drying across field plots."
     },
     {
-      "id": "interdisciplinary-social-en",
+      "id": "60cc66c7-53dc-4beb-9783-ada52abe46c5",
       "text": "Survey methods placement. Compare questionnaire ordering experiments and estimate nonresponse effects for a social survey."
     },
     {
-      "id": "interdisciplinary-music-en",
+      "id": "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
       "text": "Computational music placement. Compare beat timing and formal segmentation across recordings of the same piece."
     },
     {
-      "id": "interdisciplinary-food-tr",
+      "id": "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
       "text": "Beslenme politikası araştırması. Hane anketlerini ağırlıklandırıp sağlıklı gıdaya ekonomik erişimi gruplara göre inceleyin."
     },
     {
-      "id": "interdisciplinary-law-en",
+      "id": "8798b949-484a-4870-8856-c96c34261195",
       "text": "Legal information placement. Use citation extraction to build and analyze a graph of judicial precedents."
     },
     {
-      "id": "interdisciplinary-catering",
+      "id": "12373d31-43cd-4006-828c-aea630785ae5",
       "text": "Kampüs yemek hizmeti stajı. Menü kullanım kayıtlarını izleyin ve mutfak vardiyalarına göre sipariş çizelgesi düzenleyin."
     },
     {
-      "id": "interdisciplinary-astronomy-tr",
+      "id": "40049c02-3ba6-42d0-982c-e94f73976535",
       "text": "Gözlemsel astronomi stajı. Düzensiz zamanlarda alınan yıldız parlaklığı verilerinde dönemleri kestirin."
     },
     {
-      "id": "interdisciplinary-architecture-tr",
+      "id": "4efe82f7-a527-4ceb-b37a-cad28800df65",
       "text": "Mimarlık araştırması. Kampüs binalarında yön bulma davranışını kat planları ve kullanıcı güzergâhlarıyla inceleyin."
     },
     {
-      "id": "interdisciplinary-budget-en",
+      "id": "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
       "text": "Local public finance placement. Reconcile municipal expenditure records to track how public services are funded across districts."
     },
     {
-      "id": "interdisciplinary-architecture-en",
+      "id": "7e0d13c1-471c-443f-a577-69e7c0972b84",
       "text": "Built environment placement. Analyze floor plans and walk-through observations to assess how visitors locate shared rooms."
     },
     {
-      "id": "interdisciplinary-music-tr",
+      "id": "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
       "text": "Müzik bilişimi stajı. Farklı icralarda ritim değişimlerini ve bölüm sınırlarını çözümleyin."
     },
     {
-      "id": "interdisciplinary-library-events",
+      "id": "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
       "text": "Academic library outreach placement. Track attendance at reading groups and coordinate promotion for campus events."
     },
     {
-      "id": "interdisciplinary-astronomy-en",
+      "id": "74d596b7-61bd-466c-af12-f3a7845c2d32",
       "text": "Time-domain astronomy placement. Detect repeated brightness cycles in unevenly sampled photometric observations."
     },
     {
-      "id": "interdisciplinary-social-tr",
+      "id": "4aa395b4-6703-4bee-904b-d6b257f21139",
       "text": "Anket yöntembilimi araştırması. Soru sırasını değiştirerek yanıtlamama davranışını ölçün ve örnekleme ağırlıklarını inceleyin."
     },
     {
-      "id": "interdisciplinary-behavior-en",
+      "id": "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
       "text": "Cognitive science assistant. Run controlled recognition tasks and model how response speed relates to confidence."
     },
     {
-      "id": "interdisciplinary-budget-tr",
+      "id": "54add684-5660-495b-acc6-f969fbc0a9f6",
       "text": "Kamu politikası araştırması. Belediyelerin açık bütçe verilerini temizleyip mahallelere göre hizmet harcamalarını karşılaştırın."
     },
     {
-      "id": "interdisciplinary-planetarium",
+      "id": "ebb71c7e-ede6-4f37-b893-3a5118587975",
       "text": "Bilim iletişimi stajı. Gözlemevi ziyaretçileri için sergi metinleri yazın ve sunum saatlerini planlayın."
     },
     {
-      "id": "interdisciplinary-libraries-en",
+      "id": "aaa0de13-af5d-4117-8443-dab42d5debdd",
       "text": "Academic library assessment placement. Compare changes in borrowing patterns before and after extending course reserve loan periods."
     },
     {
-      "id": "interdisciplinary-soils-tr",
+      "id": "117b3fa3-8696-4150-a8dd-e515e859abfc",
       "text": "Toprak ekolojisi araştırması. Bitki örtüsü uygulamalarının toprak nemi ve organik madde üzerindeki etkisini parsellerde karşılaştırın."
     },
     {
-      "id": "interdisciplinary-concert-program",
+      "id": "8d04df99-0ecb-455c-aac7-1699b7b73f75",
       "text": "University music office placement. Edit concert programs and maintain a calendar of ensemble rehearsals and public events."
     }
   ],
@@ -102,280 +102,280 @@
       "id": "interdisciplinary-cv-social",
       "text": "Kamuoyu anketlerinde soru sırası ile yanıtsız bırakma oranlarını inceleyip ağırlık ayarlamaları yaptım. Anket yöntemi geliştirmek istiyorum.",
       "candidates": [
-        "interdisciplinary-food-tr",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-food-en",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-budget-en",
-        "interdisciplinary-library-events",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-catering",
-        "interdisciplinary-astronomy-en",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-music-en",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-law-en",
-        "interdisciplinary-social-en",
-        "interdisciplinary-planetarium"
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "74d596b7-61bd-466c-af12-f3a7845c2d32",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975"
       ],
       "relevant": [
-        "interdisciplinary-social-en",
-        "interdisciplinary-social-tr"
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "4aa395b4-6703-4bee-904b-d6b257f21139"
       ]
     },
     {
       "id": "interdisciplinary-cv-libraries",
       "text": "I study borrowing behavior through anonymized circulation data and want to evaluate whether changes in loan policy affect access to course materials.",
       "candidates": [
-        "interdisciplinary-music-tr",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-music-en",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-catering",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-library-events",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-social-en",
-        "interdisciplinary-law-en",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-astronomy-en",
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-food-en"
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "74d596b7-61bd-466c-af12-f3a7845c2d32",
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1"
       ],
       "relevant": [
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-libraries-tr"
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1"
       ]
     },
     {
       "id": "interdisciplinary-cv-music",
       "text": "I annotate musical sections and analyze how rhythm changes across performances. My goal is computational music research on timing and structure.",
       "candidates": [
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-social-en",
-        "interdisciplinary-catering",
-        "interdisciplinary-music-tr",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-budget-en",
-        "interdisciplinary-food-en",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-library-events",
-        "interdisciplinary-music-en",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-soils-en"
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce"
       ],
       "relevant": [
-        "interdisciplinary-music-tr",
-        "interdisciplinary-music-en"
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e"
       ]
     },
     {
       "id": "interdisciplinary-cv-budget",
       "text": "Belediye harcamaları için açık veriyi birleştirdim ve semtler arasındaki bütçe dağılımını karşılaştırdım. Kamu maliyesinde saydamlıkla ilgileniyorum.",
       "candidates": [
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-music-tr",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-library-events",
-        "interdisciplinary-catering",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-law-en",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-food-en",
-        "interdisciplinary-budget-en",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-social-en",
-        "interdisciplinary-soils-en"
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce"
       ],
       "relevant": [
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-budget-en"
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2"
       ]
     },
     {
       "id": "interdisciplinary-cv-astronomy",
       "text": "Değişen yıldızların ışık eğrilerinden dönem kestirdim. Düzensiz örneklenmiş gözlemlerle gök cisimlerinin parlaklık değişimini araştırıyorum.",
       "candidates": [
-        "interdisciplinary-concert-program",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-library-events",
-        "interdisciplinary-law-tr",
-        "interdisciplinary-catering",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-music-en",
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-astronomy-en",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-law-en"
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "74d596b7-61bd-466c-af12-f3a7845c2d32",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "8798b949-484a-4870-8856-c96c34261195"
       ],
       "relevant": [
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-astronomy-en"
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "74d596b7-61bd-466c-af12-f3a7845c2d32"
       ]
     },
     {
       "id": "interdisciplinary-cv-architecture",
       "text": "I compare building plans with movement diaries to understand whether layouts help people find shared campus rooms. I want to study indoor wayfinding.",
       "candidates": [
-        "interdisciplinary-music-tr",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-music-en",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-budget-en",
-        "interdisciplinary-food-en",
-        "interdisciplinary-catering",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-law-tr",
-        "interdisciplinary-library-events",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-social-en",
-        "interdisciplinary-planetarium"
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975"
       ],
       "relevant": [
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-architecture-en"
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84"
       ]
     },
     {
       "id": "interdisciplinary-cv-food",
       "text": "I fit survey weights and estimate household food affordability across demographic groups. I am interested in access to healthy diets.",
       "candidates": [
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-food-en",
-        "interdisciplinary-library-events",
-        "interdisciplinary-budget-tr",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-music-tr",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-catering",
-        "interdisciplinary-law-tr",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-libraries-tr"
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "54add684-5660-495b-acc6-f969fbc0a9f6",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1"
       ],
       "relevant": [
-        "interdisciplinary-food-en",
-        "interdisciplinary-food-tr"
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57"
       ]
     },
     {
       "id": "interdisciplinary-cv-law",
       "text": "İçtihat belgelerinde atıf ağları çıkardım. Mahkeme kararlarının birbirine nasıl dayandığını metin verileriyle incelemek istiyorum.",
       "candidates": [
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-catering",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-library-events",
-        "interdisciplinary-astronomy-en",
-        "interdisciplinary-food-en",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-music-en",
-        "interdisciplinary-law-tr",
-        "interdisciplinary-law-en",
-        "interdisciplinary-social-en",
-        "interdisciplinary-music-tr",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-budget-tr"
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "74d596b7-61bd-466c-af12-f3a7845c2d32",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "54add684-5660-495b-acc6-f969fbc0a9f6"
       ],
       "relevant": [
-        "interdisciplinary-law-en",
-        "interdisciplinary-law-tr"
+        "8798b949-484a-4870-8856-c96c34261195",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92"
       ]
     },
     {
       "id": "interdisciplinary-cv-behavior",
       "text": "I analyze reaction times and choice confidence in visual memory experiments. I want to study human decisions in controlled tasks.",
       "candidates": [
-        "interdisciplinary-budget-en",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-social-en",
-        "interdisciplinary-catering",
-        "interdisciplinary-libraries-en",
-        "interdisciplinary-library-events",
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-astronomy-tr",
-        "interdisciplinary-music-tr",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-music-en",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-architecture-en",
-        "interdisciplinary-law-en",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-food-tr"
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "aaa0de13-af5d-4117-8443-dab42d5debdd",
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "40049c02-3ba6-42d0-982c-e94f73976535",
+        "f92e0f6c-78b3-4b94-a01e-599cbbda82dc",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57"
       ],
       "relevant": [
-        "interdisciplinary-behavior-en",
-        "interdisciplinary-behavior-tr"
+        "eacb42cc-d29f-48bc-a182-b20ab0bf4dfb",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3"
       ]
     },
     {
       "id": "interdisciplinary-cv-soils",
       "text": "Toprak örneklerinde organik madde ve su tutma kapasitesini ölçtüm. Toprak örtüsünün nemi korumasını araştırmak istiyorum.",
       "candidates": [
-        "interdisciplinary-library-events",
-        "interdisciplinary-food-tr",
-        "interdisciplinary-social-en",
-        "interdisciplinary-soils-en",
-        "interdisciplinary-catering",
-        "interdisciplinary-law-tr",
-        "interdisciplinary-budget-en",
-        "interdisciplinary-law-en",
-        "interdisciplinary-food-en",
-        "interdisciplinary-social-tr",
-        "interdisciplinary-concert-program",
-        "interdisciplinary-libraries-tr",
-        "interdisciplinary-behavior-tr",
-        "interdisciplinary-planetarium",
-        "interdisciplinary-architecture-tr",
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-music-en",
-        "interdisciplinary-architecture-en"
+        "c8f7f7f9-50ba-428d-9a08-bea63e1045da",
+        "1748b3c6-8f8a-4156-93fa-a0ac4ea6ee57",
+        "60cc66c7-53dc-4beb-9783-ada52abe46c5",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce",
+        "12373d31-43cd-4006-828c-aea630785ae5",
+        "ce834902-fc75-49c0-a3f7-ca931536ef92",
+        "cdd88b2e-bf19-4aa7-b31a-5e63c27843a2",
+        "8798b949-484a-4870-8856-c96c34261195",
+        "4ffa0047-e89e-4e27-85f4-8d4c3c0c30f1",
+        "4aa395b4-6703-4bee-904b-d6b257f21139",
+        "8d04df99-0ecb-455c-aac7-1699b7b73f75",
+        "b01d442c-b456-4da4-9fa9-93bc382357f1",
+        "a9d7fd8c-179b-4f52-95e2-b705f24293d3",
+        "ebb71c7e-ede6-4f37-b893-3a5118587975",
+        "4efe82f7-a527-4ceb-b37a-cad28800df65",
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "72cd967c-e8ed-4ffb-a977-85aa17daf11e",
+        "7e0d13c1-471c-443f-a577-69e7c0972b84"
       ],
       "relevant": [
-        "interdisciplinary-soils-tr",
-        "interdisciplinary-soils-en"
+        "117b3fa3-8696-4150-a8dd-e515e859abfc",
+        "19ca7cec-7a72-424b-b3d9-2e6365833cce"
       ]
     }
   ]
