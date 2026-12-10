@@ -1,20 +1,58 @@
+
 @import "tailwindcss";
 
-/* Placeholder tokens only; the real design system lands in WBS-14.4. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+  color-scheme: light;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #f8fafc;
+  --foreground: #172033;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --border: #cbd5e1;
+  --input-border: #64748b;
+  --muted: #475569;
+
+  --primary: #174b47;
+  --primary-hover: #103c39;
+  --primary-foreground: #ffffff;
+
+  --success-background: #dcfce7;
+  --success-foreground: #166534;
+
+  --warning-background: #fef3c7;
+  --warning-foreground: #854d0e;
+
+  --error-background: #fee2e2;
+  --error-foreground: #991b1b;
+
+  --focus: #0f766e;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI",
+    Roboto, Arial, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }

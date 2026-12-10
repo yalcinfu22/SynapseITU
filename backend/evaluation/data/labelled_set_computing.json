@@ -1,0 +1,382 @@
+{
+  "documents": [
+    {
+      "id": "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+      "text": "Sayısal beşerî bilimler stajı. Tarihî gazete metinlerinde kişi adlarını çıkarıp dönemler arasındaki değişimi yorumlayın."
+    },
+    {
+      "id": "1126c970-abad-4b1f-a50f-de455d2be77e",
+      "text": "Veri tabanı motoru stajı. Sütunlu tarama ve indeks planlarını büyük toplulaştırma sorguları üzerinde karşılaştırın."
+    },
+    {
+      "id": "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+      "text": "Persistent storage internship. Validate crash consistency by simulating interrupted writes and comparing recovered block contents."
+    },
+    {
+      "id": "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+      "text": "Web hizmetleri dokümantasyonu stajı. Uç noktaların kullanım örneklerini ve entegrasyon kılavuzlarını güncelleyin."
+    },
+    {
+      "id": "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+      "text": "Dijital arşiv stajı. Taranmış koleksiyonların tanımlayıcı kayıtlarını düzenleyin ve dosya bütünlüğü denetimleri kurun."
+    },
+    {
+      "id": "79df15a0-49d0-4e7a-8285-43f0e20918be",
+      "text": "Bilişim eğitimi araştırması. İlk programlama dersinde adım adım ipuçlarının öğrenci çözüm stratejilerine etkisini inceleyin."
+    },
+    {
+      "id": "fe777ef6-9d40-4dff-90b6-ac7245b61fe8",
+      "text": "Database performance research placement. Benchmark query optimizers on analytical joins and track the impact of cardinality estimates."
+    },
+    {
+      "id": "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+      "text": "Replicated services research placement. Replay client traces to evaluate tail latency when nodes disagree or become unavailable."
+    },
+    {
+      "id": "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+      "text": "Historical text analysis placement. Extract named entities from digitized newspapers to investigate shifts in cultural networks over time."
+    },
+    {
+      "id": "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+      "text": "Bilgisayar laboratuvarı destek görevi. Öğrenciler için donanım envanterini ve oturum çizelgesini düzenleyin."
+    },
+    {
+      "id": "3c9bf97e-9515-4d75-b369-26e347ac1247",
+      "text": "Depolama sistemleri araştırması. Dosya sistemi günlüğünün farklı kesinti noktalarından kurtarma davranışını test edin."
+    },
+    {
+      "id": "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+      "text": "Programming languages research assistant. Mechanize preservation and progress proofs for a small typed language."
+    },
+    {
+      "id": "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+      "text": "Code-generation research assistant. Compare intermediate-representation passes for loop simplification and their effect on executable throughput."
+    },
+    {
+      "id": "f722bfa0-2ef8-4384-a513-0617d5699c06",
+      "text": "Campus records frontend placement. Redesign file preview and account navigation for an existing document portal."
+    },
+    {
+      "id": "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+      "text": "Computing education lab placement. Evaluate automated formative feedback for beginners using exercise logs and follow-up assessments."
+    },
+    {
+      "id": "fa5713d0-f345-421f-8265-ea5b17142ade",
+      "text": "Dağıtık altyapı laboratuvarı. Çoğaltılmış durum makinelerinde ağ kopmalarını benzetin ve eşgüdümün gecikmeye etkisini ölçün."
+    },
+    {
+      "id": "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+      "text": "Digital preservation assistant. Normalize catalogue records, identify duplicate scans and create searchable inventory entries for a university archive."
+    },
+    {
+      "id": "140742f0-a976-4001-a8be-be3372bcacfe",
+      "text": "Biçimsel yöntemler laboratuvarı. Bir tür denetleyicisinin sağlama kurallarını teorem ispatlayıcıda doğrulayın."
+    },
+    {
+      "id": "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+      "text": "Yüksek başarımlı hesaplama stajı. Grafik işlemcide bellek erişimini düzenleyip sayısal çekirdeklerin işlem hızını ölçün."
+    },
+    {
+      "id": "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+      "text": "Derleyici optimizasyonu stajı. Denetim akış çizgelerinde gereksiz hesapları eleyin ve oluşturulan kodun hızını ölçün."
+    },
+    {
+      "id": "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+      "text": "Görsel veri analizi stajı. Ekolojik gözlemler için etkileşimli grafikler tasarlayın ve kullanıcıların hata aralıklarını yorumlamasını inceleyin."
+    },
+    {
+      "id": "bb11f383-b90b-498d-b85a-d086924df1a7",
+      "text": "Scientific GPU programming placement. Profile kernel occupancy and host-device transfers in a parallel linear algebra workload."
+    },
+    {
+      "id": "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+      "text": "Scientific visualization lab placement. Prototype exploratory charts for field surveys and evaluate how users understand uncertainty encodings."
+    },
+    {
+      "id": "d80aa241-5acc-4e19-97c6-abd38772968b",
+      "text": "Developer tools placement. Summarize build failures and test coverage trends in an engineering dashboard."
+    }
+  ],
+  "queries": [
+    {
+      "id": "computing-cv-parallel",
+      "text": "Paralel programlama projemde grafik işlemciye veri taşıma ve iş parçacığı zamanlamasını ölçtüm. Sayısal hesapları hızlandırmak istiyorum.",
+      "candidates": [
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d"
+      ],
+      "relevant": [
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0"
+      ]
+    },
+    {
+      "id": "computing-cv-compilers",
+      "text": "Derleyici laboratuvarında ara gösterimi değiştirdim ve üretilen makine kodunu karşılaştırdım. Çalışma zamanını kısaltan dönüşümlerle ilgileniyorum.",
+      "candidates": [
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "fe777ef6-9d40-4dff-90b6-ac7245b61fe8",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f"
+      ],
+      "relevant": [
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e"
+      ]
+    },
+    {
+      "id": "computing-cv-viz",
+      "text": "I build interactive graphs for ecological surveys and interview users about whether the displays help them see uncertainty and trends.",
+      "candidates": [
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "140742f0-a976-4001-a8be-be3372bcacfe"
+      ],
+      "relevant": [
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a"
+      ]
+    },
+    {
+      "id": "computing-cv-archives",
+      "text": "I have maintained library metadata and scanned document collections. My goal is to make long-term digital records easier to find and preserve.",
+      "candidates": [
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "d80aa241-5acc-4e19-97c6-abd38772968b"
+      ],
+      "relevant": [
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b"
+      ]
+    },
+    {
+      "id": "computing-cv-storage",
+      "text": "Dosya sistemi dersinde günlük tutan prototip yazdım. Sistemin ani kapanmadan sonra veriyi sağlam olarak geri yüklemesi üzerine çalışmak istiyorum.",
+      "candidates": [
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "140742f0-a976-4001-a8be-be3372bcacfe",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "fe777ef6-9d40-4dff-90b6-ac7245b61fe8",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6"
+      ],
+      "relevant": [
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6"
+      ]
+    },
+    {
+      "id": "computing-cv-databases",
+      "text": "Sorgu planlarını ve indeks türlerini kıyasladım. Büyük ilişkisel tablolarda özet sorguların yürütme maliyetini azaltmak istiyorum.",
+      "candidates": [
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "140742f0-a976-4001-a8be-be3372bcacfe",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "fe777ef6-9d40-4dff-90b6-ac7245b61fe8",
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e"
+      ],
+      "relevant": [
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "fe777ef6-9d40-4dff-90b6-ac7245b61fe8"
+      ]
+    },
+    {
+      "id": "computing-cv-type",
+      "text": "My project translated mathematical invariants into type rules and used a proof assistant to establish soundness. I prefer formal reasoning to empirical benchmarks.",
+      "candidates": [
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "1126c970-abad-4b1f-a50f-de455d2be77e",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "140742f0-a976-4001-a8be-be3372bcacfe",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753"
+      ],
+      "relevant": [
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+        "140742f0-a976-4001-a8be-be3372bcacfe"
+      ]
+    },
+    {
+      "id": "computing-cv-distribution",
+      "text": "I use operation logs and latency percentiles to find why replicated services slow down under contention. I want to study coordination failures.",
+      "candidates": [
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "fe777ef6-9d40-4dff-90b6-ac7245b61fe8",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b"
+      ],
+      "relevant": [
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "fa5713d0-f345-421f-8265-ea5b17142ade"
+      ]
+    },
+    {
+      "id": "computing-cv-history",
+      "text": "Tarihî gazetelerde kişi ve yer adlarının yıllara göre kullanılışını inceledim. Dijital metinleri kullanarak kültür tarihi araştırmak istiyorum.",
+      "candidates": [
+        "bb11f383-b90b-498d-b85a-d086924df1a7",
+        "1ed918fa-f1af-42e4-8ddf-630c5ccf8b2e",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "1d12e02c-eab5-43fe-ae47-819003a01a1a",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "140742f0-a976-4001-a8be-be3372bcacfe",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be"
+      ],
+      "relevant": [
+        "833ba990-e1ae-4ead-8353-d3e50c82d5af",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d"
+      ]
+    },
+    {
+      "id": "computing-cv-education",
+      "text": "I write novice programming exercises and study how automated hints affect introductory course learning. I want to evaluate tutoring interventions.",
+      "candidates": [
+        "3c9bf97e-9515-4d75-b369-26e347ac1247",
+        "b5e33eb8-300f-4cf9-ad85-8e27e220e3e0",
+        "fa5713d0-f345-421f-8265-ea5b17142ade",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be",
+        "31e6dbf1-13e4-4f86-93a0-00369f066a8f",
+        "ad68744f-6ae9-48b9-a3e2-698d0471735d",
+        "d80aa241-5acc-4e19-97c6-abd38772968b",
+        "7031366c-aaf6-4ba1-bfd6-b59b257f7586",
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "f722bfa0-2ef8-4384-a513-0617d5699c06",
+        "140742f0-a976-4001-a8be-be3372bcacfe",
+        "dcb027d1-efd2-4411-9eff-f5bc7fd8c145",
+        "a4f7cf91-2751-471b-8d0e-0bed7a245ee6",
+        "09829ccd-967a-4bd5-81ce-a9ef79f0c753",
+        "9bf18449-bc50-4c2f-9dd5-2209e0dd11ae",
+        "2f13bfcb-d87d-47cc-9398-515d3da617b0",
+        "e746c97e-b0e6-47d6-a94c-ec5dda363dd6",
+        "677cb810-1a3d-45c4-b701-ebeb026cba2b"
+      ],
+      "relevant": [
+        "87c11662-b2d1-4da2-99cb-7665ef60d6f6",
+        "79df15a0-49d0-4e7a-8285-43f0e20918be"
+      ]
+    }
+  ]
+}
