@@ -10,9 +10,16 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 
+from app.cv_adaptor.context import qualification_lines
+from app.cv_adaptor.limits import (
+    MAX_CANDIDATES,
+    MAX_EVIDENCE_ASSOCIATIONS,
+    MAX_EVIDENCE_ITEMS,
+    validate_input_limits,
+)
 from app.cv_adaptor.models import SuggestionKind
-from app.cv_adaptor.operations import reorder_section_ranges
-from app.cv_adaptor.security import requirements_digest
+from app.cv_adaptor.operations import reorderable_source_spans
+from app.cv_adaptor.security import requirements_digest, validate_requirements
 from app.cv_adaptor.validation import EvidenceStrength
 from app.eligibility.models import (
     CEFR_LEVELS,
@@ -249,23 +256,11 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
 
 
 def _positioned_candidates(
-    cv_text: str,
+    lines: Sequence[tuple[str, tuple[int, int]]],
 ) -> Iterator[tuple[_Candidate, tuple[int, int]]]:
-    """Extract candidates while retaining original line positions."""
+    """Extract candidates from context-approved original source lines."""
 
-    offset = 0
-
-    for raw_line in cv_text.splitlines(keepends=True):
-        lines = raw_line.splitlines()
-        line = lines[0] if lines else ""
-
-        span = (
-            offset,
-            offset + len(line),
-        )
-
-        offset += len(raw_line)
-
+    for line, span in lines:
         for candidate in _candidates(line):
             yield candidate, span
 
@@ -479,6 +474,9 @@ def build_evidence(
     independently established before invoking the LLM.
     """
 
+    validate_input_limits(cv_text, requirements)
+    validate_requirements(requirements)
+
     requirement_ids = [requirement.id for requirement in requirements]
 
     if len(requirement_ids) != len(set(requirement_ids)):
@@ -500,12 +498,19 @@ def build_evidence(
 
     normalized_cv = _normalize(cv_text)
 
+    lines, reorder_safe = qualification_lines(cv_text)
+
     authorized_keywords: set[str] = set()
 
+    association_count = 0
+
     for index, (candidate, span) in enumerate(
-        _positioned_candidates(cv_text),
+        _positioned_candidates(lines),
         start=1,
     ):
+        if index > MAX_CANDIDATES:
+            raise ValueError("Too many CV qualification candidates.")
+
         evidence_id = f"ev-{index}"
 
         start, end = span
@@ -521,6 +526,14 @@ def build_evidence(
             if strength is None:
                 continue
 
+            if evidence_id not in excerpts and len(excerpts) >= MAX_EVIDENCE_ITEMS:
+                raise ValueError("Too many CV evidence items.")
+
+            association_count += 1
+
+            if association_count > MAX_EVIDENCE_ASSOCIATIONS:
+                raise ValueError("Too many requirement evidence associations.")
+
             requirement_support[requirement.id][evidence_id] = strength
 
             excerpts[evidence_id] = candidate.excerpt
@@ -531,17 +544,6 @@ def build_evidence(
                 permissions: set[SuggestionKind] = {
                     "highlight",
                 }
-
-                try:
-                    ranges = reorder_section_ranges(
-                        cv_text,
-                        span,
-                    )
-                except ValueError:
-                    pass
-                else:
-                    if ranges != [(0, len(cv_text))]:
-                        permissions.add("reorder_section")
 
                 replacement = _authorized_rewording(
                     candidate,
@@ -582,6 +584,14 @@ def build_evidence(
             suggestion_permissions[evidence_id].add(
                 "add_keyword",
             )
+
+    # Parse the document at most once, after collecting supported spans.
+    if reorder_safe and source_spans:
+        reorderable = reorderable_source_spans(cv_text, source_spans.values())
+
+        for evidence_id, span in source_spans.items():
+            if span in reorderable:
+                suggestion_permissions[evidence_id].add("reorder_section")
 
     return EvidenceBundle(
         requirement_support=requirement_support,

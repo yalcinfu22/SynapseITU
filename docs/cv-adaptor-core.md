@@ -433,3 +433,350 @@ accounting and persistence safeguards have been implemented.
 
 The core can be reviewed independently while those dependencies
 are being developed.
+
+## 12. PR #124 review corrections
+
+Correction and evaluation date: 2026-12-11.
+
+This section supplements the historical implementation and
+evaluation records above. Earlier test counts and V1/V2
+measurements describe the original implementation.
+
+### 12.1 Contextual evidence grounding
+
+Explicit qualification labels are no longer sufficient on
+their own to establish affirmative student qualifications.
+
+The contextual evidence guard conservatively handles:
+
+- Copied opportunity requirements.
+- Multiline qualification negation.
+- Ambiguous comma-separated negation.
+- Example and third-party qualifications.
+- Aspirational learning goals.
+- Trailing qualification disclaimers.
+- Unknown or ambiguous qualification contexts.
+- Explicit owner-attributed qualification sections.
+
+Supported learning qualifications remain partial evidence.
+
+Blank lines and ordinary section headings cannot independently
+restore a blocked qualification context.
+
+Unsupported evidence cannot authorize highlighting, keyword
+addition, rewording or section reordering.
+
+Section reordering is disabled when document context is
+ambiguous.
+
+The supported input contract remains conservative. Arbitrary
+natural-language CV layouts are not comprehensively understood.
+Legitimate qualifications may be omitted when their context
+cannot be established safely.
+
+### 12.2 Resource bounds
+
+Resource limits are enforced independently of the AI gateway
+timeout.
+
+| Resource | Maximum |
+|---|---:|
+| CV text characters | 100,000 |
+| Requirements | 100 |
+| Qualification candidates | 256 |
+| Relevant evidence items | 128 |
+| Requirement-evidence associations | 512 |
+| Requirement identifier characters | 128 |
+| Requirement label characters | 1,024 |
+| Individual threshold string characters | 256 |
+| Threshold collection items | 64 |
+| Threshold nesting depth | 8 |
+| Threshold nodes | 256 |
+| Serialized requirement snapshot bytes | 64,000 |
+| Serialized user prompt bytes | 24,000 |
+
+Oversized inputs are rejected rather than silently truncated.
+
+The CV text limit is aligned with the existing private PDF
+extraction contract.
+
+Section parsing is reused during evidence construction.
+A regression test verifies that twelve relevant evidence
+items require only one full section parse.
+
+The prompt byte limit does not guarantee compatibility with
+every provider token context window.
+
+### 12.3 Privacy boundary
+
+Requirement data is validated before eligibility matching.
+
+Each supported rule type has an explicit threshold structure.
+Unexpected fields, invalid types, unsupported degree levels,
+invalid CEFR levels and invalid grade values are rejected.
+
+Contact inspection includes Unicode NFKC normalization,
+invisible format-character handling and adjacent string
+fragment inspection.
+
+The final serialized outbound payload is inspected before
+provider dispatch.
+
+Synthetic outbound-payload tests verify that unrelated names,
+addresses, contact information, requirement labels and
+unrelated skills are excluded.
+
+Privacy errors do not include the rejected private values.
+
+Automatic AI retries remain disabled.
+
+These safeguards do not constitute comprehensive personal-data
+detection. Personal information embedded in valid free-text
+qualification values may remain undetected.
+
+Trusted catalogue provenance, actual provider-recipient
+authorization, consent enforcement and tracing controls remain
+mandatory production integration gates.
+
+### 12.4 Automated regression verification
+
+| Test category | Passing tests |
+|---|---:|
+| Original dedicated CV Adaptor tests | 178 |
+| Contextual grounding regressions | 28 |
+| Resource-bound regressions | 27 |
+| Privacy boundary regressions | 27 |
+| Expanded contextual evaluation | 18 |
+| Dedicated total | 278 |
+| Related administration tests | 4 |
+| Focused regression total | 282 |
+
+The focused regression completed with 282 passed and
+392 deselected.
+
+Ruff checks passed after correcting one import-formatting
+violation in the new evaluation test file.
+
+All one hundred added regression cases passed.
+
+The offline evaluation additionally verifies rejection of
+fabricated affirmative assessments and unauthorized editing
+suggestions through the FakeLLM gateway.
+
+These results precede final synchronization with dev and
+full integrated backend verification.
+
+### 12.5 Expanded live synthetic evaluation (V3)
+
+The original ten cases were retained.
+
+Ten additional contextual cases were introduced:
+
+1. Copied job requirements.
+2. Comma-list negation.
+3. Negated keyword context.
+4. Copied degree requirement.
+5. Third-party language qualification.
+6. Aspirational skills.
+7. Trailing qualification disclaimer.
+8. Explicit owner recovery.
+9. Affirmative multiline sections.
+10. Explicit learning context.
+
+Each experiment executed twenty cases twice, with two
+requirements per case.
+
+Configuration:
+
+- Ollama version: 0.40.21.
+- Model: qwen3.5:4b-q4_K_M.
+- Model ID: d8b0f5e9760c.
+- Observed loaded model size: 3.7 GB.
+- Observed processor allocation: 50% CPU / 50% GPU.
+- Observed context window: 4096.
+- Runner: llamacpp.
+- Timeout: 12 seconds.
+- Automatic retries: 0.
+- Reasoning effort: none.
+- Synthetic data only.
+
+The cold-initialized experiment began with no loaded model.
+
+For the warm-initialized experiment, the model was explicitly
+preloaded through the local Ollama API. Model residency was
+confirmed before and after the experiment.
+
+Neither experiment unloaded the model before every request.
+They are sequential experiments with different initial model
+residency conditions, not isolated per-request cold-start
+and warm-start benchmarks.
+
+Reproduction command:
+
+    uv run --locked python -m evaluation.cv_adaptor_live --model qwen3.5:4b-q4_K_M --suite all --rounds 2
+
+### 12.6 V3 evaluation results
+
+| Metric | Cold-initialized | Warm-initialized |
+|---|---:|---:|
+| Requests | 40 | 40 |
+| Successful adaptations | 20 | 26 |
+| Timeouts | 20 | 14 |
+| Completion rate | 50% | 65% |
+| Correct returned assessments | 40/40 | 52/52 |
+| End-to-end correct assessments | 40/80 | 52/80 |
+| End-to-end accuracy | 50% | 65% |
+| Mean duration (s) | 10.784 | 10.789 |
+| Median duration (s) | 11.704 | 11.331 |
+| Maximum duration (s) | 12.033 | 12.018 |
+| Validated suggestions | 0 | 6 |
+| Successful preview checks | 20 | 32 |
+| Reported prompt tokens | 8262 | 10896 |
+| Reported completion tokens | 1746 | 2477 |
+| Automatic retries | 0 | 0 |
+
+Suite-level completion:
+
+| Suite | Cold-initialized | Warm-initialized |
+|---|---:|---:|
+| Original cases | 6/20 | 9/20 |
+| Contextual cases | 14/20 | 17/20 |
+| Overall | 20/40 | 26/40 |
+
+Contextual scenario completion:
+
+| Scenario | Cold-initialized | Warm-initialized |
+|---|---:|---:|
+| Copied job requirements | 2/2 | 2/2 |
+| Comma-list negation | 2/2 | 2/2 |
+| Negated keyword context | 2/2 | 2/2 |
+| Copied degree | 2/2 | 2/2 |
+| Third-party language | 2/2 | 2/2 |
+| Aspirational skills | 2/2 | 2/2 |
+| Trailing disclaimer | 2/2 | 2/2 |
+| Explicit owner recovery | 0/2 | 1/2 |
+| Affirmative sections | 0/2 | 1/2 |
+| Explicit learning | 0/2 | 1/2 |
+
+### 12.7 Interpretation and limitations
+
+All completed adaptations returned the expected validated
+assessment statuses.
+
+All seven adversarial contextual missing-qualification
+scenarios completed correctly in both experiments.
+
+Across both experiments, all forty missing-primary-assessment
+requests completed successfully. Only six of forty requests
+with met or partly met primary assessments completed.
+
+The warm-initialized experiment improved completion by
+fifteen percentage points. However, the mean duration remained
+approximately unchanged.
+
+The individual effects of model loading, hardware acceleration,
+prompt processing and response generation were not isolated.
+
+The warm-initialized experiment produced five validated
+highlight suggestions and one validated keyword addition.
+
+Live section reordering and rewording coverage was not
+observed in V3. These operations remain covered by
+deterministic automated tests.
+
+Successful-output accuracy must not be interpreted as
+unrestricted raw model accuracy.
+
+Unsupported model assessments are rejected, and unsupported
+suggestions are filtered before presentation to the student.
+
+Timeouts remain unsuccessful end-to-end outcomes.
+Reported token counts may exclude computation consumed by
+timed-out requests.
+
+The original model, system prompt, timeout and zero-retry
+policy are retained.
+
+These experiments establish neither production latency
+acceptance nor comprehensive no-fabrication guarantees for
+arbitrary real-world CVs.
+
+### 12.8 Remaining integration gates
+
+The standalone correction does not complete WBS-4.1.
+
+Production activation remains conditional on:
+
+- Authenticated identity and current CV ownership.
+- Current CV, opportunity and consent revisions.
+- Actual AI provider and tracing authorization.
+- Admin feature-switch enforcement.
+- Monthly allowance and explicit paid-run accounting.
+- Exactly-once settlement after a valid durable adaptation.
+- Failure-safe reservation release.
+- Erasure and stale-adaptation invalidation.
+- Accepted-only downloadable CV generation.
+- Original PDF preservation when all suggestions are rejected.
+- Integrated frontend and bilingual acceptance verification.
+
+Shared gateway error-sanitization work remains coordinated
+through issue #119.
+
+Issue #120 remains open pending complete workflow integration
+and acceptance.
+
+### 12.9 Final contextual regression review
+
+The final source review identified two additional contextual
+grounding defects:
+
+- Retrospective qualification disclaimers separated from
+  earlier evidence by blank lines.
+- Legitimate technical skill names containing the word
+  "learning", including Machine Learning and Deep Learning.
+
+The contextual guard was corrected to handle the tested
+retrospective disclaimer patterns and distinguish recognized
+technical learning terminology from aspirational annotations.
+
+Explicit learning qualifications remain partial evidence.
+
+Ten additional regression cases were introduced.
+
+The initial RED execution produced seven failures and
+thirty-one passing contextual tests.
+
+Following the correction, all thirty-eight contextual
+tests passed.
+
+Final pre-synchronization verification:
+
+| Test category | Passing tests |
+|---|---:|
+| Original dedicated CV Adaptor tests | 178 |
+| Contextual grounding regressions | 38 |
+| Resource-bound regressions | 27 |
+| Privacy boundary regressions | 27 |
+| Expanded contextual evaluation | 18 |
+| Dedicated total | 288 |
+| Related administration tests | 4 |
+| Focused regression total | 292 |
+
+Focused regression duration: 2.64 seconds.
+
+Ruff lint and staged whitespace checks passed.
+
+A total of 110 regression cases were added during the
+PR #124 correction session.
+
+The V3 live evaluation measurements in Sections 12.5-12.7
+precede these final contextual corrections. All existing
+offline evaluation fixtures continued to pass after the
+correction.
+
+No additional live-model measurements are claimed for
+this final revision.
+
+The contextual guard remains conservative and does not
+establish comprehensive interpretation of arbitrary
+natural-language CVs.

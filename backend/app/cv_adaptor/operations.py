@@ -4,6 +4,7 @@ Reorder complete, explicitly identified CV sections without
 introducing, removing or rewriting qualifications.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 _SECTION_HEADINGS = frozenset(
@@ -175,6 +176,44 @@ def _parse_sections(
     return sections
 
 
+def _validated_sections(cv_text: str) -> list[_Section]:
+    """Validate line endings and parse the complete CV layout."""
+
+    # Support LF and CRLF. Reject unusual line separators
+    # rather than calculate ambiguous source positions.
+    if any(character in cv_text for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029"):
+        raise ValueError("Unsupported CV line separator.")
+
+    if "\r" in cv_text.replace("\r\n", ""):
+        raise ValueError("Unsupported CV line ending.")
+
+    return _parse_sections(cv_text)
+
+
+def reorderable_source_spans(
+    cv_text: str,
+    source_spans: Iterable[tuple[int, int]],
+) -> set[tuple[int, int]]:
+    """Find eligible source spans using one complete section parse.
+
+    Only spans from a non-first complete section permit a nontrivial
+    reorder. Invalid or ambiguous documents permit no reordering.
+    """
+
+    try:
+        sections = _validated_sections(cv_text)
+    except ValueError:
+        return set()
+
+    return {
+        (start, end)
+        for start, end in source_spans
+        if 0 <= start < end <= len(cv_text)
+        and cv_text[start:end].strip()
+        and any(section.body_start <= start < end <= section.end for section in sections[1:])
+    }
+
+
 def reorder_section_ranges(
     cv_text: str,
     source_span: tuple[int, int],
@@ -209,15 +248,7 @@ def reorder_section_ranges(
     if not cv_text[start:end].strip():
         raise ValueError("Evidence source span is empty.")
 
-    # Support LF and CRLF. Reject unusual line separators
-    # rather than calculate ambiguous source positions.
-    if any(character in cv_text for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029"):
-        raise ValueError("Unsupported CV line separator.")
-
-    if "\r" in cv_text.replace("\r\n", ""):
-        raise ValueError("Unsupported CV line ending.")
-
-    sections = _parse_sections(cv_text)
+    sections = _validated_sections(cv_text)
 
     selected_index: int | None = None
 

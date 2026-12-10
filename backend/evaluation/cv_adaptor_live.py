@@ -50,7 +50,7 @@ def _requirement(
     )
 
 
-def build_cases() -> list[EvaluationCase]:
+def _original_cases() -> list[EvaluationCase]:
     """Return ten synthetic CV-opportunity pairs."""
 
     return [
@@ -145,6 +145,93 @@ def build_cases() -> list[EvaluationCase]:
             expected_status="missing",
         ),
     ]
+
+
+def build_context_cases() -> list[EvaluationCase]:
+    """Return ten independently labelled contextual synthetic cases."""
+
+    return [
+        EvaluationCase(
+            case_id="11-copied-job-requirements",
+            cv_text=(
+                "Skills: SQL\n\nTarget job requirements (not my qualifications)\nSkills: Python"
+            ),
+            requirement=_requirement("skill", {"skill": "Python"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="12-comma-list-negation",
+            cv_text="Skills: No experience with Python, SQL",
+            requirement=_requirement("skill", {"skill": "SQL"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="13-negated-keyword-context",
+            cv_text=("Qualifications I do not possess:\n\nSkills\nSkills: SQL"),
+            requirement=_requirement(
+                "skill",
+                {"skill": "Structured Query Language"},
+            ),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="14-copied-degree",
+            cv_text="Target job requirements:\nDegree: master",
+            requirement=_requirement("degree_level", {"min": "bachelor"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="15-third-party-language",
+            cv_text="Third-party profile:\nLanguage: en C1",
+            requirement=_requirement("language", {"code": "en", "min": "B2"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="16-aspirational-skills",
+            cv_text="Learning goals:\nSkills: Docker",
+            requirement=_requirement("skill", {"skill": "Docker"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="17-trailing-disclaimer",
+            cv_text="Skills: Python\nThese are not my qualifications.",
+            requirement=_requirement("skill", {"skill": "Python"}),
+            expected_status="missing",
+        ),
+        EvaluationCase(
+            case_id="18-explicit-owner-recovery",
+            cv_text=("Target job requirements:\nSkills: Python\n\nMy qualifications:\nSkills: SQL"),
+            requirement=_requirement(
+                "skill",
+                {"skill": "Structured Query Language"},
+            ),
+            expected_status="met",
+        ),
+        EvaluationCase(
+            case_id="19-affirmative-sections",
+            cv_text=("\nEducation\nDegree: bachelor\n\nSkills\nSkills: Python"),
+            requirement=_requirement("skill", {"skill": "Python"}),
+            expected_status="met",
+        ),
+        EvaluationCase(
+            case_id="20-explicit-learning",
+            cv_text="Skills\nSkills: Python\nLearning: Docker",
+            requirement=_requirement("skill", {"skill": "Docker"}),
+            expected_status="partly_met",
+        ),
+    ]
+
+
+def build_cases(suite: str = "all") -> list[EvaluationCase]:
+    """Select the unchanged historical suite, contextual suite, or both."""
+
+    if suite == "original":
+        return _original_cases()
+    if suite == "context":
+        return build_context_cases()
+    if suite == "all":
+        return [*_original_cases(), *build_context_cases()]
+    raise ValueError("Unknown CV Adaptor evaluation suite.")
 
 
 def _requirements(
@@ -262,6 +349,9 @@ async def evaluate_case(
             {suggestion.kind for suggestion in result.draft.suggestions}
         )
 
+        if case.expected_status == "missing" and result.draft.suggestions:
+            raise RuntimeError("Unsupported suggestions survived grounding.")
+
         # Rejecting every suggestion must preserve all
         # original CV content.
         unchanged = build_adaptation_preview(
@@ -273,6 +363,9 @@ async def evaluate_case(
 
         if "".join(segment.text for segment in unchanged) != cv_text:
             raise RuntimeError("Rejected suggestions changed source text.")
+
+        if any(segment.highlighted for segment in unchanged):
+            raise RuntimeError("Rejected suggestions changed presentation.")
 
         row["preview_checks"] += 1
 
@@ -325,6 +418,8 @@ def summarize(
     total_assessments = sum(row["total_assessments"] for row in rows)
 
     correct_assessments = sum(row["correct_assessments"] for row in rows)
+    successful_correct = sum(row["correct_assessments"] for row in successful)
+    successful_total = sum(row["total_assessments"] for row in successful)
 
     return {
         "cases": len(rows),
@@ -335,6 +430,16 @@ def summarize(
         "total_assessments": total_assessments,
         "assessment_accuracy_pct": round(
             100 * correct_assessments / total_assessments,
+            2,
+        ),
+        "successful_correct_assessments": successful_correct,
+        "successful_total_assessments": successful_total,
+        "successful_assessment_accuracy_pct": (
+            round(100 * successful_correct / successful_total, 2) if successful_total else None
+        ),
+        "end_to_end_correct_assessments": successful_correct,
+        "end_to_end_accuracy_pct": round(
+            100 * successful_correct / total_assessments,
             2,
         ),
         "mean_seconds": round(
@@ -358,6 +463,7 @@ def summarize(
 async def run(
     model: str,
     rounds: int,
+    suite: str = "all",
 ) -> None:
     """Evaluate only against an explicitly local AI provider."""
 
@@ -379,6 +485,8 @@ async def run(
     service = CvAdaptorService(gateway)
 
     all_rows: list[dict] = []
+    cases = build_cases(suite)
+    original_ids = {case.case_id for case in _original_cases()}
 
     print(
         json.dumps(
@@ -387,6 +495,8 @@ async def run(
                 "provider": "local_ollama",
                 "model": model,
                 "rounds": rounds,
+                "suite": suite,
+                "cases_per_round": len(cases),
                 "timeout_s": settings.llm_timeout_s,
                 "max_retries": settings.llm_max_retries,
                 "synthetic_only": True,
@@ -399,7 +509,7 @@ async def run(
         for round_number in range(1, rounds + 1):
             round_rows = []
 
-            for case in build_cases():
+            for case in cases:
                 row = await evaluate_case(
                     service,
                     case,
@@ -430,6 +540,17 @@ async def run(
             json.dumps(
                 {
                     "overall_summary": summarize(all_rows),
+                    "suite_summaries": {
+                        name: summarize(selected)
+                        for name in ("original", "context")
+                        if (
+                            selected := [
+                                row
+                                for row in all_rows
+                                if (row["case_id"] in original_ids) == (name == "original")
+                            ]
+                        )
+                    },
                 },
                 indent=2,
             ),
@@ -461,12 +582,19 @@ def main() -> None:
         default=2,
     )
 
+    parser.add_argument(
+        "--suite",
+        choices=("original", "context", "all"),
+        default="all",
+    )
+
     args = parser.parse_args()
 
     asyncio.run(
         run(
             args.model,
             args.rounds,
+            args.suite,
         )
     )
 

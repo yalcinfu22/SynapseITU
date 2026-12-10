@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from app.ai.llm import LLMGateway
 from app.cv_adaptor.evidence import EvidenceBundle, build_evidence
+from app.cv_adaptor.limits import MAX_REQUIREMENTS, validate_prompt_size
 from app.cv_adaptor.models import AdaptationDraft
 from app.cv_adaptor.security import validate_prompt_privacy
 from app.cv_adaptor.validation import validate_draft
@@ -165,7 +166,7 @@ class CvAdaptorService:
         if not requirements:
             raise ValueError("At least one requirement is necessary.")
 
-        if len(requirements) > 100:
+        if len(requirements) > MAX_REQUIREMENTS:
             raise ValueError("Too many requirements for one adaptation.")
 
         evidence = build_evidence(
@@ -177,6 +178,8 @@ class CvAdaptorService:
             requirements,
             evidence,
         )
+
+        validate_prompt_size(prompt)
 
         # Reject detectable personal data before AI dispatch.
         validate_prompt_privacy(prompt)
