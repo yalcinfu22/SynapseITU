@@ -1,8 +1,15 @@
-// The logged-in user of the browser (port for WBS-1.1).
-// WBS-1.1 replaces the body. Until then nobody is known, so pages that keep data per user
-// keep nothing (fails safe), as the backend answers 401 (ADR-0004, current_user.py).
 
-/** The id of the logged-in user, or null when it is not known. */
+// Shared frontend authentication port (WBS-1.1).
+// The real authentication implementation belongs to WBS-1.1.
+
+export type UserRole = "student" | "owner" | "admin";
+
+/** The authenticated user's ID, or null when unknown. */
 export function getCurrentUserId(): string | null {
+  return null;
+}
+
+/** The authenticated user's role, or null when unknown. */
+export function getCurrentUserRole(): UserRole | null {
   return null;
 }
