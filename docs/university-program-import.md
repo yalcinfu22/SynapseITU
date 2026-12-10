@@ -115,7 +115,16 @@ module through the tools image:
 docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
 ```
 
-Set `UNIVERSITY_IMPORT_INTERVAL_SECONDS` to change the recurring interval.
+The Compose scheduler runs on startup and waits 24 hours (86,400 seconds) after
+each run, per FR-66. Set `UNIVERSITY_IMPORT_INTERVAL_SECONDS` to override that
+interval. On a CPU-only Ollama demo, set `LLM_TIMEOUT_SECONDS=180` in the Compose
+environment if extraction takes longer than the default 12 seconds, and record
+the configured timeout with the smoke-test result.
+
+A transaction rollback, unavailable row lock or integrity constraint violation
+during an import attempt rolls back its writes. After the bounded retries, the
+agent records the source failure and continues with the next source. Database
+connection failures and unexpected database errors still fail the run.
 Check `import_runs` and `import_source_runs` for outcomes, attempts, counts and
 errors. The source's `last_success_at` changes only after a successful import.
 

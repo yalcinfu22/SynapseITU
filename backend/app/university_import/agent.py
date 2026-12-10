@@ -57,6 +57,26 @@ async def run_source(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> bool:
     source_id = source["id"]
+    # The database driver is installed in the agent/migration image.
+    try:
+        from asyncpg import (
+            IntegrityConstraintViolationError,
+            LockNotAvailableError,
+            TransactionRollbackError,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "asyncpg":
+            raise
+        source_errors = (httpx.HTTPError, AIError, ValueError)
+    else:
+        source_errors = (
+            httpx.HTTPError,
+            AIError,
+            ValueError,
+            IntegrityConstraintViolationError,
+            LockNotAvailableError,
+            TransactionRollbackError,
+        )
     await connection.execute(
         "INSERT INTO import_source_runs (run_id, source_id, status) VALUES ($1, $2, 'running')",
         run_id,
@@ -86,7 +106,7 @@ async def run_source(
                     counts.changed,
                     counts.archived,
                 )
-        except (httpx.HTTPError, AIError, ValueError) as error:
+        except source_errors as error:
             reason = failure_reason(error)
         else:
             return True

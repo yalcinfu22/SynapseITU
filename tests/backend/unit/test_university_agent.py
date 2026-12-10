@@ -68,6 +68,36 @@ async def test_agent_retries_and_continues_after_one_source_fails():
     assert "pg_advisory_unlock" in connection.commands[-1][0]
 
 
+@pytest.mark.parametrize("error_name", ["SerializationError", "CheckViolationError"])
+async def test_persistence_error_exhausts_source_retries_and_continues(error_name):
+    asyncpg = pytest.importorskip("asyncpg")
+    failing, following = uuid4(), uuid4()
+    rolled_back = []
+
+    class RollbackConnection(RunConnection):
+        @asynccontextmanager
+        async def transaction(self):
+            try:
+                yield
+            except asyncpg.PostgresError as error:
+                rolled_back.append(type(error).__name__)
+                raise
+
+    connection = RollbackConnection([{"id": failing}, {"id": following}])
+
+    async def importer(_, source):
+        if source["id"] == failing:
+            raise getattr(asyncpg, error_name)("sensitive record contents")
+        return CatalogueResult(seen=1, changed=1, archived=0)
+
+    assert await agent.run_all(connection, importer, sleep=AsyncMock()) == "partial"
+    assert rolled_back == [error_name] * agent.MAX_ATTEMPTS
+    failures = [args for sql, args in connection.commands if "attempts = $3, error_reason" in sql]
+    assert [args[1:] for args in failures] == [(failing, agent.MAX_ATTEMPTS, error_name)]
+    successes = [args for sql, args in connection.commands if "records_seen = $4" in sql]
+    assert [args[1:] for args in successes] == [(following, 1, 1, 1, 0)]
+
+
 async def test_incomplete_http_snapshot_is_never_written(monkeypatch):
     source = {
         "id": uuid4(),
