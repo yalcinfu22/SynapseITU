@@ -40,6 +40,15 @@ jobs:
         env:
           AUDIT_SCOPE: ${{ matrix.scope }}
         run: python3 scripts/security/scan.py "$AUDIT_SCOPE" security-evidence
+      - name: TEMPORARY rehearsal result output (annotations only)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          for path in sorted(glob.glob("security-evidence/**/result.json", recursive=True)):
+              r = json.load(open(path, encoding="utf-8"))
+              print("::notice title=audit ${{ matrix.scope }}::" + path + " " + json.dumps(r)[:3000])
+          PY
       - name: Retain audit evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -59,6 +68,27 @@ jobs:
           persist-credentials: false
       - name: Build and scan disposable applications
         run: python3 scripts/security/scan.py zap security-evidence
+      - name: TEMPORARY rehearsal triage output (annotations only)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          lines = []
+          for path in sorted(glob.glob("security-evidence/**/report.json", recursive=True)):
+              report = json.load(open(path, encoding="utf-8"))
+              lines.append(f"{path} ZAP {report.get('@version')} generated {report.get('@generated')}")
+              for site in report.get("site", []):
+                  for alert in site.get("alerts", []):
+                      uris = sorted({i.get("uri", "") for i in alert.get("instances", [])})
+                      lines.append(f"{site.get('@name')} | {alert.get('pluginid')} | {alert.get('riskdesc')} | {alert.get('alert')} | {len(uris)} URIs")
+          for path in sorted(glob.glob("security-evidence/**/result.json", recursive=True)):
+              r = json.load(open(path, encoding="utf-8"))
+              lines.append(f"{path}: {r.get('status')} blocking={r.get('blocking')}")
+          for path in sorted(glob.glob("security-evidence/**/metadata.json", recursive=True)):
+              m = json.load(open(path, encoding="utf-8"))
+              lines.append(f"{path}: images={json.dumps(m.get('images', {}))[:900]}")
+          print("::notice title=ZAP triage::" + "%0A".join(lines)[:60000])
+          PY
       - name: Retain baseline evidence
         if: always()
         uses: actions/upload-artifact@v4
