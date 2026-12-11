@@ -1,5 +1,6 @@
 """Transactional delivery queue. Producers supply their own open SQLAlchemy transaction."""
 
+import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
@@ -30,6 +31,7 @@ type DeadlineCheck = Callable[[AsyncSession, DeadlineEvent], Awaitable[bool]]
 
 VERIFY = "auth.verification_requested"
 RESET = "auth.reset_requested"
+FILE_ERASURE = "account.file_erasure"
 
 
 def _digest(value: str) -> str:
@@ -57,7 +59,7 @@ def _storage_boundary[**P, R](operation: Callable[P, Awaitable[R]]) -> Callable[
 @_storage_boundary
 async def _insert(
     db: AsyncSession, topic: str, identity: str, payload: str, *, subject: UUID | None = None
-) -> None:
+) -> str:
     if not db.in_transaction():
         raise RuntimeError("Enqueue requires the producer transaction.")
     key = _digest(f"{topic}/{identity}")
@@ -91,6 +93,7 @@ async def _insert(
         )
         if original != fingerprint:
             raise ValueError("Conflicting payload for an existing delivery identity.")
+    return key
 
 
 async def enqueue_notification(db: AsyncSession, topic: str, payload: str | bytes) -> None:
@@ -124,6 +127,22 @@ async def enqueue_reset(db: AsyncSession, intent: ResetDeliveryIntent) -> None:
     # PasswordRecovery's separately provisioned HMAC key.
     nonce_hash = digest_opaque_token(intent.nonce)
     await _insert(db, RESET, nonce_hash, json.dumps({"nonce": intent.nonce}))
+
+
+@_storage_boundary
+async def enqueue_file_erasure(db: AsyncSession, object_id: UUID) -> None:
+    """Persist an opaque, never-reused storage object ID before metadata erasure."""
+    if not isinstance(object_id, UUID):
+        raise ValueError("Invalid storage object reference.")
+    key = await _insert(db, FILE_ERASURE, str(object_id), "{}")
+    await db.execute(
+        text("""
+        INSERT INTO account_erasure_files (event_key,object_id)
+        SELECT event_key, :object_id FROM outbox_events WHERE event_key=:key AND outcome IS NULL
+        ON CONFLICT (event_key) DO NOTHING
+        """),
+        {"key": key, "object_id": object_id},
+    )
 
 
 @dataclass(frozen=True)
@@ -267,6 +286,43 @@ class PostgresOutbox:
                 outcome = (await record_delivery(db, delivery, DEFAULT_ENABLED)).value
             await self._finish(db, claim.event_key, outcome)
         # A DB failure rolls back both writes. The committed lease enables bounded recovery.
+        return True
+
+    @_storage_boundary
+    async def process_file_erasure(
+        self, remove_if_present: Callable[[UUID], Awaitable[None]]
+    ) -> bool:
+        """The reviewed storage adapter treats an already absent object as success."""
+        claim = await self.claim((FILE_ERASURE,))
+        if claim is None:
+            return False
+        async with self.sessions.begin() as db:
+            if not await self._owned(db, claim, before_dispatch=True):
+                return False
+            object_id = await db.scalar(
+                text("SELECT object_id FROM account_erasure_files WHERE event_key=:key"),
+                {"key": claim.event_key},
+            )
+            if object_id is None:
+                await self._finish(db, claim.event_key, "invalid_payload")
+                return True
+
+        # No database transaction spans storage I/O. Repeated removal of the same
+        # immutable object is safe after a timeout, cancellation or lease expiry.
+        try:
+            async with asyncio.timeout(30):
+                await remove_if_present(object_id)
+        except Exception:
+            # Storage exceptions can contain private paths or provider diagnostics.
+            await self._retry(claim)
+        else:
+            async with self.sessions.begin() as db:
+                if await self._owned(db, claim):
+                    await db.execute(
+                        text("DELETE FROM account_erasure_files WHERE event_key=:key"),
+                        {"key": claim.event_key},
+                    )
+                    await self._finish(db, claim.event_key, "handled")
         return True
 
     async def process_verification(
