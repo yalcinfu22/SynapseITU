@@ -31,7 +31,8 @@ The Discovery application is separated from the main backend.
 | ports.py | Data-access and feature-switch interfaces |
 | privacy.py | Search-text minimization and validation |
 | ranking.py | Semantic and lexical retrieval |
-| service.py | Discovery orchestration |
+| service.py | Discovery orchestration and processing authorization |
+| recipient.py | Restricted local embedding recipient |
 | api.py | HTTP endpoints and authorization |
 | main.py | Independent ASGI application |
 
@@ -42,6 +43,7 @@ The service consumes explicitly injected interfaces for:
 - Published opportunity candidates.
 - Administrative feature switches.
 - Embedding generation.
+- Explicit current-source and embedding-recipient authorization.
 
 Discovery does not directly access another module's database tables.
 
@@ -93,8 +95,11 @@ returns an empty result rather than forcing a lexical match.
 
 ### 3.5 Lexical fallback
 
-When embedding generation is unavailable or returns an unusable
-response, Discovery falls back to deterministic lexical ranking.
+When an authorized embedding request fails with an expected provider
+error or timeout, Discovery may fall back to deterministic lexical
+ranking after fresh authorization checks. Authorization denial or
+unavailability is not an ordinary provider failure and does not
+authorize lexical fallback.
 
 The lexical implementation performs boundary-aware matching and
 basic Turkish character normalization.
@@ -136,6 +141,13 @@ Retrieval modes:
 
 No-search outcomes have no retrieval mode.
 
+The strict boolean coverage_degraded defaults to false. It is true
+for successful or empty searches that exclude unsafe visible documents.
+It cannot be true for inactive outcomes. A wholly unsafe visible
+catalogue remains unavailable rather than reporting an ordinary empty
+result. Frontend consumers must distinguish degraded coverage from
+complete no-match results.
+
 Results contain opportunity identifiers, titles, institution names,
 publication status, deadlines when available and detail links.
 
@@ -144,7 +156,8 @@ publication status, deadlines when available and detail links.
 - 401: Authentication required.
 - 403: Insufficient authorization.
 - 422: Invalid search request.
-- 503: Unconfigured service or rejected unsafe search data.
+- 503: Unconfigured service, rejected unsafe search data, exhausted
+  capacity, or unavailable processing/recipient authorization.
 - 500: Unexpected internal failure.
 
 The default application fails closed when authentication or
@@ -178,9 +191,12 @@ and rejection of the tested unsafe contact data before dispatch.
 These controls are defense-in-depth measures, not a comprehensive
 personal-data detection or anonymization guarantee.
 
-Unsafe text in a published opportunity can currently prevent a
-search from completing. A production policy for safe public
-opportunity text preparation remains necessary.
+Unsafe visible opportunities are excluded individually from both
+semantic and lexical ranking. Mixed catalogues report degraded coverage.
+Wholly unsafe visible catalogues remain unavailable. Duplicate visible
+identifiers still fail as catalogue-integrity errors. Diagnostics report
+aggregate exclusion counts without document contents or identifiers.
+The opportunity owner must approve the production public-text policy.
 
 The application does not guarantee that third-party libraries,
 upstream telemetry systems or providers never log personal data.
@@ -270,7 +286,8 @@ production integration readiness.
 
 ## 8. Automated verification
 
-Verified on December 10, 2026:
+Historical baseline verified on December 10, 2026.
+See Section 12 for the integrated December 11 correction evidence:
 
 | Test category | Passed |
 |---|---:|
@@ -314,7 +331,11 @@ with:
 
 The local Compose database must be running.
 
-## 9. Live synthetic embedding evaluation
+## 9. Historical live synthetic embedding evaluation
+
+These measurements precede the December 11 authorization, resource
+and restricted-recipient corrections. They are not new measurements
+of the corrected service or its per-dispatch HTTP-client lifecycle.
 
 ### 9.1 Environment
 
@@ -444,19 +465,24 @@ Remaining work includes:
 2. Production CV-summary and profile-interest adapters.
 3. Production opportunity access through owner-provided interfaces.
 4. Production administrative feature-switch integration.
-5. Consent enforcement and authorized provider destinations.
-6. Coordination of feature disablement, consent withdrawal and
-   requests already in flight.
-7. Safe preparation of published opportunity descriptions.
+5. Authoritative consent and source-revision adapters, approved
+   production provider destinations, and verified deployment telemetry.
+6. Shared authorization and erasure fences for consent withdrawal,
+   account invalidation, source replacement and already-admitted work.
+7. Opportunity-owner approval of safe public-text preparation and
+   degraded-coverage handling.
 8. Scalable public opportunity embedding retrieval and storage.
 9. Provider readiness, warm-up and operational monitoring.
-10. Frontend integration, feature visibility and acceptance testing.
+10. Bilingual frontend integration, feature visibility, degraded
+    coverage, and end-to-end independent failure acceptance testing.
 11. Broader multilingual, retrieval-quality and load evaluation.
 12. Shared embedding infrastructure review.
 
-The standalone implementation re-embeds candidate documents for
-each semantic search. This is not a scalable production indexing
-strategy.
+The standalone implementation re-embeds bounded candidate batches
+for each semantic search. This is not a scalable production indexing
+strategy. Reusable public-document embeddings, content revisions,
+model identity, stale-index handling and shared provider capacity
+remain coordinated integration responsibilities.
 
 Discovery does not persist student query embeddings or introduce
 new database migrations.
@@ -501,3 +527,218 @@ Development token counts are unavailable.
 
 The runtime evaluation token counts are recorded separately
 in Section 9.6.
+
+## 12. December 11 security correction
+
+Review reference:
+https://github.com/yalcinfu22/SynapseITU/pull/126#pullrequestreview-6274277072
+
+Correction checkpoint:
+103be3882fc21a6262c04d98b17ef546247fe5bf
+
+Integrated dev revision:
+662e3b3c706b7c55e3a55c04451777dbad6c0ec4
+
+Verified local merge:
+0cc37dedc7c25297a82fe5bd96c352730c55b8ec
+
+### 12.1 Dispatch authorization
+
+The feature switch is read freshly before each query or document
+embedding dispatch, including subsequent document batches.
+Observed disablement stops additional dispatches and suppresses
+the result even if the feature is subsequently re-enabled.
+
+An authorization-read failure is not treated as an ordinary provider
+failure. A final result check alone is not a dispatch fence.
+Already-admitted provider work cannot be recalled by these checks.
+
+### 12.2 Standalone resource budgets
+
+| Resource | Provisional limit |
+|---|---:|
+| Candidate records, including nonvisible records | 128 |
+| Concurrent requests per service instance | 4 |
+| Documents per embedding batch | 16 |
+| Raw term length | 512 characters |
+| Raw title or institution length | 1024 characters |
+| Raw description length | 8192 characters |
+| Ranking vector dimension limit | 4096 |
+| Returned opportunity limit | 20 |
+| Shared semantic embedding budget | 4 seconds |
+| Individual processing-policy decision | 2 seconds |
+
+Capacity exhaustion is explicit unavailability, not a silently
+truncated catalogue. Admission slots are released on failure and
+cancellation. Semantic ranking does not publish incomplete batches
+as complete semantic results.
+
+The limits bound standalone preparation and ranking work; they do
+not bound allocations already performed by upstream repositories,
+provider response decoding, or deployment-wide concurrency.
+
+### 12.3 Catalogue isolation
+
+Only expected UnsafeSearchText failures are isolated at individual
+visible-document preparation boundaries. Rejected documents do not
+enter either semantic ranking or lexical fallback.
+
+Mixed catalogues carry coverage_degraded=true, including when no
+safe document matches. All-unsafe catalogues still produce sanitized
+HTTP 503 responses. Nonpublic records do not count as degraded
+coverage. Unexpected failures and duplicate identifiers propagate.
+
+The response contract addition requires frontend and opportunity-owner
+coordination. Contact and URL filtering is not anonymization.
+
+### 12.4 Processing authorization
+
+DiscoveryService requires an explicit processing policy before
+accessing student sources. Missing, denied, malformed or unavailable
+decisions fail closed.
+
+The policy receives the owner identity, source kind and exact prepared
+terms. CV-summary fallback requires authorization separate from the
+profile-interest source. Both the observed empty profile source and
+the fallback source are checked again.
+
+Source and embedding permissions are checked before additional
+dispatches, provider fallback and release of ranked results.
+Authorization errors produce sanitized, non-cacheable HTTP 503
+responses with code discovery_processing_unavailable.
+
+Synthetic policy adapters exist only in tests. No authoritative
+production consent implementation is supplied by this correction.
+The policy must bind current account status, consent revision,
+source revision, ownership and permitted values. The standalone
+interface does not itself prove revision identity or establish an
+atomic distributed authorization or erasure fence.
+
+### 12.5 Restricted embedding recipient
+
+Mounted Discovery services reject arbitrary embedding adapters.
+The restricted LocalDiscoveryEmbedder uses the shared embedding
+client with an exact configuration:
+
+- Base URL: http://127.0.0.1:11434/v1.
+- Model: qwen3-embedding:0.6b.
+- API key: empty.
+- Dimensions: 1024.
+- Timeout: 4 seconds.
+- Application-owned fresh HTTP client per dispatch.
+- Environment proxy configuration disabled.
+- Redirect following disabled.
+- No injected clients or custom usage sinks.
+- Shared metadata-only usage logging.
+- No automatic alternate-provider dispatch.
+
+Mock HTTP regressions verify actual serialized request payloads,
+denied recipients, redirect containment, configuration changes and
+the tested telemetry boundary.
+
+The exact loopback configuration is a conservative standalone
+engineering choice, not a team-approved production recipient policy.
+It does not prove model-server identity, provider retention,
+server-side forwarding or deployment log routing. It also does not
+authorize a host or container-network alias.
+
+No real student records were used. No production processing adapter
+or new database migration was introduced.
+
+### 12.6 RED/GREEN evidence
+
+| Correction area | Original RED | Supplementary/control cases | Total GREEN |
+|---|---:|---:|---:|
+| Dispatch authorization | 6 | 7 | 13 |
+| Resource bounds | 9 | 13 | 22 |
+| Catalogue isolation | 12 | 19 | 31 |
+| Processing authorization | 23 | 21 | 44 |
+| Recipient boundary | 16 | 15 | 31 |
+| Total | 66 | 75 | 141 |
+
+Catalogue isolation supplementary/control cases include five
+existing-behavior controls that passed during the RED run.
+
+Final correction checkpoint scope: 12 files, 2068 insertions,
+60 deletions. The correction was verified before integrating the
+12 incoming dev commits. The merge had no overlapping changed
+files and no conflicts.
+
+### 12.7 Integrated verification
+
+Executed locally on December 11, 2026.
+
+| Verification | Observed result |
+|---|---|
+| Focused Discovery unit regression | 529 passed |
+| Shared embedding regression | 40 passed |
+| Standard integrated backend | 1099 passed, 6 PostgreSQL skips |
+| PostgreSQL-enabled backend | 1105 passed, zero skipped |
+| PostgreSQL-enabled backend duration | 58.20 seconds |
+| Frontend unit regression | 66 passed in 9 files |
+| Frontend unit duration | 4.92 seconds |
+| Backend Ruff lint and format | Passed, 128 files |
+| Frontend ESLint | Passed |
+| Frontend TypeScript | Passed before and after build |
+| Frontend production build | Passed |
+
+The full PostgreSQL backend and frontend suites account for 1171
+distinct passing cases. Focused and Docker repetitions are not
+added again.
+
+| Docker build | Observed duration |
+|---|---:|
+| Backend test image | 32.0 seconds |
+| Frontend test image | 12.9 seconds |
+| Main backend runtime | 3.4 seconds |
+| Independent Discovery runtime | 1.3 seconds |
+| Frontend runtime | 1.1 seconds |
+
+Docker builds reused cached layers, including the frontend test
+and frontend production build layers. These durations are not
+uncached build benchmarks.
+
+Runtime verification used temporary network-isolated containers.
+Both backend processes became healthy under UID 1001. Both Discovery
+POST endpoints returned HTTP 401 and Cache-Control: no-store for
+unauthenticated requests. Main backend health remained HTTP 200
+after stopping Discovery. The temporary containers were removed.
+
+The frontend runtime image was built but was not started during
+this correction verification.
+
+These checks establish standalone process isolation and regression
+evidence, not authenticated end-to-end production acceptance.
+
+### 12.8 AI-assisted correction and limitations
+
+ChatGPT GPT-6.2 assisted with regression design, implementation
+patches, repository inspection, PowerShell verification commands
+and documentation.
+
+The contributor executed local RED/GREEN tests, reviewed terminal
+results, performed the local merge and ran PostgreSQL, frontend
+and Docker verification.
+
+Intermediate corrections included:
+
+- Full commit-SHA verification instead of an abbreviated SHA.
+- Scoped Ruff import sorting after resource-bound changes.
+- Updating a previously missed exact response-field assertion
+  while preserving vector and score privacy checks.
+- Regenerating ignored Next.js route types left over from another
+  branch after stale generated types caused TypeScript failures.
+
+The inherited npm installation reported eight development
+dependency findings (seven moderate and one critical). Dependency
+remediation remains tracked separately under #118/#121; no
+automatic audit fix was applied.
+
+No new live Ollama evaluation was performed during the December 11
+correction. Historical Section 9 metrics are not evidence of
+corrected-service latency or production retrieval accuracy.
+No new runtime model token consumption is claimed.
+
+Human effort and AI development-token totals have not been
+measured here. Production integration and reviewer approval
+remain outstanding. Issue #125 remains open.
