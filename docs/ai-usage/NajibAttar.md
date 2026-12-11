@@ -78,6 +78,18 @@ The temporary rehearsal workflows lived only on separate `najib/*-postgres-rehea
 
 Not yet verified: any PostgreSQL run of the account deletion branch alone, the AI-search switch branch alone and the #88 credit consumer paths. Deletion, file-erasure processing, paid boosts, admin operations routes and the AI-search service composition remain unmounted or disabled.
 
+### Browser acceptance rehearsal (December 2026)
+
+Claude Code (Claude Sonnet 5.5) added restricted local-development CORS to the runtime, shared the frontend error-envelope parser and wrote a temporary real-runtime browser rehearsal. The tested implementation was `ef3dc2f65d40b281d14c539bc31930489522d52e` on rehearsal commit `0cf588da2b9ee0012ad1ebce0270e5b8f46e6a1d`. [Run 48778294180](https://github.com/yalcinfu22/SynapseITU/actions/runs/48778294180) passed all 11 browser checks, the production build and cleanup. This is local-development acceptance, not production HTTPS acceptance. No effort or token figures are claimed.
+
+| Error | Correction |
+| --- | --- |
+| Run 48777222628 reported success after a browser failure: the step piped `node` into `tee` under GitHub's default `bash -e`, which has no `pipefail`. | The step now uses `shell: bash`, `pipefail` and `PIPESTATUS[0]` and requires the `ACCEPTANCE COMPLETE` marker. |
+| The rehearsal served a production build, but `browser-session.ts` accepts the local-development flag only outside production, so the login form was disabled. | The rehearsal uses `next dev`. A separate step keeps the production build check. Production code was not changed. |
+| Response waits were started without being awaited, so closing the browser after an earlier failure produced an unrelated "browser closed" error that hid the cause (run 48777773757). | Navigation uses the frontend's links, each wait runs with its trigger in `Promise.all`, and assertions check rendered state instead of sleeping. |
+| The first version expected 200 for login and a default-off feature switch to start enabled. | Corrected from the backend source: login is 201 and switches default to off. |
+| An edit in a stacked frontend candidate was committed with merge-conflict markers because a pipeline hid the merge failure. | Found by the lint and type checks before publication and fixed in the same unpublished candidate. |
+
 ## Attribution and measurement
 
 - **AI tools and models.** OpenAI Codex, GPT-6 family, for implementation, tests, debugging, documentation and Git operations. Exact variants for disclosed phases are in the PR table. This consolidation used Codex, GPT-6 family. The December 2026 backend extraction and verification work used Claude Code (Claude Sonnet 5.5), which executed the edits, local tests and Git operations it reports; the contributor directed each step, reviewed the results and ran or inspected the GitHub Actions rehearsals. The exact serving variant for this turn is unavailable. The contributor supplied independent ChatGPT source and artifact review. Yusuf's reviews disclose ChatGPT GPT-6.2 assistance, and his test/build execution is recorded as teammate work.

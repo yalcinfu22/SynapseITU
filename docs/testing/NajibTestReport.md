@@ -44,6 +44,18 @@ This contribution extends the [release scenarios and measurable criteria](https:
 
 Amr's main report retains the other MC rows and the recorded NFR-26 benchmark. No implementation, document check or phase-local test here establishes an unmeasured release criterion.
 
+## Local-development browser acceptance (December 2026)
+
+| ID | Scope | Result |
+| --- | --- | --- |
+| BR-L01 | Real PostgreSQL 17/pgvector, the actual FastAPI runtime (`SYNAPSEITU_RUNTIME=enabled`, `SYNAPSEITU_LOCAL_DEVELOPMENT=1`), the actual Next.js frontend served by `next dev`, isolated Chromium, synthetic accounts and a fresh database | [GitHub Actions run 48778294180](https://github.com/yalcinfu22/SynapseITU/actions/runs/48778294180) on rehearsal commit `0cf588da2b9ee0012ad1ebce0270e5b8f46e6a1d`: **11 of 11 browser checks passed**, the completion marker `ACCEPTANCE COMPLETE` was present, the separate production `npm run build` passed and cleanup succeeded. The run was independently verified from its logs. |
+
+The 11 checks cover login with an HttpOnly path-scoped refresh cookie, the current user, the inbox, unread count and mark-read, notification preferences, refresh rotation with 409 `browser_session_changed` for a missing session header, logout revocation, unauthenticated, non-administrator and suspended rejection, CORS preflight and forged-origin and missing-CSRF rejection, administrator settings, feature switch, audit and user list, and the rendered student and administrator interfaces.
+
+The tested implementation is `ef3dc2f65d40b281d14c539bc31930489522d52e` (backend candidate `77538f3f7b3f5e76934237bef4b4bca0bb772a87`, frontend candidate `69d7d02c5bf4cb86deaa343d5a2c47ef2edd5cf0`). The rehearsal adds only test fixtures and a temporary workflow.
+
+**Limits.** This is local-development acceptance over `http://localhost:3000` and `http://localhost:8000` with the local-development cookie name and path. It is **not** production HTTPS acceptance: `__Host-` cookies, the same-origin HTTPS deployment origin, proxy and security-header behaviour remain **pending** and need staging. The AI-search service, account deletion, the delivery worker, paid boosts and file erasure were not enabled and are not covered.
+
 ## Delivery checklist
 
 | WBS / gate | Completed evidence | Remaining owner and closure evidence |
