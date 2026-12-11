@@ -66,6 +66,16 @@ The two added checks (BR-L02-a and BR-L02-b) use the real backend and PostgreSQL
 
 **Correction to BR-L01.** Run 48778294180 passed, but the rehearsal script then contained two `main` functions because of an editing error, and the older one (fixed sleeps and `goto`-based waits) was the one that ran. BR-L01 therefore did not exercise the corrected link-based navigation. BR-L01 remains recorded as run, with that limit. BR-L02 is the first run of the corrected script. Both are local-development acceptance; production HTTPS acceptance stays **pending**.
 
+### Moderation acceptance (local development)
+
+| ID | Scope | Result |
+| --- | --- | --- |
+| BR-L03 | The corrected rehearsal extended with the administration moderation page (`24d92de00d7be726c68a45dcfea193756cc1e73a`, combined #107 candidate `b601caef8db3e6cba9a62738a0a8c86fe0802e28`) against the real PostgreSQL schema from the teammate boards, posts and reports migrations pinned at `f461b8d578ae06b9e7a915129267d0e90638b36f` (#71) | [GitHub Actions run 48790260107](https://github.com/yalcinfu22/SynapseITU/actions/runs/48790260107) on rehearsal commit `2ccb8e98f1a2134ccec2174e68489b73d81b2dcf`: **all 19 browser checks passed**, the 13 earlier checks plus 6 moderation checks. The run was independently verified from its logs. |
+
+The moderation checks cover the default open queue, status and target filters, the read-only closed report, plain-text rendering of the seeded report and post content, cancellation sending no request, a confirmed hide persisting the report resolution, the hidden post, one audit event and one `moderation.outcome` notification intent for the author, a retained report without a target offering only dismissal and creating no notice, and a student being denied moderation without any `/admin/*` request.
+
+Two earlier runs of the same extension failed in the browser script, not in the product code. Run 48788989260 passed 18 checks and then failed with `net::ERR_ABORTED` when the script navigated as a student. Run 48789549581 failed the same way when it navigated as an administrator. Both had the same cause: a successful login ends with a full-document redirect to the role's landing page, and the shared `uiLogin()` helper returned before that redirect had finished, so the next navigation interrupted it. Fixing the single student call (run 48789549581 still failed) did not remove the cause. The shared helper now waits for the credential exchange, the identity read, the redirect, and the role's rendered authenticated state, and run 48790260107 is the first complete run. Limits are those of BR-L01 and BR-L02: local development only, production HTTPS acceptance pending, and the AI-search service, account deletion, the delivery worker, paid boosts and file erasure not enabled.
+
 ## Delivery checklist
 
 | WBS / gate | Completed evidence | Remaining owner and closure evidence |
