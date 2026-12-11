@@ -37,8 +37,9 @@
       "sha256": "f85cc1a3d13ad4c0f93fee147b5a5aa43ad9764b7e71afcaf9e3fba3629ba538"
     },
     "RequirementsSpec_v1.1_R2_reconciliation.md": {
-      "bytes": 19821,
-      "sha256": "8f9715062c114fd2094d5aabf8815a454fc3a5e84b92d4b2c6dba90b2cdc2af7"
+      "bytes": 20220,
+      "sha256": "93ef05bcfcf5e53fe1a812504b68cedf704958974e2e86aa251b60da0e3567ab"
     }
-  }
+  },
+  "correction": "Discrepancy #2 corrected: Test Specification E05 at 3ee51fa already covers chatbot allowance counting, failure release and successful retry; only post-O10 boundary coverage remains."
 }
