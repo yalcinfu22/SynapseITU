@@ -37,13 +37,19 @@ async function newPage(browser) {
   return { context, page };
 }
 
+const waitFor = (page, pathname, status) =>
+  page.waitForResponse((r) => new URL(r.url()).pathname === pathname && r.url().startsWith(API) && r.status() === status);
+
 async function uiLogin(page, who) {
   await page.goto("/login");
   await page.fill("input[name=email]", `${who}@example.edu`);
   await page.fill("input[name=password]", PASSWORD);
+  // Register both waits before the click: the identity read follows the login immediately.
   const sessions = page.waitForResponse((r) => r.url() === API + "/auth/sessions" && r.request().method() === "POST");
+  const identity = waitFor(page, "/auth/sessions/me", 200);
   await page.click("button[type=submit]");
-  assert.equal((await sessions).status(), 200);
+  assert.equal((await sessions).status(), 201);
+  await identity;
 }
 
 async function main() {
@@ -54,11 +60,11 @@ async function main() {
     // 1. Browser CORS and cookie behavior, login, current user.
     const a = await newPage(browser);
     const first = await login(a.page, "student");
-    assert.equal(first.status, 200);
+    assert.equal(first.status, 201);
     assert.equal(first.body.token_type, "Bearer");
     const token = first.body.access_token;
     const session = first.body.session_id;
-    const cookies = (await a.context.cookies(API)).filter((c) => c.name === "synapse-local-refresh");
+    const cookies = (await a.context.cookies(API + "/auth/sessions")).filter((c) => c.name === "synapse-local-refresh");
     assert.equal(cookies.length, 1);
     assert.equal(cookies[0].httpOnly, true);
     assert.equal(cookies[0].path, "/auth/sessions");
@@ -76,14 +82,16 @@ async function main() {
     assert.deepEqual(Object.keys(inbox.body.items[0]).sort(), ["created_at", "id", "kind", "read_at", "target"]);
     assert.equal((await call(a.page, "GET", "/notifications/unread-count", { token })).body.count, 3);
     const read = await call(a.page, "PUT", `/notifications/${inbox.body.items[0].id}/read`, { token, browser: true });
-    assert.ok([200, 204].includes(read.status), `mark read ${read.status}`);
+    assert.equal(read.status, 200);
+    assert.equal(read.body.id, inbox.body.items[0].id);
+    assert.notEqual(read.body.read_at, null);
     assert.equal((await call(a.page, "GET", "/notifications/unread-count", { token })).body.count, 2);
     check("inbox, unread count and mark-read");
     const prefs = await call(a.page, "GET", "/notifications/preferences", { token });
     assert.equal(prefs.body.items.length, 6);
     assert.ok(prefs.body.items.every((p) => p.enabled === true));
     const put = await call(a.page, "PUT", "/notifications/preferences/answers", { token, browser: true, body: { enabled: false } });
-    assert.ok([200, 204].includes(put.status), `preference ${put.status}`);
+    assert.equal(put.status, 200);
     const after = await call(a.page, "GET", "/notifications/preferences", { token });
     assert.equal(after.body.items.find((p) => p.category === "answers").enabled, false);
     check("notification preferences");
@@ -99,8 +107,8 @@ async function main() {
     const out = await call(a.page, "DELETE", "/auth/sessions/current", { browser: true, session: refreshed.body.session_id });
     assert.equal(out.status, 204);
     const gone = await call(a.page, "POST", "/auth/sessions/refresh", { browser: true, session: refreshed.body.session_id });
-    assert.ok([401, 409].includes(gone.status), `refresh after logout ${gone.status}`);
-    assert.equal((await call(a.page, "GET", "/auth/sessions/me", { token })).status === 200, false);
+    assert.equal(gone.status, 401);
+    assert.equal((await call(a.page, "GET", "/auth/sessions/me", { token: refreshed.body.access_token })).status, 401);
     check("logout revokes the session");
 
     // 4. Unauthorized access.
@@ -114,7 +122,7 @@ async function main() {
     });
     assert.equal(deniedPatch.status, 403);
     const suspended = await login(a.page, "suspended");
-    assert.ok(suspended.status >= 400 && suspended.status < 500, `suspended login ${suspended.status}`);
+    assert.deepEqual([suspended.status, suspended.body.error.code], [403, "account_suspended"]);
     check("unauthenticated, non-admin and suspended requests are rejected");
 
     // 5. Origin enforcement: real HTTP clients bypass CORS, so the server checks must hold.
@@ -145,18 +153,18 @@ async function main() {
     // 6. Administrator authorization, settings, feature switch and audit.
     const b = await newPage(browser);
     const adminLogin = await login(b.page, "admin");
-    assert.equal(adminLogin.status, 200);
+    assert.equal(adminLogin.status, 201);
     const t = adminLogin.body.access_token;
     const settings = await call(b.page, "GET", "/admin/settings", { token: t });
     assert.equal(settings.status, 200);
     assert.ok(settings.body.items.some((s) => s.key === "ai_feature.ai_search"));
-    const patched = await call(b.page, "PATCH", "/admin/settings/ai_feature.ai_search", { token: t, browser: true, body: { value: false } });
-    assert.ok([200, 204].includes(patched.status), `switch ${patched.status}`);
+    const patched = await call(b.page, "PATCH", "/admin/settings/ai_feature.ai_search", { token: t, browser: true, body: { value: true } });
+    assert.deepEqual([patched.status, patched.body], [200, { key: "ai_feature.ai_search", value: true }]);
     const reread = await call(b.page, "GET", "/admin/settings", { token: t });
-    assert.equal(reread.body.items.find((s) => s.key === "ai_feature.ai_search").value, false);
+    assert.equal(reread.body.items.find((s) => s.key === "ai_feature.ai_search").value, true);
     const audit = await call(b.page, "GET", "/admin/audit-events?limit=20", { token: t });
     assert.equal(audit.status, 200);
-    assert.ok(audit.body.items.length >= 1);
+    assert.ok(audit.body.items.some((event) => event.action === "settings.update"));
     const users = await call(b.page, "GET", "/admin/users?limit=20", { token: t });
     assert.ok(users.body.items.length >= 3);
     check("administrator settings, feature switch, audit and user list");
@@ -167,11 +175,12 @@ async function main() {
     const seen = [];
     c.page.on("response", (r) => { if (r.url().startsWith(API)) seen.push([r.request().method(), new URL(r.url()).pathname, r.status()]); });
     await uiLogin(c.page, "student");
-    await c.page.waitForResponse((r) => r.url() === API + "/auth/sessions/me" && r.status() === 200);
+    let inboxRead = waitFor(c.page, "/notifications", 200);
     await c.page.goto("/inbox");
-    await c.page.waitForResponse((r) => r.url().startsWith(API + "/notifications") && r.status() === 200);
+    await inboxRead;
+    inboxRead = waitFor(c.page, "/notifications/preferences", 200);
     await c.page.goto("/inbox/preferences");
-    await c.page.waitForResponse((r) => r.url() === API + "/notifications/preferences" && r.status() === 200);
+    await inboxRead;
     check("student UI login, identity restoration, inbox and preferences pages");
     await c.page.goto("/administration/settings");
     await c.page.waitForTimeout(1500);
@@ -179,7 +188,7 @@ async function main() {
     await c.context.close();
     const d = await newPage(browser);
     await uiLogin(d.page, "admin");
-    const adminRead = d.page.waitForResponse((r) => r.url().startsWith(API + "/admin/settings") && r.status() === 200);
+    const adminRead = waitFor(d.page, "/admin/settings", 200);
     await d.page.goto("/administration/settings");
     await adminRead;
     await d.context.close();
