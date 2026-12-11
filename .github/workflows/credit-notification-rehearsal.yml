@@ -51,6 +51,7 @@ jobs:
         run: |
           set -o pipefail
           cd backend
-          uv run --locked python -m pytest -q -rs ../tests/backend/integration/test_delivery_storage.py ../tests/backend/integration/test_admin_storage.py 2>&1 | tee ../credit.log
-          ! grep -Ei "SKIPPED.*(credit|#88|payout)" ../credit.log
-          grep -E "passed" ../credit.log
+          uv run --locked python -m pytest -c pyproject.toml -v -rs ../tests/backend/integration/test_delivery_storage.py ../tests/backend/integration/test_admin_storage.py 2>&1 | tee ../credit.log
+          grep -E "^plugins:.*asyncio|asyncio: mode=" ../credit.log
+          ! grep -E "SKIPPED| skipped" ../credit.log
+          grep -E " passed" ../credit.log
