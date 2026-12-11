@@ -22,6 +22,17 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Code and invalid field names of the unified error body, shared by every request path. */
+export function parseErrorBody(body: unknown): { code: string; fields: string[] } {
+  const error = (body as { error?: { code?: unknown; fields?: unknown } } | null)?.error;
+  const fields = Array.isArray(error?.fields)
+    ? error.fields
+        .map((item: { field?: unknown } | null) => item?.field)
+        .filter((name: unknown): name is string => typeof name === "string")
+    : [];
+  return { code: typeof error?.code === "string" ? error.code : "http_error", fields };
+}
+
 /** Typed JSON GET/POST helper; throws ApiRequestError on non-2xx responses. */
 export async function apiFetch<T>(
   path: string,
@@ -32,14 +43,8 @@ export async function apiFetch<T>(
     headers: { Accept: "application/json", ...init?.headers },
   });
   if (!res.ok) {
-    let code = "http_error";
-    try {
-      const body = await res.json();
-      code = body?.error?.code ?? code;
-    } catch {
-      // The body is not JSON; keep the general code.
-    }
-    throw new ApiRequestError(res.status, code);
+    const { code, fields } = parseErrorBody(await res.json().catch(() => null));
+    throw new ApiRequestError(res.status, code, fields);
   }
   return (await res.json()) as T;
 }
