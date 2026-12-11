@@ -16,17 +16,32 @@ Lower findings require ownership. Missing/invalid reports and tool failures bloc
 
 ## Isolation and reproducibility
 
-Build production app images; use a new internal Docker network with no published ports, shared DB, mounted secrets, deployment credentials or personal data. Only a new report directory is writable by ZAP. Fixed internal targets only, health and entry-point checks before passive baseline. Clean up containers/network. ZAP's documented stable tag is resolved to an image ID and digest for each run; select a fixed verified digest before making this a required release check. Node, Python, uv and pip-audit versions are specified; scanner-only transitive dependencies are not fully locked.
+Build production app images; use a new internal Docker network with no published ports, shared DB, mounted secrets, deployment credentials or personal data. Only a new report directory is writable by ZAP. Fixed internal targets only, health and entry-point checks before passive baseline. Clean up containers/network. The ZAP image is pinned by digest (`ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c`, ZAP 2.17.1, verified from run 48835120647) and its image ID and digest are still recorded for each run; change the pin only after re-verification. Node, Python, uv and pip-audit versions are specified; scanner-only transitive dependencies are not fully locked.
 
-Current dev has a partial mounted API. Anonymous passive coverage does not establish authenticated workflow, all-route, TLS, JS-browser, database or AI-provider coverage. Confirm crawl coverage from scan output and review raw alerts; a site entry alone does not establish all routes were reached. Extend the fixture with isolated synthetic DB/services as modules integrate. Never substitute shared or external services. No live application scans have been executed in authoring.
+Current dev has a partial mounted API. Anonymous passive coverage does not establish authenticated workflow, all-route, TLS, JS-browser, database or AI-provider coverage. Confirm crawl coverage from scan output and review raw alerts; a site entry alone does not establish all routes were reached. Extend the fixture with isolated synthetic DB/services as modules integrate. Never substitute shared or external services. The first complete scans are recorded below.
 
 ## Evidence and triage
 
 Artifacts retain metadata (actual checkout commit, UTC query time, lock hashes, image IDs/digests), result JSON, raw audit/baseline reports, scanner diagnostics and exit codes, plus uv export. Advisory queries are live. Distinguish tool error from findings; retain freeze evidence beyond the 30-day artifact retention where necessary. Review report content before further sharing.
 
+Runs: [48392920193](https://github.com/yalcinfu22/SynapseITU/actions/runs/48392920193) (this PR head `46ec3e0`, before #121) and [48835120647](https://github.com/yalcinfu22/SynapseITU/actions/runs/48835120647) (rehearsal branch `najib/security-integration-rehearsal` at `da315af`: dev `662e3b3` + #121 `9b3696e` + this PR + a temporary trigger). Raw artifacts were inspected independently; counts below are from that inspection. A passing job is not evidence of zero alerts, and the ZAP gate only blocks high-risk alerts.
+
+**Dependency audits.** Run 48392920193: the frontend-all audit failed and listed one critical and seven moderate affected package entries (the other three scopes were clean). Run 48835120647, with #121's lockfile: all four scopes (frontend-all, frontend-runtime, backend-all, backend-runtime) are clean, and the 10 report classification tests passed. #121 stays open and unmerged; the clean result depends on its lockfile.
+
+**ZAP 2.17.1 passive baseline, run 48835120647.** Zero high alerts; five medium, four low and one informational alert group. Coverage: anonymous HTTP, 12 frontend endpoints and four backend endpoints, GET only; no authenticated workflow, no TLS, no browser JavaScript execution, no database or AI-provider paths. ZAP rule IDs are the documented ones for these alert names and should be confirmed against the raw report.
+
 | Advisory/rule | Package/version/path or route | Environment | Severity/source | Owner | Remediation/due date | Verification | Status |
 |---|---|---|---|---|---|---|---|
-| Pending first complete scan | — | — | — | WBS-15.3 owner to assign | — | — | Pending |
+| CSP header not set (ZAP 10038) | Frontend, all 12 endpoints | Production image, internal network | Medium, ZAP | Frontend owner (Ahmet Yusuf, shell/config) with WBS-15.3 owner | Header candidate `najib/security-headers-candidate`; CSP needs owner agreement | Re-scan after merge | Open |
+| Missing anti-clickjacking header (ZAP 10020) | Frontend | same | Medium, ZAP | same | `X-Frame-Options`/`frame-ancestors` in the candidate | Re-scan | Open |
+| CSP header not set (ZAP 10038) | Backend `/docs` | same | Medium, ZAP | Backend owner (Yavuz, `app/main.py`) | Candidate; Swagger assets need owner agreement | Re-scan | Open |
+| Missing anti-clickjacking header (ZAP 10020) | Backend `/docs` | same | Medium, ZAP | same | Candidate | Re-scan | Open |
+| Sub-resource integrity attribute missing (ZAP 90003) | Backend `/docs` (Swagger CDN assets) | same | Medium, ZAP | same | Self-host or pin Swagger assets with integrity; owner agreement | Re-scan | Open |
+| `X-Content-Type-Options` missing (ZAP 10021) | Frontend | same | Low, ZAP | Frontend owner | Candidate | Re-scan | Open |
+| `X-Content-Type-Options` missing (ZAP 10021) | Backend `/docs` | same | Low, ZAP | Backend owner | Candidate | Re-scan | Open |
+| `X-Powered-By` disclosed (ZAP 10037) | Frontend | same | Low, ZAP | Frontend owner | `poweredByHeader: false` in the candidate | Re-scan | Open |
+| Cross-domain JavaScript source inclusion (ZAP 10017) | Backend `/docs` (external Swagger script) | same | Low, ZAP | Backend owner | With the Swagger asset decision | Re-scan | Open |
+| One informational alert group | Not itemized in the supplied inspection | same | Informational, ZAP | WBS-15.3 owner to assign | Attach the item from `security-zap-1` | Review | Open |
 
 Assign package/application owners, verify fixes on re-scan, and peer-review false positive or not-affected claims. At freeze run all required scopes on the actual release commit; retain reports, close high findings, classify unknown severity, review coverage and finish mounted authorization tests. NFR-05/D-08 remains pending until real evidence is accepted. No pass claimed in this draft.
 
