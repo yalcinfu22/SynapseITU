@@ -1,0 +1,100 @@
+# Notification producer integration review
+
+Baseline `b7e276d6150b917b5b5d4b7139c333a386d118d6`. The current remote heads
+matched all five reviewed inputs. The repository keeps teammate code on
+its original branches.
+
+| Input | Pinned head | Observed contract |
+|---|---|---|
+| [PR #70](https://github.com/yalcinfu22/SynapseITU/pull/70) | `44af5a6afd249f7382fca4068108f46227577294` | Boards, posts, same-board parent FK and shared `Database.transaction()` / `session()`. |
+| [PR #71](https://github.com/yalcinfu22/SynapseITU/pull/71) | `907afdb4a03cb139af1c045097157aa65e877352` | `post_created(post)` runs inside the transaction. The adapter preserves vote, answer-acceptance and report callbacks for their existing consumers. |
+| [PR #73](https://github.com/yalcinfu22/SynapseITU/pull/73) | `d4787e99ce7eea1887b9ac685c4ba71920dc288e` | `application_submitted(application, event)` and `application_status_changed(application, event)` receive the persisted history ID. |
+| [PR #74](https://github.com/yalcinfu22/SynapseITU/pull/74) | `0e5ad93b0d99ebc5119b8e664803fba80b50f368` | `interest_request_sent(request)` and `interest_request_decided(request, previous)`; one terminal decision per request. |
+| [PR #88](https://github.com/yalcinfu22/SynapseITU/pull/88) | `69eae4868d59f52c503bcc2ebd3e756c93c9f089` | `credit_notification_outbox` has `question-settled:<question_id>`, a combined amount and `delivered_at`. A separate `boost-close:<question_id>` transfer records escrow settlement. |
+
+## Requirements and recipients
+
+| Requirement | Source and stable identity | Recipient or policy |
+|---|---|---|
+| FR-61, UC-09 and US-47 | Application transition, persisted `ApplicationEvent.id` | Owner on submission or student withdrawal. Student on owner decisions or review. Skip absent owners and self-notices. |
+| FR-61, UC-12 and US-47 | `post_created`, persisted reply ID | Visible question's author, excluding the replier and detached authors. Replies to discussions and new threads produce no answer notice. |
+| FR-61, UC-10 and US-47 | Interest request ID and sent/accepted/declined/withdrawn phase | Receiver on send and withdrawal. Original sender on accept/decline. The optional message stays in the interest module. |
+| FR-61 and UC-17 | Opportunity ID, recipient and UTC deadline instant | Review producer for verified, active students with submitted or under-review applications to published, open opportunities. The 48-hour window excludes reached deadlines. Scheduling stays disabled pending the audience and rescheduling decision. |
+| FR-61, N-05 and UC-16 | `question-settled:<question_id>`, scoped to the recipient | A matching positive credit to the answerer and equal debit from that question's escrow prove a payout. The asker cannot receive this notice. |
+| FR-61, N-05 and UC-13 | Existing `moderation.outcome` and report ID | Existing hide/warn event reaches the recipient's delivery preference check. |
+| FR-63, UC-17 and US-48 | Existing recipient preference and terminal receipt | Delivery checks preferences inside the inbox transaction. Replays cannot resurrect events suppressed by preferences or recipient state. |
+| FR-62, UC-17 and SC-17 | Existing recipient-scoped inbox, unread count, read action | Destination links await the relevant frontend routes and access checks. |
+| NFR-18 | Existing claim lease and attempt counter | Initial delivery attempt plus at most three retries, with exhausted and uncertain records left observable. |
+
+See [the Requirements Specification](https://github.com/yalcinfu22/SynapseITU/blob/ac34cae208e91d79f2f6eafd3b3dc20936ce8b35/docs/RequirementsSpec.md) and [Yavuz's confirmed recipients](https://github.com/yalcinfu22/SynapseITU/pull/86#issuecomment-7457623305).
+
+## Transactions and deployment
+
+Use the same `Database.session` callable as the producer repositories.
+`ApplicationNotifications`, `InterestNotifications` and `BoardNotifications`
+only enqueue within the live source transaction. The publication candidate
+can attach them once the teammate repositories are composed. The application
+and board adapters query the owner or parent within that transaction, and
+no callback writes its own domain record.
+
+Deadline scans process one 50-row keyset page. For each row, lock the
+recipient, recheck the exact occurrence and lock the application and opportunity
+before enqueue. Delivery repeats this check under its claim fence. A closed
+opportunity, different deadline or withdrawn application becomes a terminal
+handled queue item with no inbox notification. Contended source row locks fail
+fast and roll back. A failed scan page can restart from the same cursor.
+Production activation needs agreement on the audience, whether a rescheduled
+deadline warrants a second notice, and scheduler ownership. The current source
+stores time-zone-aware timestamps. A date-only upstream source would need its
+own timezone decision. Generic consumption excludes deadlines when the
+authoritative recheck is absent.
+
+The paid-boost bridge locks one matching credit-outbox row, enqueues the
+recipient-scoped notification and sets `delivered_at` in one transaction.
+Here `delivered_at` acknowledges the durable handoff to the shared outbox.
+The existing inbox worker controls final delivery and preferences. The worker
+uses the credit bridge only when explicitly composed with `paid_boosts=True`
+and the real #88 tables. Reward-only or ambiguous rows remain unacknowledged
+and are outside the paid query, so they cannot starve paid rows. Agree with
+Amr how to classify and acknowledge those rows and confirm the handoff
+meaning of `delivered_at`. [Settlement coordination](https://github.com/yalcinfu22/SynapseITU/pull/86#issuecomment-7488073612)
+
+The inspected frontend has no object page for applications, interest
+requests, posts or reporting outcomes. It has opportunity search but no
+opportunity object route. A moderator's report page is admin-only, and the
+affected recipient cannot use it as a destination. Keep inbox read behavior
+available and resolve links against authoritative object permissions when
+those pages land. Account-deletion confirmation remains behind the
+FR-09/N-05 decision. The current patch adds no email notification categories
+or contingent announcements.
+
+## Acceptance
+
+The focused unit suite loads pinned board and application code into temporary
+test modules and exercises the real callbacks with controlled repositories
+and delivery ports. PostgreSQL cases cover source rollback, replay, preferences
+and invalidated deadlines. The existing #88 acceptance case now invokes the
+actual paid bridge and verifies the reward-only row remains unacknowledged.
+Use an authorized disposable loopback PostgreSQL with pgvector. From
+`backend/`, set `SYNAPSEITU_TEST_POSTGRES=1`,
+`SYNAPSEITU_TEST_PRODUCERS_POSTGRES=1` and, for moderation,
+`SYNAPSEITU_TEST_MODERATION_POSTGRES=1`. Run the following from the review
+worktree with the pinned source Git objects. The #88 test additionally
+requires its package and SQL in the isolated test checkout.
+
+```text
+uv run --locked python -m pytest -q -rs ../tests/backend/integration/test_notification_producer_storage.py ../tests/backend/integration/test_delivery_storage.py ../tests/backend/integration/test_moderation_storage.py
+```
+
+## WBS-16.5
+
+OpenAI Codex used a GPT-6-family model for the implementation, debugging,
+tests, patch verification and documentation. The contributor supplied the
+approved administration tree, scope, prerequisite pins and integration
+boundaries and reported the earlier independent ChatGPT review.
+Contributor effort covers the contribution, with no measured duration supplied.
+Review corrected the disposable preference test to use the storage repository's
+actual `save_preference` method. Manual coding and test execution by the
+contributor for this unit were unrecorded. Exact AI token counts were unavailable.
+
+Extraction note: this backend extraction omits the delivery worker entry point (`app/delivery_worker.py`, which needs the isolated-profile fixture in `app/integration.py`), its test, and the file-erasure outbox support (`account.file_erasure`, `account_erasure_files`), which stay with the separately gated account deletion work. No worker is activated and no migration ID is allocated.

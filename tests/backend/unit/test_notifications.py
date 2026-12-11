@@ -45,6 +45,7 @@ class NotificationStore:
     def __init__(self) -> None:
         self.users = {STUDENT.id, OWNER.id}
         self.rows: dict[tuple[UUID, str], Notification] = {}
+        self.suppressed: set[tuple[UUID, str]] = set()
         self.preferences: dict[tuple[UUID, Category], bool] = {}
         self.lock = asyncio.Lock()
         self.fail_writes = False
@@ -65,7 +66,11 @@ class NotificationStore:
                 return DeliveryOutcome.RECIPIENT_UNAVAILABLE
             if key in self.rows:
                 return DeliveryOutcome.DUPLICATE
+            if key in self.suppressed:
+                return DeliveryOutcome.DISABLED
             if not self.preferences.get((recipient, delivery.category), default_enabled):
+                self.check_write()
+                self.suppressed.add(key)
                 return DeliveryOutcome.DISABLED
             staged = self.rows | {key: item}
             self.check_write()
@@ -443,22 +448,43 @@ async def test_credit_outbox_replay_and_reward_only(service, store):
         recipient_id=STUDENT.id,
         question_id=FIRST,
         amount=10,
+        boost_payout_amount=0,
         created_at=NOW,
         delivered_at=None,
     )
     # A positive combined amount is insufficient evidence of a boost payout.
-    assert paid_boost_from_credit_row(row, boost_paid=False) is None
+    assert paid_boost_from_credit_row(row) is None
     for recipient, outcome in [
         (STUDENT, DeliveryOutcome.CREATED),
         (STUDENT, DeliveryOutcome.DUPLICATE),
         (OWNER, DeliveryOutcome.CREATED),
     ]:
-        event = paid_boost_from_credit_row(row | {"recipient_id": recipient.id}, boost_paid=True)
+        event = paid_boost_from_credit_row(
+            row | {"recipient_id": recipient.id, "boost_payout_amount": 5}
+        )
         assert event is not None
         wire = parse_event("boost.settled", event.model_dump_json())
         assert await service.deliver(wire) == outcome
     assert store.keys == [key, key, key]
     assert await service.unread_count(STUDENT) == await service.unread_count(OWNER) == 1
+
+
+async def test_paid_boost_preference_suppression_survives_replay(service):
+    event = paid_boost_from_credit_row(
+        {
+            "event_key": f"question-settled:{FIRST}",
+            "recipient_id": STUDENT.id,
+            "question_id": FIRST,
+            "amount": 10,
+            "boost_payout_amount": 5,
+        }
+    )
+    assert event is not None
+    await service.set_preference(STUDENT, "question_boosts", False)
+    assert await service.deliver(event) == DeliveryOutcome.DISABLED
+    await service.set_preference(STUDENT, "question_boosts", True)
+    assert await service.deliver(event) == DeliveryOutcome.DISABLED
+    assert await service.unread_count(STUDENT) == 0
 
 
 @pytest.mark.parametrize(
@@ -470,11 +496,12 @@ def test_credit_event_rejects_inconsistent_source_key(key):
         recipient_id=STUDENT.id,
         event_key=key,
         amount=5,
+        boost_payout_amount=5,
         created_at=NOW,
         delivered_at=None,
     )
     with pytest.raises(InvalidNotificationEvent):
-        paid_boost_from_credit_row(row, boost_paid=True)
+        paid_boost_from_credit_row(row)
     with pytest.raises(InvalidNotificationEvent):
         parse_event(
             "boost.settled",
