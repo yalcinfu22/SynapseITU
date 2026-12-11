@@ -59,9 +59,8 @@ async def test_nested_transaction_joins_same_session(database):
 async def test_propagated_inner_failure_rolls_back_outer(database):
     database, sessions = database
     with pytest.raises(ValueError, match="synthetic"):
-        async with database.transaction():
-            async with database.transaction():
-                raise ValueError("synthetic")
+        async with database.transaction(), database.transaction():
+            raise ValueError("synthetic")
     assert sessions[0].events == ["open", "begin", "rollback", "close"]
     with pytest.raises(RuntimeError, match="outside"):
         database.session()
