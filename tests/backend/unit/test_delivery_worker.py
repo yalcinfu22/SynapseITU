@@ -75,14 +75,15 @@ def test_invalid_configuration_is_rejected(change):
         WorkerConfig.from_env(ENV | change)
 
 
-def test_mailpit_is_local_only_and_deadlines_can_be_switched_off():
+def test_mailpit_is_local_only_and_deadlines_are_opt_in():
     local = ENV | {
         "SMTP_SECURITY": "mailpit",
         "SMTP_HOST": "mailpit",
         "SMTP_PORT": "1025",
         "SYNAPSEITU_PUBLIC_ORIGIN": "http://localhost:3000",
     }
-    assert WorkerConfig.from_env(local).deadlines
+    assert not WorkerConfig.from_env(local).deadlines
+    assert WorkerConfig.from_env(local | {"SYNAPSEITU_DELIVERY_DEADLINES": "1"}).deadlines
     assert not WorkerConfig.from_env(local | {"SYNAPSEITU_DELIVERY_DEADLINES": "0"}).deadlines
 
 
@@ -118,7 +119,9 @@ async def reset_handler(monkeypatch, mailer, delivery=None, error=None):
     async def session():
         yield object()
 
-    await delivery_worker.process_once(session, b"k", mailer, origin="https://synapse.example")
+    await delivery_worker.process_once(
+        session, b"k", mailer, origin="https://synapse.example", deadlines=True
+    )
     topics = delivery_worker.READY_TOPICS + (DEADLINE_TOPIC,)
     queue.process_notification.assert_awaited_once_with(topics, deadline_check=current_deadline)
     return queue.process_reset.await_args.args[0]
@@ -220,7 +223,9 @@ async def test_scan_pages_are_followed_then_delivery_drains_deadlines(monkeypatc
         process_reset=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
-    await delivery_worker.process_once(None, b"k", AsyncMock(), origin="https://o.test")
+    await delivery_worker.process_once(
+        None, b"k", AsyncMock(), origin="https://o.test", deadlines=True
+    )
     assert [c.kwargs["after"] for c in scan.await_args_list] == [None, UUID(int=1), UUID(int=2)]
     assert queue.process_notification.await_count == 3
     for call in queue.process_notification.await_args_list:
@@ -236,12 +241,14 @@ async def test_repeated_passes_rescan_the_same_page_and_rely_on_event_key_dedup(
     )
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
     for _ in range(2):
-        await delivery_worker.process_once(None, b"k", AsyncMock(), origin="https://o.test")
+        await delivery_worker.process_once(
+            None, b"k", AsyncMock(), origin="https://o.test", deadlines=True
+        )
     # The worker never remembers a cursor between passes; stable event keys deduplicate.
     assert [c.kwargs["after"] for c in scan.await_args_list] == [None, None]
 
 
-async def test_disabled_deadlines_neither_scan_nor_consume_the_topic(monkeypatch):
+async def test_deadlines_are_off_by_default_and_neither_scan_nor_consume_the_topic(monkeypatch):
     scan = AsyncMock()
     monkeypatch.setattr(delivery_worker, "scan_deadlines", scan)
     queue = SimpleNamespace(
@@ -249,9 +256,7 @@ async def test_disabled_deadlines_neither_scan_nor_consume_the_topic(monkeypatch
         process_reset=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
-    await delivery_worker.process_once(
-        None, b"k", AsyncMock(), origin="https://o.test", deadlines=False
-    )
+    await delivery_worker.process_once(None, b"k", AsyncMock(), origin="https://o.test")
     scan.assert_not_awaited()
     topics = queue.process_notification.await_args.args[0]
     assert (
@@ -268,7 +273,9 @@ async def test_a_failed_scan_does_not_block_delivery_and_is_then_raised(monkeypa
     )
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
     with pytest.raises(RuntimeError):
-        await delivery_worker.process_once(None, b"k", AsyncMock(), origin="https://o.test")
+        await delivery_worker.process_once(
+            None, b"k", AsyncMock(), origin="https://o.test", deadlines=True
+        )
     queue.process_notification.assert_awaited_once()
     queue.process_reset.assert_awaited_once()
 
@@ -281,7 +288,9 @@ async def test_boosts_stay_off_unless_requested_and_a_boost_failure_is_isolated(
         process_reset=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
-    await delivery_worker.process_once(None, b"k", AsyncMock(), origin="https://o.test")
+    await delivery_worker.process_once(
+        None, b"k", AsyncMock(), origin="https://o.test", deadlines=True
+    )
     forward.assert_not_awaited()
     with pytest.raises(RuntimeError):
         await delivery_worker.process_once(

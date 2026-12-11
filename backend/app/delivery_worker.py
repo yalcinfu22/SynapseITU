@@ -59,7 +59,7 @@ class WorkerConfig:
     smtp: SmtpConfig
     paid_boosts: bool = False
     interval: float = 30.0
-    deadlines: bool = True
+    deadlines: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "WorkerConfig":
@@ -98,7 +98,7 @@ class WorkerConfig:
             smtp,
             env.get("SYNAPSEITU_DELIVERY_PAID_BOOSTS") == "1",
             interval,
-            env.get("SYNAPSEITU_DELIVERY_DEADLINES", "1") != "0",
+            env.get("SYNAPSEITU_DELIVERY_DEADLINES") == "1",
         )
 
 
@@ -115,7 +115,7 @@ async def process_once(
     *,
     origin: str,
     paid_boosts: bool = False,
-    deadlines: bool = True,
+    deadlines: bool = False,
 ) -> None:
     queue = PostgresOutbox(sessions)
 
@@ -185,7 +185,7 @@ async def run(
     stop: asyncio.Event,
     interval: float,
     paid_boosts: bool = False,
-    deadlines: bool = True,
+    deadlines: bool = False,
 ) -> None:
     """Repeat bounded passes until ``stop`` is set. A failed pass is retried on the next tick."""
     while not stop.is_set():
