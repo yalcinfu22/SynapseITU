@@ -17,6 +17,8 @@ Candidate for the passive ZAP baseline findings of [Security scans run 488351206
 
 Re-scan result (independently confirmed from the raw artifacts): all six jobs passed, four dependency scopes clean (backend 44 packages all, 28 runtime, none skipped), zero high or low alerts, three medium frontend alert groups, one backend informational group.
 
+The final proposal commit was scanned again in [run 48840137719](https://github.com/yalcinfu22/SynapseITU/actions/runs/48840137719) (rehearsal commit `ac731fa`, read from job annotations written by a temporary step on the rehearsal branch only): all six jobs passed, four dependency scopes clean, and the same remaining alerts (10109 backend informational; three frontend 10055 groups).
+
 ## Why the frontend has no `script-src`
 
 In a production build with headless Chromium, `script-src 'self'` blocks the App Router's inline bootstrap scripts (eight violations) and the page does not hydrate. `'unsafe-inline'` hydrates but gives no script protection, so it is not used. The proper fix is a per-request nonce or build-time hashes. That needs dynamic rendering and conflicts with `cacheComponents` and the prerendered static pages. The three 10055 alerts therefore remain open by design until the owners decide.
