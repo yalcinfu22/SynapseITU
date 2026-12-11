@@ -1,0 +1,441 @@
+{
+  "model": "qwen3.5:4b-q4_K_M",
+  "timeout_seconds": 12.0,
+  "sample_count": 10,
+  "ready_count": 8,
+  "exact_match_count": 8,
+  "unexpected_item_count": 0,
+  "missing_item_count": 7,
+  "reported_prompt_tokens": 993,
+  "reported_completion_tokens": 160,
+  "attempts": 10,
+  "all_exact": false,
+  "cases": [
+    {
+      "id": "CV01",
+      "status": "pending",
+      "expected": {
+        "skills": [
+          "Python",
+          "SQL"
+        ],
+        "interests": [
+          "Machine learning"
+        ]
+      },
+      "actual": null,
+      "missing": {
+        "skills": [
+          "python",
+          "sql"
+        ],
+        "interests": [
+          "machine learning"
+        ]
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": false,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "attempts": 1,
+          "seconds": 12.01762569998391,
+          "ok": false
+        }
+      ]
+    },
+    {
+      "id": "CV02",
+      "status": "pending",
+      "expected": {
+        "skills": [
+          "JavaScript",
+          "TypeScript",
+          "Node.js"
+        ],
+        "interests": [
+          "Web development"
+        ]
+      },
+      "actual": null,
+      "missing": {
+        "skills": [
+          "javascript",
+          "node.js",
+          "typescript"
+        ],
+        "interests": [
+          "web development"
+        ]
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": false,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "attempts": 1,
+          "seconds": 12.011741199996322,
+          "ok": false
+        }
+      ]
+    },
+    {
+      "id": "CV03",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "C++",
+          "C#",
+          ".NET"
+        ],
+        "interests": [
+          "Game development"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "C++",
+          "C#",
+          ".NET"
+        ],
+        "interests": [
+          "Game development"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 122,
+          "completion_tokens": 22,
+          "attempts": 1,
+          "seconds": 2.741644599940628,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV04",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "PostgreSQL",
+          "Git"
+        ],
+        "interests": [
+          "Database systems"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "PostgreSQL",
+          "Git"
+        ],
+        "interests": [
+          "Database systems"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 119,
+          "completion_tokens": 19,
+          "attempts": 1,
+          "seconds": 2.196999399922788,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV05",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "Python",
+          "Data analysis"
+        ],
+        "interests": [
+          "Natural language processing"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "Python",
+          "Data analysis"
+        ],
+        "interests": [
+          "Natural language processing"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 122,
+          "completion_tokens": 20,
+          "attempts": 1,
+          "seconds": 2.2324566000606865,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV06",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "Python",
+          "MATLAB"
+        ],
+        "interests": [
+          "Robotik",
+          "görüntü işleme"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "Python",
+          "MATLAB"
+        ],
+        "interests": [
+          "Robotik",
+          "görüntü işleme"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 129,
+          "completion_tokens": 26,
+          "attempts": 1,
+          "seconds": 2.6018761000595987,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV07",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "Java",
+          "Git"
+        ],
+        "interests": [
+          "Yazılım testi"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "Java",
+          "Git"
+        ],
+        "interests": [
+          "Yazılım testi"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 125,
+          "completion_tokens": 20,
+          "attempts": 1,
+          "seconds": 2.308646999998018,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV08",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "Linux",
+          "Bash"
+        ],
+        "interests": [
+          "Distributed systems"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "Linux",
+          "Bash"
+        ],
+        "interests": [
+          "Distributed systems"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 125,
+          "completion_tokens": 20,
+          "attempts": 1,
+          "seconds": 2.2486310000531375,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV09",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "HTML",
+          "CSS"
+        ],
+        "interests": [
+          "Accessibility"
+        ]
+      },
+      "actual": {
+        "skills": [
+          "HTML",
+          "CSS"
+        ],
+        "interests": [
+          "Accessibility"
+        ]
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 132,
+          "completion_tokens": 17,
+          "attempts": 1,
+          "seconds": 2.06459159986116,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "CV10",
+      "status": "ready",
+      "expected": {
+        "skills": [
+          "Excel",
+          "R"
+        ],
+        "interests": []
+      },
+      "actual": {
+        "skills": [
+          "Excel",
+          "R"
+        ],
+        "interests": []
+      },
+      "missing": {
+        "skills": [],
+        "interests": []
+      },
+      "unexpected": {
+        "skills": [],
+        "interests": []
+      },
+      "exact_match": true,
+      "usage": [
+        {
+          "feature": "cv_summary",
+          "kind": "llm",
+          "model": "qwen3.5:4b-q4_K_M",
+          "prompt_tokens": 119,
+          "completion_tokens": 16,
+          "attempts": 1,
+          "seconds": 1.995040699839592,
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

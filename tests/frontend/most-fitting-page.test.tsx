@@ -1,20 +1,54 @@
+
 // WBS-8.2 "Most fitting for me" page (UC-07, FR-38, FR-39, FR-59).
 // Decisions: D-EP-5 (changed) with the conditions S1 and S2, C2, EP-3.
-// The page is frontend/src/app/most-fitting/page.tsx; its texts are in texts.ts (TR and EN).
+// Shared TR/EN language resources (WBS-14.4).
 import { StrictMode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render as renderBase,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import MostFittingPage from "@/app/most-fitting/page";
-import { LANG, texts } from "@/app/most-fitting/texts";
+import {
+  DEFAULT_LANGUAGE,
+  LanguageProvider,
+  useLanguage,
+} from "@/i18n/language-provider";
+import { texts } from "@/i18n/resources/most-fitting";
 
-// The logged-in user of the browser. WBS-1.1 gives the real value; null means "not known".
-const session = vi.hoisted(() => ({ userId: "user-a" as string | null }));
-vi.mock("@/lib/current-user", () => ({ getCurrentUserId: () => session.userId }));
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, {
+    wrapper: LanguageProvider,
+  });
+}
 
-const t = texts[LANG];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The logged-in user of the browser.
+// WBS-1.1 gives the real value; null means "not known".
+const session = vi.hoisted(() => ({
+  userId: "user-a" as string | null,
+}));
+
+vi.mock("@/lib/current-user", () => ({
+  getCurrentUserId: () => session.userId,
+}));
+
+const t = texts[DEFAULT_LANGUAGE];
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MINUTE = 60_000;
 const START = new Date("2026-12-01T10:00:00Z");
+
 
 type Json = Record<string, unknown>;
 
@@ -305,5 +339,63 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     arriveBy("reload");
     render(<MostFittingPage />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+
+
+describe("runtime language switching (WBS-14.4)", () => {
+  it("translates existing results without starting another AI run", async () => {
+    function LanguageControl() {
+      const { setLanguage } = useLanguage();
+
+      return (
+        <button type="button" onClick={() => setLanguage("en")}>
+          EN
+        </button>
+      );
+    }
+
+    answer(() => json(200, ranked("similarity")));
+
+    render(
+      <>
+        <LanguageControl />
+        <MostFittingPage />
+      </>,
+    );
+
+    await result(VISION);
+
+    expect(
+      screen.getByRole("heading", {
+        name: texts.tr.title,
+        level: 1,
+      }),
+    ).toBeTruthy();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "EN" }),
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        name: texts.en.title,
+        level: 1,
+      }),
+    ).toBeTruthy();
+
+    expect(
+      screen.getByText(texts.en.fallbackNotice),
+    ).toBeTruthy();
+
+    expect(
+      screen.getAllByText(texts.en.modeNote.similarity),
+    ).toHaveLength(2);
+
+    expect(screen.getByText(VISION)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
