@@ -11,6 +11,7 @@ A feature catches ``AIError`` and starts its fallback (US-37).
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -70,7 +71,15 @@ class LLMGateway:
         self.on_usage = on_usage
 
     async def call[T: BaseModel](
-        self, prompt: str, schema: type[T], *, feature: str, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        feature: str,
+        system: str | None = None,
+        include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResult[T]:
         messages: list[Message] = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
@@ -80,7 +89,14 @@ class LLMGateway:
         try:
             # One timeout for all attempts together, so a feature never waits longer (NFR-17).
             async with asyncio.timeout(self.timeout_s):
-                output = await self._attempts(messages, schema, state)
+                output = await self._attempts(
+                    messages,
+                    schema,
+                    state,
+                    include_retry_feedback=include_retry_feedback,
+                    before_attempt=before_attempt,
+                    after_attempt=after_attempt,
+                )
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
         finally:
@@ -99,10 +115,19 @@ class LLMGateway:
         return LLMResult(output, usage)
 
     async def _attempts[T: BaseModel](
-        self, messages: list[Message], schema: type[T], state: dict[str, int]
+        self,
+        messages: list[Message],
+        schema: type[T],
+        state: dict[str, int],
+        *,
+        include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> T:
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
+            if before_attempt is not None and not await before_attempt():
+                raise AIProviderError("AI request admission denied.", retryable=False)
             state["attempts"] += 1
             try:
                 reply = await self.backend.complete(messages, schema)
@@ -113,9 +138,18 @@ class LLMGateway:
                 continue
             state["prompt_tokens"] += reply.prompt_tokens
             state["completion_tokens"] += reply.completion_tokens
+            # A returned reply is evidence that this backend invocation completed.
+            # Do not settle on exceptions, including transport errors or cancellation.
+            if after_attempt is not None:
+                await after_attempt()
             try:
                 return schema.model_validate_json(reply.content)
             except ValidationError as err:
+                if not include_retry_feedback:
+                    # Retry only the original messages. Neither response content nor
+                    # model-controlled validation locations may cross the boundary.
+                    last_error = AIResponseError("LLM response failed schema validation")
+                    continue
                 last_error = err
                 feedback = RETRY_FEEDBACK.format(error=_short(err))
                 messages = [
