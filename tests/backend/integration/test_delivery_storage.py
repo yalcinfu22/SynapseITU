@@ -9,9 +9,6 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import URL, text
-
 from app.auth.api import service_factory
 from app.auth.lifecycle import DEFAULT_SESSION_POLICY, AuthService
 from app.auth.recovery import PasswordRecovery
@@ -39,6 +36,9 @@ from app.outbox import (
     enqueue_reset,
     enqueue_verification,
 )
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import URL, text
+from sqlalchemy.exc import DBAPIError
 
 pytestmark = pytest.mark.skipif(
     os.getenv("SYNAPSEITU_TEST_POSTGRES") != "1",
@@ -564,3 +564,113 @@ async def test_real_credit_settlements_and_replay(sessions):
         assert await PostgresNotifications(sessions).count_unread(OTHER) == 1
     finally:
         await conn.close()
+
+
+@pytest.fixture
+async def credit_world(sessions):
+    """The pinned #115 credit schema and implementation on the same disposable database."""
+    credits = pytest.importorskip("app.credits.service", reason="Requires the pinned credits tree")
+    migrations = Path(credits.__file__).parents[2] / "migrations"
+    async with sessions() as db:
+        url = db.get_bind().url.set(drivername="postgresql")
+    conn = await asyncpg.connect(url.render_as_string(hide_password=False))
+    try:
+        for name in ("credit_allowance.up.sql", "credit_ledger.up.sql"):
+            await conn.execute((migrations / name).read_text())
+        policy = credits.CreditSettings()
+        producer = credits.PostgresCredits(pool=None, policy_reader=None)
+        await producer.reward_profile(conn, policy=policy, user_id=USER)
+
+        async def settle(boosted: bool) -> UUID:
+            question = uuid4()
+            answer = credits.Answer(uuid4(), OTHER, datetime.now(UTC))
+            if boosted:
+                await producer.boost_question(
+                    conn,
+                    policy=policy,
+                    question_id=question,
+                    asker_id=USER,
+                    actor_id=USER,
+                    request_id=uuid4(),
+                    amount=5,
+                )
+            await producer.settle_question(
+                conn,
+                policy=policy,
+                question_id=question,
+                asker_id=USER,
+                actor_id=USER,
+                answers=[answer],
+                accepted=answer,
+            )
+            return question
+
+        async def delivered(question: UUID) -> bool:
+            return await conn.fetchval(
+                "SELECT delivered_at IS NOT NULL FROM credit_notification_outbox WHERE question_id=$1",
+                question,
+            )
+
+        yield settle, delivered
+    finally:
+        await conn.close()
+
+
+async def test_reward_only_settlement_is_acknowledged_without_notification(sessions, credit_world):
+    settle, delivered = credit_world
+    question = await settle(False)
+    assert not await delivered(question)
+    assert await forward_paid_boost(sessions)
+    assert await delivered(question)
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 0
+    assert await PostgresNotifications(sessions).count_unread(OTHER) == 0
+    assert not await forward_paid_boost(sessions)
+
+
+async def test_paid_boost_respects_disabled_question_boost_preference(sessions, credit_world):
+    settle, delivered = credit_world
+    assert await PostgresNotifications(sessions).save_preference(OTHER, "question_boosts", False)
+    question = await settle(True)
+    assert await forward_paid_boost(sessions)
+    assert await delivered(question)  # the handoff itself is not blocked by the preference
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 1
+    assert await PostgresOutbox(sessions).process_notification()
+    assert await sql(sessions, "SELECT outcome FROM outbox_events") == "disabled"
+    assert await PostgresNotifications(sessions).count_unread(OTHER) == 0
+
+
+async def test_user_lock_conflict_rolls_back_the_handoff_and_a_retry_succeeds(
+    sessions, credit_world
+):
+    settle, delivered = credit_world
+    question = await settle(True)
+    async with sessions.begin() as holder:
+        # Erasure-style holder of the recipient row.
+        await holder.execute(text("SELECT id FROM users WHERE id=:id FOR UPDATE"), {"id": OTHER})
+        with pytest.raises(DBAPIError) as raised:
+            await forward_paid_boost(sessions)
+        cause = raised.value.orig
+        codes = {
+            getattr(cause, "sqlstate", None),
+            getattr(cause, "pgcode", None),
+            getattr(cause.__cause__, "sqlstate", None),
+        }
+        assert "55P03" in codes
+    assert not await delivered(question)
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 0
+    assert await forward_paid_boost(sessions)
+    assert await delivered(question)
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 1
+
+
+async def test_concurrent_forwarders_hand_off_a_paid_boost_once(sessions, credit_world):
+    settle, delivered = credit_world
+    question = await settle(True)
+    results = await asyncio.gather(forward_paid_boost(sessions), forward_paid_boost(sessions))
+    assert results.count(True) == 1
+    assert await delivered(question)
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 1
+    queue = PostgresOutbox(sessions)
+    assert await queue.process_notification()
+    assert not await queue.process_notification()
+    assert await PostgresNotifications(sessions).count_unread(OTHER) == 1

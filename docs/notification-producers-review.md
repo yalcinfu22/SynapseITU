@@ -10,7 +10,7 @@ its original branches.
 | [PR #71](https://github.com/yalcinfu22/SynapseITU/pull/71) | `907afdb4a03cb139af1c045097157aa65e877352` | `post_created(post)` runs inside the transaction. The adapter preserves vote, answer-acceptance and report callbacks for their existing consumers. |
 | [PR #73](https://github.com/yalcinfu22/SynapseITU/pull/73) | `d4787e99ce7eea1887b9ac685c4ba71920dc288e` | `application_submitted(application, event)` and `application_status_changed(application, event)` receive the persisted history ID. |
 | [PR #74](https://github.com/yalcinfu22/SynapseITU/pull/74) | `0e5ad93b0d99ebc5119b8e664803fba80b50f368` | `interest_request_sent(request)` and `interest_request_decided(request, previous)`; one terminal decision per request. |
-| [PR #88](https://github.com/yalcinfu22/SynapseITU/pull/88) | `69eae4868d59f52c503bcc2ebd3e756c93c9f089` | `credit_notification_outbox` has `question-settled:<question_id>`, a combined amount and `delivered_at`. A separate `boost-close:<question_id>` transfer records escrow settlement. |
+| [PR #88](https://github.com/yalcinfu22/SynapseITU/pull/88) | `8fa1c1c` (guard in #115 `a6bd5d3`, which contains it) | `credit_notification_outbox` has `question-settled:<question_id>`, the combined `amount`, `boost_payout_amount` (0 to `amount`) and `delivered_at`. A separate `boost-close:<question_id>` transfer records escrow settlement. |
 
 ## Requirements and recipients
 
@@ -54,10 +54,12 @@ recipient-scoped notification and sets `delivered_at` in one transaction.
 Here `delivered_at` acknowledges the durable handoff to the shared outbox.
 The existing inbox worker controls final delivery and preferences. The worker
 uses the credit bridge only when explicitly composed with `paid_boosts=True`
-and the real #88 tables. Reward-only or ambiguous rows remain unacknowledged
-and are outside the paid query, so they cannot starve paid rows. Agree with
-Amr how to classify and acknowledge those rows and confirm the handoff
-meaning of `delivered_at`. [Settlement coordination](https://github.com/yalcinfu22/SynapseITU/pull/86#issuecomment-7488073612)
+and the real #88 tables. A row with `boost_payout_amount > 0` is a paid boost.
+A reward-only row (`boost_payout_amount = 0`) is acknowledged without creating
+a notification. The bridge takes `FOR KEY SHARE NOWAIT` on the recipient's
+`users` row, so a concurrent erasure makes the worker retry instead of waiting
+in the opposite lock order, and the source row stays unacknowledged. A failed
+acknowledgement raises and rolls the handoff back. [Settlement coordination](https://github.com/yalcinfu22/SynapseITU/pull/86#issuecomment-7488073612)
 
 The inspected frontend has no object page for applications, interest
 requests, posts or reporting outcomes. It has opportunity search but no
@@ -74,13 +76,13 @@ The focused unit suite loads pinned board and application code into temporary
 test modules and exercises the real callbacks with controlled repositories
 and delivery ports. PostgreSQL cases cover source rollback, replay, preferences
 and invalidated deadlines. The existing #88 acceptance case now invokes the
-actual paid bridge and verifies the reward-only row remains unacknowledged.
+actual paid bridge. It verifies paid and reward-only settlements, rollback when the acknowledgement fails, replay and recipient notification preferences. The credit rehearsal branch also covers the recipient lock conflict and concurrent forwarders.
 Use an authorized disposable loopback PostgreSQL with pgvector. From
 `backend/`, set `SYNAPSEITU_TEST_POSTGRES=1`,
 `SYNAPSEITU_TEST_PRODUCERS_POSTGRES=1` and, for moderation,
 `SYNAPSEITU_TEST_MODERATION_POSTGRES=1`. Run the following from the review
-worktree with the pinned source Git objects. The #88 test additionally
-requires its package and SQL in the isolated test checkout.
+worktree with the pinned source Git objects. The real-credit tests skip unless `app.credits` and its two SQL files are
+present in the test checkout; the rehearsal overlays the #115 `a6bd5d3` tree.
 
 ```text
 uv run --locked python -m pytest -q -rs ../tests/backend/integration/test_notification_producer_storage.py ../tests/backend/integration/test_delivery_storage.py ../tests/backend/integration/test_moderation_storage.py
