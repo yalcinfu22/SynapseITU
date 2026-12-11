@@ -1,11 +1,11 @@
 """WBS-1.1 registration and the handoff to WBS-1.2 verification."""
 
-import asyncio
 import re
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, cast
 from uuid import UUID, uuid4
 
+from app.auth.hash_work import run_hash_work
 from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.errors import ApiError, FieldError, validation_error
 
@@ -79,8 +79,8 @@ class RegistrationService:
             raise _invalid(
                 "name", "invalid_name", "Enter a nonblank name with printable characters."
             )
-        normalized_email = _normalize_email(email)
-        password_hash = await _hash_new_password(password)
+        normalized_email = normalize_email(email)
+        password_hash = await hash_new_password(password)
 
         account = NewRegistration(
             id=uuid4(),
@@ -103,7 +103,7 @@ class RegistrationService:
         raise error
 
 
-def _normalize_email(email: str) -> str:
+def normalize_email(email: str) -> str:
     """Support ASCII dot-atom mailboxes at dotted domains. Domain policy belongs to WBS-1.2."""
     if isinstance(email, str):
         candidate = email.strip()
@@ -122,10 +122,10 @@ def _normalize_email(email: str) -> str:
     raise _invalid("email", "invalid_email", "Enter a valid email address.")
 
 
-async def _hash_new_password(password: str) -> str:
+async def hash_new_password(password: str) -> str:
     if isinstance(password, str):
         try:
-            return await asyncio.to_thread(hash_password, password)
+            return await run_hash_work(hash_password, password)
         except ValueError:
             pass
     raise _invalid(
