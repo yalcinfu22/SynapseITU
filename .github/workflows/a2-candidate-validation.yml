@@ -1,0 +1,88 @@
+# Temporary A2 validation only. Never merge this branch.
+name: A2 candidate validation
+
+on:
+  push:
+    branches: ["najib/a2-candidate-validation"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  locked:
+    name: Locked backend (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: auth-resolver
+            sha: b2afb537cce8a6f1f5e220e72b23baca4afaa573
+          - name: auth-delivery
+            sha: 36c876c5fbbbfb4f6e84f1dd9a3a3d3b8609e5f6
+          - name: admin-core
+            sha: f8301ec64456513e04c10a2d66bfe893d90a4e45
+          - name: notification-inbox
+            sha: 5a19e392b7618c9c9283313caf40a0abbb007116
+          - name: local-cors
+            sha: c396a7ce1d8a7aedad1d3ed450f9d084805223fb
+          - name: shared-db
+            sha: 4f0beff6f83e25c1ce7d94d4a7d8916eae777349
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Verify exact tree
+        env:
+          EXPECTED_SHA: ${{ matrix.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Locked lint, format and backend tests
+        run: docker build -f backend/Dockerfile --target test .
+
+  postgres:
+    name: Shared DB PostgreSQL regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: synthetic-rehearsal-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehearsal -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_PORT: "55432"
+      POSTGRES_USER: rehearsal
+      POSTGRES_PASSWORD: synthetic-rehearsal-only
+      SYNAPSEITU_TEST_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 4f0beff6f83e25c1ce7d94d4a7d8916eae777349
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install "uv==0.13.0"
+          cd backend
+          uv sync --locked --all-groups --no-install-project
+      - name: Run existing real PostgreSQL and transaction contract tests
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "4f0beff6f83e25c1ce7d94d4a7d8916eae777349"
+          cd backend
+          uv run --locked python -m pytest -v -rs -c pyproject.toml ../tests/backend/integration/test_board_storage.py ../tests/backend/integration/test_opportunity_storage.py ../tests/backend/unit/test_database_task_contract.py 2>&1 | tee ../a2-postgres.log
+          ! grep -E 'SKIPPED|[0-9]+ skipped' ../a2-postgres.log
