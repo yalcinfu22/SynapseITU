@@ -6,8 +6,10 @@ import re
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncEngine
 from test_delivery_storage import sql
 from test_moderation_storage import (  # noqa: F401
     ADMIN,
@@ -57,12 +59,46 @@ def make_app(sessions):
 def api(moderation_db):
     app = make_app(moderation_db)
     with TestClient(app, base_url=ORIGIN) as client:
-        client.app_state = app.state
         yield client
 
 
-def login(api, actor, password=PASSWORD):
-    return api.post(
+class Browser:
+    """An independent cookie jar over the one running application and its one event loop."""
+
+    def __init__(self, client):
+        self.client = client
+        self.jar = httpx.Cookies()
+
+    def request(self, method, *args, **kwargs):
+        self.client.cookies = self.jar
+        try:
+            return getattr(self.client, method)(*args, **kwargs)
+        finally:
+            self.jar = self.client.cookies
+            self.client.cookies = httpx.Cookies()
+
+    def get(self, *args, **kwargs):
+        return self.request("get", *args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        return self.request("post", *args, **kwargs)
+
+    def put(self, *args, **kwargs):
+        return self.request("put", *args, **kwargs)
+
+    def patch(self, *args, **kwargs):
+        return self.request("patch", *args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        return self.request("delete", *args, **kwargs)
+
+    @property
+    def app(self):
+        return self.client.app
+
+
+def login(browser, actor, password=PASSWORD):
+    return browser.post(
         "/auth/sessions", json={"email": email(actor), "password": password}, headers=BROWSER
     )
 
@@ -88,6 +124,7 @@ async def test_registration_persists_the_user_and_the_delivery_intent_together(a
         "password": "synthetic registration passphrase",
         "role": "student",
     }
+    api = Browser(api)
     assert api.post("/auth/registrations", json=body, headers=BROWSER).status_code == 201
     count = (
         "SELECT count(*) FROM users WHERE email='new.student@example.edu' AND verified_at IS NULL"
@@ -101,22 +138,33 @@ async def test_registration_persists_the_user_and_the_delivery_intent_together(a
 
 
 async def test_login_refresh_logout_and_protected_routes_use_persisted_sessions(api):
+    api = Browser(api)
     first = login(api, AUTHOR)
     assert first.status_code == 201
+    me = api.get("/auth/sessions/me", headers=bearer(first))
+    assert me.json() == {
+        "id": str(AUTHOR.id),
+        "role": "student",
+        "verified": True,
+        "suspended": False,
+    }
+    assert me.headers["cache-control"] == "no-store"
     assert api.get("/notifications/unread-count", headers=bearer(first)).json() == {"count": 0}
     assert api.get("/notifications/unread-count").status_code == 401
     session = {**BROWSER, "X-Synapse-Session": first.json()["session_id"]}
     second = api.post("/auth/sessions/refresh", headers=session)
-    assert second.status_code == 200 or second.status_code == 201
+    assert second.status_code == 200
     assert api.get("/notifications/unread-count", headers=bearer(second)).status_code == 200
     session = {**BROWSER, "X-Synapse-Session": second.json()["session_id"]}
     assert api.delete("/auth/sessions/current", headers=session).status_code == 204
     assert api.get("/notifications/unread-count", headers=bearer(second)).status_code == 401
+    assert api.get("/auth/sessions/me", headers=bearer(second)).status_code == 401
     assert api.post("/auth/sessions/refresh", headers=session).status_code == 401
     assert login(api, AUTHOR, "wrong password value").status_code == 401
 
 
 async def test_password_recovery_uses_the_outbox_and_revokes_old_credentials(api, moderation_db):
+    api = Browser(api)
     old = login(api, AUTHOR)
     request = {"email": email(AUTHOR)}
     assert api.post("/auth/password-resets", json=request, headers=BROWSER).status_code == 202
@@ -144,10 +192,11 @@ async def test_password_recovery_uses_the_outbox_and_revokes_old_credentials(api
 
 
 async def test_admin_authorization_and_persisted_switch_changes_drive_ai_search(api, moderation_db):
-    admin, student = login(api, ADMIN), login(api, AUTHOR)
-    assert api.get("/admin/settings", headers=bearer(student)).status_code == 403
+    admin, student = Browser(api), Browser(api)
+    admin_login, student_login = login(admin, ADMIN), login(student, AUTHOR)
+    assert api.get("/admin/settings", headers=bearer(student_login)).status_code == 403
     assert api.get("/admin/settings").status_code == 401
-    assert api.get("/admin/settings", headers=bearer(admin)).status_code == 200
+    assert api.get("/admin/settings", headers=bearer(admin_login)).status_code == 200
     service = AsyncMock()
     service.run.return_value = Result(Outcome.EMPTY_POOL)
     api.app.state.ai_search_service = service
@@ -155,34 +204,35 @@ async def test_admin_authorization_and_persisted_switch_changes_drive_ai_search(
 
     def set_switch(value):
         response = api.patch(
-            f"/admin/settings/{SWITCH}", json={"value": value}, headers=bearer(admin)
+            f"/admin/settings/{SWITCH}", json={"value": value}, headers=bearer(admin_login)
         )
         assert response.status_code == 200
 
     reader = SettingsReader(SessionSettings(moderation_db))
-    assert api.post("/ai-search/runs", json=run, headers=bearer(student)).json()["outcome"] == (
-        "switch_off"
-    )
+    assert api.post("/ai-search/runs", json=run, headers=bearer(student_login)).json()[
+        "outcome"
+    ] == ("switch_off")
     set_switch(True)
     assert await reader.is_on("ai_search")
-    ran = api.post("/ai-search/runs", json=run, headers=bearer(student))
+    ran = api.post("/ai-search/runs", json=run, headers=bearer(student_login))
     assert ran.json()["outcome"] == "empty_pool" and service.run.await_count == 1
     set_switch(False)
     assert not await reader.is_on("ai_search")
-    off = api.post("/ai-search/runs", json=run, headers=bearer(student))
+    off = api.post("/ai-search/runs", json=run, headers=bearer(student_login))
     assert off.json()["outcome"] == "switch_off" and service.run.await_count == 1
-    audit = "SELECT count(*) FROM admin_audit_events WHERE action LIKE '%setting%'"
+    audit = "SELECT count(*) FROM admin_audit_events WHERE action='settings.update'"
     assert await sql(moderation_db, audit) == 2
 
 
 async def test_moderation_notice_is_atomic_then_delivered_and_managed_through_the_api(
     api, moderation_db
 ):
-    admin, student = login(api, ADMIN), login(api, AUTHOR)
+    admin, student = Browser(api), Browser(api)
+    admin_login, student_login = login(admin, ADMIN), login(student, AUTHOR)
     resolved = api.patch(
         f"/admin/reports/{REPORT}/resolution",
         json={"action": "warn", "confirmed": True},
-        headers=bearer(admin),
+        headers=bearer(admin_login),
     )
     assert resolved.status_code == 200
     assert await sql(moderation_db, f"SELECT status FROM reports WHERE id='{REPORT}'") == (
@@ -191,25 +241,33 @@ async def test_moderation_notice_is_atomic_then_delivered_and_managed_through_th
     assert await sql(moderation_db, "SELECT count(*) FROM admin_audit_events") == 1
     topic = "SELECT count(*) FROM outbox_events WHERE topic='moderation.outcome'"
     assert await sql(moderation_db, topic) == 1
-    assert api.get("/notifications/unread-count", headers=bearer(student)).json() == {"count": 0}
+    assert api.get("/notifications/unread-count", headers=bearer(student_login)).json() == {
+        "count": 0
+    }
     await deliver(moderation_db)
-    assert api.get("/notifications/unread-count", headers=bearer(student)).json() == {"count": 1}
-    (item,) = api.get("/notifications", headers=bearer(student)).json()["items"]
-    marked = api.put(f"/notifications/{item['id']}/read", headers=bearer(student))
+    assert api.get("/notifications/unread-count", headers=bearer(student_login)).json() == {
+        "count": 1
+    }
+    (item,) = api.get("/notifications", headers=bearer(student_login)).json()["items"]
+    marked = api.put(f"/notifications/{item['id']}/read", headers=bearer(student_login))
     assert marked.status_code == 200
-    assert api.get("/notifications/unread-count", headers=bearer(student)).json() == {"count": 0}
+    assert api.get("/notifications/unread-count", headers=bearer(student_login)).json() == {
+        "count": 0
+    }
     category = "moderation_outcomes"
     off = api.put(
-        f"/notifications/preferences/{category}", json={"enabled": False}, headers=bearer(student)
+        f"/notifications/preferences/{category}",
+        json={"enabled": False},
+        headers=bearer(student_login),
     )
     assert off.status_code == 200
-    prefs = api.get("/notifications/preferences", headers=bearer(student)).json()["items"]
+    prefs = api.get("/notifications/preferences", headers=bearer(student_login)).json()["items"]
     assert any(p["category"] == category and p["enabled"] is False for p in prefs)
-    assert api.get("/notifications", headers=bearer(login(api, ADMIN))).json()["items"] == []
+    assert api.get("/notifications", headers=bearer(admin_login)).json()["items"] == []
 
 
 async def test_account_deletion_is_unavailable_in_the_runtime(api):
-    token = bearer(login(api, AUTHOR))
+    token = bearer(login(Browser(api), AUTHOR))
     body = {"confirmed": True, "password": PASSWORD}
     assert (
         api.post("/auth/account-deletions", json=body, headers=BROWSER | token).status_code == 404
@@ -217,20 +275,42 @@ async def test_account_deletion_is_unavailable_in_the_runtime(api):
 
 
 async def test_the_shared_engine_is_released_when_the_application_stops(moderation_db, monkeypatch):
-    engines = []
-    real = main.create_engine
+    engines, disposed = [], []
+    real_create, real_dispose = main.create_engine, AsyncEngine.dispose
 
-    def spy(url):
-        engines.append(real(url))
+    def spy_create(url):
+        engines.append(real_create(url))
         return engines[-1]
 
-    monkeypatch.setattr(main, "create_engine", spy)
+    async def spy_dispose(self, close=True):
+        disposed.append(self)
+        await real_dispose(self, close)
+
+    monkeypatch.setattr(main, "create_engine", spy_create)
+    monkeypatch.setattr(AsyncEngine, "dispose", spy_dispose)
     app = make_app(moderation_db)
     with TestClient(app, base_url=ORIGIN) as client:
-        admin = login(client, ADMIN)
+        admin = login(Browser(client), ADMIN)
         assert client.get("/admin/settings", headers=bearer(admin)).status_code == 200
         assert client.get("/notifications/unread-count", headers=bearer(admin)).status_code == 200
+        assert disposed == []
     assert len(engines) == 1  # One engine served the auth, admin and notification modules.
-    assert engines[0].pool.checkedout() == 0
+    assert disposed == engines and engines[0].pool.checkedout() == 0
     with pytest.raises(RuntimeError), TestClient(app, base_url=ORIGIN):
         raise RuntimeError("shut down on failure")
+    assert disposed == [engines[0], engines[0]]  # Disposed again on the exceptional exit.
+
+
+async def test_logging_in_as_another_account_in_one_browser_retires_the_previous_session(api):
+    browser = Browser(api)
+    first = login(browser, AUTHOR)
+    assert api.get("/auth/sessions/me", headers=bearer(first)).status_code == 200
+    second = login(browser, ADMIN)
+    assert second.status_code == 201
+    assert api.get("/auth/sessions/me", headers=bearer(first)).status_code == 401
+    assert api.get("/auth/sessions/me", headers=bearer(second)).json()["role"] == "admin"
+    # A separate browser keeps its own session untouched.
+    other = Browser(api)
+    third = login(other, AUTHOR)
+    assert login(browser, ADMIN).status_code == 201
+    assert api.get("/auth/sessions/me", headers=bearer(third)).status_code == 200
