@@ -82,7 +82,9 @@ def test_duplicate_authorization_headers_rejected():
 @pytest.mark.parametrize("state, status", [("live", 200), ("revoked", 401), ("suspended", 403)])
 def test_authoritative_resolution_and_context_cleanup(state, status):
     user = (
-        None if state == "revoked" else CurrentUser(UUID(int=1), "student", True, state == "suspended")
+        None
+        if state == "revoked"
+        else CurrentUser(UUID(int=1), "student", True, state == "suspended")
     )
     app, events = make_app(user)
     with TestClient(app) as client:
