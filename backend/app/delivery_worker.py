@@ -11,7 +11,7 @@ import os
 import re
 import signal
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -22,6 +22,7 @@ from app.db import AsyncSession, create_engine, session_factory
 from app.errors import ApiError
 from app.mailer import Mailer, MailNotSubmittedError, SmtpConfig, SmtpMailer
 from app.notifications.boost_bridge import forward_paid_boost
+from app.notifications.deadlines import DEADLINE_TOPIC, current_deadline, scan_deadlines
 from app.outbox import PostgresOutbox, RetryBeforeSend
 
 # Each producer must already supply a validated, authoritative recipient and event identity.
@@ -31,6 +32,9 @@ READY_TOPICS = (
     "interest.changed",
     "moderation.outcome",
 )
+# A pass is bounded: one claim is handled per call, so drain a capped number of events.
+MAX_EVENTS_PER_STEP = 100
+MAX_DEADLINE_PAGES = 200
 _ORIGIN = re.compile(
     r"https://[a-z0-9.-]+(:[0-9]{1,5})?|http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?"
 )
@@ -55,6 +59,7 @@ class WorkerConfig:
     smtp: SmtpConfig
     paid_boosts: bool = False
     interval: float = 30.0
+    deadlines: bool = True
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "WorkerConfig":
@@ -74,6 +79,10 @@ class WorkerConfig:
         security = env.get("SMTP_SECURITY", "")
         if security not in ("tls", "starttls", "mailpit"):
             raise ValueError("Configure SMTP_SECURITY as tls, starttls or mailpit.")
+        # Plaintext Mailpit is a local profile: it cannot be paired with a public https origin,
+        # and verified TLS cannot be paired with an unencrypted origin.
+        if (security == "mailpit") != origin.startswith("http://"):
+            raise ValueError("Mailpit requires a loopback http origin; TLS requires https.")
         smtp = SmtpConfig(
             env.get("SMTP_HOST", ""),
             port,
@@ -89,7 +98,14 @@ class WorkerConfig:
             smtp,
             env.get("SYNAPSEITU_DELIVERY_PAID_BOOSTS") == "1",
             interval,
+            env.get("SYNAPSEITU_DELIVERY_DEADLINES", "1") != "0",
         )
+
+
+async def _drain(step: Callable[[], Awaitable[bool]]) -> None:
+    for _ in range(MAX_EVENTS_PER_STEP):
+        if not await step():
+            return
 
 
 async def process_once(
@@ -99,6 +115,7 @@ async def process_once(
     *,
     origin: str,
     paid_boosts: bool = False,
+    deadlines: bool = True,
 ) -> None:
     queue = PostgresOutbox(sessions)
 
@@ -126,11 +143,37 @@ async def process_once(
             return
         raise RetryBeforeSend
 
-    await queue.process_notification(READY_TOPICS)
-    await queue.process_reset(reset)
-    if paid_boosts:
+    async def scan() -> None:
+        after = None
+        for _ in range(MAX_DEADLINE_PAGES):
+            # Each page and each enqueue commits on its own. Repeats are deduplicated by event key.
+            after = (await scan_deadlines(sessions, after=after)).next_after
+            if after is None:
+                return
+
+    async def deliver() -> None:
+        topics = READY_TOPICS + ((DEADLINE_TOPIC,) if deadlines else ())
+        await _drain(
+            lambda: queue.process_notification(
+                topics, deadline_check=current_deadline if deadlines else None
+            )
+        )
+        await _drain(lambda: queue.process_reset(reset))
+
+    async def boosts() -> None:
         await forward_paid_boost(sessions)
-        await queue.process_notification(("boost.settled",))
+        await _drain(lambda: queue.process_notification(("boost.settled",)))
+
+    # Steps are independent: a failure in one is raised after the others have run.
+    first: Exception | None = None
+    steps = ([scan] if deadlines else []) + [deliver] + ([boosts] if paid_boosts else [])
+    for step in steps:
+        try:
+            await step()
+        except Exception as error:
+            first = first or error
+    if first is not None:
+        raise first
 
 
 async def run(
@@ -142,6 +185,7 @@ async def run(
     stop: asyncio.Event,
     interval: float,
     paid_boosts: bool = False,
+    deadlines: bool = True,
 ) -> None:
     """Repeat bounded passes until ``stop`` is set. A failed pass is retried on the next tick."""
     while not stop.is_set():
@@ -177,6 +221,7 @@ async def main(argv: Sequence[str] = (), env: Mapping[str, str] | None = None) -
                 mailer,
                 origin=config.origin,
                 paid_boosts=config.paid_boosts,
+                deadlines=config.deadlines,
             )
         else:
             await run(
@@ -187,6 +232,7 @@ async def main(argv: Sequence[str] = (), env: Mapping[str, str] | None = None) -
                 stop=stop,
                 interval=config.interval,
                 paid_boosts=config.paid_boosts,
+                deadlines=config.deadlines,
             )
     finally:
         await engine.dispose()

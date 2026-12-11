@@ -222,15 +222,21 @@ async def test_failed_credit_ack_rolls_back_handoff_and_is_retryable(monkeypatch
 
 async def test_worker_only_reads_credit_outbox_on_explicit_opt_in(monkeypatch):
     queue = AsyncMock()
+    queue.process_notification.return_value = False
     forward = AsyncMock()
     monkeypatch.setattr(delivery_worker, "PostgresOutbox", lambda _: queue)
     monkeypatch.setattr(delivery_worker, "forward_paid_boost", forward)
     await delivery_worker.process_once(
-        None, b"synthetic", AsyncMock(), origin="https://example.test"
+        None, b"synthetic", AsyncMock(), origin="https://example.test", deadlines=False
     )
     forward.assert_not_awaited()
     await delivery_worker.process_once(
-        None, b"synthetic", AsyncMock(), origin="https://example.test", paid_boosts=True
+        None,
+        b"synthetic",
+        AsyncMock(),
+        origin="https://example.test",
+        paid_boosts=True,
+        deadlines=False,
     )
     forward.assert_awaited_once()
     queue.process_notification.assert_awaited_with(("boost.settled",))

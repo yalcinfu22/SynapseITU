@@ -68,6 +68,35 @@ services:
       mailpit:
         condition: service_started
 
+  delivery-worker:
+    # Opt-in: docker compose --profile delivery up delivery-worker
+    # It exits immediately unless SYNAPSEITU_DELIVERY_WORKER=enabled, and the local Mailpit
+    # profile is the only SMTP mode configured here. Paid boosts stay off until #88 is integrated.
+    profiles: ["delivery"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    command: ["/app/backend/.venv/bin/python", "-m", "app.delivery_worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+      SYNAPSEITU_DELIVERY_WORKER: ${SYNAPSEITU_DELIVERY_WORKER:-disabled}
+      SYNAPSEITU_RECOVERY_KEY: ${SYNAPSEITU_RECOVERY_KEY:-}
+      SYNAPSEITU_PUBLIC_ORIGIN: ${SYNAPSEITU_PUBLIC_ORIGIN:-http://localhost:3000}
+      SYNAPSEITU_DELIVERY_PAID_BOOSTS: "0"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SENDER: ${SMTP_SENDER:-noreply@synapse.local}
+      SMTP_SECURITY: mailpit
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
   dummy-university:
     profiles: ["university"]
     build:
