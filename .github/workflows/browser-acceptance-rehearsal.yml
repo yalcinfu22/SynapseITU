@@ -71,19 +71,32 @@ jobs:
           nohup uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
           for i in $(seq 1 30); do curl -fsS --max-time 3 http://127.0.0.1:8000/health && exit 0; sleep 2; done
           echo "The API did not become ready." >&2; exit 1
-      - name: Build and start the real Next.js frontend
+      - name: Production build check (unchanged production configuration, no local-development flag)
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://synapse.example
+        run: npm run build
+      - name: Start the Next.js development server for the loopback browser rehearsal
+        # AuthProvider accepts NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT only outside production
+        # (browser-session.ts), so the loopback rehearsal needs `next dev`, never a production build.
         working-directory: frontend
         env:
           NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
           NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
         run: |
-          npm run build
-          nohup npx next start --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/ui.log" 2>&1 &
-          for i in $(seq 1 30); do curl -fsS --max-time 5 http://localhost:3000/login >/dev/null && exit 0; sleep 2; done
+          nohup npx next dev --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/ui.log" 2>&1 &
+          for i in $(seq 1 45); do curl -fsS --max-time 20 http://localhost:3000/login >/dev/null && exit 0; sleep 2; done
           echo "The frontend did not become ready." >&2; exit 1
       - name: Browser acceptance
         timeout-minutes: 8
-        run: node tests/browser-acceptance/acceptance.cjs 2>&1 | tee "$RUNNER_TEMP/browser.log"
+        shell: bash
+        run: |
+          set -o pipefail
+          node tests/browser-acceptance/acceptance.cjs 2>&1 | tee "$RUNNER_TEMP/browser.log"
+          status=${PIPESTATUS[0]}
+          test "$status" -eq 0
+          grep -qx "ACCEPTANCE COMPLETE" "$RUNNER_TEMP/browser.log"
       - name: Logs on failure (request lines only; no headers, cookies or bodies are logged)
         if: failure()
         run: |
@@ -93,7 +106,7 @@ jobs:
         if: always()
         run: |
           pkill -f "uvicorn app.main:app" || true
-          pkill -f "next start" || true
+          pkill -f "next dev" || true
           name="${DATABASE_URL##*/}"
           case "$name" in synapseitu_browser_*) PGPASSWORD=synthetic-rehearsal-only psql -h 127.0.0.1 -p 55432 -U rehearsal -d postgres -c "DROP DATABASE IF EXISTS \"$name\" WITH (FORCE)" || true ;; esac
       - name: Summary

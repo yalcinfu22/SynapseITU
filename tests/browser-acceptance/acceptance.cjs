@@ -40,16 +40,35 @@ async function newPage(browser) {
 const waitFor = (page, pathname, status) =>
   page.waitForResponse((r) => new URL(r.url()).pathname === pathname && r.url().startsWith(API) && r.status() === status);
 
+// Sanitized diagnostics: API paths and statuses and static UI state only. Never bodies, headers,
+// cookies, tokens or the typed credentials.
 async function uiLogin(page, who) {
-  await page.goto("/login");
-  await page.fill("input[name=email]", `${who}@example.edu`);
-  await page.fill("input[name=password]", PASSWORD);
-  // Register both waits before the click: the identity read follows the login immediately.
-  const sessions = page.waitForResponse((r) => r.url() === API + "/auth/sessions" && r.request().method() === "POST");
-  const identity = waitFor(page, "/auth/sessions/me", 200);
-  await page.click("button[type=submit]");
-  assert.equal((await sessions).status(), 201);
-  await identity;
+  const trace = [];
+  const onResponse = (r) => {
+    if (r.url().startsWith(API)) trace.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`);
+  };
+  page.on("response", onResponse);
+  try {
+    await page.goto("/login");
+    await page.fill("input[name=email]", `${who}@example.edu`);
+    await page.fill("input[name=password]", PASSWORD);
+    // Register both waits before the click: the identity read follows the login immediately.
+    const sessions = page.waitForResponse((r) => r.url() === API + "/auth/sessions" && r.request().method() === "POST", { timeout: 15000 });
+    const identity = waitFor(page, "/auth/sessions/me", 200);
+    await page.click("button[type=submit]", { timeout: 10000 });
+    assert.equal((await sessions).status(), 201);
+    await identity;
+  } catch (error) {
+    const submit = page.locator("button[type=submit]");
+    const alerts = await page.locator("[role=alert]").allInnerTexts().catch(() => []);
+    console.error("UI login diagnostics:", JSON.stringify({
+      user: who, path: new URL(page.url()).pathname, submitDisabled: await submit.isDisabled().catch(() => null),
+      alerts, apiResponses: trace,
+    }));
+    throw error;
+  } finally {
+    page.off("response", onResponse);
+  }
 }
 
 async function main() {
@@ -197,6 +216,7 @@ async function main() {
     await browser.close();
   }
   console.log(`${results.length} checks passed`);
+  console.log("ACCEPTANCE COMPLETE");
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });
