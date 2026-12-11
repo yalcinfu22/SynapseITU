@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 
+from app.admin.authorization import require_admin
 from app.admin.models import CreditParameters, SettingsAuditEvent, SettingValue
 from app.admin.repository import SettingsReadRepository, SettingsRepository, SettingsWriteError
 from app.auth.current_user import CurrentUser
@@ -66,14 +67,14 @@ class AdminSettingsService:
         self._clock = clock
 
     async def get_settings(self, actor: CurrentUser) -> dict[str, SettingValue]:
-        _require_admin(actor)
+        require_admin(actor)
         values = await self._repository.read_settings((*_CREDIT_DEFAULTS, *_FEATURE_KEYS.values()))
         return _credit_values(values) | {
             key: values.get(key) is True for key in _FEATURE_KEYS.values()
         }
 
     async def set_setting(self, actor: CurrentUser, key: str, value: object) -> None:
-        _require_admin(actor)
+        require_admin(actor)
         if key in _CREDIT_DEFAULTS:
             number = _credit_value(key, value)
             if number is None:
@@ -108,13 +109,6 @@ class AdminSettingsService:
         else:
             return
         raise ApiError(503, "settings_unavailable", "Settings are temporarily unavailable.")
-
-
-def _require_admin(actor: CurrentUser) -> None:
-    if actor.suspended:
-        raise ApiError(403, "account_suspended", "This account is suspended.")
-    if actor.role != "admin":
-        raise ApiError(403, "forbidden", "Administrator access is required.")
 
 
 def _credit_value(key: str, value: object) -> int | None:

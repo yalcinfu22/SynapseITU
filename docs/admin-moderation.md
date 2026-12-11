@@ -1,0 +1,15 @@
+# Report moderation contracts
+
+WBS-2.2 owns the Admin queue and resolution of post and user reports (FR-11, FR-12, FR-16, UC-13). WBS-9.1 owns reporting and public post reads (FR-51, US-42). PR #70 defines post visibility. PR #71 defines report status, report creation for posts, and proposed revision 004. This service uses projections until those interfaces are integrated.
+
+## Reads and actions
+
+- The open queue is oldest first by (created_at, id). The default page is 50 and the maximum is 100. The final pair is the cursor. The detail view contains the reason, target, reported post and thread context, and up to 20 recent moderation actions for the subject. Read these fields through the Admin repository. Keep raw text out of audit, outbox and operational logs.
+- Hide only a visible post. Remove a visible or hidden post by setting its visibility to removed. Warn or suspend the current author of an existing reported post or the current target of a user report. Warn records the action and a durable notice. Dismissal closes the report and preserves existing visibility. An unavailable target can be dismissed without acting on an account. A surviving post can be hidden or removed after author erasure. A deleted or missing author cannot receive a notice.
+- Record one shared audit event with the Admin UUID, action, report UUID and UTC time. Resolve or dismiss the open report once. Recheck actor authority and lock or otherwise protect the report and affected post or account through commit. Use the user-management safeguards for self-suspension and active Admin membership. Apply the action, report status, resolution time, audit and applicable notice in one transaction.
+
+## Delivery and integration decisions
+
+- FR-11 and N-05 require notices for hide and warn when the recipient exists. The proposed outbox topic is moderation.outcome with stable event key moderation:<report UUID>. The payload contains the report UUID, recipient UUID and outcome. WBS-12.1 should honor the per-type preference and deduplicate on event key plus recipient on replay (FR-61). Agree with Amr on persistence and with Furkan on the preference category and any notice for removal or suspension. Delivery runs after commit.
+- Review with Yavuz how to reuse the board and report persistence contracts, define author-history queries after erasure, and keep hidden or removed posts out of search and public reads. Revision 004 combines null-on-delete target keys with a check requiring one target for every open report. Coordinate closing open reports before nulling a target during erasure, or review a compatible schema change. User-report intake remains a separate producer decision.
+- Confirm adapter transaction ordering and session effects with Amr and Furkan. Reuse the existing actor and suspension contracts. A suspension field update does not implement session revocation. Add PostgreSQL tests for competing resolutions, stale Admins, rollback and outbox uniqueness. Add integrated board visibility and notification tests for US-08 and FR-61.
