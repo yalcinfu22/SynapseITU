@@ -189,6 +189,160 @@ async function main() {
     check("administrator settings, feature switch, audit and user list");
     await b.context.close();
 
+    // 7. The real UI against the real runtime. Navigation uses the frontend's own links and every
+    // response wait is coordinated with its trigger, so a failure surfaces as its own error.
+    const c = await newPage(browser);
+    const seen = [];
+    c.page.on("response", (r) => { if (r.url().startsWith(API)) seen.push([r.request().method(), new URL(r.url()).pathname, r.status()]); });
+    await uiLogin(c.page, "student");
+    const main = c.page.locator("main");
+    await Promise.all([waitFor(c.page, "/notifications", 200), c.page.click('a[href="/inbox"]')]);
+    await c.page.waitForURL("**/inbox");
+    await main.locator("ul > li").first().waitFor();
+    assert.equal(await main.locator("ul > li").count(), 3);
+    await Promise.all([waitFor(c.page, "/notifications/preferences", 200), c.page.click('main a[href="/inbox/preferences"]')]);
+    await c.page.waitForURL("**/inbox/preferences");
+    await main.locator("[role=switch]").first().waitFor();
+    assert.equal(await main.locator("[role=switch]").count(), 6);
+    assert.equal(await main.locator('[role=switch][aria-checked="false"]').count(), 1);
+    check("student UI login, inbox (3 items) and preferences (6 switches, 1 disabled)");
+    // A full load of an administration route: identity is restored, then the shell denies a student.
+    await Promise.all([waitFor(c.page, "/auth/sessions/me", 200), c.page.goto("/administration/settings")]);
+    await main.locator("[role=alert]").waitFor();
+    assert.equal(await main.locator("form").count(), 0);
+    assert.ok(!seen.some(([, p]) => p.startsWith("/admin/")), "student UI must not call administration routes");
+    await c.context.close();
+    const d = await newPage(browser);
+    await uiLogin(d.page, "admin");
+    await Promise.all([waitFor(d.page, "/admin/settings", 200), d.page.goto("/administration/settings")]);
+    await d.page.locator("main section nav").waitFor();
+    await d.page.locator("main form").first().waitFor();
+    assert.equal(await d.page.locator("main [role=alert]").count(), 0);
+    await d.context.close();
+    check("administrator UI renders settings forms; a student UI is denied without admin calls");
+  } finally {
+    page.off("response", onResponse);
+  }
+}
+
+async function main() {
+  const browser = await chromium.launch({ headless: true });
+  const results = [];
+  const check = (name) => { results.push(name); console.log("PASS:", name); };
+  try {
+    // 1. Browser CORS and cookie behavior, login, current user.
+    const a = await newPage(browser);
+    const first = await login(a.page, "student");
+    assert.equal(first.status, 201);
+    assert.equal(first.body.token_type, "Bearer");
+    const token = first.body.access_token;
+    const session = first.body.session_id;
+    const cookies = (await a.context.cookies(API + "/auth/sessions")).filter((c) => c.name === "synapse-local-refresh");
+    assert.equal(cookies.length, 1);
+    assert.equal(cookies[0].httpOnly, true);
+    assert.equal(cookies[0].path, "/auth/sessions");
+    assert.ok(!(await a.page.evaluate(() => document.cookie)).includes("synapse-local-refresh"));
+    check("login from the allowed origin sets an HttpOnly path-scoped refresh cookie");
+    const me = await call(a.page, "GET", "/auth/sessions/me", { token });
+    assert.deepEqual(
+      [me.status, me.body.role, me.body.verified, me.body.suspended], [200, "student", true, false]);
+    check("current user");
+
+    // 2. Notifications: inbox, unread count, mark read, preferences.
+    const inbox = await call(a.page, "GET", "/notifications?limit=20", { token });
+    assert.equal(inbox.status, 200);
+    assert.equal(inbox.body.items.length, 3);
+    assert.deepEqual(Object.keys(inbox.body.items[0]).sort(), ["created_at", "id", "kind", "read_at", "target"]);
+    assert.equal((await call(a.page, "GET", "/notifications/unread-count", { token })).body.count, 3);
+    const read = await call(a.page, "PUT", `/notifications/${inbox.body.items[0].id}/read`, { token, browser: true });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.id, inbox.body.items[0].id);
+    assert.notEqual(read.body.read_at, null);
+    assert.equal((await call(a.page, "GET", "/notifications/unread-count", { token })).body.count, 2);
+    check("inbox, unread count and mark-read");
+    const prefs = await call(a.page, "GET", "/notifications/preferences", { token });
+    assert.equal(prefs.body.items.length, 6);
+    assert.ok(prefs.body.items.every((p) => p.enabled === true));
+    const put = await call(a.page, "PUT", "/notifications/preferences/answers", { token, browser: true, body: { enabled: false } });
+    assert.equal(put.status, 200);
+    const after = await call(a.page, "GET", "/notifications/preferences", { token });
+    assert.equal(after.body.items.find((p) => p.category === "answers").enabled, false);
+    check("notification preferences");
+
+    // 3. Refresh and logout.
+    const refreshed = await call(a.page, "POST", "/auth/sessions/refresh", { browser: true, session });
+    assert.equal(refreshed.status, 200);
+    assert.equal((await call(a.page, "GET", "/auth/sessions/me", { token: refreshed.body.access_token })).status, 200);
+    const missing = await call(a.page, "POST", "/auth/sessions/refresh", { browser: true });
+    assert.equal(missing.status, 409);
+    assert.equal(missing.body.error.code, "browser_session_changed");
+    check("refresh rotates the credential; a missing session header answers 409 browser_session_changed");
+    const out = await call(a.page, "DELETE", "/auth/sessions/current", { browser: true, session: refreshed.body.session_id });
+    assert.equal(out.status, 204);
+    const gone = await call(a.page, "POST", "/auth/sessions/refresh", { browser: true, session: refreshed.body.session_id });
+    assert.equal(gone.status, 401);
+    assert.equal((await call(a.page, "GET", "/auth/sessions/me", { token: refreshed.body.access_token })).status, 401);
+    check("logout revokes the session");
+
+    // 4. Unauthorized access.
+    const anon = await call(a.page, "GET", "/notifications");
+    assert.deepEqual([anon.status, anon.body.error.code], [401, "not_authenticated"]);
+    const s2 = await login(a.page, "student");
+    const denied = await call(a.page, "GET", "/admin/settings", { token: s2.body.access_token });
+    assert.deepEqual([denied.status, denied.body.error.code], [403, "forbidden"]);
+    const deniedPatch = await call(a.page, "PATCH", "/admin/settings/ai_feature.ai_search", {
+      token: s2.body.access_token, browser: true, body: { value: false },
+    });
+    assert.equal(deniedPatch.status, 403);
+    const suspended = await login(a.page, "suspended");
+    assert.deepEqual([suspended.status, suspended.body.error.code], [403, "account_suspended"]);
+    check("unauthenticated, non-admin and suspended requests are rejected");
+
+    // 5. Origin enforcement: real HTTP clients bypass CORS, so the server checks must hold.
+    const raw = await request.newContext();
+    const pre = (origin) => raw.fetch(API + "/auth/sessions", {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-synapse-request,content-type" },
+    });
+    const okPre = await pre(UI);
+    assert.equal(okPre.status(), 200);
+    assert.equal(okPre.headers()["access-control-allow-origin"], UI);
+    assert.equal(okPre.headers()["access-control-allow-credentials"], "true");
+    for (const origin of ["http://evil.example", "http://localhost:3001", "https://localhost:3000"]) {
+      const bad = await pre(origin);
+      assert.equal(bad.status(), 400);
+      assert.equal(bad.headers()["access-control-allow-origin"], undefined);
+    }
+    for (const headers of [
+      { ...BROWSER, Origin: "http://evil.example" },
+      { "Content-Type": "application/json", Origin: UI },
+    ]) {
+      const res = await raw.post(API + "/auth/sessions", { headers, data: { email: "student@example.edu", password: PASSWORD } });
+      assert.equal(res.status(), 403);
+    }
+    check("preflight allows only the UI origin; forged origins and missing CSRF markers get 403");
+    await a.context.close();
+
+    // 6. Administrator authorization, settings, feature switch and audit.
+    const b = await newPage(browser);
+    const adminLogin = await login(b.page, "admin");
+    assert.equal(adminLogin.status, 201);
+    const t = adminLogin.body.access_token;
+    const settings = await call(b.page, "GET", "/admin/settings", { token: t });
+    assert.equal(settings.status, 200);
+    assert.ok(settings.body.items.some((s) => s.key === "ai_feature.ai_search"));
+    const patched = await call(b.page, "PATCH", "/admin/settings/ai_feature.ai_search", { token: t, browser: true, body: { value: true } });
+    assert.deepEqual([patched.status, patched.body], [200, { key: "ai_feature.ai_search", value: true }]);
+    const reread = await call(b.page, "GET", "/admin/settings", { token: t });
+    assert.equal(reread.body.items.find((s) => s.key === "ai_feature.ai_search").value, true);
+    const audit = await call(b.page, "GET", "/admin/audit-events?limit=20", { token: t });
+    assert.equal(audit.status, 200);
+    assert.ok(audit.body.items.some((event) => event.action === "settings.update"));
+    const users = await call(b.page, "GET", "/admin/users?limit=20", { token: t });
+    assert.ok(users.body.items.length >= 3);
+    check("administrator settings, feature switch, audit and user list");
+    await b.context.close();
+
     // 7. The real UI against the real runtime.
     const c = await newPage(browser);
     const seen = [];
@@ -213,7 +367,7 @@ async function main() {
     await d.context.close();
     check("administrator UI reads settings; a student UI does not");
   } finally {
-    await browser.close();
+    await browser.close().catch(() => {});
   }
   console.log(`${results.length} checks passed`);
   console.log("ACCEPTANCE COMPLETE");
