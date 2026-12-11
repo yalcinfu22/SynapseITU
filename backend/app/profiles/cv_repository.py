@@ -3,8 +3,9 @@
 Database transaction ownership belongs to the caller.
 
 File intents must survive account and CV document deletion.
-They contain only application-generated storage identities
-and operational recovery metadata.
+They contain application-generated storage identities, minimal owner
+correlation and operational recovery metadata. Owner identifiers are
+private and are retained only while recovery work remains outstanding.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -56,6 +57,7 @@ class CvFileIntent(BaseModel):
     )
 
     storage_key: UUID
+    owner_id: UUID = Field(repr=False)
 
     purpose: CvFilePurpose
 
@@ -120,6 +122,7 @@ class CvFileIntent(BaseModel):
 
         return type(self)(
             storage_key=self.storage_key,
+            owner_id=self.owner_id,
             purpose=self.purpose,
             due_at=current_time + retry_delay,
             failed_attempts=self.failed_attempts + 1,
@@ -164,6 +167,7 @@ class CvRepository(Protocol):
         """Insert a fresh staged-upload intent.
 
         Reject duplicate storage keys and non-staged intents.
+        Lock and recheck the eligible reservation owner.
 
         The caller must commit this reservation before writing
         the private file.
@@ -248,7 +252,8 @@ class CvRepository(Protocol):
     ) -> None:
         """Remove a locked recovery record after successful deletion.
 
-        A missing private file counts as successful deletion.
+        A missing private file counts as successful deletion only within
+        verified private storage.
         """
         ...
 

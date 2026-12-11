@@ -28,6 +28,7 @@ RETRY_DELAY = timedelta(minutes=1)
 def staged_upload():
     return CvFileIntent(
         storage_key=uuid4(),
+        owner_id=uuid4(),
         purpose="staged_upload",
         due_at=NOW + UPLOAD_WINDOW,
     )
@@ -37,6 +38,7 @@ def staged_upload():
 def retired_document():
     return CvFileIntent(
         storage_key=uuid4(),
+        owner_id=uuid4(),
         purpose="retired_document",
         due_at=NOW,
     )
@@ -74,6 +76,7 @@ def test_cleanup_failure_schedules_another_attempt(
     )
 
     assert updated.storage_key == retired_document.storage_key
+    assert updated.owner_id == retired_document.owner_id
     assert updated.purpose == retired_document.purpose
     assert updated.failed_attempts == 1
     assert updated.due_at == NOW + RETRY_DELAY
@@ -177,6 +180,7 @@ def test_rejects_invalid_failure_counts(attempts):
     with pytest.raises(ValidationError):
         CvFileIntent(
             storage_key=uuid4(),
+            owner_id=uuid4(),
             purpose="retired_document",
             due_at=NOW,
             failed_attempts=attempts,
@@ -187,6 +191,7 @@ def test_cleanup_deadline_requires_timezone():
     with pytest.raises(ValidationError):
         CvFileIntent(
             storage_key=uuid4(),
+            owner_id=uuid4(),
             purpose="staged_upload",
             due_at=NOW.replace(tzinfo=None),
         )
@@ -199,6 +204,7 @@ def test_file_intent_normalizes_timestamp_to_utc():
 
     intent = CvFileIntent(
         storage_key=uuid4(),
+        owner_id=uuid4(),
         purpose="retired_document",
         due_at=offset_time,
     )
@@ -231,6 +237,7 @@ def test_file_intent_contains_only_recovery_metadata(
 ):
     assert set(staged_upload.model_dump()) == {
         "storage_key",
+        "owner_id",
         "purpose",
         "due_at",
         "failed_attempts",
@@ -245,3 +252,9 @@ def test_file_intent_serialization_round_trip(
     )
 
     assert restored == staged_upload
+
+
+def test_recovery_intent_requires_owner_identity():
+    with pytest.raises(ValidationError) as exc:
+        CvFileIntent(storage_key=uuid4(), purpose="staged_upload", due_at=NOW)
+    assert any(error["loc"] == ("owner_id",) for error in exc.value.errors())

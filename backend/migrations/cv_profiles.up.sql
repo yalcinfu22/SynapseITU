@@ -90,10 +90,13 @@ CREATE TABLE cv_summaries (
 -- Recovery records intentionally have no foreign key to users,
 -- student_profiles or cv_documents.
 --
--- The storage key must survive account and document deletion.
+-- The storage key and minimal owner correlation survive account deletion.
 
 CREATE TABLE cv_file_intents (
     storage_key uuid PRIMARY KEY,
+
+    -- Internal correlation only; no cascading account foreign key.
+    owner_id uuid NOT NULL,
 
     purpose text NOT NULL,
 
@@ -112,6 +115,10 @@ CREATE TABLE cv_file_intents (
     CONSTRAINT cv_file_intents_attempts_valid
         CHECK (failed_attempts BETWEEN 0 AND 4)
 );
+
+
+CREATE INDEX cv_file_intents_owner_idx
+    ON cv_file_intents (owner_id, storage_key);
 
 
 CREATE INDEX cv_file_intents_due_idx
@@ -133,12 +140,14 @@ AS $$
 BEGIN
     INSERT INTO cv_file_intents (
         storage_key,
+        owner_id,
         purpose,
         due_at,
         failed_attempts
     )
     VALUES (
         OLD.storage_key,
+        OLD.user_id,
         'retired_document',
         clock_timestamp(),
         0

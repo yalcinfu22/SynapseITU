@@ -98,6 +98,7 @@ class CvDocumentService:
         if (
             intent is None
             or intent.storage_key != document.storage_key
+            or intent.owner_id != document.user_id
             or not intent.can_activate(now)
         ):
             raise CvUploadExpired("The CV upload reservation has expired or is unavailable.")
@@ -238,6 +239,7 @@ class CvDocumentService:
 
             intent = CvFileIntent(
                 storage_key=document.storage_key,
+                owner_id=document.user_id,
                 purpose="staged_upload",
                 due_at=document.uploaded_at + self._upload_window,
             )

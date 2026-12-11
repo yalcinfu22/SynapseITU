@@ -219,7 +219,7 @@ async def _verify_schema(
         LIMIT 0
         """,
         """
-        SELECT storage_key, purpose, due_at, failed_attempts
+        SELECT storage_key, owner_id, purpose, due_at, failed_attempts
         FROM cv_file_intents
         LIMIT 0
         """,

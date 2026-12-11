@@ -143,11 +143,13 @@ class Harness:
         intent = self.intents[document.storage_key]
 
         assert intent.can_activate(now)
+        assert intent.owner_id == document.user_id
         assert document.storage_key in self.files
 
         if self.current is not None:
             retired = CvFileIntent(
                 storage_key=self.current.storage_key,
+                owner_id=self.current.user_id,
                 purpose="retired_document",
                 due_at=now,
             )
@@ -172,6 +174,7 @@ class Harness:
 
         retired = CvFileIntent(
             storage_key=self.current.storage_key,
+            owner_id=self.current.user_id,
             purpose="retired_document",
             due_at=now,
         )

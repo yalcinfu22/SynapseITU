@@ -8,6 +8,8 @@ and accessible only to trusted application processes.
 """
 
 import os
+import stat
+from contextlib import suppress
 from pathlib import Path
 from typing import Protocol
 from uuid import UUID
@@ -45,11 +47,29 @@ class LocalPrivateCvStorage:
             raise ValueError("Invalid private CV storage directory.")
 
         self._root = root.resolve()
+        initial = self._root.stat(follow_symlinks=False)
+        self._root_identity = (initial.st_dev, initial.st_ino)
+        if not stat.S_ISDIR(initial.st_mode) or not initial.st_ino:
+            raise ValueError("Private CV storage identity is unavailable.")
+        self._verify_root()
+
+    def _verify_root(self) -> None:
+        """Reject a missing or changed live storage directory."""
+        try:
+            current = self._root.stat(follow_symlinks=False)
+        except OSError:
+            raise OSError("Private CV storage is unavailable.") from None
+        if (
+            not stat.S_ISDIR(current.st_mode)
+            or (current.st_dev, current.st_ino) != self._root_identity
+        ):
+            raise OSError("Private CV storage identity has changed.")
 
     def _path(self, key: UUID) -> Path:
         if not isinstance(key, UUID):
             raise TypeError("CV storage key must be a UUID.")
 
+        self._verify_root()
         return self._root / f"{key.hex}.pdf"
 
     def store(self, key: UUID, content: bytes) -> None:
@@ -95,7 +115,26 @@ class LocalPrivateCvStorage:
             return stream.read()
 
     def delete(self, key: UUID) -> None:
-        """Remove the document without following symbolic links."""
+        """Remove the document from the verified live storage directory."""
         path = self._path(key)
 
-        path.unlink(missing_ok=True)
+        # Pin the verified directory where directory-relative unlink is
+        # supported. A failed root open is not a missing document.
+        if os.unlink in os.supports_dir_fd and hasattr(os, "O_DIRECTORY"):
+            flags = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                descriptor = os.open(self._root, flags)
+            except OSError:
+                raise OSError("Private CV storage is unavailable.") from None
+            try:
+                actual = os.fstat(descriptor)
+                if (actual.st_dev, actual.st_ino) != self._root_identity:
+                    raise OSError("Private CV storage identity has changed.")
+                with suppress(FileNotFoundError):
+                    os.unlink(path.name, dir_fd=descriptor)
+            finally:
+                os.close(descriptor)
+        else:
+            path.unlink(missing_ok=True)
+        # A detached/replaced root must not yield a completed receipt.
+        self._verify_root()

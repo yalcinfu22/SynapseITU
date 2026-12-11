@@ -204,6 +204,7 @@ async def reserve_document(
 ):
     intent = CvFileIntent(
         storage_key=document.storage_key,
+        owner_id=document.user_id,
         purpose="staged_upload",
         due_at=due_at or utc_now() + UPLOAD_WINDOW,
     )
@@ -609,6 +610,7 @@ async def test_reservation_requires_fresh_staged_intent(
 ):
     intent = CvFileIntent(
         storage_key=uuid4(),
+        owner_id=uuid4(),
         purpose=purpose,
         due_at=utc_now() + UPLOAD_WINDOW,
         failed_attempts=attempts,
@@ -643,6 +645,7 @@ async def test_active_storage_key_cannot_be_reserved(
 
     intent = CvFileIntent(
         storage_key=document.storage_key,
+        owner_id=document.user_id,
         purpose="staged_upload",
         due_at=utc_now() + UPLOAD_WINDOW,
     )
@@ -917,11 +920,13 @@ async def test_cleanup_never_claims_active_storage_key(
                 """
                 INSERT INTO cv_file_intents (
                     storage_key,
+                    owner_id,
                     purpose,
                     due_at
                 )
                 VALUES (
                     :key,
+                    :owner,
                     'retired_document',
                     :due_at
                 )
@@ -929,6 +934,7 @@ async def test_cleanup_never_claims_active_storage_key(
             ),
             {
                 "key": document.storage_key,
+                "owner": document.user_id,
                 "due_at": utc_now() - timedelta(seconds=1),
             },
         )
@@ -1066,12 +1072,14 @@ async def test_cleanup_ignores_exhausted_records(
                 """
                 INSERT INTO cv_file_intents (
                     storage_key,
+                    owner_id,
                     purpose,
                     due_at,
                     failed_attempts
                 )
                 VALUES (
                     :key,
+                    :owner,
                     'retired_document',
                     :due_at,
                     :attempts
@@ -1080,6 +1088,7 @@ async def test_cleanup_ignores_exhausted_records(
             ),
             {
                 "key": storage_key,
+                "owner": uuid4(),
                 "due_at": utc_now() - timedelta(days=1),
                 "attempts": MAX_CLEANUP_ATTEMPTS,
             },
@@ -1301,3 +1310,263 @@ async def test_repository_clock_uses_postgres_time(
         assert current.utcoffset() == timedelta(0)
 
         assert before <= current <= after
+
+
+async def test_cleanup_correlation_survives_account_deletion(
+    sessions,
+    transactions,
+    new_student,
+    tmp_path,
+    monkeypatch,
+):
+    owner = await new_student()
+    unrelated_owner = await new_student()
+
+    storage = LocalPrivateCvStorage(
+        tmp_path / "private-cvs",
+    )
+
+    policy = CvConsentPolicy(
+        revision="cleanup-correlation-v1",
+        external_services=(),
+    )
+
+    consent = CvConsentRequest(
+        accepted=True,
+        consent_version=policy.version,
+    )
+
+    service = CvDocumentService(
+        transactions=transactions,
+        storage=storage,
+        extractor=SyntheticExtractor(),
+        consent_policy=policy,
+        upload_window=UPLOAD_WINDOW,
+    )
+
+    async def upload_for(user_id):
+        return await service.upload(
+            user_id,
+            content=PDF,
+            consent=consent,
+        )
+
+    # Create both an older retired CV and a current CV.
+    retired = await upload_for(owner)
+    current = await upload_for(owner)
+
+    # Create unrelated recovery work to verify isolation.
+    unrelated_retired = await upload_for(unrelated_owner)
+    unrelated_current = await upload_for(unrelated_owner)
+
+    # Simulate interruption after writing an upload's file,
+    # but before activating its document metadata.
+    original_store = storage.store
+    abandoned_keys = []
+
+    def fail_after_store(key, content):
+        original_store(key, content)
+        abandoned_keys.append(key)
+
+        raise OSError("Synthetic interrupted upload")
+
+    monkeypatch.setattr(
+        storage,
+        "store",
+        fail_after_store,
+    )
+
+    with pytest.raises(
+        OSError,
+        match="Synthetic interrupted upload",
+    ):
+        await upload_for(owner)
+
+    assert len(abandoned_keys) == 1
+
+    abandoned_key = abandoned_keys[0]
+
+    assert (
+        await get_current(
+            transactions,
+            owner,
+        )
+        == current
+    )
+
+    # Account deletion must preserve correlation for all
+    # outstanding private files, not just the latest CV.
+    async with sessions.begin() as session:
+        await session.execute(
+            text("DELETE FROM users WHERE id = :id"),
+            {"id": owner},
+        )
+
+    # JSON projection deliberately avoids referencing a
+    # nonexistent SQL column during the RED phase.
+    correlated_keys = await scalar(
+        sessions,
+        """
+        SELECT ARRAY(
+            SELECT storage_key
+            FROM cv_file_intents AS intent
+            WHERE to_jsonb(intent) ->> 'owner_id' = :owner
+            ORDER BY storage_key
+        )
+        """,
+        owner=str(owner),
+    )
+
+    assert set(correlated_keys) == {
+        retired.storage_key,
+        current.storage_key,
+        abandoned_key,
+    }
+
+    assert unrelated_retired.storage_key not in correlated_keys
+
+    assert (
+        await get_current(
+            transactions,
+            unrelated_owner,
+        )
+        == unrelated_current
+    )
+
+    assert (
+        await get_current(
+            transactions,
+            owner,
+        )
+        is None
+    )
+
+
+async def test_upload_reservation_cannot_be_activated_by_another_owner(
+    transactions,
+    new_student,
+):
+    original_owner = await new_student()
+    different_owner = await new_student()
+
+    document = make_document(original_owner)
+
+    reservation = await reserve_document(
+        transactions,
+        document,
+    )
+
+    # Keep the document and storage identities unchanged,
+    # but simulate an incorrect internal owner association.
+    mismatched_document = document.model_copy(
+        update={"user_id": different_owner},
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="owner",
+    ):
+        await activate_document(
+            transactions,
+            mismatched_document,
+        )
+
+    assert (
+        await get_current(
+            transactions,
+            original_owner,
+        )
+        is None
+    )
+
+    assert (
+        await get_current(
+            transactions,
+            different_owner,
+        )
+        is None
+    )
+
+    assert (
+        await get_intent(
+            transactions,
+            document.storage_key,
+        )
+        == reservation
+    )
+
+
+async def test_cleanup_failure_cannot_change_owner(transactions, new_student):
+    owner = await new_student()
+    document = make_document(owner)
+    original = await reserve_document(
+        transactions, document, due_at=utc_now() - timedelta(seconds=1)
+    )
+    async with transactions() as repository:
+        claimed = await repository.claim_due_cleanup(now=utc_now())
+        assert claimed == original
+        updated = original.after_failure(now=utc_now(), retry_delay=RETRY_DELAY)
+        forged = updated.model_copy(update={"owner_id": uuid4()})
+        with pytest.raises(ValueError, match="Invalid cleanup failure"):
+            await repository.save_cleanup_failure(forged)
+        await repository.save_cleanup_failure(updated)
+    assert (await get_intent(transactions, document.storage_key)).owner_id == owner
+
+
+@pytest.mark.parametrize("suspended", [False, True])
+async def test_reservation_requires_live_eligible_owner(
+    sessions, transactions, new_student, suspended
+):
+    owner = await new_student(suspended=suspended)
+    if not suspended:
+        async with sessions.begin() as session:
+            await session.execute(text("DELETE FROM users WHERE id = :id"), {"id": owner})
+    document = make_document(owner)
+    intent = CvFileIntent(
+        storage_key=document.storage_key,
+        owner_id=owner,
+        purpose="staged_upload",
+        due_at=utc_now() + UPLOAD_WINDOW,
+    )
+    with pytest.raises(ProfileAccessDenied):
+        async with transactions() as repository:
+            await repository.reserve_upload(intent)
+    assert await get_intent(transactions, document.storage_key) is None
+
+
+@pytest.mark.parametrize("replace_root", [False, True])
+async def test_cleanup_retains_recovery_when_storage_unavailable(
+    sessions, transactions, new_student, tmp_path, replace_root
+):
+    owner = await new_student()
+    root = tmp_path / "private-cvs"
+    storage = LocalPrivateCvStorage(root)
+    document = await create_current(transactions, owner)
+    storage.store(document.storage_key, PDF)
+    async with transactions() as repository:
+        assert await repository.delete_current(owner, now=await repository.current_time())
+    original_root = tmp_path / "disconnected-private-cvs"
+    root.rename(original_root)
+    if replace_root:
+        root.mkdir()
+    worker = CvCleanupWorker(transactions=transactions, storage=storage, retry_delay=RETRY_DELAY)
+    assert await worker.run_once() == "retry_scheduled"
+    intent = await get_intent(transactions, document.storage_key)
+    assert intent.owner_id == owner
+    assert intent.failed_attempts == 1
+    assert (original_root / f"{document.storage_key.hex}.pdf").read_bytes() == PDF
+    if replace_root:
+        root.rmdir()
+    original_root.rename(root)
+    async with sessions.begin() as session:
+        await session.execute(
+            text("""
+                UPDATE cv_file_intents
+                SET due_at = clock_timestamp() - interval '1 second'
+                WHERE storage_key = :key
+            """),
+            {"key": document.storage_key},
+        )
+    assert await worker.run_once() == "deleted"
+    assert await get_intent(transactions, document.storage_key) is None
+    assert not (root / f"{document.storage_key.hex}.pdf").exists()

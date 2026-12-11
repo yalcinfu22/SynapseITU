@@ -1521,7 +1521,42 @@ async def test_persisted_summary_is_restricted_to_selected_evidence(
         summary=generated_summary,
     )
 
-    assert await harness.worker.run_once() == "ready"
+    outcome = await harness.worker.run_once()
+
+    if outcome != "ready":
+        diagnostic = await harness.scalar(
+            """
+            SELECT (
+                SELECT jsonb_build_object(
+                    'status', summary.status,
+                    'attempt_count', summary.attempt_count,
+                    'next_attempt_at', summary.next_attempt_at,
+                    'database_now', clock_timestamp(),
+                    'retry_due',
+                        summary.next_attempt_at <= clock_timestamp(),
+                    'has_claim', summary.claim_token IS NOT NULL,
+                    'lease_until', summary.lease_until,
+                    'consent_matches',
+                        document.consent_version = :version,
+                    'role', account.role,
+                    'verified', account.verified_at IS NOT NULL,
+                    'suspended', account.suspended_at IS NOT NULL
+                )
+                FROM cv_documents AS document
+                LEFT JOIN cv_summaries AS summary
+                    ON summary.cv_document_id = document.id
+                LEFT JOIN users AS account
+                    ON account.id = document.user_id
+                WHERE document.id = :id
+            )
+            """,
+            id=document.id,
+            version=harness.policy.version,
+        )
+
+        pytest.fail(
+            f"Unexpected summary worker outcome: {outcome}; claim diagnostics: {diagnostic}"
+        )
 
     assert await harness.reader.get(harness.user_id) == READY
 

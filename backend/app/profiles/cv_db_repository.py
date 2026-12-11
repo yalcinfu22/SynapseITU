@@ -54,12 +54,14 @@ _RESERVE_UPLOAD = text(
     """
     INSERT INTO cv_file_intents (
         storage_key,
+        owner_id,
         purpose,
         due_at,
         failed_attempts
     )
     SELECT
         :storage_key,
+        :owner_id,
         'staged_upload',
         :due_at,
         0
@@ -76,6 +78,7 @@ _LOCK_FILE_INTENT = text(
     """
     SELECT
         storage_key,
+        owner_id,
         purpose,
         due_at,
         failed_attempts
@@ -151,6 +154,7 @@ _CLAIM_DUE_CLEANUP = text(
     """
     SELECT
         intent.storage_key,
+        intent.owner_id,
         intent.purpose,
         intent.due_at,
         intent.failed_attempts
@@ -175,6 +179,7 @@ _SAVE_CLEANUP_FAILURE = text(
         due_at = :due_at,
         failed_attempts = :failed_attempts
     WHERE storage_key = :storage_key
+      AND owner_id = :owner_id
       AND purpose = :purpose
       AND failed_attempts = :previous_attempts
       AND due_at = :previous_due_at
@@ -277,10 +282,12 @@ class SqlCvRepository:
         if intent.purpose != "staged_upload" or intent.failed_attempts != 0:
             raise ValueError("Upload reservation must be a fresh staged intent.")
 
+        await self._require_student(intent.owner_id)
         result = await self._session.execute(
             _RESERVE_UPLOAD,
             {
                 "storage_key": intent.storage_key,
+                "owner_id": intent.owner_id,
                 "due_at": intent.due_at,
             },
         )
@@ -333,6 +340,8 @@ class SqlCvRepository:
 
         if intent is None or not intent.can_activate(now):
             raise ValueError("Upload reservation is missing or ineligible.")
+        if intent.owner_id != document.user_id:
+            raise ValueError("Upload reservation owner does not match document owner.")
 
         if await self._storage_key_is_active(
             document.storage_key,
@@ -486,6 +495,7 @@ class SqlCvRepository:
 
         if (
             intent.purpose != previous.purpose
+            or intent.owner_id != previous.owner_id
             or intent.failed_attempts != previous.failed_attempts + 1
             or intent.due_at <= previous.due_at
         ):
@@ -500,6 +510,7 @@ class SqlCvRepository:
             _SAVE_CLEANUP_FAILURE,
             {
                 "storage_key": intent.storage_key,
+                "owner_id": intent.owner_id,
                 "purpose": intent.purpose,
                 "due_at": intent.due_at,
                 "failed_attempts": intent.failed_attempts,

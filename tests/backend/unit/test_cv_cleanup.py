@@ -115,6 +115,7 @@ class Harness:
 
         assert intent.storage_key == self.intent.storage_key
         assert intent.purpose == self.intent.purpose
+        assert intent.owner_id == self.intent.owner_id
 
         assert intent.failed_attempts == self.intent.failed_attempts + 1
 
@@ -156,6 +157,7 @@ class Harness:
     ):
         intent = CvFileIntent(
             storage_key=uuid4(),
+            owner_id=uuid4(),
             purpose=purpose,
             due_at=due_at,
             failed_attempts=failed_attempts,

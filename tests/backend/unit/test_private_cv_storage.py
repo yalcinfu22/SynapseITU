@@ -306,3 +306,73 @@ def test_new_storage_has_private_posix_permissions(
 
     assert directory_mode & 0o077 == 0
     assert file_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize(
+    "replace_root",
+    [False, True],
+)
+def test_cleanup_rejects_missing_or_replaced_storage_root(
+    storage,
+    storage_root,
+    replace_root,
+):
+    key = uuid4()
+
+    storage.store(
+        key,
+        PDF_CONTENT,
+    )
+
+    original_root = storage_root.with_name(
+        "disconnected-private-cvs",
+    )
+
+    # Simulate the originally configured storage becoming
+    # unavailable at its expected filesystem path.
+    storage_root.rename(original_root)
+
+    if replace_root:
+        # A different, empty directory occupies the same path.
+        storage_root.mkdir(mode=0o700)
+
+    # Absence in the wrong storage directory must not be
+    # interpreted as successful deletion.
+    with pytest.raises(OSError):
+        storage.delete(key)
+
+    assert (original_root / f"{key.hex}.pdf").read_bytes() == PDF_CONTENT
+
+
+@pytest.mark.parametrize("replace_root", [False, True])
+@pytest.mark.parametrize("operation", ["store", "read"])
+def test_storage_operations_reject_changed_root(storage, storage_root, replace_root, operation):
+    key = uuid4()
+    storage.store(key, PDF_CONTENT)
+    original_root = storage_root.with_name("disconnected-private-cvs")
+    storage_root.rename(original_root)
+    if replace_root:
+        storage_root.mkdir()
+    with pytest.raises(OSError) as exc:
+        if operation == "store":
+            storage.store(uuid4(), OTHER_CONTENT)
+        else:
+            storage.read(key)
+    assert not isinstance(exc.value, FileNotFoundError)
+    assert (original_root / f"{key.hex}.pdf").read_bytes() == PDF_CONTENT
+    if replace_root:
+        assert list(storage_root.iterdir()) == []
+
+
+def test_restored_original_storage_can_complete_cleanup(storage, storage_root):
+    key = uuid4()
+    storage.store(key, PDF_CONTENT)
+    original_root = storage_root.with_name("disconnected-private-cvs")
+    storage_root.rename(original_root)
+    with pytest.raises(OSError) as exc:
+        storage.delete(key)
+    assert not isinstance(exc.value, FileNotFoundError)
+    original_root.rename(storage_root)
+    storage.delete(key)
+    storage.delete(key)
+    assert list(storage_root.iterdir()) == []

@@ -312,11 +312,13 @@ def test_file_intent_constraints(
         f"""
         INSERT INTO cv_file_intents (
             storage_key,
+            owner_id,
             purpose,
             due_at,
             failed_attempts
         )
         VALUES (
+            gen_random_uuid(),
             gen_random_uuid(),
             '{purpose}',
             CURRENT_TIMESTAMP,
@@ -378,11 +380,11 @@ def test_document_deletion_removes_summary_and_preserves_cleanup(
         seeded(
             "-c",
             """
-        SELECT storage_key, purpose, failed_attempts
+        SELECT storage_key, owner_id, purpose, failed_attempts
         FROM cv_file_intents
         """,
         )
-        == f"{STORAGE_KEY}|retired_document|0"
+        == f"{STORAGE_KEY}|{USER_ID}|retired_document|0"
     )
 
     if delete_account:
@@ -453,11 +455,13 @@ def test_duplicate_recovery_intent_prevents_document_deletion(
         f"""
         INSERT INTO cv_file_intents (
             storage_key,
+            owner_id,
             purpose,
             due_at
         )
         VALUES (
             '{STORAGE_KEY}',
+            '{USER_ID}',
             'staged_upload',
             CURRENT_TIMESTAMP
         )
@@ -589,4 +593,15 @@ def test_empty_cv_schema_can_downgrade_and_upgrade(cv_database):
             "SELECT count(*) FROM student_profiles",
         )
         == "1"
+    )
+
+
+def test_recovery_intent_requires_owner(cv_database):
+    assert_constraint_failure(
+        cv_database,
+        """
+        INSERT INTO cv_file_intents (storage_key, purpose, due_at)
+        VALUES (gen_random_uuid(), 'staged_upload', CURRENT_TIMESTAMP)
+        """,
+        sqlstate="23502",
     )
