@@ -430,7 +430,14 @@ async function main() {
     track(outsider.page);
     const callsBefore = calls.length;
     await uiLogin(outsider.page, "student");
-    await outsider.page.goto("/administration/moderation");
+    // The login may still be redirecting. The student navigation link only renders once the
+    // identity is restored, so wait for it and for the document to settle before navigating.
+    await outsider.page.locator('a[href="/inbox"]').first().waitFor();
+    await outsider.page.waitForFunction(() => document.readyState === "complete");
+    await Promise.all([
+      waitFor(outsider.page, "/auth/sessions/me", 200),
+      outsider.page.goto("/administration/moderation"),
+    ]);
     await outsider.page.locator("main [role=alert]").waitFor();
     assert.equal(await outsider.page.locator("main ul.divide-y").count(), 0);
     assert.equal(calls.slice(callsBefore).filter((c) => c.path.startsWith("/admin/")).length, 0);
