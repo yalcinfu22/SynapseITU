@@ -6,8 +6,8 @@ import re
 from unittest.mock import AsyncMock
 from uuid import UUID
 
-import httpx
 import pytest
+from browser_jars import Browser
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 from test_delivery_storage import sql
@@ -60,41 +60,6 @@ def api(moderation_db):
     app = make_app(moderation_db)
     with TestClient(app, base_url=ORIGIN) as client:
         yield client
-
-
-class Browser:
-    """An independent cookie jar over the one running application and its one event loop."""
-
-    def __init__(self, client):
-        self.client = client
-        self.jar = httpx.Cookies()
-
-    def request(self, method, *args, **kwargs):
-        self.client.cookies = self.jar
-        try:
-            return getattr(self.client, method)(*args, **kwargs)
-        finally:
-            self.jar = self.client.cookies
-            self.client.cookies = httpx.Cookies()
-
-    def get(self, *args, **kwargs):
-        return self.request("get", *args, **kwargs)
-
-    def post(self, *args, **kwargs):
-        return self.request("post", *args, **kwargs)
-
-    def put(self, *args, **kwargs):
-        return self.request("put", *args, **kwargs)
-
-    def patch(self, *args, **kwargs):
-        return self.request("patch", *args, **kwargs)
-
-    def delete(self, *args, **kwargs):
-        return self.request("delete", *args, **kwargs)
-
-    @property
-    def app(self):
-        return self.client.app
 
 
 def login(browser, actor, password=PASSWORD):
