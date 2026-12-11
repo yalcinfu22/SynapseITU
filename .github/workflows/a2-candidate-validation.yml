@@ -20,17 +20,17 @@ jobs:
       matrix:
         include:
           - name: auth-resolver
-            sha: b2afb537cce8a6f1f5e220e72b23baca4afaa573
+            sha: ac5dfd08a5b92932563932420cca8dc39ff2bd59
           - name: auth-delivery
-            sha: 36c876c5fbbbfb4f6e84f1dd9a3a3d3b8609e5f6
+            sha: 39264b3bbd9c257bf5b395a8b4fe2396bbac3c7c
           - name: admin-core
-            sha: f8301ec64456513e04c10a2d66bfe893d90a4e45
+            sha: bb48f76c549e94c2369bcba0f5b04267f7581f05
           - name: notification-inbox
-            sha: 5a19e392b7618c9c9283313caf40a0abbb007116
+            sha: 763c8637f0b9718e7eb2004c1fe5bee8655231c2
           - name: local-cors
             sha: c396a7ce1d8a7aedad1d3ed450f9d084805223fb
           - name: shared-db
-            sha: 4f0beff6f83e25c1ce7d94d4a7d8916eae777349
+            sha: e7220114a07876912fd8e3cb6bdacf44db6998d1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 4f0beff6f83e25c1ce7d94d4a7d8916eae777349
+          ref: e7220114a07876912fd8e3cb6bdacf44db6998d1
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          test "$(git rev-parse HEAD)" = "4f0beff6f83e25c1ce7d94d4a7d8916eae777349"
+          test "$(git rev-parse HEAD)" = "e7220114a07876912fd8e3cb6bdacf44db6998d1"
           cd backend
           uv run --locked python -m pytest -v -rs -c pyproject.toml ../tests/backend/integration/test_board_storage.py ../tests/backend/integration/test_opportunity_storage.py ../tests/backend/unit/test_database_task_contract.py 2>&1 | tee ../a2-postgres.log
           ! grep -E 'SKIPPED|[0-9]+ skipped' ../a2-postgres.log
