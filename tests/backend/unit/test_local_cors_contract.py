@@ -38,9 +38,7 @@ def preflight(client, origin, method="POST", headers=HEADERS):
 
 @pytest.fixture
 def client():
-    with TestClient(
-        app_for(CookieTransport(UI, True)), base_url="http://localhost:8000"
-    ) as client:
+    with TestClient(app_for(CookieTransport(UI, True)), base_url="http://localhost:8000") as client:
         yield client
 
 
