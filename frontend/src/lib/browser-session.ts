@@ -282,6 +282,35 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
         return result;
       });
     },
+    async patch<T>(path: string, body: object): Promise<T> {
+      const url = new URL(path, base);
+      if (!url.pathname.startsWith("/admin/") || !path.startsWith("/admin/") || path.includes("\\") || url.origin !== base ||
+          url.username || url.password || url.hash || url.search) {
+        throw new Error("Invalid administration path.");
+      }
+      const marker = reconcile();
+      const expected = bound();
+      return locked(async () => {
+        if (reconcile() !== marker || bound() !== expected) throw changed();
+        // A fresh latest-JTI credential is acquired before sending a mutation.
+        await issueLocked(undefined, expected);
+        if (reconcile() !== marker || bound() !== expected) throw changed();
+        const response = await fetch(url.href, {
+          method: "PATCH",
+          headers: { Accept: "application/json", "Content-Type": "application/json",
+            Authorization: `Bearer ${access}`, "X-Synapse-Request": "browser" },
+          body: JSON.stringify(body),
+          credentials: "omit", redirect: "error", cache: "no-store",
+          referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000),
+        });
+        if (response.status === 401) publish();
+        if (response.status === 403) invalidate();
+        await check(response);
+        const result = await response.json() as T;
+        if (reconcile() !== marker || !access) throw changed();
+        return result;
+      });
+    },
     dispose() {
       disposed = true;
       window.removeEventListener("storage", wake);
