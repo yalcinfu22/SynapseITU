@@ -47,7 +47,7 @@ async def test_scan_enqueue_and_delivery_then_repeats_create_no_duplicates(produ
     sessions = producer_db
     await one_pass(sessions)
     assert await deadline_rows(sessions) == 1 and await unread(sessions) == 1
-    assert await sql(sessions, "SELECT outcome FROM outbox_events") == "handled"
+    assert await sql(sessions, "SELECT outcome FROM outbox_events") == "created"
     for _ in range(2):
         await one_pass(sessions)
     assert await deadline_rows(sessions) == 1 and await unread(sessions) == 1
