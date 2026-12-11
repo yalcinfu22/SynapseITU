@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiRequestError, getApiBaseUrl } from "@/lib/api";
+import { ApiRequestError, getApiBaseUrl, parseErrorBody } from "@/lib/api";
 
 import type { RunResult } from "@/lib/ai-search";
 
@@ -13,11 +13,12 @@ type Registration = { email: string; name: string; password: string; role: "stud
 async function check(response: Response): Promise<void> {
   if (response.ok) return;
   const body = await response.json().catch(() => null);
-  const fields = Array.isArray(body?.error?.fields)
-    ? body.error.fields.map((field: { field?: unknown }) => field?.field)
-      .filter((name: unknown): name is string => typeof name === "string" && ["name", "email", "password", "role"].includes(name))
-    : [];
-  throw new ApiRequestError(response.status, body?.error?.code ?? "http_error", fields);
+  const { code, fields } = parseErrorBody(body);
+  throw new ApiRequestError(
+    response.status,
+    code,
+    fields.filter((name) => ["name", "email", "password", "role"].includes(name)),
+  );
 }
 
 /** Instantiate once per browser UI. The access credential stays private to this instance. */
