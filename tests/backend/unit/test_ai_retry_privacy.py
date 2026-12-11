@@ -2,7 +2,8 @@
 
 The markers are synthetic. No real personal data is used. Known failures are strict xfails that
 accept only an AssertionError, so a crash, a timeout or a changed signature fails the test instead
-of counting as the expected privacy failure, and a fix turns them into a visible XPASS.
+of counting as the expected privacy failure, and a fix turns them into a visible XPASS. Setup and
+retry-count problems call pytest.fail, which is not an AssertionError, so they are never expected.
 """
 
 import json
@@ -39,7 +40,10 @@ class Checked(BaseModel):
     @field_validator("skills")
     @classmethod
     def no_marker(cls, value: list[str]) -> list[str]:
-        raise ValueError(f"rejected value {value[0]}")
+        for item in value:
+            if "SYNTHETIC-MARKER" in item:
+                raise ValueError(f"rejected value {item}")
+        return value
 
 
 def gateway(fake: FakeLLM) -> LLMGateway:
@@ -58,7 +62,8 @@ def reply(**fields) -> str:
 async def fail_then_succeed(schema, bad, valid):
     fake = FakeLLM([bad, valid])
     await gateway(fake).call("Summarize this CV", schema, feature="test")
-    assert len(fake.calls) == 2, "the retry did not happen"
+    if len(fake.calls) != 2:  # setup problem: pytest.fail is never an expected failure
+        pytest.fail(f"expected exactly one retry, got {len(fake.calls)} calls")
     return fake
 
 
@@ -66,7 +71,8 @@ async def fail_every_time(schema, replies):
     fake = FakeLLM(replies)
     with pytest.raises(AIResponseError) as caught:
         await gateway(fake).call("Summarize this CV", schema, feature="test")
-    assert len(fake.calls) == 3, "all attempts should have been made"
+    if len(fake.calls) != 3:
+        pytest.fail(f"expected three attempts, got {len(fake.calls)} calls")
     return fake, str(caught.value)
 
 
@@ -90,7 +96,8 @@ async def test_every_retry_request_stays_free_of_all_earlier_replies():
     bad = [reply(skills=M1), reply(skills=M2), VALID]
     fake = FakeLLM(bad)
     await gateway(fake).call("Summarize this CV", Summary, feature="test")
-    assert len(fake.calls) == 3
+    if len(fake.calls) != 3:
+        pytest.fail(f"expected three attempts, got {len(fake.calls)} calls")
     assert M1 not in sent(fake, 2) and M2 not in sent(fake, 2)
 
 
@@ -106,7 +113,7 @@ async def test_retry_feedback_does_not_carry_a_marker_from_a_validation_location
 
 @KNOWN
 async def test_retry_feedback_does_not_carry_a_marker_from_a_custom_validation_message():
-    fake = await fail_then_succeed(Checked, reply(skills=[M1]), "{}")
+    fake = await fail_then_succeed(Checked, reply(skills=[M1]), VALID)
     assert M1 not in fake.calls[1]["messages"][-1]["content"]
 
 
