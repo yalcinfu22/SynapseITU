@@ -66,6 +66,20 @@ class CvSummaryRepository(Protocol):
         """Check current document, account, consent and lease identity."""
         ...
 
+    async def release_unused_claim(
+        self,
+        claim: SummaryClaim,
+        *,
+        retry_delay: timedelta,
+    ) -> bool:
+        """Refund a current claim interrupted before generation.
+
+        The caller must know that generation has not started. A release
+        is conditional on the original live claim and eligible account.
+        Crashed, expired or superseded claims must not be refunded.
+        """
+        ...
+
     async def finish(
         self,
         claim: SummaryClaim,

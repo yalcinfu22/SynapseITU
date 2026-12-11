@@ -107,6 +107,33 @@ _IS_CURRENT = text(
     """
 )
 
+_RELEASE_UNUSED = text(
+    """
+    UPDATE cv_summaries AS summary
+    SET
+        attempt_count = summary.attempt_count - 1,
+        claim_token = NULL,
+        lease_until = NULL,
+        next_attempt_at = clock_timestamp()
+            + make_interval(
+                secs => CAST(:retry_seconds AS double precision)
+            ),
+        updated_at = clock_timestamp()
+    FROM cv_documents AS document
+    WHERE summary.cv_document_id = document.id
+      AND document.id = :document_id
+      AND document.user_id = :user_id
+      AND document.storage_key = :storage_key
+      AND document.consent_version = :consent_version
+      AND summary.status = 'pending'
+      AND summary.claim_token = :token
+      AND summary.attempt_count = :attempt_count
+      AND summary.attempt_count > 0
+      AND summary.lease_until > clock_timestamp()
+    RETURNING summary.cv_document_id
+    """
+)
+
 _FINISH = text(
     """
     UPDATE cv_summaries AS summary
@@ -233,6 +260,31 @@ class SqlCvSummaryRepository:
         )
 
         return bool(result.scalar_one())
+
+    async def release_unused_claim(
+        self,
+        claim: SummaryClaim,
+        *,
+        retry_delay: timedelta,
+    ) -> bool:
+        self._require_transaction()
+
+        if retry_delay <= timedelta(0):
+            raise ValueError("Summary retry delay must be positive.")
+
+        # Match the student-first lock order used by finish and CV mutation.
+        if not await self._profiles.lock_student(claim.user_id):
+            return False
+
+        released = await self._session.execute(
+            _RELEASE_UNUSED,
+            {
+                **_claim_parameters(claim),
+                "retry_seconds": retry_delay.total_seconds(),
+            },
+        )
+
+        return released.scalar_one_or_none() is not None
 
     async def finish(
         self,

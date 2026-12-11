@@ -877,3 +877,325 @@ def test_empty_summary_schema_can_downgrade_and_upgrade(
         "-",
         sql_input=SUMMARY_UP.read_text(encoding="utf-8"),
     )
+
+
+@pytest.mark.parametrize(
+    "disable_stage",
+    [
+        "after_claim",
+        "during_extraction",
+    ],
+)
+async def test_disabled_before_generation_preserves_attempt_budget(
+    harness,
+    monkeypatch,
+    disable_stage,
+):
+    document = await harness.upload()
+
+    original_is_on = harness.switches.is_on
+    original_extract = harness.worker._extract
+
+    switch_checks = 0
+
+    async def controlled_is_on(feature):
+        nonlocal switch_checks
+
+        switch_checks += 1
+
+        if disable_stage == "after_claim" and switch_checks == 2:
+            harness.switches.enabled = False
+
+        return await original_is_on(feature)
+
+    def controlled_extract(claim):
+        extracted_text = original_extract(claim)
+
+        if disable_stage == "during_extraction":
+            harness.switches.enabled = False
+
+        return extracted_text
+
+    monkeypatch.setattr(
+        harness.switches,
+        "is_on",
+        controlled_is_on,
+    )
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        controlled_extract,
+    )
+
+    outcome = await harness.worker.run_once()
+
+    assert harness.generator.calls == []
+
+    assert await harness.reader.get(harness.user_id) == PENDING
+
+    assert await harness.attempts(document.id) == 0
+
+    assert outcome == "disabled"
+
+    assert await harness.scalar(
+        """
+        SELECT claim_token IS NULL
+           AND lease_until IS NULL
+        FROM cv_summaries
+        WHERE cv_document_id = :id
+        """,
+        id=document.id,
+    )
+
+    # Re-enabling the feature must allow normal processing.
+    monkeypatch.setattr(
+        harness.switches,
+        "is_on",
+        original_is_on,
+    )
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        original_extract,
+    )
+
+    harness.switches.enabled = True
+
+    await harness.make_retry_due(document.id)
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.attempts(document.id) == 1
+
+    assert len(harness.generator.calls) == 1
+
+
+async def release_unused(harness, claim):
+    async with harness.summary_transactions() as repository:
+        return await repository.release_unused_claim(
+            claim,
+            retry_delay=RETRY_DELAY,
+        )
+
+
+async def test_unused_claim_release_is_exactly_once(harness):
+    document = await harness.upload()
+
+    first = await harness.claim()
+
+    assert first is not None
+    assert await harness.attempts(document.id) == 1
+
+    assert await release_unused(harness, first)
+
+    assert await harness.attempts(document.id) == 0
+
+    # The same release must never refund twice.
+    assert not await release_unused(harness, first)
+    assert await harness.attempts(document.id) == 0
+
+    # The release preserves the retry delay.
+    assert await harness.claim() is None
+
+    await harness.make_retry_due(document.id)
+
+    second = await harness.claim()
+
+    assert second is not None
+    assert second.token != first.token
+    assert second.attempt_count == 1
+
+    # The old token cannot refund or finish the newer claim.
+    assert not await release_unused(harness, first)
+    assert not await harness.finish(first)
+
+    assert await harness.attempts(document.id) == 1
+
+    assert await harness.finish(second)
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+
+async def test_expired_claim_cannot_refund_attempt(harness):
+    document = await harness.upload()
+
+    first = await harness.claim()
+
+    assert first is not None
+
+    await harness.expire_lease(document.id)
+
+    assert not await release_unused(harness, first)
+
+    assert await harness.attempts(document.id) == 1
+
+    second = await harness.claim()
+
+    assert second is not None
+    assert second.attempt_count == 2
+    assert second.token != first.token
+
+    assert not await release_unused(harness, first)
+
+    assert await harness.attempts(document.id) == 2
+
+    assert await harness.finish(second)
+
+
+async def test_unused_claim_release_rollback_is_atomic(harness):
+    document = await harness.upload()
+
+    claim = await harness.claim()
+
+    assert claim is not None
+
+    with pytest.raises(
+        RuntimeError,
+        match="Synthetic release rollback",
+    ):
+        async with harness.summary_transactions() as repository:
+            assert await repository.release_unused_claim(
+                claim,
+                retry_delay=RETRY_DELAY,
+            )
+
+            raise RuntimeError("Synthetic release rollback")
+
+    # The refund and token release must both roll back.
+    assert await harness.attempts(document.id) == 1
+
+    async with harness.summary_transactions() as repository:
+        assert await repository.is_current(claim)
+
+    assert await release_unused(harness, claim)
+
+    assert await harness.attempts(document.id) == 0
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "replace",
+        "delete",
+        "delete_account",
+        "suspend_account",
+    ],
+)
+async def test_invalidated_claim_cannot_refund_attempt(
+    harness,
+    action,
+):
+    original = await harness.upload()
+
+    claim = await harness.claim()
+
+    assert claim is not None
+
+    replacement = None
+
+    if action == "replace":
+        replacement = await harness.upload()
+
+    elif action == "delete":
+        assert await harness.service.delete(harness.user_id)
+
+    elif action == "delete_account":
+        await harness.execute(
+            """
+            DELETE FROM users
+            WHERE id = :id
+            """,
+            id=harness.user_id,
+        )
+
+    else:
+        await harness.execute(
+            """
+            UPDATE users
+            SET suspended_at = clock_timestamp()
+            WHERE id = :id
+            """,
+            id=harness.user_id,
+        )
+
+    assert not await release_unused(harness, claim)
+
+    if action == "suspend_account":
+        assert await harness.attempts(original.id) == 1
+
+    else:
+        assert (
+            await harness.scalar(
+                """
+            SELECT count(*)
+            FROM cv_summaries
+            WHERE cv_document_id = :id
+            """,
+                id=original.id,
+            )
+            == 0
+        )
+
+    if replacement is not None:
+        assert await harness.attempts(replacement.id) == 0
+
+    assert harness.generator.calls == []
+
+
+async def test_repeated_pre_generation_disables_do_not_exhaust_budget(
+    harness,
+    monkeypatch,
+):
+    document = await harness.upload()
+
+    original_is_on = harness.switches.is_on
+
+    checks = 0
+
+    async def disable_after_claim(feature):
+        nonlocal checks
+
+        checks += 1
+
+        if checks == 2:
+            harness.switches.enabled = False
+
+        return await original_is_on(feature)
+
+    monkeypatch.setattr(
+        harness.switches,
+        "is_on",
+        disable_after_claim,
+    )
+
+    for _ in range(MAX_SUMMARY_ATTEMPTS + 2):
+        checks = 0
+        harness.switches.enabled = True
+
+        await harness.make_retry_due(document.id)
+
+        assert await harness.worker.run_once() == "disabled"
+
+        assert await harness.attempts(document.id) == 0
+
+        assert await harness.reader.get(harness.user_id) == PENDING
+
+    assert harness.generator.calls == []
+
+    monkeypatch.setattr(
+        harness.switches,
+        "is_on",
+        original_is_on,
+    )
+
+    harness.switches.enabled = True
+
+    await harness.make_retry_due(document.id)
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.attempts(document.id) == 1
+
+    assert len(harness.generator.calls) == 1

@@ -108,10 +108,25 @@ class CvSummaryWorker:
 
         return "retry_scheduled"
 
+    async def _release_unused_claim(
+        self,
+        claim: SummaryClaim,
+    ) -> SummaryWorkerOutcome:
+        async with self._transactions() as repository:
+            released = await repository.release_unused_claim(
+                claim,
+                retry_delay=self._retry_delay,
+            )
+
+        return "disabled" if released else "stale"
+
     async def run_once(self) -> SummaryWorkerOutcome:
         """Process at most one eligible summary.
 
-        Configuration or disabled features never consume attempts.
+        Configuration failures and observed pre-generation feature disables
+        do not consume attempts when the current claim can be released.
+        Extraction failures, started generation and abandoned claims retain
+        their attempt charge to preserve bounded crash/retry recovery.
 
         Expected processing failures retain the pending state.
         Unexpected failures leave a recoverable, expiring claim.
@@ -139,10 +154,7 @@ class CvSummaryWorker:
             return "stale"
 
         if not await self._switches.is_on(SUMMARY_FEATURE):
-            return await self._finish(
-                claim,
-                CvSummaryResult(status="pending"),
-            )
+            return await self._release_unused_claim(claim)
 
         try:
             cv_text = await asyncio.to_thread(
@@ -162,10 +174,7 @@ class CvSummaryWorker:
             return "stale"
 
         if not await self._switches.is_on(SUMMARY_FEATURE):
-            return await self._finish(
-                claim,
-                CvSummaryResult(status="pending"),
-            )
+            return await self._release_unused_claim(claim)
 
         # WBS-4.2 performs contact minimization, structured LLM
         # generation, grounding checks and one immediate retry.
