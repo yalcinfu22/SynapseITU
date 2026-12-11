@@ -96,8 +96,8 @@ def moderation_router(
         if claims is None or claims.user_id != actor.id:
             raise ApiError(401, "not_authenticated", "Log in to continue.")
         async with sessions() as db:
-            return await ModerationService(PostgresModeration(db, claims, enqueue_notification)).resolve_report(
-                actor, report_id, body.action
-            )
+            return await ModerationService(
+                PostgresModeration(db, claims, enqueue_notification)
+            ).resolve_report(actor, report_id, body.action)
 
     return router

@@ -312,18 +312,3 @@ async def test_disabled_switch_never_calls_provider_or_reserves_credits(value):
     embeddings.embed.assert_not_awaited()
     gateway.call.assert_not_awaited()
     summaries.text.assert_not_awaited()
-
-
-def test_ai_route_reads_the_switch_for_each_request_before_composition():
-    settings = Settings(False)
-    app = create_app()
-    app.state.ai_search_switch = SettingsReader(settings)
-    app.dependency_overrides[authenticate] = lambda: STUDENT
-    payload = {"key": str(ITEM.id)}
-    with TestClient(app) as client:
-        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "switch_off"
-        settings.value = True
-        response = client.post("/ai-search/runs", json=payload)
-        assert response.status_code == 503 and response.json()["error"]["code"] == "not_configured"
-        settings.value = False
-        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "switch_off"

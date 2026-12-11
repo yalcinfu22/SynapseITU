@@ -220,7 +220,9 @@ class PostgresModeration(AdminStore):
             await self._append(resolution.audit)
             if (notice := resolution.notice) is not None:
                 if self._enqueue_notification is None:
-                    raise ApiError(503, "not_configured", "Notification delivery is not configured.")
+                    raise ApiError(
+                        503, "not_configured", "Notification delivery is not configured."
+                    )
                 payload = ModerationEvent(
                     report_id=notice.report_id,
                     recipient_id=notice.recipient_id,

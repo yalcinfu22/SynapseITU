@@ -1,6 +1,6 @@
-from unittest.mock import AsyncMock
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -23,9 +23,9 @@ ADMIN = CurrentUser(USER, "admin", True)
 def app_for(actor, repository):
     app = create_app()
     app.dependency_overrides[authenticate] = lambda: actor
-    app.include_router(create_admin_router(
-            repository, moderation=CONFIG, enqueue_notification=AsyncMock()
-        ))
+    app.include_router(
+        create_admin_router(repository, moderation=CONFIG, enqueue_notification=AsyncMock())
+    )
     return app
 
 
@@ -68,7 +68,7 @@ def test_queue_details_cursor_validation_and_confirmed_resolution(monkeypatch):
     calls = []
 
     class Repository:
-        def __init__(self, db, claims=None):
+        def __init__(self, db, claims=None, enqueue_notification=None):
             self.claims = claims
 
         async def list_reports(self, limit, after, status, target):
