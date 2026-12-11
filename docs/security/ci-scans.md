@@ -24,24 +24,26 @@ Current dev has a partial mounted API. Anonymous passive coverage does not estab
 
 Artifacts retain metadata (actual checkout commit, UTC query time, lock hashes, image IDs/digests), result JSON, raw audit/baseline reports, scanner diagnostics and exit codes, plus uv export. Advisory queries are live. Distinguish tool error from findings; retain freeze evidence beyond the 30-day artifact retention where necessary. Review report content before further sharing.
 
-Runs: [48392920193](https://github.com/yalcinfu22/SynapseITU/actions/runs/48392920193) (this PR head `46ec3e0`, before #121) and [48835120647](https://github.com/yalcinfu22/SynapseITU/actions/runs/48835120647) (rehearsal branch `najib/security-integration-rehearsal` at `da315af`: dev `662e3b3` + #121 `9b3696e` + this PR + a temporary trigger). Raw artifacts were inspected independently; counts below are from that inspection. A passing job is not evidence of zero alerts, and the ZAP gate only blocks high-risk alerts.
+Runs: [48392920193](https://github.com/yalcinfu22/SynapseITU/actions/runs/48392920193) (this PR head `46ec3e0`, before #121), [48835120647](https://github.com/yalcinfu22/SynapseITU/actions/runs/48835120647) (rehearsal of dev `662e3b3` + #121 `9b3696e` + this PR, `da315af`) and [48838119215](https://github.com/yalcinfu22/SynapseITU/actions/runs/48838119215) (same plus the separate header proposal, `27bf0bb`). The raw artifacts of the last two runs were downloaded and inspected independently. A passing job is not evidence of zero alerts, and the ZAP gate blocks only high-risk alerts.
 
-**Dependency audits.** Run 48392920193: the frontend-all audit failed and listed one critical and seven moderate affected package entries (the other three scopes were clean). Run 48835120647, with #121's lockfile: all four scopes (frontend-all, frontend-runtime, backend-all, backend-runtime) are clean, and the 10 report classification tests passed. #121 stays open and unmerged; the clean result depends on its lockfile.
+**Dependency audits.** Run 48392920193: the frontend-all audit failed and listed one critical and seven moderate affected package entries; the other three scopes were clean. Runs 48835120647 and 48838119215, with #121's lockfile: all four scopes (frontend-all, frontend-runtime, backend-all with 44 packages, backend-runtime with 28 packages, none skipped) are clean, and the 10 report classification tests passed (11 with the ZAP pin test added in this PR). #121 stays open and unmerged; the clean frontend result depends on its lockfile.
 
-**ZAP 2.17.1 passive baseline, run 48835120647.** Zero high alerts; five medium, four low and one informational alert group. Coverage: anonymous HTTP, 12 frontend endpoints and four backend endpoints, GET only; no authenticated workflow, no TLS, no browser JavaScript execution, no database or AI-provider paths. ZAP rule IDs are the documented ones for these alert names and should be confirmed against the raw report.
+**ZAP 2.17.1 passive baseline.** Image `ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c`, confirmed in the run metadata. Coverage: anonymous HTTP, 12 frontend and four backend endpoints, GET only; no authentication, TLS, browser JavaScript execution, database or AI-provider paths. Run 48835120647: zero high alerts, five medium, four low and one informational alert group.
 
-| Advisory/rule | Package/version/path or route | Environment | Severity/source | Owner | Remediation/due date | Verification | Status |
-|---|---|---|---|---|---|---|---|
-| CSP header not set (ZAP 10038) | Frontend, all 12 endpoints | Production image, internal network | Medium, ZAP | Frontend owner (Ahmet Yusuf, shell/config) with WBS-15.3 owner | Header candidate `najib/security-headers-candidate`; CSP needs owner agreement | Re-scan after merge | Open |
-| Missing anti-clickjacking header (ZAP 10020) | Frontend | same | Medium, ZAP | same | `X-Frame-Options`/`frame-ancestors` in the candidate | Re-scan | Open |
-| CSP header not set (ZAP 10038) | Backend `/docs` | same | Medium, ZAP | Backend owner (Yavuz, `app/main.py`) | Candidate; Swagger assets need owner agreement | Re-scan | Open |
-| Missing anti-clickjacking header (ZAP 10020) | Backend `/docs` | same | Medium, ZAP | same | Candidate | Re-scan | Open |
-| Sub-resource integrity attribute missing (ZAP 90003) | Backend `/docs` (Swagger CDN assets) | same | Medium, ZAP | same | Self-host or pin Swagger assets with integrity; owner agreement | Re-scan | Open |
-| `X-Content-Type-Options` missing (ZAP 10021) | Frontend | same | Low, ZAP | Frontend owner | Candidate | Re-scan | Open |
-| `X-Content-Type-Options` missing (ZAP 10021) | Backend `/docs` | same | Low, ZAP | Backend owner | Candidate | Re-scan | Open |
-| `X-Powered-By` disclosed (ZAP 10037) | Frontend | same | Low, ZAP | Frontend owner | `poweredByHeader: false` in the candidate | Re-scan | Open |
-| Cross-domain JavaScript source inclusion (ZAP 10017) | Backend `/docs` (external Swagger script) | same | Low, ZAP | Backend owner | With the Swagger asset decision | Re-scan | Open |
-| One informational alert group | Not itemized in the supplied inspection | same | Informational, ZAP | WBS-15.3 owner to assign | Attach the item from `security-zap-1` | Review | Open |
+| Rule | Finding | Route | Severity | Owner | Remediation | Status |
+|---|---|---|---|---|---|---|
+| 10038 | CSP header not set | Frontend | Medium | Frontend owner (Ahmet Yusuf) with WBS-15.3 owner | Header proposal (separate PR) | Open |
+| 10020 | Missing anti-clickjacking header | Frontend | Medium | Frontend owner | Header proposal | Open |
+| 10038 | CSP header not set | Backend `/docs` | Medium | Backend owner (Yavuz) | Header proposal | Open |
+| 10020 | Missing anti-clickjacking header | Backend `/docs` | Medium | Backend owner | Header proposal | Open |
+| 90003 | Sub-resource integrity attribute missing | Backend `/docs` (Swagger CDN assets) | Medium | Backend owner | Header proposal pins the assets with integrity | Open |
+| 10021 | `X-Content-Type-Options` missing | Frontend | Low | Frontend owner | Header proposal | Open |
+| 10021 | `X-Content-Type-Options` missing | Backend `/docs` | Low | Backend owner | Header proposal | Open |
+| 10037 | `X-Powered-By` disclosed | Frontend | Low | Frontend owner | Header proposal | Open |
+| 10017 | Cross-domain JavaScript source inclusion | Backend `/docs` (Swagger CDN) | Low | Backend owner | Header proposal; self-hosting is an owner decision | Open |
+| 10109 | Modern Web Application | Backend | Informational | WBS-15.3 owner | None required; record as reviewed | Open (informational) |
+
+**With the header proposal (run 48838119215):** 10038 (backend), 10020, 10021, 10037, 90003 and 10017 are no longer reported. Remaining: 10109 (backend, informational) and, new on the frontend, three medium 10055 groups on `/`, `/robots.txt` and `/sitemap.xml` (CSP wildcard directive, `script-src` unsafe-inline, `style-src` unsafe-inline), because the frontend CSP defines no `script-src`, `style-src` or `default-src`. No low or high alerts remain. These stay open until the frontend and WBS-15.3 owners choose a script policy (nonce or hashes); no exception was added to pass the scan. Details, verification and owner decisions are in the header proposal's `docs/security/headers.md`; this PR does not depend on it.
 
 Assign package/application owners, verify fixes on re-scan, and peer-review false positive or not-affected claims. At freeze run all required scopes on the actual release commit; retain reports, close high findings, classify unknown severity, review coverage and finish mounted authorization tests. NFR-05/D-08 remains pending until real evidence is accepted. No pass claimed in this draft.
 
