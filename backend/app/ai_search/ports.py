@@ -17,6 +17,10 @@ class FeatureSwitch(Protocol):
     async def is_on(self, feature: str) -> bool: ...
 
 
+class ReservationAlreadyClaimed(Exception):
+    """Another execution owns this request key, or has already settled it."""
+
+
 class Allowance(Protocol):
     """Reserve a run before the work, settle it once on success, release it otherwise.
 
@@ -24,7 +28,11 @@ class Allowance(Protocol):
     """
 
     async def reserve(self, student_id: str, feature: str, key: str) -> str | None:
-        """A reservation id, or None when the monthly limit is reached."""
+        """Claim a reservation, or return None when the limit is reached.
+
+        Raise ReservationAlreadyClaimed for a reserved or settled request key.
+        A released reservation permits a new claim with a different reservation ID.
+        """
         ...
 
     async def settle(self, reservation: str) -> None: ...
