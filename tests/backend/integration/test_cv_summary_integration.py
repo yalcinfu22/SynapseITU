@@ -21,6 +21,7 @@ from test_database_baseline import psql
 
 from app.ai import AISettings
 from app.ai.llm import LLMGateway, OpenAICompatibleChatBackend
+from app.cv_summary.local_backend import LOCAL_CV_BASE_URL, LocalCvChatBackend
 from app.cv_summary.models import CvSummary, CvSummaryResult
 from app.cv_summary.service import CvSummaryService
 from app.profiles.cv_consent import (
@@ -100,6 +101,9 @@ class Switches:
 
 class Generator:
     """Synthetic WBS-4.2 generator; no external AI calls."""
+
+    def allows_cv_processing(self, *, external_services):
+        return not external_services
 
     def __init__(self):
         self.result = READY
@@ -417,7 +421,7 @@ async def test_obsolete_consent_prevents_processing_and_reading(harness):
 
     new_policy = CvConsentPolicy(
         revision="summary-integration-v2",
-        external_services=("New external recipient",),
+        external_services=(),
     )
 
     worker = CvSummaryWorker(
@@ -1357,25 +1361,12 @@ async def test_actual_summary_http_retry_is_minimized(
             },
         )
 
-    transport = httpx.MockTransport(respond)
-
-    async with httpx.AsyncClient(
-        transport=transport,
-        trust_env=False,
-    ) as client:
-        backend = OpenAICompatibleChatBackend(
-            AISettings(
-                llm_base_url="http://summary-test.invalid/v1",
-            ),
-            client=client,
-        )
-
-        gateway = LLMGateway(
-            backend,
-            max_retries=1,
-        )
-
-        generator = CvSummaryService(gateway)
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+        transport=httpx.MockTransport(respond),
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
 
         monkeypatch.setattr(
             harness.worker,
@@ -1461,21 +1452,12 @@ async def test_actual_summary_http_provider_retry_preserves_evidence(
             },
         )
 
-    async with httpx.AsyncClient(
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
         transport=httpx.MockTransport(respond),
-        trust_env=False,
-    ) as client:
-        generator = CvSummaryService(
-            LLMGateway(
-                OpenAICompatibleChatBackend(
-                    AISettings(
-                        llm_base_url="http://summary-test.invalid/v1",
-                    ),
-                    client=client,
-                ),
-                max_retries=1,
-            )
-        )
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
 
         monkeypatch.setattr(
             harness.worker,
@@ -1541,3 +1523,255 @@ async def test_persisted_summary_is_restricted_to_selected_evidence(
     assert await harness.reader.get(harness.user_id) == READY
 
     assert await harness.attempts(document.id) == 1
+
+
+@pytest.mark.parametrize(
+    "base_url, trust_env, follow_redirects",
+    [
+        (
+            "https://external-provider.invalid/v1",
+            False,
+            False,
+        ),
+        (
+            "http://localhost.external-provider.invalid/v1",
+            False,
+            False,
+        ),
+        (
+            "http://127.0.0.1:11434/v1",
+            True,
+            False,
+        ),
+        (
+            "http://127.0.0.1:11434/v1",
+            False,
+            True,
+        ),
+        (
+            "http://127.0.0.1:11434@external-provider.invalid/v1",
+            False,
+            False,
+        ),
+    ],
+)
+async def test_local_consent_rejects_unapproved_summary_recipient(
+    harness,
+    monkeypatch,
+    base_url,
+    trust_env,
+    follow_redirects,
+):
+    document = await harness.upload()
+
+    # The student's accepted policy explicitly declares
+    # local-only processing.
+    assert harness.policy.external_services == ()
+
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        },
+                    },
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(respond),
+        trust_env=trust_env,
+        follow_redirects=follow_redirects,
+    ) as client:
+        generator = CvSummaryService(
+            LLMGateway(
+                OpenAICompatibleChatBackend(
+                    AISettings(llm_base_url=base_url),
+                    client=client,
+                ),
+                max_retries=1,
+            )
+        )
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        outcome = await harness.worker.run_once()
+
+    # Misconfiguration must prevent dispatch altogether.
+    assert requests == []
+
+    assert outcome == "not_configured"
+
+    # Invalid recipient configuration must not exhaust
+    # a student's durable processing budget.
+    assert await harness.attempts(document.id) == 0
+
+    assert await harness.reader.get(harness.user_id) == PENDING
+
+    assert await harness.scalar(
+        """
+        SELECT claim_token IS NULL
+           AND lease_until IS NULL
+        FROM cv_summaries
+        WHERE cv_document_id = :id
+        """,
+        id=document.id,
+    )
+
+
+async def test_local_consent_allows_approved_summary_recipient(
+    harness,
+    monkeypatch,
+):
+    document = await harness.upload()
+
+    assert harness.policy.external_services == ()
+
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        },
+                    },
+                ],
+            },
+        )
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+        transport=httpx.MockTransport(respond),
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        assert await harness.worker.run_once() == "ready"
+
+    assert len(requests) == 1
+
+    assert str(requests[0].url) == ("http://127.0.0.1:11434/v1/chat/completions")
+
+    payload = json.loads(requests[0].content)
+
+    assert payload["messages"][1]["content"] == ("Skills: Python\nInterests: computer engineering")
+
+    assert await harness.attempts(document.id) == 1
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+
+async def test_summary_unknown_generator_is_not_authorized(harness, monkeypatch):
+    document = await harness.upload()
+
+    class UnverifiedGenerator:
+        async def generate(self, cv_text):
+            pytest.fail("Unverified generator must not receive CV evidence")
+
+    monkeypatch.setattr(harness.worker, "_generator", UnverifiedGenerator())
+    assert await harness.worker.run_once() == "not_configured"
+    assert await harness.attempts(document.id) == 0
+    assert await harness.reader.get(harness.user_id) == PENDING
+
+
+async def test_summary_external_policy_is_not_supported_yet(harness, monkeypatch):
+    document = await harness.upload()
+    policy = CvConsentPolicy(revision="external-test", external_services=("Example provider",))
+    monkeypatch.setattr(harness.worker, "_consent_policy", policy)
+    assert await harness.worker.run_once() == "not_configured"
+    assert await harness.attempts(document.id) == 0
+    assert harness.generator.calls == []
+
+
+async def test_summary_owned_backend_rejects_external_destination(harness, monkeypatch):
+    document = await harness.upload()
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        pytest.fail("Unapproved owned backend must not dispatch")
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url="https://external-provider.invalid/v1"),
+        transport=httpx.MockTransport(respond),
+    )
+    async with backend.client:
+        monkeypatch.setattr(
+            harness.worker, "_generator", CvSummaryService(LLMGateway(backend, max_retries=1))
+        )
+        assert await harness.worker.run_once() == "not_configured"
+    assert requests == []
+    assert await harness.attempts(document.id) == 0
+    assert await harness.reader.get(harness.user_id) == PENDING
+
+
+async def test_summary_recipient_change_during_extraction_refunds_claim(harness, monkeypatch):
+    document = await harness.upload()
+    original_extract = harness.worker._extract
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        }
+                    }
+                ]
+            },
+        )
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL), transport=httpx.MockTransport(respond)
+    )
+
+    def change_recipient(claim):
+        extracted = original_extract(claim)
+        backend.settings = AISettings(llm_base_url="https://external.invalid/v1")
+        return extracted
+
+    async with backend.client:
+        monkeypatch.setattr(
+            harness.worker, "_generator", CvSummaryService(LLMGateway(backend, max_retries=1))
+        )
+        monkeypatch.setattr(harness.worker, "_extract", change_recipient)
+        assert await harness.worker.run_once() == "not_configured"
+
+    assert requests == []
+    assert await harness.attempts(document.id) == 0
+    assert await harness.reader.get(harness.user_id) == PENDING
+    assert await harness.scalar(
+        """
+        SELECT claim_token IS NULL AND lease_until IS NULL
+        FROM cv_summaries WHERE cv_document_id = :id
+        """,
+        id=document.id,
+    )

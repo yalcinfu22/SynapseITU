@@ -115,6 +115,8 @@ class CvSummaryWorker:
     async def _release_unused_claim(
         self,
         claim: SummaryClaim,
+        *,
+        outcome: Literal["disabled", "not_configured"] = "disabled",
     ) -> SummaryWorkerOutcome:
         async with self._transactions() as repository:
             released = await repository.release_unused_claim(
@@ -122,7 +124,16 @@ class CvSummaryWorker:
                 retry_delay=self._retry_delay,
             )
 
-        return "disabled" if released else "stale"
+        return outcome if released else "stale"
+
+    def _recipient_authorized(self) -> bool:
+        if self._consent_policy is None or self._consent_policy.external_services:
+            return False
+        check = getattr(self._generator, "allows_cv_processing", None)
+        return (
+            callable(check)
+            and check(external_services=self._consent_policy.external_services) is True
+        )
 
     async def run_once(self) -> SummaryWorkerOutcome:
         """Process at most one eligible summary.
@@ -136,7 +147,7 @@ class CvSummaryWorker:
         Unexpected failures leave a recoverable, expiring claim.
         """
 
-        if self._consent_policy is None:
+        if self._consent_policy is None or not self._recipient_authorized():
             return "not_configured"
 
         if not await self._switches.is_on(SUMMARY_FEATURE):
@@ -183,6 +194,9 @@ class CvSummaryWorker:
         evidence = select_summary_evidence(cv_text)
         if not evidence:
             return await self._finish(claim, CvSummaryResult(status="pending"))
+
+        if not self._recipient_authorized():
+            return await self._release_unused_claim(claim, outcome="not_configured")
 
         # Only locally selected evidence crosses the generator boundary.
         result = await self._generator.generate(evidence)

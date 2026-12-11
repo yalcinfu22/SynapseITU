@@ -105,7 +105,11 @@ SummaryTransactionFactory = Callable[
 
 
 class CvSummaryGenerator(Protocol):
-    """Compatible with the existing WBS-4.2 CvSummaryService."""
+    """Trusted application adapter; unknown recipient configurations fail closed."""
+
+    def allows_cv_processing(self, *, external_services: tuple[str, ...]) -> bool:
+        """Return whether the actual configured processing path is authorized."""
+        ...
 
     async def generate(
         self,
