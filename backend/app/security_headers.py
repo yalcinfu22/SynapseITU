@@ -11,7 +11,8 @@ import hashlib
 import re
 
 from fastapi import FastAPI
-from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.openapi.docs import get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
+from starlette.requests import Request
 from starlette.responses import HTMLResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -27,11 +28,16 @@ API_CSP = "default-src 'none'; frame-ancestors 'none'"
 FRAME_ONLY_CSP = "frame-ancestors 'none'"  # pages whose third-party assets are not pinned yet
 
 
-def swagger_page(openapi_url: str, title: str) -> tuple[str, str]:
+def swagger_page(app: FastAPI, root_path: str) -> tuple[str, str]:
     """The Swagger UI page with integrity attributes, and its Content-Security-Policy."""
+    # Same inputs as FastAPI's own /docs page, so root_path, OAuth2 and parameters still apply.
+    redirect = app.swagger_ui_oauth2_redirect_url
     html = get_swagger_ui_html(
-        openapi_url=openapi_url,
-        title=title,
+        openapi_url=root_path + (app.openapi_url or "/openapi.json"),
+        title=f"{app.title} - Swagger UI",
+        oauth2_redirect_url=root_path + redirect if redirect else None,
+        init_oauth=app.swagger_ui_init_oauth,
+        swagger_ui_parameters=app.swagger_ui_parameters,
         swagger_js_url=SWAGGER_JS,
         swagger_css_url=SWAGGER_CSS,
         swagger_favicon_url="data:,",
@@ -85,9 +91,25 @@ class SecurityHeadersMiddleware:
 
 
 def install_security_headers(app: FastAPI) -> None:
+    """Call after FastAPI(docs_url=None): this serves /docs and its OAuth2 redirect itself."""
     app.add_middleware(SecurityHeadersMiddleware)
-    html, csp = swagger_page(app.openapi_url or "/openapi.json", f"{app.title} - Swagger UI")
+    pages: dict[str, tuple[str, str]] = {}
 
     @app.get("/docs", include_in_schema=False)
-    async def swagger_ui() -> HTMLResponse:
+    async def swagger_ui(request: Request) -> HTMLResponse:
+        root_path = request.scope.get("root_path", "").rstrip("/")
+        if root_path not in pages:
+            pages[root_path] = swagger_page(app, root_path)
+        html, csp = pages[root_path]
         return HTMLResponse(html, headers={"Content-Security-Policy": csp})
+
+    redirect = app.swagger_ui_oauth2_redirect_url
+    if redirect:
+        page = get_swagger_ui_oauth2_redirect_html().body.decode()
+        [inline] = re.findall(r"<script>(.*?)</script>", page, re.S)
+        digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+        csp = f"default-src 'none'; script-src 'sha256-{digest}'; frame-ancestors 'none'"
+
+        @app.get(redirect, include_in_schema=False)
+        async def swagger_ui_redirect() -> HTMLResponse:
+            return HTMLResponse(page, headers={"Content-Security-Policy": csp})

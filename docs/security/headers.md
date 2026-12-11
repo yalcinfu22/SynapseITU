@@ -1,22 +1,50 @@
 # Response security headers (WBS-15.3)
 
-Candidate for the passive ZAP baseline findings of Security scans run 48835120647 (anonymous, GET only, ZAP 2.17.1). It is not a security certification.
+Candidate for the passive ZAP baseline findings of [Security scans run 48835120647](https://github.com/yalcinfu22/SynapseITU/actions/runs/48835120647) (ZAP 2.17.1, anonymous GET only), re-scanned in [run 48838119215](https://github.com/yalcinfu22/SynapseITU/actions/runs/48838119215). Not a security certification.
 
-| Finding | Change | State |
-|---|---|---|
-| Missing `X-Content-Type-Options` (frontend, backend) | `nosniff` on every response: `next.config.ts` and `app/security_headers.py`. | Fixed in the candidate |
-| Missing anti-clickjacking (frontend, backend `/docs`) | `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` everywhere, including `/redoc`. | Fixed in the candidate |
-| `X-Powered-By` (frontend) | `poweredByHeader: false`. | Fixed in the candidate |
-| CSP not set (backend) | JSON API: `default-src 'none'; frame-ancestors 'none'`. | Fixed in the candidate |
-| SRI missing and external JavaScript (backend `/docs`) | `/docs` is served by the application with Swagger UI pinned to 5.36.0, `integrity` on its script and stylesheet, and a CSP that allows only that CDN path and the page's one inline script by SHA-256. No `unsafe-inline` or `unsafe-eval`. The script still comes from a third-party origin, so ZAP may keep the cross-domain inclusion alert. | Partly fixed; owner decision to self-host the assets (Backend owner) |
-| CSP not set (frontend) | Enforced CSP with `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. There is no `script-src` or `default-src`. | Open: script policy needs owner agreement |
-| `/redoc` (not scanned) | Still served; its unpinned CDN assets remain, so it gets `frame-ancestors 'none'` only. | Open: pin or drop `/redoc` |
+## Findings and state
+
+| ZAP rule | Finding (original run) | Change | State after re-scan |
+|---|---|---|---|
+| 10038 | CSP not set (frontend, backend) | Backend: `default-src 'none'; frame-ancestors 'none'`. Frontend: `frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`. | Backend fixed. Frontend now reports 10055 (below) |
+| 10020 | Missing anti-clickjacking (frontend, backend) | `X-Frame-Options: DENY` and `frame-ancestors 'none'` | Fixed |
+| 10021 | `X-Content-Type-Options` missing (frontend, backend) | `nosniff` | Fixed |
+| 10037 | `X-Powered-By` (frontend) | `poweredByHeader: false` | Fixed |
+| 90003 | SRI missing (backend `/docs`) | Swagger UI pinned to 5.36.0 with `integrity` | Fixed |
+| 10017 | Cross-domain JavaScript inclusion (backend `/docs`) | Same pinned asset; CSP allows only that path and the page's inline script by SHA-256 | No longer reported; the script is still third-party |
+| 10109 | Modern Web Application (informational) | none | Open, informational, backend only |
+| 10055 | CSP wildcard directive, `script-src` unsafe-inline, `style-src` unsafe-inline (new, medium, frontend `/`, `/robots.txt`, `/sitemap.xml`) | none | **Open** |
+
+Re-scan result (independently confirmed from the raw artifacts): all six jobs passed, four dependency scopes clean (backend 44 packages all, 28 runtime, none skipped), zero high or low alerts, three medium frontend alert groups, one backend informational group.
 
 ## Why the frontend has no `script-src`
 
-Checked in a production build with headless Chromium. With `script-src 'self'` the App Router's inline bootstrap scripts are blocked (eight violations) and the page does not hydrate. `script-src 'self' 'unsafe-inline'` hydrates but gives no script protection and ZAP reports it. The correct fix is a per-request nonce (or build-time hashes), which needs dynamic rendering and conflicts with `cacheComponents` and the prerendered static pages. That trade-off belongs to the frontend owner and the WBS-15.3 owner and is not decided here.
+In a production build with headless Chromium, `script-src 'self'` blocks the App Router's inline bootstrap scripts (eight violations) and the page does not hydrate. `'unsafe-inline'` hydrates but gives no script protection, so it is not used. The proper fix is a per-request nonce or build-time hashes. That needs dynamic rendering and conflicts with `cacheComponents` and the prerendered static pages. The three 10055 alerts therefore remain open by design until the owners decide.
 
-## Verification
+## Review for unintended changes
 
-Backend: `tests/backend/unit/test_security_headers.py` (headers on JSON, 404, `/docs`, `/redoc`; integrity attributes; policy allows only the pinned path and the inline hash). Frontend and `/docs`: production build, `node .next/standalone/server.js`, Chromium: headers present, no `X-Powered-By`, hydrated, Swagger rendered 11 operations, no console or CSP errors. Re-scan of the candidate ([run 48838119215](https://github.com/yalcinfu22/SynapseITU/actions/runs/48838119215), rehearsal branch `najib/security-integration-rehearsal` at `27bf0bb`: dev + #121 + #123 + this candidate; same pinned ZAP image, same anonymous GET-only coverage). All six jobs passed and all four dependency scopes were clean. ZAP found zero high alerts. The nosniff, anti-clickjacking, `X-Powered-By`, backend CSP, Swagger integrity and cross-domain script alerts are no longer reported. Remaining: backend, one informational "Modern Web Application" (10109); frontend, three medium CSP-quality alerts (10055: wildcard directive, `script-src` unsafe-inline, `style-src` unsafe-inline), reported on three URIs because the CSP defines no `script-src`, `style-src` or `default-src`. These three are real, are not suppressed, and stay open until the owners agree a nonce or hash policy. The result was read from job annotations added by a temporary step on the rehearsal branch; the artifacts were not downloaded. The pinned image digest was confirmed in the run metadata.
+Dev and the candidate were compared on the same 30 requests in process (all GET and POST routes of the OpenAPI document, `/docs`, `/docs/oauth2-redirect`, `/redoc`, a 404, a 405, a CORS preflight and a request with an `Authorization` header): status, body hash and every header other than the three added ones are identical, except the `/docs` page, which is intentionally different. The OpenAPI document, the error envelope, `Cache-Control` and `Allow` are unchanged. There is no CORS or authentication middleware on dev, so there is nothing to alter; `Access-Control-*` headers are absent on both. The Swagger OAuth2 redirect route (`/docs/oauth2-redirect`) is kept with its own hash-based policy, the OAuth2 redirect URL and the proxy `root_path` are passed to the page as FastAPI does, and the two routes are hidden from OpenAPI as before. Intentional differences: the Swagger favicon is a blank data URL instead of fastapi.tiangolo.com, and Swagger assets come from a pinned version instead of `swagger-ui-dist@5`.
 
+Frontend: dev and candidate production builds were served and compared on `/`, `/search`, `/most-fitting`, `/api/health`, `/robots.txt`, `/sitemap.xml`, a 404 page, `/favicon.ico` and a static chunk: same statuses and `Cache-Control`; the only differences are the three added headers and the missing `X-Powered-By`.
+
+## Verification and coverage
+
+| Route | Evidence |
+|---|---|
+| Frontend `/`, `/robots.txt`, `/sitemap.xml` | Scanned by ZAP in run 48838119215 (anonymous, GET). Headers checked locally too |
+| Backend `/docs` | Scanned by ZAP; rendered in Chromium (11 operations, an operation expanded, Try it out opens, no CSP or SRI error) |
+| Frontend `/search`, `/most-fitting`, a 404 page, `/api/health`, a static chunk | Checked locally only (headers, hydration, no CSP violation); not by ZAP as named routes in the summary. `/most-fitting` logs a refused connection to the API, which was not running |
+| Backend `/health`, `/openapi.json`, `/redoc`, 404, 405, API routes | Unit and in-process tests only; `/redoc` rendered in Chromium |
+| `/docs/oauth2-redirect` | Unit tests and Chromium (policy allowed its script; its own `window.opener` error when opened directly is the stock behavior) |
+| Not tested | Authenticated routes, POST/PUT/DELETE, TLS and proxy headers, a real OAuth2 flow, the unmounted modules on other branches, a browser run of Swagger "Execute" |
+
+Tests: `tests/backend/unit/test_security_headers.py` (12 tests); backend unit and acceptance suites 559 passed; `test_migration_sql.py` needs the `migrations` dependency group (`alembic`), which is missing in some local environments and gives `ModuleNotFoundError: No module named 'alembic'` at collection on unchanged dev and on the candidate alike. With `alembic` installed it passes on both (2 passed).
+
+## ReDoc and Swagger assets (assessment)
+
+`/redoc` still loads ReDoc from an unpinned CDN path and gets `frame-ancestors 'none'` only; it was not in the ZAP scan. Pinning it with SRI is possible, but in Chromium ReDoc renders no content under a style policy without `'unsafe-inline'` (14 violations) and renders with it (27 navigation items). The runtime-injected styles need `unsafe-inline`, so pinning ReDoc cannot reach the same strictness as Swagger. Swagger could be self-hosted by vendoring `swagger-ui-dist` (about 2 MB) or adding a dependency; both are repository decisions. No documentation route is removed.
+
+## Decisions needed
+
+- **Frontend owner (Ahmet Yusuf) with the WBS-15.3 owner:** the script and style policy of the Next.js app. Options: (a) a per-request nonce with dynamic rendering, giving up `cacheComponents` on the affected pages; (b) build-time hashes if Next.js supports them for the inline bootstrap scripts; (c) accept `'unsafe-inline'` as a documented, time-boxed risk. Until chosen, the 10055 alerts stay open.
+- **Backend owner (Yavuz):** (1) keep Swagger on the pinned CDN path with SRI, or vendor the assets into the repository (self-hosted, no third-party script); (2) pin ReDoc and accept `style-src 'unsafe-inline'` for `/redoc`, keep it as it is, or document it as development-only; (3) confirm the application, not a proxy, should own these headers when the deployment adds a reverse proxy.
