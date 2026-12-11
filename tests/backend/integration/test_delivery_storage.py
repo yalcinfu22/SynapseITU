@@ -488,29 +488,32 @@ async def test_real_credit_settlements_and_replay(sessions):
             await conn.execute((migrations / name).read_text())
         policy = credits.CreditSettings()
         producer = credits.PostgresCredits(pool=None, policy_reader=None)
-        await producer.reward_profile(conn, policy=policy, user_id=USER)
+        async with conn.transaction():
+            await producer.reward_profile(conn, policy=policy, user_id=USER)
         for boosted in (False, True):
             question = uuid4()
             answer = credits.Answer(uuid4(), OTHER, datetime.now(UTC))
             if boosted:
-                await producer.boost_question(
+                async with conn.transaction():
+                    await producer.boost_question(
+                        conn,
+                        policy=policy,
+                        question_id=question,
+                        asker_id=USER,
+                        actor_id=USER,
+                        request_id=uuid4(),
+                        amount=5,
+                    )
+            async with conn.transaction():
+                await producer.settle_question(
                     conn,
                     policy=policy,
                     question_id=question,
                     asker_id=USER,
                     actor_id=USER,
-                    request_id=uuid4(),
-                    amount=5,
+                    answers=[answer],
+                    accepted=answer,
                 )
-            await producer.settle_question(
-                conn,
-                policy=policy,
-                question_id=question,
-                asker_id=USER,
-                actor_id=USER,
-                answers=[answer],
-                accepted=answer,
-            )
             row = await conn.fetchrow(
                 "SELECT * FROM credit_notification_outbox WHERE question_id=$1", question
             )
@@ -579,30 +582,33 @@ async def credit_world(sessions):
             await conn.execute((migrations / name).read_text())
         policy = credits.CreditSettings()
         producer = credits.PostgresCredits(pool=None, policy_reader=None)
-        await producer.reward_profile(conn, policy=policy, user_id=USER)
+        async with conn.transaction():
+            await producer.reward_profile(conn, policy=policy, user_id=USER)
 
         async def settle(boosted: bool) -> UUID:
             question = uuid4()
             answer = credits.Answer(uuid4(), OTHER, datetime.now(UTC))
             if boosted:
-                await producer.boost_question(
+                async with conn.transaction():
+                    await producer.boost_question(
+                        conn,
+                        policy=policy,
+                        question_id=question,
+                        asker_id=USER,
+                        actor_id=USER,
+                        request_id=uuid4(),
+                        amount=5,
+                    )
+            async with conn.transaction():
+                await producer.settle_question(
                     conn,
                     policy=policy,
                     question_id=question,
                     asker_id=USER,
                     actor_id=USER,
-                    request_id=uuid4(),
-                    amount=5,
+                    answers=[answer],
+                    accepted=answer,
                 )
-            await producer.settle_question(
-                conn,
-                policy=policy,
-                question_id=question,
-                asker_id=USER,
-                actor_id=USER,
-                answers=[answer],
-                accepted=answer,
-            )
             return question
 
         async def delivered(question: UUID) -> bool:
