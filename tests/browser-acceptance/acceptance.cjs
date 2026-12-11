@@ -366,6 +366,91 @@ async function main() {
     await adminRead;
     await d.context.close();
     check("administrator UI reads settings; a student UI does not");
+    // 8. Lost responses. The real backend commits the mutation; only the response is dropped in the
+    // browser. The UI must say the outcome is uncertain, never replay, and recover on Reload.
+    const e = await newPage(browser);
+    await uiLogin(e.page, "student");
+    const em = e.page.locator("main");
+    const reloadControl = em.locator("div:has(> [role=alert]) > button");
+    const lose = async (pattern) => {
+      const lost = { attempts: 0, committedStatus: null };
+      await e.page.route(pattern, async (route) => {
+        if (route.request().method() !== "PUT") return route.fallback(); // CORS preflight stays real
+        lost.attempts += 1;
+        lost.committedStatus = (await route.fetch()).status(); // the backend commits and answers...
+        await route.abort("failed"); // ...but the browser never receives the response
+      });
+      return lost;
+    };
+    const apiJson = async (response) => (await response).json();
+
+    // 8a. Mark-read.
+    await Promise.all([waitFor(e.page, "/notifications", 200), e.page.click('a[href="/inbox"]')]);
+    const unreadButtons = em.locator("ul > li button");
+    await em.locator("ul > li").first().waitFor();
+    const unreadBefore = await unreadButtons.count();
+    assert.ok(unreadBefore >= 1, "the fixture keeps unread notifications");
+    const readLost = await lose(new RegExp("^" + API.replace(/[.]/g, "\\.") + "/notifications/[0-9a-f-]+/read$"));
+    await unreadButtons.first().click();
+    await em.locator("[role=alert]").waitFor();
+    assert.deepEqual([readLost.attempts, readLost.committedStatus], [1, 200]);
+    assert.equal(await em.locator("ul > li button:not([disabled])").count(), 0, "actions stay locked until Reload");
+    const [, , badge] = await Promise.all([
+      waitFor(e.page, "/notifications", 200),
+      reloadControl.click(),
+      waitFor(e.page, "/notifications/unread-count", 200).then(apiJson),
+    ]);
+    await em.locator("[role=alert]").waitFor({ state: "detached" });
+    await em.locator("ul > li").first().waitFor();
+    assert.equal(badge.count, unreadBefore - 1);
+    assert.equal(await unreadButtons.count(), unreadBefore - 1);
+    assert.equal(readLost.attempts, 1, "Reload never replays the mutation");
+    const [, afterReloadBadge] = await Promise.all([
+      waitFor(e.page, "/notifications", 200),
+      waitFor(e.page, "/notifications/unread-count", 200).then(apiJson),
+      e.page.reload(),
+    ]);
+    await em.locator("ul > li").first().waitFor();
+    assert.equal(afterReloadBadge.count, unreadBefore - 1);
+    assert.equal(await unreadButtons.count(), unreadBefore - 1);
+    assert.equal(readLost.attempts, 1);
+    await e.page.unroute(new RegExp("^" + API.replace(/[.]/g, "\\.") + "/notifications/[0-9a-f-]+/read$"));
+    check("lost mark-read response: uncertain feedback, no replay, Reload and a full reload show the committed read state");
+
+    // 8b. Preference update.
+    await Promise.all([waitFor(e.page, "/notifications/preferences", 200), e.page.click('main a[href="/inbox/preferences"]')]);
+    const switches = em.locator("[role=switch]");
+    await switches.first().waitFor();
+    const states = () => switches.evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-checked") === "true"));
+    const before = await states();
+    assert.equal(before.length, 6);
+    const prefLost = await lose(new RegExp("^" + API.replace(/[.]/g, "\\.") + "/notifications/preferences/[a-z_]+$"));
+    await switches.nth(1).click();
+    await em.locator("[role=alert]").waitFor();
+    assert.deepEqual([prefLost.attempts, prefLost.committedStatus], [1, 200]);
+    assert.equal(await em.locator("[role=switch]:not([disabled])").count(), 0, "switches stay locked until Reload");
+    assert.equal(await em.locator("[role=status]").count(), 0, "no saved confirmation for an unconfirmed update");
+    const authoritative = (items) => items.map((item) => item.enabled);
+    const [, listed] = await Promise.all([
+      reloadControl.click(),
+      waitFor(e.page, "/notifications/preferences", 200).then(apiJson),
+    ]);
+    await em.locator("[role=alert]").waitFor({ state: "detached" });
+    await switches.first().waitFor();
+    const expected = before.map((value, index) => (index === 1 ? !value : value));
+    assert.deepEqual(authoritative(listed.items), expected);
+    assert.deepEqual(await states(), expected);
+    assert.equal(prefLost.attempts, 1, "Reload never replays the mutation");
+    const [again] = await Promise.all([
+      waitFor(e.page, "/notifications/preferences", 200).then(apiJson),
+      e.page.reload(),
+    ]);
+    await switches.first().waitFor();
+    assert.deepEqual(authoritative(again.items), expected);
+    assert.deepEqual(await states(), expected);
+    assert.equal(prefLost.attempts, 1);
+    check("lost preference response: uncertain feedback, no replay, Reload and a full reload show the committed values");
+    await e.context.close();
   } finally {
     await browser.close().catch(() => {});
   }
