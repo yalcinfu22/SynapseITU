@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.auth.current_user import CurrentUser, get_current_user
 from app.discovery.models import DiscoveryIn, DiscoveryOut
 from app.discovery.privacy import UnsafeSearchText
-from app.discovery.service import DiscoveryService
+from app.discovery.ranking import DiscoveryCatalogueTooLarge
+from app.discovery.recipient import DiscoveryRecipientDenied
+from app.discovery.service import (
+    DiscoveryCapacityExceeded,
+    DiscoveryProcessingDenied,
+    DiscoveryService,
+)
 from app.errors import ApiError, error_responses
 
 router = APIRouter(
@@ -99,6 +105,18 @@ async def search_with_cv_summary(
             str(student.id),
             limit=request.limit,
         )
+    except (DiscoveryProcessingDenied, DiscoveryRecipientDenied) as err:
+        raise ApiError(
+            503,
+            "discovery_processing_unavailable",
+            "Discovery cannot establish current processing authorization.",
+        ) from err
+    except (DiscoveryCatalogueTooLarge, DiscoveryCapacityExceeded) as err:
+        raise ApiError(
+            503,
+            "discovery_capacity",
+            "Discovery is temporarily unable to process the search.",
+        ) from err
     except UnsafeSearchText as err:
         raise ApiError(
             503,
@@ -134,6 +152,18 @@ async def discover_by_interests(
 
     try:
         return await service.discover_interests(str(student.id))
+    except (DiscoveryProcessingDenied, DiscoveryRecipientDenied) as err:
+        raise ApiError(
+            503,
+            "discovery_processing_unavailable",
+            "Discovery cannot establish current processing authorization.",
+        ) from err
+    except (DiscoveryCatalogueTooLarge, DiscoveryCapacityExceeded) as err:
+        raise ApiError(
+            503,
+            "discovery_capacity",
+            "Discovery is temporarily unable to process the search.",
+        ) from err
     except UnsafeSearchText as err:
         raise ApiError(
             503,

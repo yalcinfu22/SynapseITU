@@ -291,3 +291,34 @@ async def test_provider_failure_uses_lexical_fallback(
     assert [item.opportunity_id for item in result.items] == [PUBLIC.opportunity_id]
 
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_catalogue_isolation_actual_http_payload_excludes_unsafe_document(fallback, caplog):
+    calls = []
+    rejected = candidate(4, "Rejected synthetic title", f"Contact {PRIVATE_MARKER}")
+
+    def respond(body):
+        if fallback and len(calls) == 2:
+            return httpx.Response(503, json={"error": "Synthetic unavailable"})
+        return valid_response(body)
+
+    result = await run_ranking((PUBLIC, rejected, PRIVATE_DRAFT), calls, respond)
+    assert result.outcome == "ok"
+    assert result.mode == ("full_text" if fallback else "similarity")
+    assert result.coverage_degraded is True
+    assert [item.opportunity_id for item in result.items] == [PUBLIC.opportunity_id]
+    assert len(calls) == 2
+    assert len(calls[1]["input"]) == 1
+    assert PUBLIC.title in calls[1]["input"][0]
+    for marker in (
+        PRIVATE_MARKER,
+        rejected.title,
+        str(rejected.opportunity_id),
+        PRIVATE_DRAFT.title,
+    ):
+        assert marker not in json.dumps(calls)
+        assert marker not in result.model_dump_json()
+        assert marker not in caplog.text
+    assert "Discovery excluded unsafe visible documents: 1" in caplog.text

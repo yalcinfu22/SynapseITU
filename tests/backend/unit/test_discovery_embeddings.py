@@ -714,11 +714,8 @@ async def test_similarity_response_exposes_no_vectors_or_scores():
 
     data = result.model_dump(mode="json")
 
-    assert set(data) == {
-        "outcome",
-        "mode",
-        "items",
-    }
+    assert set(data) == {"outcome", "mode", "items", "coverage_degraded"}
+    assert data["coverage_degraded"] is False
 
     assert set(data["items"][0]) == {
         "opportunity_id",

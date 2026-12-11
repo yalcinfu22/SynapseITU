@@ -90,6 +90,16 @@ class SyntheticSwitch:
         return self.enabled
 
 
+class SyntheticProcessingPolicy:
+    """Explicit test-only permission for synthetic source values."""
+
+    async def allows_source(self, student_id, *, source, terms):
+        return True
+
+    async def allows_embedding(self, student_id, *, source, terms, embedder):
+        return True
+
+
 class TimeoutEmbedder:
     def __init__(self):
         self.calls = []
@@ -114,6 +124,7 @@ def make_service(
         opportunities=SyntheticOpportunities(candidates),
         switch=SyntheticSwitch(enabled),
         embedder=embedder,
+        processing_policy=SyntheticProcessingPolicy(),
     )
 
 
@@ -361,6 +372,7 @@ def test_missing_data_outcomes_through_real_service(
         "outcome": outcome,
         "mode": None,
         "items": [],
+        "coverage_degraded": False,
     }
 
 
@@ -382,6 +394,7 @@ def test_disabled_service_does_not_access_student_data(path):
         "outcome": "switch_off",
         "mode": None,
         "items": [],
+        "coverage_degraded": False,
     }
 
     assert service.summaries.calls == []
@@ -575,3 +588,158 @@ def test_unsafe_stored_data_is_rejected_without_provider_call(path):
     assert sensitive not in response.text
     assert embedder.calls == []
     assert service.opportunities.calls == 0
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_oversized_catalogue_is_explicit_private_unavailability(path):
+    embedder = TimeoutEmbedder()
+    service = make_service(
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        interests=("Python",),
+        candidates=[make_candidate(index) for index in range(1, 130)],
+        embedder=embedder,
+    )
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_capacity")
+    assert embedder.calls == []
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_admission_exhaustion_is_explicit_private_unavailability(path):
+    service = make_service(
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        interests=("Python",),
+        candidates=[make_candidate()],
+    )
+    # Simulate an occupied service; actual concurrent admission and
+    # cancellation are verified in the asynchronous service tests.
+    service._active_searches = 4
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_capacity")
+    assert service.summaries.calls == []
+    assert service.profiles.calls == []
+    assert service.opportunities.calls == 0
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+@pytest.mark.parametrize("matches", [True, False])
+def test_catalogue_isolation_http_degraded_coverage(path, matches):
+    marker = "private.marker@example.test"
+    embedder = TimeoutEmbedder()
+
+    service = make_service(
+        summary=DiscoverySummary(
+            skills=("Python",),
+            interests=(),
+        ),
+        interests=("Python",),
+        candidates=[
+            make_candidate(
+                1,
+                description=("Python research." if matches else "Robotics research."),
+            ),
+            make_candidate(
+                2,
+                description=f"Python contact {marker}",
+            ),
+        ],
+        embedder=embedder,
+    )
+
+    response = make_client(service).post(path)
+
+    assert response.status_code == 200
+    assert_no_store(response)
+
+    body = response.json()
+
+    assert body["coverage_degraded"] is True
+    assert body["mode"] == "full_text"
+    assert body["outcome"] == ("ok" if matches else "empty")
+    assert [item["opportunity_id"] for item in body["items"]] == (
+        [str(UUID(int=1))] if matches else []
+    )
+
+    assert marker not in response.text
+    assert len(embedder.calls) == 1
+
+    assert all(marker not in text for texts, _, _ in embedder.calls for text in texts)
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_catalogue_isolation_http_all_unsafe_is_unavailable(path):
+    marker = "private.marker@example.test"
+    embedder = TimeoutEmbedder()
+
+    service = make_service(
+        summary=DiscoverySummary(
+            skills=("Python",),
+            interests=(),
+        ),
+        interests=("Python",),
+        candidates=[
+            make_candidate(
+                description=f"Python contact {marker}",
+            ),
+        ],
+        embedder=embedder,
+    )
+
+    response = make_client(service).post(path)
+
+    assert_error(response, 503, "unsafe_search_text")
+    assert marker not in response.text
+    assert embedder.calls == []
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+@pytest.mark.parametrize("failure", ["missing", "denied", "exception"])
+def test_processing_authorization_http_failure_is_private(path, failure, caplog):
+    marker = "synthetic.policy.private@example.test"
+
+    class DenyingPolicy(SyntheticProcessingPolicy):
+        async def allows_source(self, student_id, *, source, terms):
+            if failure == "exception":
+                raise RuntimeError(marker)
+            return False
+
+    embedder = TimeoutEmbedder()
+    service = make_service(
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        interests=("Python",),
+        candidates=[make_candidate()],
+        embedder=embedder,
+    )
+    service.processing_policy = None if failure == "missing" else DenyingPolicy()
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_processing_unavailable")
+    assert marker not in response.text
+    assert marker not in caplog.text
+    assert service.summaries.calls == service.profiles.calls == embedder.calls == []
+    assert service.opportunities.calls == 0
+
+
+@pytest.fixture(autouse=True)
+def permit_synthetic_embedder_only(monkeypatch):
+    from app.discovery import service as service_module
+
+    original = service_module.require_local_recipient
+
+    def require_recipient(embedder):
+        if isinstance(embedder, TimeoutEmbedder):
+            return
+        original(embedder)
+
+    monkeypatch.setattr(service_module, "require_local_recipient", require_recipient)
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_recipient_boundary_http_rejects_unapproved_adapter(path):
+    service = make_service(
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        interests=("Python",),
+        candidates=[make_candidate()],
+        embedder=object(),
+    )
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_processing_unavailable")

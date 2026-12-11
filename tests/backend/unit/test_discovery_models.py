@@ -261,7 +261,8 @@ def test_serialized_response_contains_only_public_contract():
 
     data = result.model_dump(mode="json")
 
-    assert set(data) == {"outcome", "mode", "items"}
+    assert set(data) == {"outcome", "mode", "items", "coverage_degraded"}
+    assert data["coverage_degraded"] is False
 
     assert set(data["items"][0]) == {
         "opportunity_id",
@@ -271,3 +272,15 @@ def test_serialized_response_contains_only_public_contract():
         "deadline",
         "link",
     }
+
+
+@pytest.mark.parametrize("outcome", ["no_interests", "no_cv_summary", "switch_off"])
+def test_catalogue_isolation_inactive_outcome_cannot_be_degraded(outcome):
+    with pytest.raises(ValidationError):
+        DiscoveryOut(outcome=outcome, coverage_degraded=True)
+
+
+@pytest.mark.parametrize("value", [1, "true"])
+def test_catalogue_isolation_coverage_flag_is_strict(value):
+    with pytest.raises(ValidationError):
+        DiscoveryOut(outcome="empty", mode="full_text", coverage_degraded=value)

@@ -1,9 +1,10 @@
 """Independent Discovery ranking (WBS-8.3, FR-40, FR-41, NFR-17)."""
 
 import asyncio
+import logging
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -12,11 +13,44 @@ from app.ai.embeddings import Kind, Vector
 from app.ai.errors import AIError, AIResponseError
 from app.discovery.models import DEFAULT_LIMIT, DiscoveryIn, DiscoveryOut
 from app.discovery.ports import OpportunityCandidate
-from app.discovery.privacy import prepare_document, prepare_terms
+from app.discovery.privacy import UnsafeSearchText, prepare_document, prepare_terms
+
+logger = logging.getLogger(__name__)
 
 FEATURE = "discovery"
 EMBEDDING_TIMEOUT_S = 4.0
 MIN_SIMILARITY = 0.50
+MAX_CANDIDATES = 128
+DOCUMENT_BATCH_SIZE = 16
+MAX_EMBEDDING_DIMENSIONS = 4096
+
+
+class DiscoveryCatalogueTooLarge(ValueError):
+    """The standalone catalogue exceeds its processing budget."""
+
+
+DispatchAuthorization = Callable[[], Awaitable[bool]]
+
+
+async def _dispatch_is_allowed(
+    before_dispatch: DispatchAuthorization | None,
+) -> bool:
+    if before_dispatch is None:
+        # Standalone ranking is also used by synthetic evaluations.
+        # Mounted services must supply an authorization callback.
+        return True
+
+    try:
+        allowed = await before_dispatch()
+    except (AIError, TimeoutError) as err:
+        # A settings-read failure is not a provider failure and
+        # must not authorize an additional request or AI fallback.
+        raise RuntimeError("Discovery dispatch authorization unavailable.") from err
+
+    if type(allowed) is not bool:
+        raise ValueError("Invalid Discovery dispatch authorization.")
+
+    return allowed
 
 
 class DiscoveryEmbedder(Protocol):
@@ -61,10 +95,14 @@ def _compile_patterns(
 
 def _prepare_candidates(
     candidates: Sequence[OpportunityCandidate],
-) -> tuple[_PreparedCandidate, ...]:
-    """Filter private records and prepare visible matching documents."""
+) -> tuple[tuple[_PreparedCandidate, ...], bool]:
+    """Prepare safe public documents and report excluded visible coverage."""
+    if len(candidates) > MAX_CANDIDATES:
+        raise DiscoveryCatalogueTooLarge("Discovery catalogue exceeds capacity.")
+
     visible_candidates: list[_PreparedCandidate] = []
     seen: set[UUID] = set()
+    excluded = 0
 
     for candidate in candidates:
         if not candidate.is_visible:
@@ -75,14 +113,22 @@ def _prepare_candidates(
 
         seen.add(candidate.opportunity_id)
 
-        visible_candidates.append(
-            _PreparedCandidate(
-                candidate=candidate,
-                document=prepare_document(candidate),
-            )
-        )
+        try:
+            document = prepare_document(candidate)
+        except UnsafeSearchText:
+            # Do not keep the rejected document for either ranking mode.
+            # Never log its contents, identifiers or exception details.
+            excluded += 1
+            continue
 
-    return tuple(visible_candidates)
+        visible_candidates.append(_PreparedCandidate(candidate=candidate, document=document))
+
+    if excluded:
+        logger.warning("Discovery excluded unsafe visible documents: %d", excluded)
+        if not visible_candidates:
+            raise UnsafeSearchText("No visible Discovery document can be safely prepared.")
+
+    return tuple(visible_candidates), bool(excluded)
 
 
 def _full_text_result(
@@ -90,6 +136,7 @@ def _full_text_result(
     candidates: tuple[_PreparedCandidate, ...],
     *,
     limit: int,
+    coverage_degraded: bool,
 ) -> DiscoveryOut:
     """Rank prepared candidates by distinct lexical term matches."""
     patterns = _compile_patterns(terms)
@@ -123,6 +170,7 @@ def _full_text_result(
         outcome="ok" if items else "empty",
         mode="full_text",
         items=items,
+        coverage_degraded=coverage_degraded,
     )
 
 
@@ -139,12 +187,13 @@ def rank_full_text(
     if not prepared_terms:
         raise ValueError("Discovery ranking requires at least one search term.")
 
-    prepared_candidates = _prepare_candidates(candidates)
+    prepared_candidates, coverage_degraded = _prepare_candidates(candidates)
 
     return _full_text_result(
         prepared_terms,
         prepared_candidates,
         limit=request.limit,
+        coverage_degraded=coverage_degraded,
     )
 
 
@@ -154,6 +203,9 @@ def _normalize_vector(
     """Validate and normalize an embedding vector."""
     if not isinstance(vector, list) or not vector:
         raise AIResponseError("Embedding vector is empty or malformed.")
+
+    if len(vector) > MAX_EMBEDDING_DIMENSIONS:
+        raise AIResponseError("Embedding dimensions exceed the Discovery limit.")
 
     values: list[float] = []
 
@@ -221,34 +273,61 @@ async def _similarity_result(
     *,
     embedder: DiscoveryEmbedder,
     limit: int,
+    before_dispatch: DispatchAuthorization | None,
+    coverage_degraded: bool,
 ) -> DiscoveryOut:
     """Perform semantic ranking within a shared embedding time budget."""
     query_text = "\n".join(terms)
-    document_texts = [prepared.document for prepared in candidates]
 
-    async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
-        query_vectors = await embedder.embed(
-            [query_text],
-            kind="query",
-            feature=FEATURE,
-        )
+    checking_authorization = False
+    try:
+        async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
+            checking_authorization = True
+            allowed = await _dispatch_is_allowed(before_dispatch)
+            checking_authorization = False
+            if not allowed:
+                return DiscoveryOut(outcome="switch_off")
 
-        (query_vector,) = _validate_vectors(
-            query_vectors,
-            expected_count=1,
-        )
+            query_vectors = await embedder.embed(
+                [query_text],
+                kind="query",
+                feature=FEATURE,
+            )
 
-        document_vectors = await embedder.embed(
-            document_texts,
-            kind="document",
-            feature=FEATURE,
-        )
+            (query_vector,) = _validate_vectors(
+                query_vectors,
+                expected_count=1,
+            )
 
-        normalized_documents = _validate_vectors(
-            document_vectors,
-            expected_count=len(candidates),
-            dimensions=len(query_vector),
-        )
+            normalized_documents: list[tuple[float, ...]] = []
+            for start in range(0, len(candidates), DOCUMENT_BATCH_SIZE):
+                batch = candidates[start : start + DOCUMENT_BATCH_SIZE]
+                document_texts = [prepared.document for prepared in batch]
+
+                # Every batch shares the original deadline and requires
+                # fresh authorization. Never publish partial semantic results.
+                checking_authorization = True
+                allowed = await _dispatch_is_allowed(before_dispatch)
+                checking_authorization = False
+                if not allowed:
+                    return DiscoveryOut(outcome="switch_off")
+
+                document_vectors = await embedder.embed(
+                    document_texts,
+                    kind="document",
+                    feature=FEATURE,
+                )
+                normalized_documents.extend(
+                    _validate_vectors(
+                        document_vectors,
+                        expected_count=len(batch),
+                        dimensions=len(query_vector),
+                    )
+                )
+    except TimeoutError as err:
+        if checking_authorization:
+            raise RuntimeError("Discovery dispatch authorization unavailable.") from err
+        raise
 
     scored: list[tuple[float, OpportunityCandidate]] = []
 
@@ -275,6 +354,7 @@ async def _similarity_result(
         outcome="ok" if items else "empty",
         mode="similarity",
         items=items,
+        coverage_degraded=coverage_degraded,
     )
 
 
@@ -284,10 +364,17 @@ async def rank_discovery(
     *,
     embedder: DiscoveryEmbedder | None,
     limit: int = DEFAULT_LIMIT,
+    before_dispatch: DispatchAuthorization | None = None,
+    before_fallback: DispatchAuthorization | None = None,
 ) -> DiscoveryOut:
     """Prefer semantic matching and fall back on expected AI failures.
 
     Privacy and visibility checks happen before any provider call.
+    Unsafe visible documents are excluded with explicit degraded coverage.
+    A wholly unsafe visible catalogue remains unavailable.
+    A supplied authorization callback is checked before each embedding
+    dispatch. Explicit denial returns switch_off without lexical fallback.
+    Mounted services also supply a fresh policy check before provider fallback.
     Unexpected programming errors and request cancellation propagate.
     """
     request = DiscoveryIn(limit=limit)
@@ -296,13 +383,14 @@ async def rank_discovery(
     if not prepared_terms:
         raise ValueError("Discovery ranking requires at least one search term.")
 
-    prepared_candidates = _prepare_candidates(candidates)
+    prepared_candidates, coverage_degraded = _prepare_candidates(candidates)
 
     if embedder is None or not prepared_candidates:
         return _full_text_result(
             prepared_terms,
             prepared_candidates,
             limit=request.limit,
+            coverage_degraded=coverage_degraded,
         )
 
     try:
@@ -311,10 +399,17 @@ async def rank_discovery(
             prepared_candidates,
             embedder=embedder,
             limit=request.limit,
+            before_dispatch=before_dispatch,
+            coverage_degraded=coverage_degraded,
         )
     except (AIError, TimeoutError):
+        # An expected provider failure is not authorization to continue
+        # processing a revoked source or an unapproved recipient path.
+        if not await _dispatch_is_allowed(before_fallback):
+            return DiscoveryOut(outcome="switch_off")
         return _full_text_result(
             prepared_terms,
             prepared_candidates,
             limit=request.limit,
+            coverage_degraded=coverage_degraded,
         )

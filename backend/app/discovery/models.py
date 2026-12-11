@@ -90,6 +90,7 @@ class DiscoveryOut(BaseModel):
 
     outcome: DiscoveryOutcome
     mode: DiscoveryMode | None = None
+    coverage_degraded: bool = False
     items: list[DiscoveryItem] = Field(
         default_factory=list,
     )
@@ -112,6 +113,9 @@ class DiscoveryOut(BaseModel):
                 raise ValueError("A completed empty search requires a matching mode.")
 
         else:
+            if self.coverage_degraded:
+                raise ValueError("An inactive search cannot report degraded coverage.")
+
             if self.items:
                 raise ValueError("An inactive search cannot contain items.")
 

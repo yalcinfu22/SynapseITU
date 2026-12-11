@@ -344,7 +344,9 @@ def test_successful_response_matches_public_contract(
         "outcome",
         "mode",
         "items",
+        "coverage_degraded",
     }
+    assert data["coverage_degraded"] is False
 
     assert data["outcome"] == "ok"
     assert data["mode"] == "full_text"
@@ -407,6 +409,7 @@ def test_alternative_outcomes_are_successful_responses(
         "outcome": outcome,
         "mode": mode,
         "items": [],
+        "coverage_degraded": False,
     }
 
 

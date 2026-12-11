@@ -16,6 +16,10 @@ MAX_TERM_LENGTH = 100
 MAX_DESCRIPTION_LENGTH = 1000
 MAX_TITLE_LENGTH = 200
 MAX_INSTITUTION_LENGTH = 200
+MAX_RAW_TERM_LENGTH = 512
+MAX_RAW_TITLE_LENGTH = 1024
+MAX_RAW_INSTITUTION_LENGTH = 1024
+MAX_RAW_DESCRIPTION_LENGTH = 8192
 
 _URL = re.compile(
     r"(?:[a-z][a-z0-9+.-]*://|www\.|mailto:)",
@@ -65,11 +69,15 @@ def _reject_sensitive_text(text: str) -> None:
 def _normalize_text(
     text: str,
     *,
+    max_raw_length: int,
     allow_document_whitespace: bool = False,
 ) -> str:
     """Preserve meaningful text while normalizing whitespace."""
     if not isinstance(text, str):
         raise UnsafeSearchText("Search text must be a string.")
+
+    if len(text) > max_raw_length:
+        raise UnsafeSearchText("Search text exceeds the raw input limit.")
 
     _reject_control_characters(
         text,
@@ -105,7 +113,7 @@ def prepare_terms(
     normalized_terms: list[str] = []
 
     for term in terms:
-        normalized = _normalize_text(term)
+        normalized = _normalize_text(term, max_raw_length=MAX_RAW_TERM_LENGTH)
 
         if not normalized:
             raise UnsafeSearchText("Search terms cannot be empty.")
@@ -144,16 +152,19 @@ def prepare_document(
 
     title = _normalize_text(
         candidate.title,
+        max_raw_length=MAX_RAW_TITLE_LENGTH,
         allow_document_whitespace=True,
     )
 
     institution = _normalize_text(
         candidate.institution,
+        max_raw_length=MAX_RAW_INSTITUTION_LENGTH,
         allow_document_whitespace=True,
     )
 
     description = _normalize_text(
         candidate.description,
+        max_raw_length=MAX_RAW_DESCRIPTION_LENGTH,
         allow_document_whitespace=True,
     )
 
