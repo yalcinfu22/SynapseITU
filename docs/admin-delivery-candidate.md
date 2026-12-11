@@ -1,0 +1,3 @@
+# Admin core delivery candidate
+
+Extracted from 388832f onto the unmounted A1 authentication source candidate. Contains users, settings and audit API, repositories and unit tests only. Optional moderation and remaining-operations router imports and composition branches are deliberately omitted; their implementation remains in the original review stack. This is not a replacement for their delivery. The adapter uses SQLAlchemy's AsyncSession directly; no second database engine. Draft admin SQL remains unnumbered. Do not mount or activate until auth, shared database/runtime dependencies, migration ownership and real PostgreSQL checks are agreed. Original database integration tests remain at 388832f. Locked CI and split compatibility validation pending.
