@@ -1,5 +1,6 @@
 """CV summary core service (WBS-4.2, FR-21, US-15)."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 from app.ai import AISettings, build_llm_gateway
@@ -36,7 +37,12 @@ class CvSummaryService:
             and backend.recipient_is_local()
         )
 
-    async def generate(self, cv_text: str) -> CvSummaryResult:
+    async def generate(
+        self,
+        cv_text: str,
+        *,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+    ) -> CvSummaryResult:
         """Generate from necessary, consented CV text supplied by the caller.
 
         This method does not store CVs, schedule jobs or check admin switches.
@@ -52,6 +58,7 @@ class CvSummaryService:
                 feature="cv_summary",
                 system=SYSTEM_PROMPT,
                 include_retry_feedback=False,
+                before_attempt=before_attempt,
             )
         except AIError:
             return CvSummaryResult(status="pending")

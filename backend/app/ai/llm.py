@@ -11,6 +11,7 @@ A feature catches ``AIError`` and starts its fallback (US-37).
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -77,6 +78,7 @@ class LLMGateway:
         feature: str,
         system: str | None = None,
         include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
     ) -> LLMResult[T]:
         messages: list[Message] = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
@@ -87,7 +89,11 @@ class LLMGateway:
             # One timeout for all attempts together, so a feature never waits longer (NFR-17).
             async with asyncio.timeout(self.timeout_s):
                 output = await self._attempts(
-                    messages, schema, state, include_retry_feedback=include_retry_feedback
+                    messages,
+                    schema,
+                    state,
+                    include_retry_feedback=include_retry_feedback,
+                    before_attempt=before_attempt,
                 )
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
@@ -113,9 +119,12 @@ class LLMGateway:
         state: dict[str, int],
         *,
         include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
     ) -> T:
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
+            if before_attempt is not None and not await before_attempt():
+                raise AIProviderError("AI request admission denied.", retryable=False)
             state["attempts"] += 1
             try:
                 reply = await self.backend.complete(messages, schema)

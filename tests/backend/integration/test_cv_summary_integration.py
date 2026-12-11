@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from test_cv_db_repository import (
     PDF,
     SyntheticExtractor,
@@ -111,7 +112,9 @@ class Generator:
         self.on_generate = None
         self.error = None
 
-    async def generate(self, cv_text):
+    async def generate(self, cv_text, *, before_attempt=None):
+        if before_attempt is not None and not await before_attempt():
+            return PENDING
         self.calls.append(cv_text)
 
         if self.on_generate is not None:
@@ -1765,6 +1768,273 @@ async def test_summary_recipient_change_during_extraction_refunds_claim(harness,
         monkeypatch.setattr(harness.worker, "_extract", change_recipient)
         assert await harness.worker.run_once() == "not_configured"
 
+    assert requests == []
+    assert await harness.attempts(document.id) == 0
+    assert await harness.reader.get(harness.user_id) == PENDING
+    assert await harness.scalar(
+        """
+        SELECT claim_token IS NULL AND lease_until IS NULL
+        FROM cv_summaries WHERE cv_document_id = :id
+        """,
+        id=document.id,
+    )
+
+
+async def invalidate_summary_dispatch(harness, document, action):
+    """Deterministically invalidate a claim without timing-based sleeps."""
+    if action == "replace":
+        await harness.upload()
+
+    elif action == "delete":
+        assert await harness.service.delete(harness.user_id)
+
+    elif action == "delete_account":
+        await harness.execute(
+            "DELETE FROM users WHERE id = :id",
+            id=harness.user_id,
+        )
+
+    elif action == "suspend_account":
+        await harness.execute(
+            """
+            UPDATE users
+            SET suspended_at = clock_timestamp()
+            WHERE id = :id
+            """,
+            id=harness.user_id,
+        )
+
+    elif action == "expire_lease":
+        await harness.expire_lease(document.id)
+
+    elif action == "disable_feature":
+        harness.switches.enabled = False
+
+    else:
+        raise AssertionError("Unknown synthetic invalidation action")
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "replace",
+        "delete",
+        "delete_account",
+        "suspend_account",
+        "expire_lease",
+    ],
+)
+async def test_invalidation_after_last_current_check_prevents_dispatch(
+    harness,
+    monkeypatch,
+    action,
+):
+    document = await harness.upload()
+
+    original_is_on = harness.switches.is_on
+    checks = 0
+
+    async def controlled_is_on(feature):
+        nonlocal checks
+        checks += 1
+
+        # The third switch check occurs after the worker's
+        # existing post-extraction current-claim check.
+        if checks == 3:
+            await invalidate_summary_dispatch(
+                harness,
+                document,
+                action,
+            )
+
+        return await original_is_on(feature)
+
+    monkeypatch.setattr(
+        harness.switches,
+        "is_on",
+        controlled_is_on,
+    )
+
+    outcome = await harness.worker.run_once()
+
+    # A stale persistence result is insufficient.
+    # The generator must not receive invalidated evidence.
+    assert harness.generator.calls == []
+
+    assert outcome == "stale"
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "replace",
+        "delete",
+        "delete_account",
+        "suspend_account",
+        "expire_lease",
+        "disable_feature",
+    ],
+)
+@pytest.mark.parametrize(
+    "failure_kind",
+    ["provider_error", "invalid_response"],
+)
+async def test_invalidation_between_http_attempts_prevents_retry(
+    harness,
+    monkeypatch,
+    action,
+    failure_kind,
+):
+    document = await harness.upload()
+
+    requests = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+
+        if len(requests) == 1:
+            # The first request was already dispatched.
+            # Invalidate its authorization before the retry.
+            await invalidate_summary_dispatch(
+                harness,
+                document,
+                action,
+            )
+
+            if failure_kind == "provider_error":
+                return httpx.Response(
+                    503,
+                    json={"error": "Synthetic provider failure"},
+                )
+
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "invalid synthetic response",
+                            },
+                        },
+                    ],
+                },
+            )
+
+        # The existing implementation will incorrectly
+        # reach this branch during RED.
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        },
+                    },
+                ],
+            },
+        )
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+        transport=httpx.MockTransport(respond),
+    )
+
+    async with backend.client:
+        generator = CvSummaryService(
+            LLMGateway(
+                backend,
+                max_retries=1,
+            )
+        )
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        outcome = await harness.worker.run_once()
+
+    # The initial request was permitted, but a second
+    # request must not use invalidated authorization.
+    assert len(requests) == 1
+
+    if action == "disable_feature":
+        assert outcome == "retry_scheduled"
+
+        # An actual request consumed the processing attempt.
+        assert await harness.attempts(document.id) == 1
+
+        assert await harness.reader.get(harness.user_id) == PENDING
+
+    else:
+        assert outcome == "stale"
+
+
+async def test_dispatch_admission_locks_student_and_summary(harness):
+    document = await harness.upload()
+    claim = await harness.claim()
+    assert claim is not None
+
+    async with harness.summary_transactions() as repository:
+        assert await repository.authorize_dispatch(claim)
+
+        # NOWAIT checks the held locks without relying on sleep-based races.
+        for statement, identity in (
+            ("SELECT id FROM users WHERE id = :id FOR UPDATE NOWAIT", harness.user_id),
+            (
+                "SELECT cv_document_id FROM cv_summaries WHERE cv_document_id = :id FOR UPDATE NOWAIT",
+                document.id,
+            ),
+        ):
+            with pytest.raises(DBAPIError) as error:
+                async with harness.sessions.begin() as session:
+                    await session.execute(text(statement), {"id": identity})
+            assert error.value.orig.sqlstate == "55P03"
+
+    # Both locks must be released when admission completes.
+    assert await harness.service.delete(harness.user_id)
+    async with harness.summary_transactions() as repository:
+        assert not await repository.authorize_dispatch(claim)
+
+
+async def test_dispatch_admission_rejects_superseded_claim(harness):
+    document = await harness.upload()
+    old = await harness.claim()
+    assert old is not None
+    await harness.expire_lease(document.id)
+    current = await harness.claim()
+    assert current is not None
+    assert old.token != current.token
+    async with harness.summary_transactions() as repository:
+        assert not await repository.authorize_dispatch(old)
+        assert await repository.authorize_dispatch(current)
+    assert await harness.attempts(document.id) == 2
+
+
+async def test_dispatch_admission_refunds_disable_before_first_request(harness, monkeypatch):
+    document = await harness.upload()
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        pytest.fail("Disabled first attempt must not reach HTTP transport")
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL), transport=httpx.MockTransport(respond)
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+        original_generate = generator.generate
+
+        async def disable_before_generate(evidence, *, before_attempt):
+            harness.switches.enabled = False
+            return await original_generate(evidence, before_attempt=before_attempt)
+
+        monkeypatch.setattr(generator, "generate", disable_before_generate)
+        monkeypatch.setattr(harness.worker, "_generator", generator)
+        assert await harness.worker.run_once() == "disabled"
     assert requests == []
     assert await harness.attempts(document.id) == 0
     assert await harness.reader.get(harness.user_id) == PENDING

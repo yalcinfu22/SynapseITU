@@ -135,6 +135,19 @@ class CvSummaryWorker:
             and check(external_services=self._consent_policy.external_services) is True
         )
 
+    def _policy_matches(self, claim: SummaryClaim) -> bool:
+        policy = self._consent_policy
+        return policy is not None and policy.version == claim.consent_version
+
+    async def _authorize_dispatch(self, claim: SummaryClaim) -> bool:
+        if not self._policy_matches(claim):
+            return False
+        async with self._transactions() as repository:
+            allowed = await repository.authorize_dispatch(claim)
+        # Do not invoke the generator inside the transaction. A concurrent
+        # invalidation after admission may overlap an already admitted request.
+        return allowed and self._policy_matches(claim)
+
     async def run_once(self) -> SummaryWorkerOutcome:
         """Process at most one eligible summary.
 
@@ -198,8 +211,45 @@ class CvSummaryWorker:
         if not self._recipient_authorized():
             return await self._release_unused_claim(claim, outcome="not_configured")
 
-        # Only locally selected evidence crosses the generator boundary.
-        result = await self._generator.generate(evidence)
+        # Close the gap between the last ordinary current check and the
+        # generator boundary using the lifecycle's transactional lock order.
+        if not await self._authorize_dispatch(claim):
+            return "stale"
+
+        admitted = False
+        denial: Literal["disabled", "not_configured", "stale"] | None = None
+
+        async def before_attempt() -> bool:
+            nonlocal admitted, denial
+            if not await self._switches.is_on(SUMMARY_FEATURE):
+                denial = "disabled"
+                return False
+            if not self._recipient_authorized():
+                denial = "not_configured"
+                return False
+            if not await self._authorize_dispatch(claim):
+                denial = "stale"
+                return False
+            if not self._recipient_authorized():
+                denial = "not_configured"
+                return False
+            # Only an admitted attempt may enter the backend. Keep the
+            # durable attempt charge if any request has been admitted.
+            admitted = True
+            return True
+
+        # The trusted adapter must invoke the guard before each attempt,
+        # including the first and any immediate retries.
+        result = await self._generator.generate(evidence, before_attempt=before_attempt)
+        if denial == "stale" or not self._policy_matches(claim):
+            return "stale"
+        if denial is not None:
+            if not admitted:
+                return await self._release_unused_claim(claim, outcome=denial)
+            result = CvSummaryResult(status="pending")
+        elif not admitted:
+            # Fail closed if a trusted adapter violates its admission contract.
+            result = CvSummaryResult(status="pending")
         result = restrict_summary_to_evidence(result, evidence)
 
         # Do not publish an in-flight result if the feature was

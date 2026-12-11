@@ -1,6 +1,6 @@
 """Durable CV summary processing and persistence contracts."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -66,6 +66,16 @@ class CvSummaryRepository(Protocol):
         """Check current document, account, consent and lease identity."""
         ...
 
+    async def authorize_dispatch(self, claim: SummaryClaim) -> bool:
+        """Admit a live claim under the student and summary row locks.
+
+        Admission is ordered with lifecycle changes by the row locks and
+        requires a successful transaction commit.
+        It is not a durable in-flight receipt or a guarantee of provider erasure.
+        Do not retain the transaction while performing network I/O.
+        """
+        ...
+
     async def release_unused_claim(
         self,
         claim: SummaryClaim,
@@ -114,4 +124,6 @@ class CvSummaryGenerator(Protocol):
     async def generate(
         self,
         cv_text: str,
+        *,
+        before_attempt: Callable[[], Awaitable[bool]],
     ) -> CvSummaryResult: ...

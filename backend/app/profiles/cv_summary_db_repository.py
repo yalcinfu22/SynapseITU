@@ -107,6 +107,15 @@ _IS_CURRENT = text(
     """
 )
 
+_LOCK_SUMMARY_FOR_DISPATCH = text(
+    """
+    SELECT cv_document_id
+    FROM cv_summaries
+    WHERE cv_document_id = :document_id
+    FOR UPDATE
+    """
+)
+
 _RELEASE_UNUSED = text(
     """
     UPDATE cv_summaries AS summary
@@ -260,6 +269,21 @@ class SqlCvSummaryRepository:
         )
 
         return bool(result.scalar_one())
+
+    async def authorize_dispatch(self, claim: SummaryClaim) -> bool:
+        self._require_transaction()
+
+        # Lifecycle mutations lock the student first. Claim replacement
+        # locks the summary. Check identity and the clock AFTER both locks.
+        if not await self._profiles.lock_student(claim.user_id):
+            return False
+        locked = await self._session.execute(
+            _LOCK_SUMMARY_FOR_DISPATCH,
+            {"document_id": claim.document_id},
+        )
+        if locked.scalar_one_or_none() is None:
+            return False
+        return await self.is_current(claim)
 
     async def release_unused_claim(
         self,
