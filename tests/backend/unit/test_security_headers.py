@@ -50,3 +50,32 @@ async def test_swagger_policy_allows_only_the_pinned_cdn_path_and_the_inline_scr
 
 async def test_redoc_is_still_served(client):
     assert (await client.get("/redoc")).status_code == 200
+
+
+async def test_the_swagger_oauth2_redirect_page_still_exists_with_its_own_policy(client):
+    page = await client.get("/docs/oauth2-redirect")
+    assert page.status_code == 200
+    [inline] = re.findall(r"<script>(.*?)</script>", page.text, re.S)
+    digest = base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+    csp = page.headers["content-security-policy"]
+    assert f"script-src 'sha256-{digest}'" in csp and "unsafe-inline" not in csp
+    assert "oauth2RedirectUrl" in (await client.get("/docs")).text
+
+
+async def test_swagger_page_follows_the_proxy_root_path(client):
+    page = await client.get("/docs")
+    assert "url: '/openapi.json'" in page.text
+    app = create_app()
+    async with AsyncClient(
+        transport=ASGITransport(app=app, root_path="/api"), base_url="http://t"
+    ) as c:
+        assert "url: '/api/openapi.json'" in (await c.get("/docs")).text
+        assert "'sha256-" in (await c.get("/docs")).headers["content-security-policy"]
+
+
+async def test_openapi_document_and_error_bodies_are_unchanged_by_the_headers(client):
+    plain = create_app()
+    plain_schema = plain.openapi()
+    assert (await client.get("/openapi.json")).json() == plain_schema
+    body = (await client.get("/no-such-route")).json()
+    assert body["error"]["code"] and "detail" not in body
