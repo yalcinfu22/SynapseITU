@@ -1,4 +1,5 @@
 # Temporary A2 validation only. Never merge this branch.
+# Push trigger validates immutable candidate SHAs, not synthetic merge commits.
 name: A2 candidate validation
 
 on:
