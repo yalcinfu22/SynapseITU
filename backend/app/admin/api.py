@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.admin.authorization import require_admin
+from app.admin.manual_verification import VerificationQueue
 from app.admin.moderation_api import moderation_router
 from app.admin.moderation_storage import EnqueueNotification
+from app.admin.remaining_api import remaining_admin_router
 from app.admin.schemas import (
     AuditFilter,
     AuditPage,
@@ -47,6 +49,9 @@ def create_admin_router(
     *,
     moderation: AccessTokenConfig | None = None,
     enqueue_notification: EnqueueNotification | None = None,
+    operations: AccessTokenConfig | None = None,
+    verification_queue: VerificationQueue | None = None,
+    usage_enabled: bool = False,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/admin",
@@ -122,5 +127,15 @@ def create_admin_router(
             raise ValueError("Moderation requires the outbox notification writer.")
         router.include_router(
             moderation_router(sessions, moderation, active_admin, enqueue_notification)
+        )
+    if operations is not None:
+        router.include_router(
+            remaining_admin_router(
+                sessions,
+                operations,
+                active_admin,
+                queue=verification_queue,
+                usage_enabled=usage_enabled,
+            )
         )
     return router

@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.admin.models import AdminAuditEvent, SettingsAuditEvent, SettingValue
 from app.admin.moderation_repository import ModerationWriteError
@@ -22,6 +23,17 @@ from app.errors import ApiError
 _USER = """id, name, email, role, verified_at IS NOT NULL AS verified,
            suspended_at IS NOT NULL AS suspended"""
 _AUDIT = "id, admin_id, action, target_type, target_ref, occurred_at, details"
+
+
+class SessionSettings:
+    """Open a fresh settings snapshot for each feature decision."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def read_settings(self, keys: Sequence[str]) -> dict[str, SettingValue]:
+        async with self._sessions() as db:
+            return await AdminStore(db).read_settings(keys)
 
 
 class AdminStore:
