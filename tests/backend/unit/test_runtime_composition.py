@@ -84,6 +84,7 @@ def test_the_configured_runtime_mounts_only_the_agreed_modules(engine):
     found = paths(app)
     for expected in (
         "/auth/sessions",
+        "/auth/sessions/me",
         "/auth/registrations",
         "/auth/password-resets",
         "/auth/password-resets/complete",

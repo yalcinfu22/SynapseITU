@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.auth.current_user import CurrentUser, get_current_user
 from app.auth.lifecycle import AuthService, SessionPolicy, TokenPair
 from app.auth.recovery import PasswordRecovery, WriteResetIntent
 from app.auth.registration import RegistrationResult, RegistrationService
@@ -142,6 +143,13 @@ Service = Annotated[AuthService, Depends(_service)]
 
 def session_router(transport: BrowserTransport) -> APIRouter:
     router = APIRouter(prefix="/auth/sessions", tags=["authentication"])
+
+    @router.get("/me", responses=error_responses(401, 403, 503))
+    async def me(
+        response: Response, user: Annotated[CurrentUser, Depends(get_current_user)]
+    ) -> CurrentUser:
+        response.headers["Cache-Control"] = "no-store"
+        return user
 
     def deliver(pair: TokenPair, response: Response) -> AccessBody:
         response.headers["Cache-Control"] = "no-store"
