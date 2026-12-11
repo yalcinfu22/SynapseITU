@@ -5,6 +5,7 @@
 // Opening the page is one run (FR-38). A reload or a back/forward of this page shows the
 // stored result of the run, so it spends no run (FR-59).
 import Link from "next/link";
+import { DiscoverySection } from "@/components/discovery/discovery-section";
 import { useEffect, useRef, useState } from "react";
 import { runAiSearch, type RunItem, type RunResult } from "@/lib/ai-search";
 import { ApiRequestError } from "@/lib/api";
@@ -356,6 +357,7 @@ export default function MostFittingPage() {
           )}
         </>
       )}
+      <DiscoverySection />
     </main>
   );
 }

@@ -1,0 +1,63 @@
+"use client";
+
+// Disposable browser-review fixture. Never publish this route.
+
+import { useEffect, useMemo, useState } from "react";
+
+import MostFittingPage from "@/app/most-fitting/page";
+import { ApiRequestError } from "@/lib/api";
+
+import {
+  DiscoveryTransportProvider,
+  type DiscoveryCapability,
+} from "@/lib/discovery-transport";
+
+export default function DiscoveryBrowserReview() {
+  const [generation, setGeneration] =
+    useState<number | null>(1);
+
+  useEffect(() => {
+    const withdraw = () => setGeneration(null);
+
+    const replace = () =>
+      setGeneration((previous) => (previous ?? 0) + 1);
+
+    window.addEventListener("review-withdraw", withdraw);
+    window.addEventListener("review-replace", replace);
+
+    return () => {
+      window.removeEventListener("review-withdraw", withdraw);
+      window.removeEventListener("review-replace", replace);
+    };
+  }, []);
+
+  const capability = useMemo<DiscoveryCapability | null>(() => {
+    if (generation === null) return null;
+
+    return {
+      sessionKey: `synthetic-generation-${generation}`,
+
+      async request(path, init) {
+        const response = await fetch(
+          `/__review_api${path}`,
+          init,
+        );
+
+        if (!response.ok) {
+          throw new ApiRequestError(
+            response.status,
+            "synthetic_review_error",
+          );
+        }
+
+        return response.json();
+      },
+    };
+  }, [generation]);
+
+  return (
+    <DiscoveryTransportProvider capability={capability}>
+      <MostFittingPage />
+    </DiscoveryTransportProvider>
+  );
+}
