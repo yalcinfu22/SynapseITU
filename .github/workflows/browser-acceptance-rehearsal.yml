@@ -1,0 +1,89 @@
+# TEMPORARY: runs only on the rehearsal branch; delete the branch afterwards.
+# Real PostgreSQL + the real FastAPI runtime + the real Next.js build + isolated Chromium.
+name: browser-acceptance-rehearsal
+
+on:
+  push:
+    branches: ["najib/browser-acceptance-rehearsal"]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: synthetic-rehearsal-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehearsal -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_PORT: "55432"
+      POSTGRES_USER: rehearsal
+      POSTGRES_PASSWORD: synthetic-rehearsal-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      # The ubuntu-24.04 image ships a Node version that satisfies Next.js; no extra action.
+      - name: Install pinned backend and frontend dependencies
+        run: |
+          python -m pip install "uv==0.13.0"
+          (cd backend && uv sync --locked --all-groups --no-install-project)
+          (cd frontend && npm ci --no-audit --no-fund)
+      - name: Install the pinned browser driver outside the repository (not a project dependency)
+        run: |
+          mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --save-exact @playwright/test@1.65.2
+          npx playwright install --with-deps chromium
+          echo "SYNAPSEITU_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/@playwright/test" >> "$GITHUB_ENV"
+      - name: Seed a fresh synthetic database
+        working-directory: backend
+        run: |
+          name=$(PYTHONPATH=. uv run --locked python ../tests/browser-acceptance/seed.py)
+          echo "DATABASE_URL=postgresql://rehearsal:synthetic-rehearsal-only@127.0.0.1:55432/$name" >> "$GITHUB_ENV"
+      - name: Start the real FastAPI runtime (all production gates stay explicit)
+        working-directory: backend
+        env:
+          SYNAPSEITU_RUNTIME: enabled
+          SYNAPSEITU_LOCAL_DEVELOPMENT: "1"
+          SYNAPSEITU_PUBLIC_ORIGIN: http://localhost:3000
+          SYNAPSEITU_TOKEN_ISSUER: synapse-rehearsal
+          SYNAPSEITU_TOKEN_AUDIENCE: synapse-web-rehearsal
+        run: |
+          # Throwaway keys for this run only.
+          export SYNAPSEITU_ACCESS_KEY=$(openssl rand -hex 32)
+          export SYNAPSEITU_RECOVERY_KEY=$(openssl rand -hex 32)
+          nohup uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
+      - name: Build and start the real Next.js frontend
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+          NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT: "true"
+        run: |
+          npm run build
+          nohup npx next start --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/ui.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/login >/dev/null && break; sleep 2; done
+      - name: Browser acceptance
+        run: node tests/browser-acceptance/acceptance.cjs 2>&1 | tee "$RUNNER_TEMP/browser.log"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/api.log" || true
+          tail -n 30 "$RUNNER_TEMP/ui.log" || true
+      - name: Summary
+        if: always()
+        run: tail -n 4 "$RUNNER_TEMP/browser.log" >> "$GITHUB_STEP_SUMMARY" || true
