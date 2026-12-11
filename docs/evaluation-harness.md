@@ -55,6 +55,51 @@ has expected precision@5 of `5/18` (about 0.278) under the harness's
 normalization. MRR@10 is reported alongside precision@5 to show where the
 first relevant result appears. Precision@5 remains the NFR-26 criterion.
 
+## Additional labelled batches
+
+| Batch | Coverage |
+|---|---|
+| [Computing](../backend/evaluation/data/labelled_set_computing.json) | Systems, compilers, digital archives, data visualization and computing education |
+| [Engineering](../backend/evaluation/data/labelled_set_engineering.json) | Acoustics, materials, manufacturing, transport and environmental measurements |
+| [Interdisciplinary](../backend/evaluation/data/labelled_set_interdisciplinary.json) | Social research, digital humanities, environmental science and astronomy |
+
+Each batch contains 10 new synthetic profiles and 24 new synthetic opportunities,
+with the same English and Turkish split and pool size as v1. Each profile has
+two labelled matches, one in each language. Pools include related roles with
+different work, such as library outreach for a student interested in loan-policy
+assessment. Labels were assigned before running the harness based on the profile's
+skills and stated research interests. Candidate eligibility is synthetic.
+
+The additional batches use fixed, randomly assigned UUIDs for opportunity IDs.
+The LLM sees the IDs when ranking, so the UUIDs carry no topic or language hint.
+The ID correction preserved every document text and the ordered candidate and
+relevant lists after translating their IDs. The historical v1 file is unchanged.
+
+Offline keyword results after the ID correction:
+
+| Batch | Harness precision@5 | MRR@10 |
+|---|---:|---:|
+| v1 | 0.4667 | 0.6143 |
+| Computing | 0.6000 | 1.0000 |
+| Engineering | 0.7000 | 1.0000 |
+| Interdisciplinary | 0.5500 | 1.0000 |
+
+Equal retrieval scores can be ordered by ID, so use the corrected datasets for
+new comparisons. The table records keyword-only diagnostics. Embedding and LLM
+scores for these corrected batches still need provider runs.
+
+Compare both baseline scores by batch and use the per-query scores to identify
+profiles that need a closer look. Keep v1 as the historical reference.
+From `backend/`, with the embedding provider configured, run:
+
+```bash
+for batch in computing engineering interdisciplinary; do
+  uv run --locked python -m evaluation.harness \
+    --data "evaluation/data/labelled_set_${batch}.json" \
+    --out "/tmp/synapseitu-${batch}-baselines.json" || break
+done
+```
+
 ## How to run it
 
 Run the command in `backend/`. The harness uses the embedding client of the product (`app.ai`), so it reads the same settings: `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` and `EMBEDDING_API_KEY` (see `backend/.env.example`). The defaults use Ollama on your computer. Keep the API key in a secret, not in a file. The example below uses DeepInfra (ADR-0002).

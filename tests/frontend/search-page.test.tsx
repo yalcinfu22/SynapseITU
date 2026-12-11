@@ -1,11 +1,36 @@
 // WBS-7.1 search page (UC-06, FR-35, FR-36): form, verdict badges, reasons and page states.
-// The page is frontend/src/app/search/page.tsx; its texts are in texts.ts (TR and EN).
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Shared TR/EN language resources (WBS-14.4).
+import {
+  cleanup,
+  fireEvent,
+  render as renderBase,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import SearchPage from "@/app/search/page";
-import { LANG, texts } from "@/app/search/texts";
+import {
+  DEFAULT_LANGUAGE,
+  LanguageProvider,
+  useLanguage,
+} from "@/i18n/language-provider";
+import { texts } from "@/i18n/resources/search";
 
-const t = texts[LANG];
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, {
+    wrapper: LanguageProvider,
+  });
+}
+
+const t = texts[DEFAULT_LANGUAGE];
 
 type Json = Record<string, unknown>;
 
@@ -234,5 +259,74 @@ describe("page texts (NFR-16)", () => {
   it("has every text in Turkish and in English", () => {
     expect(keys(texts.tr).sort()).toEqual(keys(texts.en).sort());
     expect(keys(texts.tr).length).toBeGreaterThan(0);
+  });
+});
+
+
+describe("runtime language switching (WBS-14.4)", () => {
+  it("translates search results without losing filters or sending another request", async () => {
+    function LanguageControl() {
+      const { setLanguage } = useLanguage();
+
+      return (
+        <button type="button" onClick={() => setLanguage("en")}>
+          EN
+        </button>
+      );
+    }
+
+    answer(() =>
+      json(200, {
+        items: [VISION, MSC],
+        hint: null,
+      }),
+    );
+
+    render(
+      <>
+        <LanguageControl />
+        <SearchPage />
+      </>,
+    );
+
+    search({
+      keywords: "position",
+      institution: "ITU",
+    });
+
+    await result(VISION.opportunity.title);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "EN" }),
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        name: texts.en.title,
+        level: 1,
+      }),
+    ).toBeTruthy();
+
+    expect(
+      screen.getByText(texts.en.verdict.eligible),
+    ).toBeTruthy();
+
+    expect(
+      screen.getByText(texts.en.reasons.skill_missing, {
+        exact: false,
+      }),
+    ).toBeTruthy();
+
+    expect(
+      (screen.getByLabelText(texts.en.keywords) as HTMLInputElement).value,
+    ).toBe("position");
+
+    expect(
+      (screen.getByLabelText(texts.en.institution) as HTMLInputElement).value,
+    ).toBe("ITU");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
