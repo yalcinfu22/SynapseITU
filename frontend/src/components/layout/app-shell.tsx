@@ -4,11 +4,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import {
-  getCurrentUserId,
-  getCurrentUserRole,
-  type UserRole,
-} from "@/lib/current-user";
+import { useAuth } from "@/components/auth-provider";
+import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
 import { LanguageSwitcher } from "./language-switcher";
@@ -19,12 +16,16 @@ interface AppShellProps {
   children: ReactNode;
   role: UserRole | null;
   pathname: string;
+  verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function AppShell({
   children,
   role,
   pathname,
+  verified,
+  showInbox,
 }: AppShellProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -76,6 +77,8 @@ export function AppShell({
             <RoleNavigation
               role={role}
               pathname={pathname}
+              verified={verified}
+              showInbox={showInbox}
               onNavigate={() => setMenuOpen(false)}
             />
           </div>
@@ -103,12 +106,16 @@ export function CurrentUserShell({
 }) {
   const pathname = usePathname();
 
-  const role = getCurrentUserId()
-    ? getCurrentUserRole()
-    : null;
+  const { ready, unavailable, user } = useAuth();
+  const active = ready && !unavailable && user?.id && !user.suspended ? user : null;
 
   return (
-    <AppShell role={role} pathname={pathname ?? "/"}>
+    <AppShell
+      role={active?.role ?? null}
+      verified={active?.verified}
+      showInbox={active !== null}
+      pathname={pathname ?? "/"}
+    >
       {children}
     </AppShell>
   );

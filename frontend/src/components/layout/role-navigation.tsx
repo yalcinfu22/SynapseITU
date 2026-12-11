@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import { NotificationLink } from "@/components/notification-navigation";
 import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
@@ -24,12 +25,12 @@ const VISITOR_ITEMS: NavigationItem[] = [
   {
     label: "login",
     href: "/login",
-    available: false,
+    available: true,
   },
   {
     label: "register",
     href: "/register",
-    available: false,
+    available: true,
   },
 ];
 
@@ -67,8 +68,8 @@ const OWNER_ITEMS: NavigationItem[] = [
 const ADMIN_ITEMS: NavigationItem[] = [
   {
     label: "admin",
-    href: "/admin",
-    available: false,
+    href: "/administration",
+    available: true,
   },
 ];
 
@@ -83,28 +84,26 @@ const COMMON_ITEMS: NavigationItem[] = [
     href: "/chat",
     available: false,
   },
-  {
-    label: "notifications",
-    href: "/notifications",
-    available: false,
-  },
 ];
+
+const ACCOUNT: NavigationItem = { label: "account", href: "/account", available: true };
 
 function navigationFor(
   role: UserRole | null,
+  verified: boolean,
 ): NavigationItem[] {
   switch (role) {
     case "student":
-      return [HOME, ...STUDENT_ITEMS, ...COMMON_ITEMS];
+      return [HOME, ...STUDENT_ITEMS.filter(item => verified || item.label !== "mostFitting"), ...COMMON_ITEMS, ACCOUNT];
 
     case "owner":
-      return [HOME, ...OWNER_ITEMS, ...COMMON_ITEMS];
+      return [HOME, ...OWNER_ITEMS, ...COMMON_ITEMS, ACCOUNT];
 
     case "admin":
-      return [HOME, ...ADMIN_ITEMS];
+      return [HOME, ...ADMIN_ITEMS, ACCOUNT];
 
     default:
-      return [HOME, ...VISITOR_ITEMS];
+      return [HOME, ...VISITOR_ITEMS, ACCOUNT];
   }
 }
 
@@ -112,12 +111,16 @@ interface RoleNavigationProps {
   role: UserRole | null;
   pathname: string;
   onNavigate?: () => void;
+  verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function RoleNavigation({
   role,
   pathname,
   onNavigate,
+  verified = false,
+  showInbox = false,
 }: RoleNavigationProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -125,7 +128,7 @@ export function RoleNavigation({
   return (
     <nav aria-label={t.navigation}>
       <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap">
-        {navigationFor(role).map((item) => {
+        {navigationFor(role, verified).map((item) => {
           const active = pathname === item.href;
 
           return (
@@ -157,6 +160,10 @@ export function RoleNavigation({
             </li>
           );
         })}
+        {showInbox && <li>
+          <NotificationLink active={pathname === "/inbox" || pathname.startsWith("/inbox/")}
+            onNavigate={onNavigate} />
+        </li>}
       </ul>
     </nav>
   );

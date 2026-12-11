@@ -1,5 +1,7 @@
 
 import type { Metadata } from "next";
+import { NotificationProvider } from "@/components/notification-navigation";
+import { AuthProvider } from "@/components/auth-provider";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { CurrentUserShell } from "@/components/layout/app-shell";
 import "./globals.css";
@@ -19,9 +21,11 @@ export default function RootLayout({
     <html lang="tr" className="h-full antialiased">
       <body className="min-h-full">
         <LanguageProvider>
-          <CurrentUserShell>
-            {children}
-          </CurrentUserShell>
+          <AuthProvider>
+            <NotificationProvider>
+              <CurrentUserShell>{children}</CurrentUserShell>
+            </NotificationProvider>
+          </AuthProvider>
         </LanguageProvider>
       </body>
     </html>

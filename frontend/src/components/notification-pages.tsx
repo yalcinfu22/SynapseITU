@@ -1,0 +1,173 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { categories, inboxPageSize, inboxPath, type Notice, type Preference } from "@/lib/notifications";
+import { useAuth } from "./auth-provider";
+import { useNotificationLanguage } from "./notification-navigation";
+
+const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background)] disabled:opacity-50";
+const secondary = "rounded border px-4 py-2 disabled:opacity-50";
+
+export function NotificationPage({ preferences = false }: { preferences?: boolean }) {
+  const { ready, user, unavailable } = useAuth();
+  const { language, setLanguage, t } = useNotificationLanguage();
+  return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-6 py-10">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <h1 className="text-3xl font-semibold">{preferences ? t.preferences : t.inbox}</h1>
+      <label>{t.language}
+        <select value={language} onChange={event => setLanguage(event.target.value === "tr" ? "tr" : "en")}
+          className="ml-3 rounded border bg-transparent p-2">
+          <option value="en">English</option><option value="tr">Türkçe</option>
+        </select>
+      </label>
+    </div>
+    {!ready ? <p role="status">{t.loading}</p> : unavailable || !user?.id || user.suspended ?
+      <div className="space-y-2"><p>{t.signIn}</p><Link className="underline" href="/login">{t.login}</Link></div> :
+      <section key={user.id} className="space-y-6">
+        {preferences
+          ? <Link href="/inbox" className="underline">{t.inbox}</Link>
+          : <Link href="/inbox/preferences" className="underline">{t.preferences}</Link>}
+        {preferences ? <Preferences /> : <Inbox />}
+      </section>}
+  </main>;
+}
+
+function useRows<T>(path: string) {
+  const { get } = useAuth();
+  const [state, setState] = useState<{ items: T[]; loading: boolean; failed: boolean }>({
+    items: [], loading: true, failed: false,
+  });
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let live = true;
+    get<{ items: T[] }>(path).then(
+      result => { if (live) setState({ items: result.items, loading: false, failed: false }); },
+      () => { if (live) setState({ items: [], loading: false, failed: true }); },
+    );
+    return () => { live = false; };
+  }, [get, path, revision]);
+
+  return {
+    ...state,
+    reload() {
+      setState({ items: [], loading: true, failed: false });
+      setRevision(value => value + 1);
+    },
+    replace(updated: T, matches: (item: T) => boolean) {
+      setState(current => ({
+        ...current, items: current.items.map(item => matches(item) ? updated : item),
+      }));
+    },
+  };
+}
+
+function Inbox() {
+  const [cursor, setCursor] = useState<Notice>();
+  const path = inboxPath(cursor);
+  return <InboxRows key={path} path={path} setCursor={setCursor} />;
+}
+
+function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Notice) => void }) {
+  const { t, language, refreshBadge } = useNotificationLanguage();
+  const { updateNotification } = useAuth();
+  const data = useRows<Notice>(path);
+  const busy = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const last = data.items.at(-1);
+
+  async function markRead(id: string) {
+    if (busy.current || failed) return;
+    busy.current = true;
+    setPending(true);
+    try {
+      const updated = await updateNotification<Notice>({ kind: "read", id });
+      data.replace(updated, item => item.id === id);
+      refreshBadge();
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return <div className="space-y-4">
+    <ListFeedback loading={data.loading} failed={data.failed} empty={data.items.length === 0}
+      updateFailed={failed} reload={() => { data.reload(); refreshBadge(); setFailed(false); }} />
+    <ul className="divide-y border-y">
+      {data.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
+        <div className="space-y-1">
+          <h2 className={item.read_at ? "font-normal" : "font-semibold"}>{t.kinds[item.kind] ?? t.unknown}</h2>
+          <p className="text-sm"><span className="font-medium">{item.read_at ? t.read : t.unread}</span>
+            {" · "}<time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(language === "tr" ? "tr-TR" : "en-GB")}</time>
+          </p>
+        </div>
+        {!item.read_at && <button className={secondary} disabled={pending || failed}
+          onClick={() => void markRead(item.id)}>{t.markRead}</button>}
+      </li>)}
+    </ul>
+    <div className="flex flex-wrap gap-3">
+      <button className={secondary} disabled={pending || path === inboxPath()} onClick={() => setCursor()}>{t.first}</button>
+      <button className={secondary} disabled={pending || data.items.length < inboxPageSize} onClick={() => setCursor(last)}>{t.next}</button>
+    </div>
+  </div>;
+}
+
+function Preferences() {
+  const { t } = useNotificationLanguage();
+  const { updateNotification } = useAuth();
+  const data = useRows<Preference>("/notifications/preferences");
+  const busy = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  async function save(preference: Preference) {
+    if (busy.current || failed) return;
+    busy.current = true;
+    setPending(true);
+    setSaved(false);
+    try {
+      const updated = await updateNotification<Preference>({
+        kind: "preference", category: preference.category, enabled: !preference.enabled,
+      });
+      data.replace(updated, item => item.category === preference.category);
+      setSaved(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return <div className="space-y-4">
+    <p>{t.preferenceIntro}</p>
+    <ListFeedback loading={data.loading} failed={data.failed} empty={data.items.length === 0}
+      updateFailed={failed} reload={() => { data.reload(); setFailed(false); setSaved(false); }} />
+    {saved && <p role="status">{t.saved}</p>}
+    <ul className="divide-y border-y">
+      {data.items.filter(item => categories.includes(item.category)).map(item =>
+        <li key={item.category} className="flex flex-wrap items-center justify-between gap-4 py-4">
+          <span>{t.categories[item.category]}</span>
+          <button type="button" role="switch" aria-label={t.categories[item.category]} aria-checked={item.enabled}
+            className={item.enabled ? primary : secondary} disabled={pending || failed}
+            onClick={() => void save(item)}>{item.enabled ? t.enabled : t.disabled}</button>
+        </li>)}
+    </ul>
+  </div>;
+}
+
+function ListFeedback({ loading, failed, empty, updateFailed, reload }: {
+  loading: boolean; failed: boolean; empty: boolean; updateFailed: boolean; reload: () => void;
+}) {
+  const { t } = useNotificationLanguage();
+  if (loading) return <p role="status">{t.loading}</p>;
+  if (failed || updateFailed) return <div className="space-y-2">
+    <p role="alert">{failed ? t.loadError : t.unavailable}</p>
+    <button className={secondary} onClick={reload}>{t.retry}</button>
+  </div>;
+  return empty ? <p>{t.empty}</p> : null;
+}

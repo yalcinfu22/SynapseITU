@@ -18,6 +18,7 @@ import {
   AppShell,
   CurrentUserShell,
 } from "@/components/layout/app-shell";
+import { NotificationProvider } from "@/components/notification-navigation";
 import { RoleNavigation } from "@/components/layout/role-navigation";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
@@ -26,11 +27,21 @@ import type { UserRole } from "@/lib/current-user";
 const session = vi.hoisted(() => ({
   userId: null as string | null,
   role: null as UserRole | null,
+  ready: true,
+  verified: true,
+  suspended: false,
+  get: vi.fn(),
 }));
 
-vi.mock("@/lib/current-user", () => ({
-  getCurrentUserId: () => session.userId,
-  getCurrentUserRole: () => session.role,
+vi.mock("@/components/auth-provider", async original => ({
+  ...await original<object>(),
+  useAuth: () => ({
+    ready: session.ready,
+    user: session.role ? {
+      id: session.userId, role: session.role, verified: session.verified, suspended: session.suspended,
+    } : null,
+    get: session.get,
+  }),
 }));
 
 vi.mock("next/navigation", async (importOriginal) => {
@@ -46,6 +57,10 @@ vi.mock("next/navigation", async (importOriginal) => {
 beforeEach(() => {
   session.userId = null;
   session.role = null;
+  session.ready = true;
+  session.verified = true;
+  session.suspended = false;
+  session.get.mockReset().mockResolvedValue({ count: 0 });
 });
 
 afterEach(() => {
@@ -63,6 +78,7 @@ function renderNavigation(
     <LanguageProvider>
       <RoleNavigation
         role={role}
+        verified
         pathname={pathname}
       />
     </LanguageProvider>,
@@ -73,9 +89,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
   it("shows visitor navigation when no authenticated user is known", () => {
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 
@@ -93,9 +109,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 
@@ -114,9 +130,9 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     render(
       <LanguageProvider>
-        <CurrentUserShell>
+        <NotificationProvider><CurrentUserShell>
           <main>Content</main>
-        </CurrentUserShell>
+        </CurrentUserShell></NotificationProvider>
       </LanguageProvider>,
     );
 
@@ -142,9 +158,8 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     expect(screen.getByText(t.login)).toBeTruthy();
 
-    expect(
-      screen.queryByRole("link", { name: t.login }),
-    ).toBeNull();
+    expect(screen.getByRole("link", { name: t.login }).getAttribute("href")).toBe("/login");
+    expect(screen.getByRole("link", { name: t.register }).getAttribute("href")).toBe("/register");
 
     expect(
       screen.queryByText(t.mostFitting),

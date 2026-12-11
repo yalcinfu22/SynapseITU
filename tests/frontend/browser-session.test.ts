@@ -1,0 +1,551 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createBrowserSession } from "@/lib/browser-session";
+
+const origin = "https://synapse.example";
+const token = "synthetic.header.signature";
+const sid = "a0000000-0000-4000-8000-000000000001";
+const other = "b0000000-0000-4000-8000-000000000002";
+const pair = (id = sid) => Response.json({ access_token: token, token_type: "Bearer", session_id: id });
+
+function storage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v),
+    removeItem: (k: string) => values.delete(k), values
+  };
+}
+
+function browser(ui = origin, api = origin) {
+  const shared = storage();
+  const makeTab = () => Object.assign(new EventTarget(), {
+    location: new URL(ui), isSecureContext: true,
+    localStorage: shared, sessionStorage: storage()
+  });
+  vi.stubGlobal("window", makeTab());
+  let last: Promise<unknown> = Promise.resolve();
+  const request = vi.fn((_name: string, work: () => Promise<unknown>) => {
+    const result = last.then(work);
+    last = result.catch(() => { });
+    return result;
+  });
+  vi.stubGlobal("navigator", { locks: { request } });
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", api);
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetcher);
+  return { fetcher, request, shared, makeTab };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("keeps bearer access per instance and sends it only to the configured API", async () => {
+  const { fetcher, request } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  expect(await session.login("student@example.edu", "synthetic password")).toBeUndefined();
+  expect(request).toHaveBeenCalledWith("synapseitu-auth-session", expect.any(Function));
+  expect(fetcher.mock.calls[0]).toEqual([origin + "/auth/sessions", expect.objectContaining({
+    method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+    referrerPolicy: "no-referrer", headers: { "X-Synapse-Request": "browser", "Content-Type": "application/json" },
+  })]);
+  await expect(createBrowserSession().get("/private")).rejects.toMatchObject({ status: 401 });
+  for (const url of ["//other.example/private", "https://other.example/private", "/\\other.example"]) {
+    await expect(session.get(url)).rejects.toThrow("Invalid API path");
+  }
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
+  await expect(session.get("/private")).resolves.toEqual({ items: [] });
+  expect(fetcher.mock.calls[1]).toEqual([origin + "/private", expect.objectContaining({
+    credentials: "omit", redirect: "error", headers: { Accept: "application/json", Authorization: "Bearer " + token },
+  })]);
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await expect(session.get("/private")).rejects.toMatchObject({ status: 401 });
+  await expect(session.get("/private")).rejects.toMatchObject({ status: 401 });
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it("uses bodies and the CSRF marker for every credential change, including empty responses", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockImplementation(async () => new Response(null, { status: 204 }));
+  await session.register({ email: "synthetic@example.edu", name: "Test", role: "student", password: "test password" });
+  await session.requestReset("synthetic@example.edu");
+  await session.completeReset("private-test-reset", "test password");
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("test@example.edu", "test password");
+  fetcher.mockResolvedValueOnce(pair());
+  await session.refresh();
+  await session.logout();
+  await expect(session.get("/private")).rejects.toMatchObject({ status: 401 });
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    "/auth/registrations", "/auth/password-resets", "/auth/password-resets/complete",
+    "/auth/sessions", "/auth/sessions/refresh", "/auth/sessions/current",
+  ].map(path => origin + path));
+  for (const [, init] of fetcher.mock.calls) {
+    expect(init?.headers).toMatchObject({ "X-Synapse-Request": "browser" });
+    expect(init?.credentials).toBe("include");
+    expect(init?.redirect).toBe("error");
+  }
+});
+
+it("fails closed on invalid configuration or a missing browser capability", () => {
+  browser(origin, "https://other.example");
+  expect(() => createBrowserSession()).toThrow();
+  browser("http://localhost:3000", "http://localhost:8000");
+  expect(() => createBrowserSession()).toThrow();
+  expect(() => createBrowserSession({ localDevelopment: true })).not.toThrow();
+  vi.stubEnv("NODE_ENV", "production");
+  expect(() => createBrowserSession({ localDevelopment: true })).toThrow();
+  browser();
+  vi.stubGlobal("navigator", {});
+  expect(() => createBrowserSession()).toThrow();
+});
+
+it("clears in-memory access when refresh or logout fails", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  for (const change of [() => session.refresh(), () => session.logout()]) {
+    fetcher.mockResolvedValueOnce(pair());
+    await session.login("test@example.edu", "test password");
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(change()).rejects.toMatchObject({ status: 503 });
+    await expect(session.get("/private")).rejects.toMatchObject({ status: 401 });
+  }
+});
+
+it("serializes same-family rotation and refuses a queued refresh after an explicit switch", async () => {
+  const { fetcher, makeTab, shared } = browser();
+  const a = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await a.login("a@example.test", "password for A");
+  vi.stubGlobal("window", makeTab());
+  const b = createBrowserSession();
+  await expect(b.refresh()).rejects.toMatchObject({ status: 409 });
+  fetcher.mockResolvedValueOnce(pair());
+  await b.resume();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair());
+  await Promise.all([a.refresh(), b.refresh()]);
+  for (const [, init] of fetcher.mock.calls.slice(-2)) {
+    expect(init?.headers).toMatchObject({ "X-Synapse-Session": sid });
+  }
+  fetcher.mockResolvedValueOnce(Response.json({ id: "a" }));
+  await expect(a.get("/private")).resolves.toEqual({ id: "a" });
+  fetcher.mockResolvedValueOnce(pair(other));
+  const switching = b.login("b@example.test", "password for B");
+  const stale = a.refresh();
+  await switching;
+  await expect(stale).rejects.toMatchObject({ status: 409 });
+  const count = fetcher.mock.calls.length;
+  await expect(a.logout()).rejects.toMatchObject({ status: 409 });
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  expect([...shared.values.values()]).toEqual([expect.stringMatching(new RegExp("^" + other + ":[a-f0-9-]{36}$"))]);
+  a.dispose(); b.dispose();
+});
+
+it("drops a delayed private response after a missed account-change event", async () => {
+  const { fetcher, makeTab } = browser();
+  const clearUI = vi.fn();
+  const a = createBrowserSession({ onInvalidate: clearUI });
+  fetcher.mockResolvedValueOnce(pair());
+  await a.login("a@example.test", "first password");
+  let finish!: (response: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const oldRead = a.get("/private");
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  // An uncoordinated/missed external identity change must still fence the response.
+  window.localStorage.setItem("synapseitu.browser-session.v1", other + ":external-change");
+  clearUI.mockClear();
+  finish(Response.json({ owner: "A" }));
+  await expect(oldRead).rejects.toMatchObject({ status: 409 });
+  expect(clearUI).toHaveBeenCalledOnce();
+  await expect(a.refresh()).rejects.toMatchObject({ status: 409 });
+  fetcher.mockResolvedValueOnce(pair(other));
+  await a.resume();
+  fetcher.mockResolvedValueOnce(Response.json({ owner: "B" }));
+  await expect(a.get("/private")).resolves.toEqual({ owner: "B" });
+  a.dispose();
+});
+
+it.each(["logout", "recovery"])("clears another tab's authenticated UI after %s", async (change) => {
+  const { fetcher, makeTab } = browser();
+  const a = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await a.login("a@example.test", "first password");
+  const secondWindow = makeTab();
+  vi.stubGlobal("window", secondWindow);
+  const clearUI = vi.fn();
+  const b = createBrowserSession({ onInvalidate: clearUI });
+  fetcher.mockResolvedValueOnce(pair());
+  await b.resume();
+  clearUI.mockClear();
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  if (change === "logout") await a.logout();
+  else await a.completeReset("synthetic reset credential", "replacement password");
+  secondWindow.dispatchEvent(new Event("pageshow"));
+  expect(clearUI).toHaveBeenCalledOnce();
+  secondWindow.dispatchEvent(new Event("storage"));
+  expect(clearUI).toHaveBeenCalledOnce();
+  await expect(b.get("/private")).rejects.toMatchObject({ status: 401 });
+  await expect(b.refresh()).rejects.toMatchObject({ status: 409 });
+  a.dispose(); b.dispose();
+});
+
+
+it("rotation does not change the shared identity or invalidate another joined tab", async () => {
+  const { fetcher, shared, makeTab } = browser();
+  const first = createBrowserSession();
+  fetcher.mockImplementation(async () => pair());
+  await first.login("synthetic@example.edu", "synthetic password");
+  const marker = shared.getItem("synapseitu.browser-session.v1");
+  const otherWindow = makeTab();
+  vi.stubGlobal("window", otherWindow);
+  const invalidated = vi.fn();
+  const second = createBrowserSession({ onInvalidate: invalidated });
+  await second.resume();
+  const count = invalidated.mock.calls.length;
+  await first.refresh();
+  otherWindow.dispatchEvent(new Event("storage"));
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBe(marker);
+  expect(invalidated).toHaveBeenCalledTimes(count);
+  fetcher.mockResolvedValueOnce(Response.json({ id: "synthetic" }));
+  await expect(second.get("/auth/sessions/me")).resolves.toEqual({ id: "synthetic" });
+});
+
+it("serializes identity reads with rotation and fences an external account change", async () => {
+  const { fetcher, shared } = browser();
+  const client = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await client.login("one@example.edu", "synthetic password");
+  let finish!: (value: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const reading = client.get("/auth/sessions/me");
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  fetcher.mockResolvedValueOnce(pair());
+  const rotating = client.refresh();
+  finish(Response.json({id:"one"}));
+  await expect(reading).resolves.toEqual({id:"one"});
+  await rotating;
+  finish = undefined!;
+  fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const stale = client.get("/auth/sessions/me");
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  shared.setItem("synapseitu.browser-session.v1", other + ":external-change");
+  finish(Response.json({id:"one"}));
+  await expect(stale).rejects.toMatchObject({code:"browser_session_changed"});
+});
+
+
+it("lets logout finish while a single authenticated AI search is still waiting", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  try {
+    await session.login("student@example.edu", "synthetic password");
+    const search = session.runAiSearch("run-key", accept);
+    const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(timeout).toHaveBeenLastCalledWith(150_000);
+    await session.logout();
+    expect(fetcher.mock.calls[3]?.[1]?.method).toBe("DELETE");
+    finish(Response.json({ outcome: "ok", mode: "llm", items: [] }));
+    await rejected;
+    expect(accept).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  } finally {
+    timeout.mockRestore();
+    session.dispose();
+  }
+});
+
+it.each([200, 401])("rejects an AI search if the shared account changes during refresh (HTTP %s)", async status => {
+  const { fetcher, shared } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  shared.setItem("synapseitu.browser-session.v1", other + ":switched");
+  finish(status === 200 ? pair() : Response.json({ error: { code: "not_authenticated" } }, { status }));
+  await rejected;
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBe(other + ":switched");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(accept).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+it.each([sid, other])("fences a search whose result is parsing during sign-in to session %s", async next => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let parse!: (result: object) => void;
+  const response = Response.json({});
+  vi.spyOn(response, "json").mockImplementation(() => new Promise(resolve => { parse = resolve; }));
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(response).mockResolvedValueOnce(pair(next));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ code: "browser_session_changed" });
+  await vi.waitFor(() => expect(parse).toBeTypeOf("function"));
+  await session.login(next === sid ? "student@example.edu" : "other@example.edu", "synthetic password");
+  parse({ outcome: "ok", mode: "llm", items: [] });
+  await rejected;
+  expect(accept).not.toHaveBeenCalled();
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  session.dispose();
+});
+
+it("does not clear a renewed credential or replay a late AI-search 401", async () => {
+  const { fetcher, shared } = browser();
+  const session = createBrowserSession();
+  const accept = vi.fn();
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(Response.json({ access_token: "new.header.signature", token_type: "Bearer", session_id: sid }))
+    .mockResolvedValueOnce(Response.json({ id: "student" }));
+  await session.login("student@example.edu", "synthetic password");
+  const search = session.runAiSearch("run-key", accept);
+  const rejected = expect(search).rejects.toMatchObject({ status: 401 });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const marker = shared.getItem("synapseitu.browser-session.v1");
+  await session.refresh();
+  finish(Response.json({ error: { code: "not_authenticated" } }, { status: 401 }));
+  await rejected;
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBe(marker);
+  await expect(session.get("/auth/sessions/me")).resolves.toEqual({ id: "student" });
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/ai-search/runs"))).toHaveLength(1);
+  expect(accept).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+/** The backend stores exactly one access_jti per family; refresh replaces it. */
+function statefulBackend() {
+  const ui = browser();
+  let family = sid;
+  let serial = 0;
+  let latest = "";
+  let revoked = false;
+  let role = "student";
+  let refreshStatus = 200;
+  let denyReads = false;
+  let rotations = 0;
+  let active = 0;
+  let peak = 0;
+  const deny = (status: number) => Response.json({error:{code:status === 403 ? "account_suspended":"not_authenticated"}},{status});
+  ui.fetcher.mockImplementation(async (input, init) => {
+    active++; peak = Math.max(peak, active);
+    await Promise.resolve();
+    try {
+      const path = new URL(String(input)).pathname;
+      if (path === "/auth/sessions" || path.endsWith("/refresh")) {
+        if (path.endsWith("/refresh")) {
+          rotations++;
+          if (revoked || refreshStatus !== 200) return deny(revoked ? 401 : refreshStatus);
+          expect(init?.headers).toMatchObject({"X-Synapse-Session":family});
+        } else {
+          const body = JSON.parse(String(init?.body));
+          family = body.email.startsWith("other") ? other : sid;
+          revoked = false;
+        }
+        latest = "synthetic.jti" + (++serial) + ".signature";
+        return Response.json({access_token:latest,token_type:"Bearer",session_id:family});
+      }
+      if (revoked || denyReads || (init?.headers as Record<string,string>)?.Authorization !== "Bearer " + latest) return deny(401);
+      if (refreshStatus === 403) return deny(403);
+      return Response.json({id:family,role});
+    } finally {active--;}
+  });
+  return {...ui, revoke:()=>{revoked=true;}, role:(value:string)=>{role=value;},
+    failRefresh:(status:number)=>{refreshStatus=status;}, deny:()=>{denyReads=true;},
+    rotations:()=>rotations, peak:()=>peak};
+}
+
+async function joinedTabs(backend: ReturnType<typeof statefulBackend>) {
+  const invalidatedA = vi.fn(), invalidatedB = vi.fn();
+  const a = createBrowserSession({onInvalidate:invalidatedA});
+  await a.login("first@example.edu", "synthetic password");
+  vi.stubGlobal("window", backend.makeTab());
+  const b = createBrowserSession({onInvalidate:invalidatedB});
+  await b.resume(); // Replaces A's JTI, exactly as the PostgreSQL adapter does.
+  invalidatedA.mockClear(); invalidatedB.mockClear();
+  return {a,b,invalidatedA,invalidatedB};
+}
+
+it("recovers alternating and concurrent two-tab reads after JTI replacement", async () => {
+  const backend = statefulBackend();
+  const {a,b,invalidatedA,invalidatedB} = await joinedTabs(backend);
+  for (const client of [a,b,a,b]) {
+    const before = backend.rotations();
+    await expect(client.get("/auth/sessions/me")).resolves.toMatchObject({id:sid});
+    expect(backend.rotations()-before).toBe(1);
+  }
+  await a.refresh(); // Ordinary AuthProvider background rotation.
+  backend.role("owner");
+  await expect(b.get("/auth/sessions/me")).resolves.toMatchObject({role:"owner"});
+  await Promise.all([a.get("/auth/sessions/me"),b.get("/auth/sessions/me")]);
+  expect(backend.peak()).toBe(1);
+  expect(invalidatedA).not.toHaveBeenCalled();
+  expect(invalidatedB).not.toHaveBeenCalled();
+  a.dispose(); b.dispose();
+});
+
+it("refuses an old tab after account switching, including when a read was queued", async () => {
+  const backend = statefulBackend();
+  const {a,b} = await joinedTabs(backend);
+  const switching = b.login("other@example.edu","synthetic password");
+  const read = a.get("/auth/sessions/me");
+  await switching;
+  await expect(read).rejects.toMatchObject({code:"browser_session_changed"});
+  const calls = backend.fetcher.mock.calls.length;
+  await expect(a.get("/auth/sessions/me")).rejects.toMatchObject({status:401});
+  expect(backend.fetcher).toHaveBeenCalledTimes(calls);
+  a.dispose(); b.dispose();
+});
+
+it.each([401,403,503])("bounds recovery when refresh fails with %s", async status => {
+  const backend = statefulBackend();
+  const {a,b} = await joinedTabs(backend);
+  backend.failRefresh(status);
+  const before = backend.rotations();
+  await expect(a.get("/auth/sessions/me")).rejects.toMatchObject({status});
+  expect(backend.rotations()-before).toBe(1);
+  const calls = backend.fetcher.mock.calls.length;
+  await expect(a.get("/auth/sessions/me")).rejects.toMatchObject({status:401});
+  expect(backend.fetcher).toHaveBeenCalledTimes(calls);
+  a.dispose(); b.dispose();
+});
+
+it("cannot resurrect revoked sessions and stops after a retried GET is still denied", async () => {
+  const backend = statefulBackend();
+  const {a,b} = await joinedTabs(backend);
+  backend.revoke();
+  await expect(a.get("/auth/sessions/me")).rejects.toMatchObject({status:401});
+  await expect(b.get("/auth/sessions/me")).rejects.toMatchObject({status:401});
+  expect(backend.rotations()).toBe(2); // One explicit join and one failed recovery.
+  a.dispose(); b.dispose();
+
+  const again = statefulBackend();
+  const client = createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  again.deny();
+  await expect(client.get("/auth/sessions/me")).rejects.toMatchObject({status:401});
+  expect(again.rotations()).toBe(1);
+  client.dispose();
+});
+
+it("does not rotate on a direct forbidden read and never retries a credential mutation", async () => {
+  const backend = statefulBackend();
+  const client = createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  backend.failRefresh(403);
+  await expect(client.get("/auth/sessions/me")).rejects.toMatchObject({status:403});
+  expect(backend.rotations()).toBe(0);
+  backend.fetcher.mockResolvedValueOnce(Response.json({error:{code:"unavailable"}},{status:503}));
+  const before = backend.fetcher.mock.calls.length;
+  await expect(client.register({email:"new@example.edu",name:"Synthetic",password:"synthetic password",role:"student"})).rejects.toMatchObject({status:503});
+  expect(backend.fetcher.mock.calls.length-before).toBe(1);
+  client.dispose();
+});
+
+
+it("refreshes to the latest JTI before a mutation and sends it exactly once", async () => {
+  const backend=statefulBackend();
+  const {a,b}=await joinedTabs(backend);
+  const before=backend.rotations();
+  await a.patch("/admin/settings/monthly_limit",{value:10});
+  expect(backend.rotations()-before).toBe(1);
+  const writes=backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH");
+  expect(writes).toHaveLength(1);
+  expect(writes[0][1]).toMatchObject({body:'{"value":10}',credentials:"omit"});
+  await b.get("/auth/sessions/me");
+  a.dispose();b.dispose();
+});
+
+it.each([401,409,503])("does not replay a submitted mutation returning %s", async status => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url,init)=>init?.method==="PATCH"?
+    Promise.resolve(Response.json({error:{code:"mutation_failed"}},{status})):original(url,init));
+  await expect(client.patch("/admin/settings/monthly_limit",{value:10})).rejects.toMatchObject({status});
+  expect(backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH")).toHaveLength(1);
+  client.dispose();
+});
+
+it("bounds a stalled read and releases the lock for logout", async () => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  let abort!:()=>void;
+  const timeout=vi.spyOn(AbortSignal,"timeout").mockImplementation(()=>{
+    const controller=new AbortController();
+    abort=()=>controller.abort(new DOMException("Timed out","TimeoutError"));
+    return controller.signal;
+  });
+  backend.fetcher.mockImplementation((url,init)=>String(url).endsWith("/current") ? Promise.resolve(new Response(null,{status:204})) : String(url).endsWith("/stalled")?
+    new Promise((_resolve,reject)=>init?.signal?.addEventListener("abort",()=>reject(init.signal!.reason))):original(url,init));
+  const stalled=client.get("/stalled");
+  await vi.waitFor(()=>expect(abort).toBeTypeOf("function"));
+  const rejected=expect(stalled).rejects.toMatchObject({name:"TimeoutError"});
+  const logout=client.logout();
+  abort();
+  await rejected;
+  await logout;
+  expect(timeout).toHaveBeenCalledWith(15_000);
+  timeout.mockRestore();client.dispose();
+});
+
+
+it("refreshes the latest JTI and sends only the supported notification PUTs", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  await a.updateNotification({ kind: "read", id: sid });
+  await b.updateNotification({ kind: "preference", category: "answers", enabled: false });
+  const writes = backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatchObject([origin + "/notifications/" + sid + "/read", { body: undefined }]);
+  expect(writes[1]).toMatchObject([origin + "/notifications/preferences/answers", { body: '{"enabled":false}' }]);
+  await expect(a.updateNotification({ kind: "read", id: "../preferences" })).rejects.toThrow();
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(2);
+  a.dispose();
+  b.dispose();
+});
+
+it.each([401, 403, 404, 503])("does not replay a notification mutation denied with %s", async status => {
+  const backend = statefulBackend();
+  const { a, b, invalidatedA } = await joinedTabs(backend);
+  const original = backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url, init) => init?.method === "PUT"
+    ? Promise.resolve(Response.json({ error: { code: "denied" } }, { status }))
+    : original(url, init));
+  await expect(a.updateNotification({ kind: "read", id: sid })).rejects.toMatchObject({ status });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+  if (status === 401 || status === 403) expect(invalidatedA).toHaveBeenCalled();
+  a.dispose();
+  b.dispose();
+});
+
+it("fences a queued notification mutation across a switch to another account", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  const switching = b.login("other@example.edu", "synthetic password");
+  const update = a.updateNotification({ kind: "read", id: sid });
+  await switching;
+  await expect(update).rejects.toMatchObject({ code: "browser_session_changed" });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
+  a.dispose();
+  b.dispose();
+});
