@@ -6,17 +6,17 @@
 | Report | Requirements Specification |
 | Project | SynapseITU |
 | Group | The Goats |
-| Team | Yavuz Selim Yağlıca, Furkan Yalçın, Ahmed Said Gülşen, Ahmet Yusuf Kurukız, Najib Attar, Amr Naweel Zuhdi Taweel (student identifiers to be restored from original cover before release) |
+| Group members | Yavuz Selim Yağlıca — 150220103, Furkan Yalçın — 150220116, Ahmed Said Gülşen — 150220044, Ahmet Yusuf Kurukız — 150240716, Najib Attar — 150220905, Amr Naweel Zuhdi Taweel — 150220937 |
 | Instructor | Assoc. Prof. Dr. Ayşe Tosun |
-| Original submission | 8 November 2026 |
-| Candidate revision | 9 December 2026; v1.1 review candidate R2 |
+| Submission date | 8 November 2026 |
+| Document version | 1.1 review candidate R3, 11 December 2026 (not released; file names keep the R2 prefix) |
 | Repository | https://github.com/yalcinfu22/SynapseITU |
 
 [Acceptance appendix](RequirementsSpec_v1.1_R2_acceptance.md) · [Reconciliation and review log](RequirementsSpec_v1.1_R2_reconciliation.md)
 
-**Status:** Proposed revision for team review, not a released specification. This candidate retains the FR-01–69 families and FR-70–73 from Requirements Analysis v1.0. Dotted IDs below are proposed independently testable clauses, not new top-level feature IDs. Existing references to a parent include its clauses; the original FR-01, FR-19 and FR-57 references also include the behavior relocated to FR-70, FR-71 and FR-72 respectively. FR-73 is the released Analysis addition. Priority is inherited. All optional/contingent requirements activate only through an explicit sprint decision. No acceptance test is claimed executed.
+**Status:** Proposed revision for team review, not a released specification. It retains the FR-01–69 families and FR-70–73 from Requirements Analysis v1.0. Dotted IDs are independently testable clauses, not new top-level feature IDs; a reference to a parent includes its clauses, and the original FR-01, FR-19 and FR-57 references also include FR-70, FR-71 and FR-72. Priority is inherited. Contingent requirements activate only through an explicit sprint decision. Clauses marked "[Proposed; O10 open]" are not approved; the decision gates and the clause-to-decision map are in the reconciliation log. No acceptance test is claimed executed.
 
-Sources: [Requirements Specification baseline](https://github.com/yalcinfu22/SynapseITU/blob/ac34cae208e91d79f2f6eafd3b3dc20936ce8b35/docs/RequirementsSpec.md), [original acceptance appendix](https://github.com/yalcinfu22/SynapseITU/blob/ac34cae208e91d79f2f6eafd3b3dc20936ce8b35/docs/RequirementsSpec_Appendix_A.md), [released Requirements Analysis v1.0](https://github.com/yalcinfu22/SynapseITU/blob/requirements-analysis-v1.0/docs/RequirementsAnalysis.md), [Project Plan](https://github.com/yalcinfu22/SynapseITU/blob/main/docs/ProjectPlan.md), [TA feedback #29](https://github.com/yalcinfu22/SynapseITU/issues/29), [#30](https://github.com/yalcinfu22/SynapseITU/issues/30), [#31](https://github.com/yalcinfu22/SynapseITU/issues/31). See the companion reconciliation log before release for unresolved D1–D6. Technical contracts remain obligations, with destination verification tracked in the reconciliation log; execution evidence belongs in the Test Specification.
+Sources: [Requirements Specification baseline](https://github.com/yalcinfu22/SynapseITU/blob/ac34cae208e91d79f2f6eafd3b3dc20936ce8b35/docs/RequirementsSpec.md), [original acceptance appendix](https://github.com/yalcinfu22/SynapseITU/blob/ac34cae208e91d79f2f6eafd3b3dc20936ce8b35/docs/RequirementsSpec_Appendix_A.md), [released Requirements Analysis v1.0](https://github.com/yalcinfu22/SynapseITU/blob/requirements-analysis-v1.0/docs/RequirementsAnalysis.md), [Project Plan](https://github.com/yalcinfu22/SynapseITU/blob/main/docs/ProjectPlan.md), [TA feedback #29](https://github.com/yalcinfu22/SynapseITU/issues/29), [#30](https://github.com/yalcinfu22/SynapseITU/issues/30), [#31](https://github.com/yalcinfu22/SynapseITU/issues/31). Open decisions and technical-obligation destinations are tracked in the reconciliation log; execution evidence belongs in the Test Specification.
 
 ## 1. Purpose and scope
 
@@ -24,14 +24,15 @@ SynapseITU connects students with academic and research opportunities. It suppor
 
 ## 2. Functional requirements
 
-Each rule has a stable proposed clause ID and matching acceptance case in the companion appendix. Existing task and deliverable IDs are recorded once per parent in the traceability table. Must = baseline; Should/Could = contingent where listed in §4.2. D1–D6 are review gates, not approved changes.
+Each rule has a stable proposed clause ID and matching acceptance case in the companion appendix. Existing task and deliverable IDs are recorded once per parent in the traceability table. Must = baseline; Should/Could = contingent where listed in §4.2.
 
 
 ### Access, roles and administration
 
 | ID | Priority | Requirement | Check |
 |---|---|---|---|
-| FR-01.1 | Must | Visitor can register as Student or Owner with name, institutional e-mail and password; account starts unverified and read-only, with a read-only session. | AC-FR-01.1 |
+| FR-01.1 | Must | Visitor can register as Student or Owner with name, institutional e-mail and password. | AC-FR-01.1 |
+| FR-01.5 | Must | A newly registered account starts unverified and read-only, with a read-only session. | AC-FR-01.5 |
 | FR-01.2 | Must | Admin accounts are provisioned by the team, not self-registration. | AC-FR-01.2 |
 | FR-01.3 | Must | Registration sends an institutional verification link. | AC-FR-01.3 |
 | FR-01.4 | Must | Passwords are stored according to NFR-02. | AC-FR-01.4 |
@@ -48,17 +49,18 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-05.3 | Must | Block a suspended account's login and show a suspension message. | AC-FR-05.3 |
 | FR-06.1 | Must | Renew an expired access session by rotating a valid refresh credential. | AC-FR-06.1 |
 | FR-06.2 | Must | Revoke the affected session when refresh is expired or reused, and require login. | AC-FR-06.2 |
-| FR-06.3 | Must | Logout revokes all sessions and returns the user to login (released Analysis FR-06; D1 records any proposed change). | AC-FR-06.3 |
+| FR-06.3 | Must | Logout revokes all of the user's sessions and returns the user to login. | AC-FR-06.3 |
 | FR-07.1 | Must | Password recovery e-mails a single-use reset link valid for 30 minutes. | AC-FR-07.1 |
 | FR-07.2 | Must | Successful password reset revokes all old credentials. | AC-FR-07.2 |
 | FR-08 | Must | Protect restricted functions and other users' private data by role and record authorization. | AC-FR-08 |
-| FR-09.1 | Must | Delete personal data, profile, stored CV and summary after password confirmation; after erasure the account cannot log in. | AC-FR-09.1 |
+| FR-09.1 | Must | Delete personal data, profile, stored CV and summary after password confirmation. | AC-FR-09.1 |
+| FR-09.10 | Must | After erasure, the former credentials cannot log in. | AC-FR-09.10 |
 | FR-09.2 | Must | Reject deletion with an incorrect password. | AC-FR-09.2 |
 | FR-09.3 | Must | Cancellation leaves the account and data unchanged. | AC-FR-09.3 |
 | FR-09.4 | Must | Revoke all credentials on account erasure. | AC-FR-09.4 |
 | FR-09.5 | Must | Retained posts contain no personal data. | AC-FR-09.5 |
 | FR-09.6 | Must | Record deletion without personal data. | AC-FR-09.6 |
-| FR-09.7 | Must | Provide deletion confirmation and return to the start page; preserve released Analysis pre-erasure confirmation pending D2 reconciliation of channel and post-commit receipt. | AC-FR-09.7 |
+| FR-09.7 | Must | Confirm the deletion with the user before erasure and return to the start page. | AC-FR-09.7 |
 | FR-09.8 | Must | Retry failed external-file cleanup and show deletion in progress. | AC-FR-09.8 |
 | FR-10.1 | Must | Admin can search users and see role, verification and suspension state. | AC-FR-10.1 |
 | FR-10.2 | Must | Admin can change a role after confirmation. | AC-FR-10.2 |
@@ -84,7 +86,7 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-14.4 | Must | Reject invalid settings, including negative and non-numeric numeric parameters; show an error. | AC-FR-14.4 |
 | FR-14.5 | Must | Admin can change valid monthly AI allowance and credit parameters. | AC-FR-14.5 |
 | FR-14.6 | Must | Every valid settings change persists, is audited under FR-12 and governs subsequent requests. | AC-FR-14.6 |
-| FR-15 | Must | When an AI feature is switched off, show "this feature is currently unavailable" and make no LLM call or other AI call (released Analysis FR-15); discovery hiding follows FR-42.2. Any further exception requires approved D4 reconciliation. | AC-FR-15 |
+| FR-15 | Must | When an AI feature is switched off, show "this feature is currently unavailable" and make no LLM call or other AI call; discovery hiding follows FR-42.2. | AC-FR-15 |
 | FR-16 | Must | Non-admin requests to administrative, moderation or audit functions are rejected without changes. | AC-FR-16 |
 
 ### Profile, CV and adaptation
@@ -98,7 +100,7 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-18.1 | Must | Recalculate and display actual profile completeness after each successful save. | AC-FR-18.1 |
 | FR-18.2 | Must | Award the configurable default 10-credit reward only once when at least four of five sections including education and skills are complete (80%). | AC-FR-18.2 |
 | FR-18.3 | Must | A failed profile save awards no completion credit. | AC-FR-18.3 |
-| FR-19.1 | Must | Before CV upload, request explicit consent naming every actual approved external recipient; the original named recipients remain subject to D3 reconciliation. | AC-FR-19.1 |
+| FR-19.1 | Must | Before CV upload, request explicit consent naming every external recipient of the CV. | AC-FR-19.1 |
 | FR-19.2 | Must | Without consent, no CV is uploaded or processed. | AC-FR-19.2 |
 | FR-71.1 | Must | Store a consented, text-extractable PDF of at most 10 MB privately and extract its text. | AC-FR-71.1 |
 | FR-71.2 | Must | Reject a non-PDF, a PDF exceeding 10 MB or a PDF without extractable text. | AC-FR-71.2 |
@@ -113,7 +115,8 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-22.3 | Must | Show grounded suggestions to reorder sections, highlight projects/skills, add supported keywords or reword. | AC-FR-22.3 |
 | FR-22.4 | Must | Discard suggestions that fail output validation or the no-fabrication check. | AC-FR-22.4 |
 | FR-23.1 | Must | Allow each suggestion to be accepted or rejected and retain the decision. | AC-FR-23.1 |
-| FR-23.2 | Must | Export a CV containing only accepted edits; if all rejected, export the original; never modify the stored original. | AC-FR-23.2 |
+| FR-23.2 | Must | Export a CV containing only accepted edits; if all are rejected, export the original. | AC-FR-23.2 |
+| FR-23.3 | Must | Never modify the stored original CV. | AC-FR-23.3 |
 | FR-24.1 | Must | Consume one ordinary monthly run per successful CV Adaptor run. | AC-FR-24.1 |
 | FR-24.2 | Must | A failed or disabled adaptation displays an error and consumes no ordinary run. | AC-FR-24.2 |
 
@@ -138,15 +141,18 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-29.1 | Should | If scheduled, only the Owner can add/edit application, interview and result dates and events; validate dates and titles and reject invalid entries. | AC-FR-29.1 |
 | FR-29.2 | Should | Show Students events in date order; empty calendars retain any known deadline. | AC-FR-29.2 |
 | FR-29.3 | Should | Calendar failure shows an error and preserves existing events. | AC-FR-29.3 |
-| FR-30.1 | Must | Verified eligible Student can apply once to an open opportunity; create submitted status and notify Owner. | AC-FR-30.1 |
+| FR-30.1 | Must | Verified eligible Student can apply once to an open opportunity; create submitted status. | AC-FR-30.1 |
+| FR-30.5 | Must | Notify the Owner of a new application under FR-61. | AC-FR-30.5 |
 | FR-30.2 | Must | Reject unverified, ineligible or closed-opportunity applications with a reason. | AC-FR-30.2 |
 | FR-30.3 | Must | Repeated application shows the existing application. | AC-FR-30.3 |
 | FR-30.4 | Must | AI never applies for a Student. | AC-FR-30.4 |
 | FR-31.1 | Must | Owner may move submitted applications to under review, accepted or rejected; under review may become accepted or rejected. | AC-FR-31.1 |
-| FR-31.2 | Must | Student may withdraw submitted or under-review application before decision; accepted/rejected/withdrawn are terminal. | AC-FR-31.2 |
+| FR-31.2 | Must | Student may withdraw a submitted or under-review application before decision. | AC-FR-31.2 |
+| FR-31.4 | Must | Accepted, rejected and withdrawn are terminal states. | AC-FR-31.4 |
 | FR-31.3 | Must | Every status change is recorded in history and emits the applicable notification event under FR-61. | AC-FR-31.3 |
 | FR-32 | Must | Student sees each own application's current status and history. | AC-FR-32 |
-| FR-33.1 | Must | Verified Student or Owner may send an interest request to the other verified party with optional message; create pending status and notify receiver under FR-61. | AC-FR-33.1 |
+| FR-33.1 | Must | Verified Student or Owner may send an interest request to the other verified party with optional message; create pending status. | AC-FR-33.1 |
+| FR-33.5 | Must | Notify the receiver of a new interest request under FR-61. | AC-FR-33.5 |
 | FR-33.2 | Must | At most one pending request per opportunity and pair; repeats show existing request. | AC-FR-33.2 |
 | FR-33.3 | Must | Receiver accepts or declines; save decision and notify sender. | AC-FR-33.3 |
 | FR-33.4 | Must | Ignored request remains pending and sender can withdraw. | AC-FR-33.4 |
@@ -160,13 +166,13 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-35.1 | Must | Search opportunities using full-text keywords and filters. | AC-FR-35.1 |
 | FR-35.2 | Must | Empty search shows a hint to relax filters. | AC-FR-35.2 |
 | FR-35.3 | Must | Search failure shows unified error, not empty success. | AC-FR-35.3 |
-| FR-36.1 | Must | Evaluate all must-have requirements and show eligible/not eligible with one reason per unmet rule. Preserve the released Analysis cannot-be-checked verdict for missing data; unchecked must-haves do not establish eligibility (FR-36.2). | AC-FR-36.1 |
+| FR-36.1 | Must | Evaluate all must-have requirements and show eligible, not eligible or cannot be checked, with one reason per unmet rule; unchecked must-haves do not establish eligibility (FR-36.2). | AC-FR-36.1 |
 | FR-36.2 | Must | Missing profile data is marked cannot be checked with a prompt to complete the profile. | AC-FR-36.2 |
 | FR-36.3 | Must | Provide an eligible-only view. | AC-FR-36.3 |
 | FR-37 | Must | Provide the eligible opportunity pool to AI search. | AC-FR-37 |
 | FR-38.1 | Must | Verified Student with CV summary may open Most fitting only with AI switch enabled and allowance available. | AC-FR-38.1 |
 | FR-38.2 | Must | Shortlist at most 20 eligible opportunities by similarity to CV summary, all if fewer, and rank the shortlist by fit using validated AI output under NFR-22. | AC-FR-38.2 |
-| FR-38.3 | Must | Each ranked result shows a reason, source opportunity and at most missing plus qualifications, not must-have gap analysis. | AC-FR-38.3 |
+| FR-38.3 | Must | Each ranked result shows a reason, its source opportunity and any missing "plus" qualifications, and shows no must-have gap analysis. | AC-FR-38.3 |
 | FR-38.4 | Must | Empty eligible pool shows a link to filtered search. | AC-FR-38.4 |
 | FR-38.5 | Must | Exhausted monthly allowance shows remaining credit options. | AC-FR-38.5 |
 | FR-39.1 | Must | On ranking failure or timeout, fall back to eligible similarity ranking. | AC-FR-39.1 |
@@ -223,18 +229,24 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-56.1 | Must | Award configurable defaults of 2 per answer upvote, 5 per accepted answer, 10 once for profile completion, 1 per verified-user post. | AC-FR-56.1 |
 | FR-56.2 | Must | Credits cannot be bought. | AC-FR-56.2 |
 | FR-57.1 | Must | Asker can boost own question without accepted answer, repeatedly, at configurable minimum default 5 credits per boost. | AC-FR-57.1 |
-| FR-57.2 | Must | Insufficient balance rejects boost, shows reason and available balance, and makes no debit; successful boost reserves and displays amount. | AC-FR-57.2 |
+| FR-57.2 | Must | Insufficient balance rejects boost, shows reason and available balance, and makes no debit. | AC-FR-57.2 |
+| FR-57.4 | Must | A successful boost reserves its amount and displays it. | AC-FR-57.4 |
 | FR-57.3 | Must | Acceptance of another user's answer pays reserved boost plus acceptance reward and notifies answerer. | AC-FR-57.3 |
 | FR-72.1 | Must | When closed without acceptance, boost goes to the eligible answer with most upvotes, excluding asker-written answers; ties use earliest creation then stable answer ID. | AC-FR-72.1 |
-| FR-72.2 | Must | If no eligible answer has an upvote, earliest eligible answer by creation timestamp then stable answer ID wins; if none exists, refund asker. Exclude asker answers. | AC-FR-72.2 |
+| FR-72.2 | Must | If no eligible answer has an upvote, the earliest eligible answer by creation timestamp then stable answer ID wins. Exclude asker answers. | AC-FR-72.2 |
+| FR-72.3 | Must | If no eligible answer exists, refund the asker. | AC-FR-72.3 |
 | FR-58.1 | Must | Record every credit movement with balanced transfers. | AC-FR-58.1 |
 | FR-58.2 | Must | Never allow negative balances. | AC-FR-58.2 |
 | FR-59.1 | Must | Count AI runs against configurable default 10 per Student per calendar month. | AC-FR-59.1 |
 | FR-59.2 | Must | After ordinary allowance is exhausted, start no further ordinary run and offer CV Adaptor credit option; AI search shows remaining options. | AC-FR-59.2 |
+| FR-59.3 | Must | [Proposed; O10 open] One chatbot conversation consumes one ordinary AI run, counted when its first answer is delivered; later questions in that conversation consume no further run. | AC-FR-59.3 |
+| FR-59.4 | Must | [Proposed; O10 open] A chatbot question that fails before the first successful answer counts no run and releases its reservation; the next question in that conversation reserves again. | AC-FR-59.4 |
+| FR-59.5 | Must | [Proposed; O10 open] With the ordinary allowance exhausted, no new chatbot conversation starts and the remaining options are shown. | AC-FR-59.5 |
 | FR-60.1 | Must | After allowance is exhausted, show configurable extra CV Adaptor cost (default 10 credits) and check balance and switch. | AC-FR-60.1 |
 | FR-60.2 | Must | Reserve credits and run only after Student confirms, balance is sufficient and feature is enabled. | AC-FR-60.2 |
 | FR-60.3 | Must | Charge reserved credits only on successful paid run and show new balance. | AC-FR-60.3 |
-| FR-60.4 | Must | Declined request spends nothing; insufficient funds shows cost and balance without a run; failure or disablement releases any reservation without charge. | AC-FR-60.4 |
+| FR-60.4 | Must | A declined request spends nothing; insufficient funds shows cost and balance and starts no run. | AC-FR-60.4 |
+| FR-60.6 | Must | Failure or disablement releases any reservation without charge. | AC-FR-60.6 |
 | FR-60.5 | Must | Use available ordinary allowance without credit charge. | AC-FR-60.5 |
 
 ### Notifications
@@ -244,7 +256,7 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-61.1 | Must | Create exactly one in-app notification per enabled event: application status change, new answer to own question, interest request, approaching deadline, moderation outcome, question boost, deletion confirmation (FR-61.4) and announcement if scheduled. | AC-FR-61.1 |
 | FR-61.2 | Must | An approaching deadline is within the next 48 hours; repeated deadline event does not duplicate a notice. | AC-FR-61.2 |
 | FR-61.3 | Must | Failed notification creation retains the event and retries under NFR-18. | AC-FR-61.3 |
-| FR-61.4 | Must | Deletion confirmation follows FR-09 and D2; respect applicable preferences, do not retain deleted data to deliver a notice, and preserve the released Analysis pre-erasure confirmation rule pending approved reconciliation. | AC-FR-61.4 |
+| FR-61.4 | Must | The deletion confirmation follows FR-09, respects applicable preferences and does not retain deleted data to deliver a notice. | AC-FR-61.4 |
 | FR-61.5 | Must | Each newly created unread notification increments the intended recipient unread counter once. | AC-FR-61.5 |
 | FR-62.1 | Must | Show recipient's inbox newest first with links to corresponding objects. | AC-FR-62.1 |
 | FR-62.2 | Must | Opening or marking a notification read changes its read state. | AC-FR-62.2 |
@@ -257,9 +269,9 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 
 | ID | Priority | Requirement | Check |
 |---|---|---|---|
-| FR-65 | Must | Standalone external dummy university service provides seeded programs, labs and positions through its REST API; contract is in Design Specification. | AC-FR-65 |
+| FR-65 | Must | Provide a standalone external dummy university service with seeded programs, labs and positions through a REST API. | AC-FR-65 |
 | FR-66.1 | Must | Run data import every 24 hours and fetch dummy API and public university sources. | AC-FR-66.1 |
-| FR-66.2 | Must | Extract records using the LLM and validate them against the agreed schema before acceptance (NFR-22); the exact extraction path for already-structured dummy API records remains a Design contract to verify. | AC-FR-66.2 |
+| FR-66.2 | Must | Extract records using the LLM and validate them against the agreed schema before acceptance (NFR-22). | AC-FR-66.2 |
 | FR-66.3 | Must | Add new source records. | AC-FR-66.3 |
 | FR-66.4 | Must | Keep a source link per record and write a run summary. | AC-FR-66.4 |
 | FR-66.5 | Must | Skip invalid records, preserve last good data and record the reason. | AC-FR-66.5 |
@@ -274,16 +286,16 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 
 ## 3. Non-functional requirements
 
-Targets remain unchanged pending approved reconciliation of deployment policy. Verification details refer to Project Plan MC-01–15 and Test Specification.
+Targets are those of the original specification. Verification details refer to Project Plan MC-01–15 and the Test Specification.
 
 | ID | Requirement | Acceptance check |
 |---|---|---|
 | NFR-01 | Access tokens expire within 15 minutes; rotate refresh credentials and revoke credentials on logout or password change (FR-06/07). | MC-01: measure configured lifetime and exercise rotation, expiry, replay and revocation. |
 | NFR-02 | Store passwords using Argon2id. | MC-02: inspect configured algorithm and stored hash, verify no plaintext. |
 | NFR-03 | Enforce role and record authorization at every protected operation; detailed permission matrices and role hierarchies are out of scope. | Exercise allowed and denied access for every protected operation; confirm no disclosure or unauthorized changes. |
-| NFR-04 | Serve the system over HTTPS only and keep secrets outside the repository. Local-demo exception, if needed, requires explicit D5 approval. | Inspect transport and secret handling in agreed environment; document any approved exception. |
+| NFR-04 | Serve the system over HTTPS only and keep secrets outside the repository. | Inspect transport and secret handling in the agreed environment; document any approved exception. |
 | NFR-05 | At code freeze, zero open high-severity or higher findings in dependency audit and OWASP ZAP baseline scan. | Retain both successful scan results and finding dispositions; missing/failed scans leave gate pending. |
-| NFR-06 | Obtain explicit CV-processing consent naming approved external recipients; keep CV/profile private and erase personal data on deletion (D2/D3). | Test consent refusal, recipient list, private access and complete erasure; review actual data flows. |
+| NFR-06 | Obtain explicit CV-processing consent naming the external recipients; keep CV/profile private and erase personal data on deletion. | Test consent refusal, recipient list, private access and complete erasure; review actual data flows. |
 | NFR-07 | Send only permitted fields to AI/embedding/tracing recipients, mask personal fields in traces, and log no personal data. | Inspect normal, failure, retry and fallback payloads and logs against security guideline. |
 | NFR-08 | Key non-AI operations (login, profile retrieval, listing/filtering, application submission) p95 ≤ 800 ms with 10 concurrent users for 5 min. | MC-03: record exact routes, load and response times on approved demo computer. |
 | NFR-09 | AI search end-to-end p95 ≤ 20 s. | MC-04: ≥30 representative requests, retain traces, model and machine configuration. |
@@ -292,13 +304,13 @@ Targets remain unchanged pending approved reconciliation of deployment policy. V
 | NFR-12 | Main-page LCP ≤ 2.5 s (home, opportunity list, profile, boards, admin dashboard). | MC-07: median of three mobile measurements per page, retain reports. |
 | NFR-13 | Every main page has no horizontal overflow at widths 375 and 1366 px. | MC-08: browser checks per page and viewport in both languages. |
 | NFR-14 | Every main page scores ≥90/100 Lighthouse accessibility and passes contrast, keyboard-navigation and form-label checks. | MC-09: retain audits (including contrast) and manual keyboard and label results per page. |
-| NFR-15 | Mean SUS ≥68 from at least five representative users after core workflows; environment follows MC-10 pending D5. | MC-10: retain anonymized questionnaire scores and mean on agreed environment. |
+| NFR-15 | Mean SUS ≥68 from at least five representative users after core workflows. | MC-10: retain anonymized questionnaire scores and mean on the agreed environment. |
 | NFR-16 | 100% of UI text resources available in TR/EN with runtime switching. | MC-11: resource parity and live switching without lost form input. |
-| NFR-17 | On LLM failure or timeout at 12 s, or embedding failure or timeout at 4 s, start the feature-specific fallback (FR-39/41/52/54; D5). | MC-12: inject errors and delays and measure fallback timing; do not substitute development timeouts for targets. |
+| NFR-17 | On LLM failure or timeout at 12 s, or embedding failure or timeout at 4 s, start the feature-specific fallback (FR-39/41/52/54). | MC-12: inject errors and delays and measure fallback timing; do not substitute development timeouts for targets. |
 | NFR-18 | Retry a failed background job at most three times after initial failure. | MC-13: inject failures and inspect attempts and recovery state. |
 | NFR-19 | API errors have unified safe user-facing format and are logged without personal data. | Exercise validation, denial, service failure; inspect responses and logs. |
 | NFR-20 | Back up the database daily. | Inspect daily backup evidence and restore a matching backup in a disposable environment. |
-| NFR-21 | Availability ≥99.5% of healthy checks every 5 min for seven consecutive days in final demo/release period; exact window recorded in advance (D5). | MC-14: original window 14–20 Dec 2026 inclusive, continuing through demo week; record exact start/end before monitoring, retain healthy HTTP check export. Environment/window changes require D5 approval. |
+| NFR-21 | Availability ≥99.5% of healthy checks every 5 min for seven consecutive days in the final demo/release period; record the exact window in advance. | MC-14: original window 14–20 Dec 2026 inclusive, continuing through demo week; record exact start/end before monitoring and retain the healthy HTTP check export. |
 | NFR-22 | Validate every LLM output against its agreed JSON schema. | Inject malformed, incomplete and invalid model output and confirm rejection or defined recovery. |
 | NFR-23 | CV summary/adaptation invent no skills, interests or experience; ranking reasons refer only to CV summary and opportunity requirements. | Compare 10 sample CV summaries and 10 CV/opportunity pairs to source evidence; inspect candidate reasons and discard unsupported output. |
 | NFR-24 | Chatbot answers only from platform data with links to records used. | Ask supported and unsupported questions and verify evidence links and scope. |
@@ -311,7 +323,7 @@ Targets remain unchanged pending approved reconciliation of deployment policy. V
 
 ### 4.1 Baseline use cases
 
-An actor is a user or a system outside the SynapseITU boundary. The data agent, discovery service and credit service are internal; their interactions belong in the Design Specification. Scheduled import is initiated by the system schedule, not by an internal actor masquerading as a user. External AI/tracing actors depend on the agreed actual deployment and consent policy (D3).
+An actor is a user or a system outside the SynapseITU boundary. The data agent, discovery service and credit service are internal; their interactions belong in the Design Specification. Scheduled import is initiated by the system schedule, not by an internal actor masquerading as a user. External AI and tracing providers are actors only where an approved external deployment exists.
 
 The following concise main flows refer to clause acceptance cases for alternatives and exceptions rather than duplicate every rule. Detailed UI models and behavioral diagrams remain in Requirements Analysis.
 
@@ -331,12 +343,12 @@ The following concise main flows refer to clause acceptance cases for alternativ
 | UC-12 | Ask, answer and vote | Visitor, Student, Opportunity Owner | FR-46–50 | Read boards; verified users post or vote; asker selects best answer; show role/member labels. | Reading requires no account; posting/voting requires verification; only asker selects best answer. |
 | UC-13 | Report and moderate | Student, Opportunity Owner, Administrator | FR-11–12, FR-51, FR-61 | Submit report; Admin inspects and chooses action; update, audit and notify as required. | Verified reporter, existing post or reported user; authorized Admin resolves and audits. |
 | UC-14 | Search past answers | Visitor, Student, Opportunity Owner, Approved external embedding provider (if applicable) | FR-52 | Ask; receive linked snippets or no answer found; use fallback when needed. | No account required; snippets link to exact post or no-answer state. |
-| UC-15 | Chat with university chatbot | Student, Approved external LLM provider (if applicable) | FR-53–54, FR-59 | Ask in TR/EN; obtain grounded linked answer or clarification/empty/failure response; retain conversation. | Logged-in Student, enabled feature, allowance; linked platform-only answer or defined alternative. |
+| UC-15 | Chat with university chatbot | Student, Approved external LLM provider (if applicable) | FR-53–54, FR-59 | Ask in TR/EN; obtain grounded linked answer or clarification/empty/failure response; retain conversation; allowance accounting per FR-59 (conversation unit proposed in FR-59.3–59.5). | Logged-in Student, enabled feature, allowance; linked platform-only answer or defined alternative. |
 | UC-16 | Boost question and award credits | Student, Opportunity Owner | FR-48–49, FR-56–58, FR-72 | Boost with sufficient balance; settle on acceptance or unaccepted closure; maintain balanced ledger. | Own question without accepted answer, sufficient balance; balanced transfers to exactly one boost recipient. |
 | UC-17 | Receive in-app notifications | Student, Opportunity Owner | FR-61–63 | Receive enabled event; open inbox; read linked object or mark read; manage preferences. | Enabled event occurs; recipient-only inbox and idempotent read-state change. |
 | UC-18 | Update university data | External university sources, Approved external LLM provider (if applicable), Administrator | FR-65–68 | Scheduled system run fetches sources, validates, updates/archive records and reports results; retry isolated failures. | Configured sources, active 24-hour schedule; source failure isolation and no duplicates. |
 | UC-19 | Configure AI limits and switches | Administrator | FR-12, FR-14–15, FR-59 | Read settings/usage; validate and save changes; audit; apply to subsequent requests. | Authorized Admin; valid changes persist, audited and applied. |
-| UC-20 | Delete account | Student, Opportunity Owner | FR-09, FR-61 | Confirm password or cancel; confirmation precedes erasure under the released Analysis pending D2; erase, revoke and anonymize; recover failed cleanup. | Logged-in account and password confirmation; D2 confirmation order, erasure and cleanup recovery. |
+| UC-20 | Delete account | Student, Opportunity Owner | FR-09, FR-61 | Confirm password or cancel; confirm before erasure; erase, revoke and anonymize; recover failed cleanup. | Logged-in account and password confirmation; confirmation precedes erasure; failed cleanup is recovered. |
 | UC-21 | Manage student profile and completeness | Student | FR-17–18 | Edit, validate, save and show completeness; one-time qualifying reward. | Verified Student; valid changes persisted, actual completeness and one-time reward. |
 | UC-22 | Manage users and status | Administrator | FR-10, FR-12 | Filter accounts; confirm role/suspension/reactivation changes; audit success, preserve previous state on cancel/failure. | Authorized Admin; changes confirmed; previous state retained on cancellation/failure. |
 | UC-23 | Review administrative audit log | Administrator | FR-13 | List, filter and view immutable audit entries; report empty or failure state. | Authorized Admin; read-only matching entries, error without change. |
@@ -360,7 +372,7 @@ No contingent feature is a baseline use case. Keep its requirement, user-story r
 
 ### 4.3 Whole-system use case diagram
 
-Each edge refers to one external actor and one use case, not an entire feature group. The Administrator participates in UC-18 as failure recipient, not scheduler. Provider actors are conditional on actual external deployment (D3); no data agent, discovery service or credit service is an external actor. Verification and authorization remain governed by the clauses, not diagram edges.
+Each edge refers to one external actor and one use case, not an entire feature group. The Administrator participates in UC-18 as failure recipient, not scheduler. Provider actors apply only where an approved external deployment exists; no data agent, discovery service or credit service is an external actor. Verification and authorization remain governed by the clauses, not diagram edges.
 
 ```mermaid
 flowchart LR
@@ -373,31 +385,43 @@ flowchart LR
   P["Approved external embedding provider (if applicable)"]
   U["External university sources"]
   subgraph SYS["SynapseITU system boundary"]
-    UC01(["UC-01 Register and verify"])
-    UC02(["UC-02 Log in, log out and reset password"])
-    UC03(["UC-03 Upload CV and summarize"])
-    UC04(["UC-04 Adapt CV"])
-    UC05(["UC-05 Manage opportunity"])
-    UC06(["UC-06 Search eligible opportunities"])
-    UC07(["UC-07 Most fitting opportunities"])
-    UC08(["UC-08 Discover opportunities"])
-    UC09(["UC-09 Apply and track status"])
-    UC10(["UC-10 Interest requests"])
-    UC11(["UC-11 Rank candidates"])
-    UC12(["UC-12 Ask, answer and vote"])
-    UC13(["UC-13 Report and moderate"])
-    UC14(["UC-14 Search past answers"])
-    UC15(["UC-15 University chatbot"])
-    UC16(["UC-16 Boost question and award credits"])
-    UC17(["UC-17 In-app notifications"])
-    UC18(["UC-18 Scheduled university import"])
-    UC19(["UC-19 Configure AI and credits"])
-    UC20(["UC-20 Delete account"])
-    UC21(["UC-21 Manage profile and completeness"])
-    UC22(["UC-22 Manage users"])
-    UC23(["UC-23 Review audit log"])
-    UC24(["UC-24 Extra CV adaptation"])
-    UC25(["UC-25 Review import failures"])
+    subgraph G1["Access and administration"]
+      UC01(["UC-01 Register and verify"])
+      UC02(["UC-02 Log in, log out and reset password"])
+      UC13(["UC-13 Report and moderate"])
+      UC19(["UC-19 Configure AI and credits"])
+      UC20(["UC-20 Delete account"])
+      UC22(["UC-22 Manage users"])
+      UC23(["UC-23 Review audit log"])
+      UC25(["UC-25 Review import failures"])
+    end
+    subgraph G2["Profile and CV"]
+      UC03(["UC-03 Upload CV and summarize"])
+      UC04(["UC-04 Adapt CV"])
+      UC21(["UC-21 Manage profile and completeness"])
+      UC24(["UC-24 Extra CV adaptation"])
+    end
+    subgraph G3["Opportunities, applications and boards"]
+      UC05(["UC-05 Manage opportunity"])
+      UC09(["UC-09 Apply and track status"])
+      UC10(["UC-10 Interest requests"])
+      UC11(["UC-11 Rank candidates"])
+      UC12(["UC-12 Ask, answer and vote"])
+    end
+    subgraph G4["Eligibility and search"]
+      UC06(["UC-06 Search eligible opportunities"])
+      UC07(["UC-07 Most fitting opportunities"])
+      UC08(["UC-08 Discover opportunities"])
+    end
+    subgraph G5["Knowledge, chatbot and notifications"]
+      UC14(["UC-14 Search past answers"])
+      UC15(["UC-15 University chatbot"])
+      UC17(["UC-17 In-app notifications"])
+    end
+    subgraph G6["University data and credits"]
+      UC16(["UC-16 Boost question and award credits"])
+      UC18(["UC-18 Scheduled university import"])
+    end
   end
   V --- UC01
   E --- UC01
@@ -622,7 +646,7 @@ The following table retains original task, deliverable and user-story identifier
 
 | Parent | Tasks | Deliverables | Original story / acceptance reference | Proposed clauses |
 |---|---|---|---|---|
-| FR-01 | T-01 | D-01 | US-01 | FR-01.1, FR-01.2, FR-01.3, FR-01.4 |
+| FR-01 | T-01 | D-01 | US-01 | FR-01.1, FR-01.2, FR-01.3, FR-01.4, FR-01.5 |
 | FR-02 | T-01 | D-01 | US-04 | FR-02.1, FR-02.2, FR-02.3 |
 | FR-03 | T-01 | D-01 | US-05 | FR-03 |
 | FR-04 | T-01, T-02 | D-01 | SC-FR-04 | FR-04.1, FR-04.2 |
@@ -630,7 +654,7 @@ The following table retains original task, deliverable and user-story identifier
 | FR-06 | T-01 | D-01 | US-02 | FR-06.1, FR-06.2, FR-06.3 |
 | FR-07 | T-01 | D-01 | US-03 | FR-07.1, FR-07.2 |
 | FR-08 | T-01 | D-01 | US-11 | FR-08 |
-| FR-09 | T-01, T-03 | D-01, D-02 | US-06 | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6, FR-09.7, FR-09.8 |
+| FR-09 | T-01, T-03 | D-01, D-02 | US-06 | FR-09.1, FR-09.2, FR-09.3, FR-09.4, FR-09.5, FR-09.6, FR-09.7, FR-09.8, FR-09.10 |
 | FR-10 | T-02 | D-01 | US-07 | FR-10.1, FR-10.2, FR-10.3, FR-10.4, FR-10.5, FR-10.6, FR-10.7 |
 | FR-11 | T-02 | D-01 | US-08 | FR-11.1, FR-11.2, FR-11.3, FR-11.4, FR-11.5 |
 | FR-12 | T-02 | D-01 | US-09 | FR-12 |
@@ -644,17 +668,17 @@ The following table retains original task, deliverable and user-story identifier
 | FR-20 | T-03 | D-02 | US-18 | FR-20.1, FR-20.2 |
 | FR-21 | T-04 | D-02 | US-15 | FR-21.1, FR-21.2, FR-21.3 |
 | FR-22 | T-04 | D-02 | US-16 | FR-22.1, FR-22.2, FR-22.3, FR-22.4 |
-| FR-23 | T-04 | D-02 | US-17 | FR-23.1, FR-23.2 |
+| FR-23 | T-04 | D-02 | US-17 | FR-23.1, FR-23.2, FR-23.3 |
 | FR-24 | T-04, T-11 | D-02, D-06 | SC-FR-24 | FR-24.1, FR-24.2 |
 | FR-25 | T-05 | D-03 | US-19 | FR-25.1, FR-25.2, FR-25.3, FR-25.4 |
 | FR-26 | T-05 | D-03 | US-20 | FR-26.1, FR-26.2, FR-26.3 |
 | FR-27 | T-05, T-09 | D-03 | SC-FR-27 | FR-27 |
 | FR-28 | T-05 | D-03 | US-27 | FR-28.1, FR-28.2, FR-28.3, FR-28.4 |
 | FR-29 | T-05 | D-03 | US-28 | FR-29.1, FR-29.2, FR-29.3 |
-| FR-30 | T-06 | D-03 | US-21 | FR-30.1, FR-30.2, FR-30.3, FR-30.4 |
-| FR-31 | T-06 | D-03 | US-23 | FR-31.1, FR-31.2, FR-31.3 |
+| FR-30 | T-06 | D-03 | US-21 | FR-30.1, FR-30.2, FR-30.3, FR-30.4, FR-30.5 |
+| FR-31 | T-06 | D-03 | US-23 | FR-31.1, FR-31.2, FR-31.3, FR-31.4 |
 | FR-32 | T-06 | D-03 | US-22 | FR-32 |
-| FR-33 | T-06 | D-03 | US-24, US-25 | FR-33.1, FR-33.2, FR-33.3, FR-33.4 |
+| FR-33 | T-06 | D-03 | US-24, US-25 | FR-33.1, FR-33.2, FR-33.3, FR-33.4, FR-33.5 |
 | FR-34 | T-06 | D-03 | US-29 | FR-34.1, FR-34.2 |
 | FR-35 | T-07 | D-04 | US-32 | FR-35.1, FR-35.2, FR-35.3 |
 | FR-36 | T-07 | D-04 | US-33 | FR-36.1, FR-36.2, FR-36.3 |
@@ -678,10 +702,10 @@ The following table retains original task, deliverable and user-story identifier
 | FR-54 | T-10 | D-05 | US-46 | FR-54.1, FR-54.2, FR-54.3, FR-54.4 |
 | FR-55 | T-10 | D-05 | US-50 | FR-55 |
 | FR-56 | T-11 | D-06 | US-51 | FR-56.1, FR-56.2 |
-| FR-57 | T-11 | D-06 | US-52 | FR-57.1, FR-57.2, FR-57.3 |
+| FR-57 | T-11 | D-06 | US-52 | FR-57.1, FR-57.2, FR-57.3, FR-57.4 |
 | FR-58 | T-11 | D-06 | SC-FR-58 | FR-58.1, FR-58.2 |
-| FR-59 | T-11, T-02 | D-06, D-01 | US-53 | FR-59.1, FR-59.2 |
-| FR-60 | T-11, T-04 | D-06, D-02 | US-53 | FR-60.1, FR-60.2, FR-60.3, FR-60.4, FR-60.5 |
+| FR-59 | T-11, T-02 | D-06, D-01 | US-53 | FR-59.1, FR-59.2, FR-59.3, FR-59.4, FR-59.5 |
+| FR-60 | T-11, T-04 | D-06, D-02 | US-53 | FR-60.1, FR-60.2, FR-60.3, FR-60.4, FR-60.5, FR-60.6 |
 | FR-61 | T-12 | D-05 | US-47 | FR-61.1, FR-61.2, FR-61.3, FR-61.4, FR-61.5 |
 | FR-62 | T-12 | D-05 | SC-FR-62 | FR-62.1, FR-62.2 |
 | FR-63 | T-12 | D-05 | US-48 | FR-63 |
@@ -693,7 +717,7 @@ The following table retains original task, deliverable and user-story identifier
 | FR-69 | T-13, T-02 | D-06, D-01 | SC-FR-69 | FR-69.1, FR-69.2, FR-69.3 |
 | FR-70 | T-01 | D-01 | US-01 | FR-70.1, FR-70.2 |
 | FR-71 | T-03 | D-02 | US-13 | FR-71.1, FR-71.2, FR-71.3 |
-| FR-72 | T-11 | D-06 | US-52 | FR-72.1, FR-72.2 |
+| FR-72 | T-11 | D-06 | US-52 | FR-72.1, FR-72.2, FR-72.3 |
 | FR-73 | T-05 | D-03 | US-20 | FR-73.1, FR-73.2 |
 
 ### 5.1 Baseline task coverage (use cases)

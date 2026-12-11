@@ -1,12 +1,13 @@
 # SynapseITU — v1.1 proposed acceptance appendix
 
-Companion to the R2 review candidate; each AC identifier maps directly to a proposed clause. These are Gherkin-style scenario outlines in table form. Parameter variants (e.g. roles, boundary values, error paths) must be expanded in executable tests; no run results are asserted. Existing US and SC-FR references are retained as source traceability. For every contingent parent (FR-20, 28, 29, 34, 44, 45, 55, 64), all its cases are conditional on explicit scheduling; otherwise mark Not applicable, never pass. D1–D6 decisions and NFR measurements are tracked separately. No scenario has been executed.
+Companion to the R3 review candidate; each AC identifier maps directly to a proposed clause. These are Gherkin-style scenario outlines in table form. Parameter variants (e.g. roles, boundary values, error paths) must be expanded in executable tests; no run results are asserted. Existing US and SC-FR references are retained as source traceability. For every contingent parent (FR-20, 28, 29, 34, 44, 45, 55, 64), all its cases are conditional on explicit scheduling; otherwise mark Not applicable, never pass. Open decisions (reconciliation log) and NFR measurements are tracked separately; cases for clauses marked "[Proposed; O10 open]" are proposals and not approved acceptance. No scenario has been executed.
 
 ## Access, roles and administration
 
 | Case | Source story | Given / When / Then |
 |---|---|---|
-| AC-FR-01.1 | US-01 | Given valid registration data for each public role, when submitted, then one unverified account and a read-only session exist; name, e-mail and role match the submission. |
+| AC-FR-01.1 | US-01 | Given valid registration data for each public role, when submitted, then one account exists and its name, e-mail and role match the submission. |
+| AC-FR-01.5 | US-01 | Given a successful registration, when the new account and session are inspected, then the account is unverified and the session is read-only. |
 | AC-FR-01.2 | US-01 | Given a visitor, when Admin registration is attempted, then no Admin account is created. |
 | AC-FR-01.3 | US-01 | Given a valid registration, when the account is created, then verification delivery is initiated (FR-04 on failure). |
 | AC-FR-01.4 | US-01 | Given a registered account, when credential storage is inspected, then no plaintext password is stored and NFR-02 holds. |
@@ -23,17 +24,18 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-05.3 | US-07 | Given a suspended account with correct credentials, when login is attempted, then access is denied with a suspension message. |
 | AC-FR-06.1 | US-02 | Given expired access and valid refresh, when renewal occurs, then a new pair is issued and the previous refresh cannot be used again. |
 | AC-FR-06.2 | US-02 | Given an expired or previously used refresh, when presented, then the affected session is revoked and login is required. |
-| AC-FR-06.3 | US-02 | Given at least two active sessions for one account, when the user logs out, then login is shown and both old access and refresh credentials are rejected; no alternative scope is accepted without approved D1 change. |
+| AC-FR-06.3 | US-02 | Given at least two active sessions for one account, when the user logs out, then login is shown and both old access and refresh credentials are rejected; no narrower logout scope is accepted. |
 | AC-FR-07.1 | US-03 | Given a reset request at time t, when the e-mailed link is used before t+30 min, then it can reset the password once; fresh unused links tested at t+30 min and later, and reused links, are rejected. |
 | AC-FR-07.2 | US-03 | Given multiple sessions, when password reset succeeds, then the new password works, the old password does not and all old sessions fail. |
 | AC-FR-08 | US-11 | Given authorized and unauthorized role/record combinations, when each protected operation is attempted, then authorized access works and unauthorized access receives the agreed denial (403 for forbidden calls), with no disclosure or unauthorized state change. |
-| AC-FR-09.1 | US-06 | Given an account with profile, private CV and summary, when deletion is confirmed with the correct password and cleanup completes, then the personal records and files are removed and subsequent login using the former credentials fails. |
+| AC-FR-09.1 | US-06 | Given an account with profile, private CV and summary, when deletion is confirmed with the correct password and cleanup completes, then the personal records and files are removed. |
+| AC-FR-09.10 | US-06 | Given an erased account, when its former credentials are submitted, then login fails. |
 | AC-FR-09.2 | US-06 | Given an account, when deletion uses an incorrect password, then no erasure occurs. |
 | AC-FR-09.3 | US-06 | Given a deletion confirmation prompt, when cancelled, then all data and sessions remain unchanged. |
 | AC-FR-09.4 | US-06 | Given multiple sessions, when deletion commits, then none can access protected resources. |
 | AC-FR-09.5 | US-06 | Given authored posts, when erasure completes, then retained posts are anonymous and identifying content is addressed under the agreed retention policy. |
 | AC-FR-09.6 | US-06 | Given a completed deletion, when audit and operational evidence is inspected, then deletion is recorded without personal data. |
-| AC-FR-09.7 | US-06 | Given successful deletion, when the released pre-erasure confirmation sequence is exercised, then confirmation precedes erasure, no deleted personal data is retained for delivery and the start page is shown; any different sequence requires D2 approval. |
+| AC-FR-09.7 | US-06 | Given successful deletion, when the deletion sequence is exercised, then confirmation precedes erasure, no deleted personal data is retained for delivery and the start page is shown. |
 | AC-FR-09.8 | US-06 | Given a file deletion failure, when erasure starts, then pending cleanup is observable and retry follows NFR-18. |
 | AC-FR-10.1 | US-07 | Given matching and nonmatching users, when Admin searches, then matching accounts and their states are shown. |
 | AC-FR-10.2 | US-07 | Given an account and valid new role, when Admin confirms, then the new role is applied. |
@@ -59,7 +61,7 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-14.4 | US-10 | Given valid existing settings, when a negative value, nonnumeric value or other invalid value is submitted, then an error is shown, the prior state is retained after reload and no successful-change audit entry is created. |
 | AC-FR-14.5 | US-10 | Given known current values, when Admin submits each valid changed parameter, then the new value is displayed and retained. |
 | AC-FR-14.6 | US-10 | Given a valid parameter or switch change, when saved then reloaded and used by a subsequent request, then the saved value governs that request and the correct audit entry exists. |
-| AC-FR-15 | US-10 | Given each disabled AI feature, when directly opened or requested, then no LLM or embedding call occurs and the unavailable state appears (discovery section hides under FR-42.2); check any proposed alternative separately, not as a pass until D4 is approved. |
+| AC-FR-15 | US-10 | Given each disabled AI feature, when directly opened or requested, then no LLM or embedding call occurs and the unavailable state appears (discovery section hides under FR-42.2). |
 | AC-FR-16 | US-11 | Given anonymous, Student or Owner access, when each admin operation is attempted, then access is denied with no protected data or changes. |
 
 ## Profile, CV and adaptation
@@ -73,7 +75,7 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-18.1 | US-14 | Given changes in the five sections, when saved, then the displayed percentage reflects actual completion. |
 | AC-FR-18.2 | US-14 | Given fixtures for 3/5, 4/5 lacking education or skills, qualifying 4/5 and 5/5, when saved, then only the first qualifying save awards the current configured amount (default 10); later saves or recrossing award nothing. |
 | AC-FR-18.3 | US-14 | Given a threshold-crossing save that fails, when attempted, then no completion credit is recorded. |
-| AC-FR-19.1 | US-13 | Given a CV upload attempt, when consent opens, then every approved actual data recipient is named and explicit consent is required before transfer/processing; compare against approved recipient inventory and original obligations under D3. |
+| AC-FR-19.1 | US-13 | Given a CV upload attempt, when consent opens, then every approved actual data recipient is named and explicit consent is required before transfer/processing; compare against the approved recipient inventory. |
 | AC-FR-19.2 | US-13 | Given consent withheld, when upload is attempted, then no upload or processing occurs. |
 | AC-FR-71.1 | US-13 | Given consent and a valid PDF at or below the limit, when uploaded, then the file is private and text is extracted. |
 | AC-FR-71.2 | US-13 | Given each invalid file variant, when uploaded, then it is rejected. |
@@ -88,7 +90,8 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-22.3 | US-16 | Given a CV and requirements, when suggestions are generated, then suggestions fit these categories and invent no experience. |
 | AC-FR-22.4 | US-16 | Given an invalid or fabricated suggestion, when output is reviewed, then the suggestion is not shown. |
 | AC-FR-23.1 | US-17 | Given multiple suggestions, when individual choices are made, then each choice is retained. |
-| AC-FR-23.2 | US-17 | Given mixed or all-rejected choices, when downloaded, then only accepted edits appear or the original is returned, and original remains unchanged. |
+| AC-FR-23.2 | US-17 | Given mixed or all-rejected choices, when downloaded, then only accepted edits appear, or the original is returned when all are rejected. |
+| AC-FR-23.3 | US-17 | Given any export, when it completes, then the stored original CV is unchanged. |
 | AC-FR-24.1 | SC-FR-24 | Given available ordinary allowance, when adaptation succeeds, then exactly one run is consumed and no credits charged. |
 | AC-FR-24.2 | SC-FR-24 | Given timeout/failure or disabled feature, when adaptation is requested, then no run is consumed and the appropriate message appears. |
 
@@ -113,15 +116,18 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-29.1 | US-28 | Given valid and invalid dates/titles and different roles, when editing, then only valid authorized entries persist; invalid inputs prompt correction. |
 | AC-FR-29.2 | US-28 | Given ordered and empty datasets, when calendar opens, then dates are ordered or an empty calendar with known deadline appears. |
 | AC-FR-29.3 | US-28 | Given a service failure, when calendar is accessed, then error is shown and existing events remain. |
-| AC-FR-30.1 | US-21 | Given eligible verified Student and open opportunity, when applying, then one submitted application and applicable owner notice exist. |
+| AC-FR-30.1 | US-21 | Given eligible verified Student and open opportunity, when applying, then exactly one submitted application exists. |
+| AC-FR-30.5 | US-21 | Given a newly submitted application, when it is stored, then the Owner receives the applicable notification event. |
 | AC-FR-30.2 | US-21 | Given each invalid condition, when applying, then no application is created and reason appears. |
 | AC-FR-30.3 | US-21 | Given a prior application, when repeated, then the existing record is returned without duplication. |
 | AC-FR-30.4 | US-21 | Given AI results, when ranking or adaptation completes, then no application is created without Student action. |
 | AC-FR-31.1 | US-23 | Given each permitted transition by Owner, when requested, then the status changes; unauthorized or terminal transitions are refused. |
-| AC-FR-31.2 | US-23 | Given each relevant state, when Student withdraws, then only pre-decision states become withdrawn. |
+| AC-FR-31.2 | US-23 | Given each relevant state, when the Student withdraws, then only submitted and under-review applications become withdrawn. |
+| AC-FR-31.4 | US-23 | Given an application in each terminal state, when any further transition is attempted, then it is refused and the state is unchanged. |
 | AC-FR-31.3 | US-23 | Given each permitted status change, when committed, then the history records the change and the Student receives the applicable enabled notice under FR-61, with duplicate suppression. |
 | AC-FR-32 | US-22 | Given multiple applications with changes, when My applications opens, then own statuses and histories are shown. |
-| AC-FR-33.1 | US-24 | Given two verified parties and optional message variants, when either sends a request, then it is pending, message is preserved and applicable receiver notice exists; with either party unverified, reject. |
+| AC-FR-33.1 | US-24 | Given two verified parties and optional message variants, when either sends a request, then it is pending and the message is preserved; with either party unverified, reject. |
+| AC-FR-33.5 | US-24 | Given a new pending request, when it is stored, then the receiver receives the applicable notification event. |
 | AC-FR-33.2 | US-24 | Given an existing pending request for the pair and opportunity, when repeated, then the same request and status are returned and no second pending request exists. |
 | AC-FR-33.3 | US-25 | Given a pending request, when receiver decides, then status changes and applicable sender notice is emitted. |
 | AC-FR-33.4 | US-25 | Given an unanswered request, when left alone then withdrawn by sender, then it remains pending until withdrawal. |
@@ -198,18 +204,24 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-56.1 | US-51 | Given each qualifying event with default settings (2, 5, 10 once, 1 respectively) and separately changed settings, when committed, then the correct amount is recorded under FR-58; profile completion is never rewarded twice. |
 | AC-FR-56.2 | US-51 | Given a user, when attempting to purchase credits, then no purchase is supported. |
 | AC-FR-57.1 | US-52 | Given an eligible question and sufficient balance, when qualifying boosts are repeated, then each confirmed boost increases reserved amount; below-minimum or nonowner requests are refused. |
-| AC-FR-57.2 | US-52 | Given insufficient and sufficient balances, when boosted, then the former reports insufficiency and available balance without debit, and the latter reserves and displays the correct amount. |
+| AC-FR-57.2 | US-52 | Given an insufficient balance, when a boost is attempted, then it reports insufficiency and the available balance and makes no debit. |
+| AC-FR-57.4 | US-52 | Given a sufficient balance, when a boost succeeds, then the amount is reserved and displayed correctly. |
 | AC-FR-57.3 | US-52 | Given a boosted question, when asker accepts another user's answer, then applicable amounts and notice go to that answerer; self-acceptance is refused. |
 | AC-FR-72.1 | US-52 | Given differing and tied positive votes including an asker-written answer, when closed unaccepted, then the eligible highest-vote author receives the boost exactly once, breaking ties by creation timestamp then stable ID. |
-| AC-FR-72.2 | US-52 | Given zero-upvote answers with distinct and tied timestamps, or no eligible answers (including asker-only), when closed unaccepted, then the earliest eligible by timestamp/ID receives the full boost once or asker is refunded. |
+| AC-FR-72.2 | US-52 | Given zero-upvote answers with distinct and tied timestamps, when closed unaccepted, then the earliest eligible answer by timestamp then ID receives the full boost once. |
+| AC-FR-72.3 | US-52 | Given no eligible answer (including asker-only answers), when closed unaccepted, then the asker is refunded the full boost once. |
 | AC-FR-58.1 | SC-FR-58 | Given rewards, boosts, payouts and reversals, when ledger is inspected, then every movement is recorded and transfers balance. |
 | AC-FR-58.2 | SC-FR-58 | Given insufficient funds including concurrent spending attempts, when debited, then no balance becomes negative. |
 | AC-FR-59.1 | US-53 | Given default 10 runs and a changed configured limit, when counted runs reach each limit, then the correct shared allowance is consumed per Student and calendar month; a new calendar month resets the ordinary allowance. |
 | AC-FR-59.2 | US-53 | Given exhausted allowance, when ordinary AI is requested, then no ordinary run starts and relevant options appear. |
+| AC-FR-59.3 | US-53 | Given a chatbot conversation with several successful questions, when the monthly allowance count is read before and after, then it increased by exactly one for the conversation and not per question. Whether a conversation is limited to 20 questions is not asserted until O10 is decided. |
+| AC-FR-59.4 | US-53 | Given a new chatbot conversation, when its first question fails (timeout or invalid output), then the count is unchanged and the reservation is released; when the next question succeeds, then the count increased by exactly one, and a further successful question in the same conversation adds none. |
+| AC-FR-59.5 | US-53 | Given an exhausted ordinary allowance, when a new chatbot conversation is started, then no AI run starts, no count changes and the remaining options are shown; an already counted conversation is not asserted until O10 is decided. |
 | AC-FR-60.1 | US-53 | Given exhausted allowance, when extra adaptation is offered, then current cost appears and eligibility is checked. |
 | AC-FR-60.2 | US-53 | Given each confirmation/balance/switch combination, when requested, then only permitted confirmed run starts and reserves cost. |
 | AC-FR-60.3 | US-53 | Given a successful confirmed paid run, when completed, then cost is charged once and new balance shown. |
-| AC-FR-60.4 | US-53 | Given declined, insufficient-funds, failed and disabled variants, when attempted, then no final charge occurs, insufficient funds shows cost and balance and starts no run, and reservations are released as applicable. |
+| AC-FR-60.4 | US-53 | Given declined and insufficient-funds variants, when attempted, then nothing is spent, insufficient funds shows cost and balance and no run starts. |
+| AC-FR-60.6 | US-53 | Given failed and disabled variants after a reservation, when attempted, then the reservation is released and nothing is charged. |
 | AC-FR-60.5 | US-53 | Given ordinary allowance available, when adaptation succeeds, then ordinary allowance is used and credits unchanged. |
 
 ## Notifications
@@ -219,7 +231,7 @@ Companion to the R2 review candidate; each AC identifier maps directly to a prop
 | AC-FR-61.1 | US-47 | Given each listed enabled event and its intended recipient (announcements only if scheduled; deletion follows AC-FR-61.4), when emitted and replayed, then exactly one applicable notice exists per event/recipient; no duplicate appears. |
 | AC-FR-61.2 | US-47 | Given deadlines inside, at and outside the window, when scheduling repeats, then only qualifying deadline notices are created once. |
 | AC-FR-61.3 | US-47 | Given a delivery failure, when recovery runs, then event is retained and bounded retries occur without duplicate delivery. |
-| AC-FR-61.4 | US-47 | Given confirmed deletion, when the released pre-erasure confirmation sequence is exercised, then the applicable confirmation occurs before erasure and no deleted personal data is retained for delivery; any alternative requires D2 approval. |
+| AC-FR-61.4 | US-47 | Given confirmed deletion, when the deletion sequence is exercised, then the applicable confirmation occurs before erasure and no deleted personal data is retained for delivery. |
 | AC-FR-61.5 | US-47 | Given a known unread count, when a new enabled event creates a notice then is replayed, then the count rises by one only for the intended recipient. |
 | AC-FR-62.1 | SC-FR-62 | Given multiple notifications, when inbox opens, then own notifications are ordered newest first and object links are provided. |
 | AC-FR-62.2 | SC-FR-62 | Given an unread item and known recipient count, when opened or marked read in separate fixtures, then read state and count persist after reload; a repeated mark does not decrement again. |

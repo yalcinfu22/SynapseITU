@@ -1,37 +1,44 @@
 {
-  "previous_clauses": 197,
-  "current_clauses": 205,
-  "acceptance_cases": 205,
+  "revision": "R3 (file names keep the R2 prefix)",
+  "previous_clauses": 205,
+  "current_clauses": 217,
+  "acceptance_cases": 217,
   "families": 73,
   "nfrs": 28,
   "use_cases": 25,
   "diagrams": 7,
   "new_ids": [
-    "FR-14.5",
-    "FR-14.6",
-    "FR-17.4",
-    "FR-28.4",
-    "FR-61.5",
-    "FR-64.3",
-    "FR-66.6",
-    "FR-66.7"
+    "FR-01.5",
+    "FR-09.10",
+    "FR-23.3",
+    "FR-30.5",
+    "FR-31.4",
+    "FR-33.5",
+    "FR-57.4",
+    "FR-60.6",
+    "FR-72.3",
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
   ],
-  "revised_requirements": 47,
-  "additional_test_only_revisions": 6,
-  "legacy_wbs_rows": 27,
-  "validation": "PASS: identifier uniqueness, complete prior-ID preservation, exact case and trace joins, diagram edge consistency, markdown table arity. No rendering or acceptance execution.",
+  "proposed_pending_decision": [
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
+  ],
+  "validation": "PASS (script): identifier uniqueness, exact clause/acceptance join, Given/when/then in every case, priorities and task/deliverable references retained from the original, traceability equals actual clauses, actor edges equal the use-case table, functional diagrams consistent with the overview, relative links, table arity. Mermaid CLI rendered all seven diagrams without error. Not verified: course UML notation (guide unavailable), acceptance execution, team sign-off.",
   "files": {
     "RequirementsSpec_v1.1_R2.md": {
-      "bytes": 57687,
-      "sha256": "de48902054ee92b244e3a2da2d9a72404a952cdc6833f9d8e6de2b913299e355"
+      "bytes": 58476,
+      "sha256": "ae6716ec8dec5f116714dfccb953fada987a7c46fd25e60d9b9a5aa43bb52a2f"
     },
     "RequirementsSpec_v1.1_R2_acceptance.md": {
-      "bytes": 34386,
-      "sha256": "1dcd4394e8c1251904649d5439e2ec7537993d0ccbf339927a25f9673ed418df"
+      "bytes": 36075,
+      "sha256": "f85cc1a3d13ad4c0f93fee147b5a5aa43ad9764b7e71afcaf9e3fba3629ba538"
     },
     "RequirementsSpec_v1.1_R2_reconciliation.md": {
-      "bytes": 10718,
-      "sha256": "5a7b9553da57bba1e9bbcf0fd4e9876035b0bf78cbe87926848339b930ca533a"
+      "bytes": 19821,
+      "sha256": "8f9715062c114fd2094d5aabf8815a454fc3a5e84b92d4b2c6dba90b2cdc2af7"
     }
   }
 }
