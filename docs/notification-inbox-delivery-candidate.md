@@ -1,0 +1,3 @@
+# Notification inbox and preferences delivery candidate
+
+Extracted from 2100e3f onto the migration-independent resolver candidate. Contains the existing recipient-scoped API, PostgreSQL adapter, service/event contracts and component tests; not mounted. No producer wiring, boost bridge, deadline scanner, delivery worker or new migration revision is included. The existing unnumbered delivery schema and storage tests remain available in the original runtime stack. Coordinate the schema and real producer/outbox owners before activation. SQLAlchemy's AsyncSession is imported directly; no competing engine or session factory. Locked CI, HTTP integration and disposable PostgreSQL tests remain pending; no release or delivery claim.
