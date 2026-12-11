@@ -51,7 +51,7 @@ jobs:
           npm install --no-audit --no-fund --save-exact @playwright/test@1.65.2
           npx playwright install --with-deps chromium
           echo "SYNAPSEITU_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/@playwright/test" >> "$GITHUB_ENV"
-      - name: Fetch the pinned teammate migration source (read-only, #71)
+      - name: Fetch the pinned teammate migration source (read-only, PR 71)
         run: |
           git fetch --no-tags origin yavuz/72-wbs-6.1-interest-requests
           git cat-file -e f461b8d578ae06b9e7a915129267d0e90638b36f^{commit}
