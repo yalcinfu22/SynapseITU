@@ -70,7 +70,13 @@ class LLMGateway:
         self.on_usage = on_usage
 
     async def call[T: BaseModel](
-        self, prompt: str, schema: type[T], *, feature: str, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        feature: str,
+        system: str | None = None,
+        include_retry_feedback: bool = True,
     ) -> LLMResult[T]:
         messages: list[Message] = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
@@ -80,7 +86,9 @@ class LLMGateway:
         try:
             # One timeout for all attempts together, so a feature never waits longer (NFR-17).
             async with asyncio.timeout(self.timeout_s):
-                output = await self._attempts(messages, schema, state)
+                output = await self._attempts(
+                    messages, schema, state, include_retry_feedback=include_retry_feedback
+                )
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
         finally:
@@ -99,7 +107,12 @@ class LLMGateway:
         return LLMResult(output, usage)
 
     async def _attempts[T: BaseModel](
-        self, messages: list[Message], schema: type[T], state: dict[str, int]
+        self,
+        messages: list[Message],
+        schema: type[T],
+        state: dict[str, int],
+        *,
+        include_retry_feedback: bool = True,
     ) -> T:
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
@@ -116,6 +129,11 @@ class LLMGateway:
             try:
                 return schema.model_validate_json(reply.content)
             except ValidationError as err:
+                if not include_retry_feedback:
+                    # Retry only the original messages. Neither response content nor
+                    # model-controlled validation locations may cross the boundary.
+                    last_error = AIResponseError("LLM response failed schema validation")
+                    continue
                 last_error = err
                 feedback = RETRY_FEEDBACK.format(error=_short(err))
                 messages = [

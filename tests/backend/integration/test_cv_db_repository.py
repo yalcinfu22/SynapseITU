@@ -1107,7 +1107,7 @@ class SyntheticExtractor:
     def extract(self, content):
         assert content == PDF
 
-        return "Python and computer engineering"
+        return "Skills: Python\nInterests: computer engineering"
 
 
 async def test_real_storage_lifecycle_and_cleanup(

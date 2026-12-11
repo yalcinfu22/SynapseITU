@@ -41,6 +41,7 @@ class CvSummaryService:
                 schema=CvSummary,
                 feature="cv_summary",
                 system=SYSTEM_PROMPT,
+                include_retry_feedback=False,
             )
         except AIError:
             return CvSummaryResult(status="pending")

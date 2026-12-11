@@ -9,6 +9,10 @@ from app.cv_summary.models import CvSummaryResult
 from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_pdf import CvPdfError, PdfTextExtractor
 from app.profiles.cv_storage import PrivateCvStorage
+from app.profiles.cv_summary_evidence import (
+    restrict_summary_to_evidence,
+    select_summary_evidence,
+)
 from app.profiles.cv_summary_repository import (
     MAX_SUMMARY_ATTEMPTS,
     CvSummaryGenerator,
@@ -176,9 +180,13 @@ class CvSummaryWorker:
         if not await self._switches.is_on(SUMMARY_FEATURE):
             return await self._release_unused_claim(claim)
 
-        # WBS-4.2 performs contact minimization, structured LLM
-        # generation, grounding checks and one immediate retry.
-        result = await self._generator.generate(cv_text)
+        evidence = select_summary_evidence(cv_text)
+        if not evidence:
+            return await self._finish(claim, CvSummaryResult(status="pending"))
+
+        # Only locally selected evidence crosses the generator boundary.
+        result = await self._generator.generate(evidence)
+        result = restrict_summary_to_evidence(result, evidence)
 
         # Do not publish an in-flight result if the feature was
         # disabled while generation was running.

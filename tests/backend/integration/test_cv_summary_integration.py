@@ -1,10 +1,12 @@
 """PostgreSQL CV summary leases, retries and stale-result protection."""
 
 import asyncio
+import json
 import os
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import text
 from test_cv_db_repository import (
@@ -17,7 +19,10 @@ from test_cv_db_repository import sessions as sessions
 from test_cv_db_repository import transactions as transactions
 from test_database_baseline import psql
 
+from app.ai import AISettings
+from app.ai.llm import LLMGateway, OpenAICompatibleChatBackend
 from app.cv_summary.models import CvSummary, CvSummaryResult
+from app.cv_summary.service import CvSummaryService
 from app.profiles.cv_consent import (
     CvConsentPolicy,
     CvConsentRequest,
@@ -321,7 +326,7 @@ async def test_worker_generates_and_persists_ready_summary(harness):
     assert await harness.attempts(document.id) == 1
 
     assert harness.generator.calls == [
-        "Python and computer engineering",
+        "Skills: Python\nInterests: computer engineering",
     ]
 
     assert await harness.reader.text(
@@ -1199,3 +1204,340 @@ async def test_repeated_pre_generation_disables_do_not_exhaust_budget(
     assert await harness.attempts(document.id) == 1
 
     assert len(harness.generator.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "private_text",
+    [
+        (
+            "Synthetic Private Student\n"
+            "12345678901\n"
+            "0555 123 45 67\n"
+            "Synthetic Private Address\n"
+            "Skills: Python\n"
+            "Interests: computer engineering"
+        ),
+        (
+            "Skills: Python, Synthetic Private Name\n"
+            "Interests: computer engineering\n"
+            "Medical information: SYNTHETIC_PRIVATE_MEDICAL_MARKER"
+        ),
+        (
+            "Email: private@example.invalid\n"
+            "Skills: Python\n"
+            "Interests: computer engineering\n"
+            "Personal identifier: SYNTHETIC_PRIVATE_ID"
+        ),
+    ],
+)
+async def test_worker_sends_only_necessary_cv_evidence(
+    harness,
+    monkeypatch,
+    private_text,
+):
+    document = await harness.upload()
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        lambda claim: private_text,
+    )
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert harness.generator.calls == [
+        "Skills: Python\nInterests: computer engineering",
+    ]
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+    assert await harness.attempts(document.id) == 1
+
+
+@pytest.mark.parametrize(
+    "unsupported_text",
+    [
+        ("Synthetic Private Student\n12345678901\n0555 123 45 67"),
+        "Skills: Synthetic Private Name",
+        ("Target job requirements (not my qualifications)\nSkills: Python"),
+        "Skills: No experience with Python, SQL",
+        ("Another person's qualifications\nSkills: Python"),
+        ("Learning goals\nSkills: Python"),
+    ],
+)
+async def test_worker_does_not_dispatch_unsupported_cv_text(
+    harness,
+    monkeypatch,
+    unsupported_text,
+):
+    document = await harness.upload()
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        lambda claim: unsupported_text,
+    )
+
+    outcome = await harness.worker.run_once()
+
+    assert harness.generator.calls == []
+
+    assert await harness.reader.get(harness.user_id) == PENDING
+
+    assert outcome == "retry_scheduled"
+
+    assert await harness.attempts(document.id) == 1
+
+
+@pytest.mark.parametrize(
+    "invalid_reply",
+    [
+        "SYNTHETIC_PRIVATE_RESPONSE_MARKER",
+        json.dumps(
+            {
+                "skills": ["Python"],
+                "interests": [],
+                "SYNTHETIC_PRIVATE_FIELD_MARKER": True,
+            }
+        ),
+        json.dumps(
+            {
+                "skills": "SYNTHETIC_PRIVATE_VALUE_MARKER",
+                "interests": [],
+            }
+        ),
+    ],
+)
+async def test_actual_summary_http_retry_is_minimized(
+    harness,
+    monkeypatch,
+    invalid_reply,
+):
+    document = await harness.upload()
+
+    extracted = (
+        "SYNTHETIC_PRIVATE_STUDENT_MARKER\n"
+        "12345678901\n"
+        "0555 123 45 67\n"
+        "Email: private@example.invalid\n"
+        "Skills: Python, Synthetic Private Name\n"
+        "Interests: computer engineering\n"
+        "Medical information: SYNTHETIC_PRIVATE_MEDICAL_MARKER"
+    )
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        lambda claim: extracted,
+    )
+
+    requests = []
+
+    valid_reply = READY.summary.model_dump_json()
+
+    replies = [invalid_reply, valid_reply]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": replies.pop(0),
+                        },
+                    },
+                ],
+                "usage": {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 5,
+                },
+            },
+        )
+
+    transport = httpx.MockTransport(respond)
+
+    async with httpx.AsyncClient(
+        transport=transport,
+        trust_env=False,
+    ) as client:
+        backend = OpenAICompatibleChatBackend(
+            AISettings(
+                llm_base_url="http://summary-test.invalid/v1",
+            ),
+            client=client,
+        )
+
+        gateway = LLMGateway(
+            backend,
+            max_retries=1,
+        )
+
+        generator = CvSummaryService(gateway)
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        outcome = await harness.worker.run_once()
+
+    assert outcome == "ready"
+
+    assert len(requests) == 2
+
+    assert await harness.attempts(document.id) == 1
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+    evidence = "Skills: Python\nInterests: computer engineering"
+
+    assert requests[0]["messages"][1] == {
+        "role": "user",
+        "content": evidence,
+    }
+
+    # Inspect the entire serialized request, not just
+    # the original user prompt.
+    for payload in requests:
+        serialized = json.dumps(
+            payload,
+            ensure_ascii=False,
+        )
+
+        assert "SYNTHETIC_PRIVATE_" not in serialized
+        assert "Synthetic Private Name" not in serialized
+        assert "12345678901" not in serialized
+        assert "0555 123 45 67" not in serialized
+        assert "private@example.invalid" not in serialized
+
+        # Model-controlled response text must not become
+        # part of a subsequent outbound conversation.
+        assert all(message["role"] != "assistant" for message in payload["messages"])
+
+        assert payload["messages"][1]["content"] == evidence
+
+
+async def test_actual_summary_http_provider_retry_preserves_evidence(
+    harness,
+    monkeypatch,
+):
+    document = await harness.upload()
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        lambda claim: (
+            "SYNTHETIC_PRIVATE_STUDENT_MARKER\nSkills: Python\nInterests: computer engineering"
+        ),
+    )
+
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+
+        if len(requests) == 1:
+            return httpx.Response(
+                503,
+                json={
+                    "error": "SYNTHETIC_PRIVATE_PROVIDER_MARKER",
+                },
+            )
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        },
+                    },
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(respond),
+        trust_env=False,
+    ) as client:
+        generator = CvSummaryService(
+            LLMGateway(
+                OpenAICompatibleChatBackend(
+                    AISettings(
+                        llm_base_url="http://summary-test.invalid/v1",
+                    ),
+                    client=client,
+                ),
+                max_retries=1,
+            )
+        )
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        assert await harness.worker.run_once() == "ready"
+
+    assert len(requests) == 2
+
+    assert requests[0] == requests[1]
+
+    for payload in requests:
+        assert "SYNTHETIC_PRIVATE_" not in json.dumps(payload)
+
+    assert await harness.attempts(document.id) == 1
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+
+@pytest.mark.parametrize(
+    "generated_summary",
+    [
+        CvSummary(
+            skills=["Python", "computer engineering"],
+            interests=["computer engineering", "Python"],
+        ),
+        CvSummary(
+            skills=["Python", "Docker"],
+            interests=["computer engineering", "Cybersecurity"],
+        ),
+        CvSummary(
+            skills=["Python"],
+            interests=["computer engineering", "engineering"],
+        ),
+        CvSummary(
+            skills=["Python", "SYNTHETIC_PRIVATE_OUTPUT_MARKER"],
+            interests=["computer engineering"],
+        ),
+    ],
+)
+async def test_persisted_summary_is_restricted_to_selected_evidence(
+    harness,
+    monkeypatch,
+    generated_summary,
+):
+    document = await harness.upload()
+
+    monkeypatch.setattr(
+        harness.worker,
+        "_extract",
+        lambda claim: "Skills: Python\nInterests: computer engineering",
+    )
+
+    harness.generator.result = CvSummaryResult(
+        status="ready",
+        summary=generated_summary,
+    )
+
+    assert await harness.worker.run_once() == "ready"
+
+    assert await harness.reader.get(harness.user_id) == READY
+
+    assert await harness.attempts(document.id) == 1

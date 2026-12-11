@@ -256,7 +256,7 @@ async def test_configured_cv_runtime_connects_all_endpoints(
         }
 
         assert generator.calls == [
-            "Python and computer engineering",
+            "Skills: Python\nInterests: computer engineering",
         ]
 
         replacement = await upload_cv(

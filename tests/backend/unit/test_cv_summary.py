@@ -238,3 +238,39 @@ async def test_factory_sets_retry_budget_without_changing_shared_settings():
         assert settings.llm_max_retries == 2
     finally:
         await service.gateway.backend.client.aclose()
+
+
+async def test_private_summary_retry_omits_invalid_response_and_error_location():
+    marker = "SYNTHETIC_PRIVATE_FIELD_MARKER"
+    fake = FakeLLM([json.dumps({"skills": ["Python"], "interests": [], marker: True}), VALID])
+    records = []
+    result = await service_for(fake, on_usage=records.append).generate("Skills: Python")
+    assert result == CvSummaryResult(
+        status="ready", summary=CvSummary(skills=["Python"], interests=[])
+    )
+    assert len(fake.calls) == 2
+    assert fake.calls[0]["messages"] == fake.calls[1]["messages"]
+    assert marker not in json.dumps(fake.calls[1]["messages"])
+    [usage] = records
+    assert (usage.attempts, usage.prompt_tokens, usage.completion_tokens, usage.ok) == (
+        2,
+        20,
+        10,
+        True,
+    )
+
+
+async def test_private_summary_retry_exhaustion_retains_safe_payload():
+    fake = FakeLLM(["SYNTHETIC_PRIVATE_RESPONSE_ONE", "SYNTHETIC_PRIVATE_RESPONSE_TWO"])
+    records = []
+    result = await service_for(fake, on_usage=records.append).generate("Skills: Python")
+    assert result == CvSummaryResult(status="pending")
+    assert len(fake.calls) == 2
+    assert fake.calls[0]["messages"] == fake.calls[1]["messages"]
+    [usage] = records
+    assert (usage.attempts, usage.prompt_tokens, usage.completion_tokens, usage.ok) == (
+        2,
+        20,
+        10,
+        False,
+    )
