@@ -12,11 +12,8 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.ai_search.api import router as ai_search_router
 from app.auth.current_user import CurrentUser, authenticate
-from app.eligibility.api import router as eligibility_router
 from app.main import create_app
-from app.opportunities.api import router as opportunities_router
 from app.opportunities.repository import InMemoryOpportunityRepository
 from app.opportunities.service import OpportunityService
 
@@ -37,18 +34,21 @@ def service():
     return OpportunityService(InMemoryOpportunityRepository(institutions=[ITU]), clock=lambda: NOW)
 
 
-ROUTERS = [opportunities_router, eligibility_router, ai_search_router]
+def api_routes(routes):
+    """Every APIRoute below the given routes. FastAPI wraps included routers in an object that
+    keeps them in ``original_router``; this walks into it, so no router list is kept by hand."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route
+        elif hasattr(route, "original_router"):
+            yield from api_routes(route.original_router.routes)
 
 
 def routes(app):
-    """Method, path and route of the mounted API. The routers are listed explicitly because
-    FastAPI wraps included routers differently between versions; the test below proves that the
-    list equals what the application really mounts."""
-    candidates = [r for r in app.routes if isinstance(r, APIRoute)]
-    candidates += [r for router in ROUTERS for r in router.routes if isinstance(r, APIRoute)]
+    """(method, path, route) of the mounted API."""
     return [
         (method, route.path, route)
-        for route in candidates
+        for route in api_routes(app.routes)
         for method in sorted(route.methods - {"HEAD", "OPTIONS"})
     ]
 
@@ -75,8 +75,11 @@ PROTECTED = [(m, p) for m, p, _ in routes(APP) if (m, p) not in PUBLIC]
 
 
 def test_the_route_list_equals_what_the_application_mounts():
+    listed = [(m, p) for m, p, _ in routes(APP)]
+    assert len(listed) == len(set(listed)), "a route was listed twice"
     mounted = {(m.upper(), p) for p, item in APP.openapi()["paths"].items() for m in item}
-    assert {(m, p) for m, p, _ in routes(APP)} == mounted
+    assert set(listed) == mounted
+    assert len(PROTECTED) == len(listed) - len(PUBLIC) and len(listed) == 11
 
 
 def test_every_mounted_route_names_its_authentication_rule():
@@ -139,8 +142,8 @@ def session():
     return as_
 
 
-def make_opportunity(as_, **extra):
-    body = {
+def valid_body(**extra):
+    return {
         "title": "Synthetic research assistant",
         "description": "Synthetic description.",
         "institution_id": str(ITU),
@@ -148,23 +151,33 @@ def make_opportunity(as_, **extra):
         "requirements": [{"rule_type": "skill", "threshold": {"skill": "Synthetic"}}],
         **extra,
     }
+
+
+def make_opportunity(as_, **extra):
+    body = valid_body(**extra)
     resp = as_(OWNER).post("/opportunities", json=body)
     assert resp.status_code == 201, resp.text
     return resp.json()
 
 
+# Another owner is refused as not the owner; students and admins have the wrong role.
+INTRUDERS = [(OTHER_OWNER, "not_owner"), (STUDENT, "forbidden"), (ADMIN, "forbidden")]
+INTRUDER_IDS = ["other-owner", "student", "admin"]
+
+
 @pytest.mark.parametrize("action", ["publish", "close", "reopen", "archive"])
-@pytest.mark.parametrize(
-    "intruder", [OTHER_OWNER, STUDENT, ADMIN], ids=["owner", "student", "admin"]
-)
-def test_only_the_owner_changes_the_status_of_an_opportunity(session, action, intruder):
+@pytest.mark.parametrize(("intruder", "code"), INTRUDERS, ids=INTRUDER_IDS)
+def test_only_the_owner_changes_the_status_of_an_opportunity(session, action, intruder, code):
     created = make_opportunity(session, publish=True)
     resp = session(intruder).post(f"/opportunities/{created['id']}/{action}")
     assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == code
     assert session(OWNER).get(f"/opportunities/{created['id']}").json()["status"] == "open"
 
 
-@pytest.mark.parametrize("intruder", [OTHER_OWNER, ADMIN], ids=["owner", "admin"])
+@pytest.mark.parametrize(
+    "intruder", [OTHER_OWNER, STUDENT, ADMIN], ids=["other-owner", "student", "admin"]
+)
 def test_a_draft_is_not_readable_or_listed_for_other_accounts(session, intruder):
     draft = make_opportunity(session)
     assert session(intruder).get(f"/opportunities/{draft['id']}").status_code == 404
@@ -180,3 +193,30 @@ def test_denials_do_not_echo_request_data_or_internals(session):
     text = resp.text
     assert "synthetic-marker-title" not in text and "Traceback" not in text
     assert set(resp.json()) == {"error"}
+
+
+@pytest.mark.parametrize(("intruder", "code"), INTRUDERS[1:], ids=INTRUDER_IDS[1:])
+def test_students_and_admins_cannot_create_or_edit_opportunities(session, intruder, code):
+    created = make_opportunity(session, publish=True)
+    client = session(intruder)
+    created_by_intruder = client.post("/opportunities", json=valid_body())
+    assert (created_by_intruder.status_code, created_by_intruder.json()["error"]["code"]) == (
+        403,
+        code,
+    )
+    resp = client.patch(f"/opportunities/{created['id']}", json={"title": "Changed"})
+    assert (resp.status_code, resp.json()["error"]["code"]) == (403, code)
+    assert session(OWNER).get(f"/opportunities/{created['id']}").json()["title"] != "Changed"
+
+
+def test_another_owner_cannot_edit_an_opportunity(session):
+    created = make_opportunity(session, publish=True)
+    resp = session(OTHER_OWNER).patch(f"/opportunities/{created['id']}", json={"title": "Changed"})
+    assert (resp.status_code, resp.json()["error"]["code"]) == (403, "not_owner")
+    assert session(OWNER).get(f"/opportunities/{created['id']}").json()["title"] != "Changed"
+
+
+def test_an_unverified_owner_cannot_publish_opportunities(session):
+    unverified = CurrentUser(id=uuid4(), role="owner", verified=False)
+    resp = session(unverified).post("/opportunities", json=valid_body())
+    assert (resp.status_code, resp.json()["error"]["code"]) == (403, "not_verified")

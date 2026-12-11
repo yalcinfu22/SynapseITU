@@ -1,26 +1,38 @@
 # Endpoint authorization and privacy matrix (D4)
 
-Base: `origin/dev` `662e3b3`. Evidence only; no application code changed. Status words:
-**Mounted** = reachable through `app.main:app` on dev. **Isolated** = router or factory exists in a pending PR or unmerged stack but is not mounted on dev. Nothing marked Isolated is claimed as verified at runtime.
+Base: `origin/dev` `662e3b3`. Evidence only; no application code changed. Terms:
+**Mounted** = reachable through `app.main:create_app()` on dev. **Isolated** = router or factory exists in a pending PR or unmerged stack but is not mounted on dev. Isolated rows come from source reading and the PR's own tests; they are not verified at runtime.
 
-## 1. Mounted on dev (tested in `tests/backend/unit/test_mounted_authorization.py`)
+## 0. Environment
 
-`authenticate()` on dev returns no user, so every protected route answers 401 today. The tests override that one dependency with synthetic users to exercise the rules behind it.
+| Item | Value |
+|---|---|
+| OS / Python | Windows 11, CPython 3.13.17 |
+| Dependencies | exactly the versions in `backend/uv.lock` (fastapi 0.162.7, starlette 1.10.0, pydantic 2.14.3, pytest 9.2.0, pytest-asyncio 1.5.0, anyio 4.16.0, httpx2 2.16.2, ruff 0.17.5), installed with `pip --no-deps` because `uv` is not available here |
+| Left out | `uvloop`, `httptools`, `watchfiles` (extras of `uvicorn[standard]`; they do not build on Windows and no test imports them) |
+| Not run | PostgreSQL tests (6 skipped: no disposable database in this run) |
+| Earlier evidence | the first D4 run used FastAPI 0.167.0 and is superseded by the results below |
 
-| Route | Authentication | Role / rule | Ownership | Suspended | Verified |
-|---|---|---|---|---|---|
-| GET /health | none | public | - | - | public |
-| GET /opportunities/{id} | optional | published is public; drafts only to the owner | owner | treated as visitor | drafts 404 to anonymous, other student, other owner |
-| POST /opportunities | required | owner role | creator | 403 account_suspended | 401 anonymous, 403 suspended |
-| GET /opportunities/mine | required | own rows only | owner | 403 | other accounts' drafts never listed |
-| PATCH /opportunities/{id} | required | owner | owner only | 403 | intruder refused |
-| POST /opportunities/{id}/publish, close, reopen, archive | required | owner | owner only | 403 | other owner, student and admin refused (403) |
-| GET /eligibility/opportunities | required | student only | self | 403 | owner and admin 403 forbidden |
-| POST /ai-search/runs | required | verified student | self | 403 | unverified 403 not_verified; owner and admin 403 |
+## 1. Mounted on dev
 
-Denial bodies do not echo request data (tested). Opportunities without storage answer 503 not_configured (pending #68). A test also fails if a route is mounted without a named authentication rule.
+`authenticate()` on dev returns no user, so every protected route answers 401 today. The tests in `tests/backend/unit/test_mounted_authorization.py` replace that one dependency with synthetic users and run the real `create_app()` routes, so the role and ownership rules behind it are exercised. Route discovery walks `app.routes` into FastAPI's included-router wrappers, is compared with the OpenAPI paths, rejects duplicates and fixes the total at 11 routes, so a new route fails the suite until it is classified.
 
-## 2. Not mounted on dev (source review and PR test runs only)
+| Route | Authentication | Role / rule | Demonstrated by tests |
+|---|---|---|---|
+| GET /health | none | public | listed as public |
+| GET /opportunities/{id} | optional | published: anyone; draft: owner only | draft 404 for anonymous, other owner, **student**, admin |
+| POST /opportunities | required | role `owner`, verified | anonymous 401; suspended 403 `account_suspended`; student and admin 403 `forbidden`; unverified owner 403 `not_verified` |
+| GET /opportunities/mine | required | own opportunities only | anonymous 401; suspended 403; other owner, student and admin see an empty list |
+| PATCH /opportunities/{id} | required | role `owner` and the opportunity's owner | other owner 403 `not_owner`; student and admin 403 `forbidden`; title unchanged afterwards |
+| POST /opportunities/{id}/publish, close, reopen, archive | required | role `owner` and the opportunity's owner | other owner 403 `not_owner`; student and admin 403 `forbidden`; status unchanged afterwards (4 actions x 3 actors) |
+| GET /eligibility/opportunities | required | role `student` | owner and admin 403 `forbidden`; suspended 403 |
+| POST /ai-search/runs | required | verified student | owner and admin 403 `forbidden`; unverified student 403 `not_verified`; suspended 403 |
+
+Also tested: denial bodies do not echo request data; all denials use the unified `{"error": {...}}` format.
+Not tested, source-only: a suspended user reading a published opportunity is treated as a visitor (`get_optional_user`). Opportunities without storage answer 503 `not_configured` (pending #68).
+Observed behaviour: request bodies are validated before role checks in the service, so a wrong-role caller sending an invalid body gets 422, not 403. No data is disclosed; noted for owners of the opportunities API.
+
+## 2. Not mounted on dev (source review and the PR's own tests only)
 
 | Area (PR) | Routes | Rules found in source | Status |
 |---|---|---|---|
@@ -30,21 +42,46 @@ Denial bodies do not echo request data (tested). Opportunities without storage a
 | Chat (#95) | /chat/messages, /chat/conversations/{id} | chat student | Isolated; 359 passed |
 | Discovery (#126) | /discovery/* | separate app | Isolated; 820 passed |
 | Credits (#115, #127, #88) | GET /credits/ai-allowance | own balance | Isolated; 330 passed |
-| University import admin (#63) | /admin/university-import/runs[/{id}] | router-level `require_admin` (403 forbidden for non-admin) | Factory not mounted in `main.py`; 333 passed |
-| Our runtime stack `50180d7` | /auth/*, /admin/*, /reports, /verification-requests, /ai-usage, /notifications | bearer-session resolver via `app.state.auth_service_factory` (503 if absent); admin and moderation checks; notifications scoped to recipient | Unmerged; 822 passed, 1 skipped; account deletion deliberately unmounted |
+| University import admin (#63) | /admin/university-import/runs[/{id}] | router-level `require_admin` (`admin_api.py:88-95`), 403 `forbidden` otherwise | Factory not mounted in `main.py`; 333 passed |
+| Our runtime stack `50180d7` | /auth/*, /admin/*, /reports, /verification-requests, /ai-usage, /notifications | bearer-session resolver via `app.state.auth_service_factory` (503 if absent); admin and moderation checks; notifications scoped to recipient | Unmerged; 822 passed, 1 skipped; account deletion unmounted |
+
+The PR test counts in this section were run earlier on FastAPI 0.167 and have **not** been repeated on the locked environment, except #114's worker test (section 5).
 
 ## 3. Findings
 
-| # | Finding | Severity | Owner | Evidence |
+Confirmed = reproduced by a test or read directly in code. Predicted = follows from the source but needs integration to happen.
+
+| # | Finding | Status | Severity | Owner |
 |---|---|---|---|---|
-| F1 | #119: the LLM retry resends the raw invalid model reply (may contain CV-derived text) to the provider | Medium (privacy, NFR-07) | Yusuf (shared gateway) | `backend/app/ai/llm.py` `_attempts`; strict xfail test in `test_ai_retry_privacy.py` flips when fixed |
-| F2 | Dev has no authentication source; all protected routes are 401 | Info, integration blocker | auth stack (Najib) merge order | tests above; resolver exists only in the unmerged stack |
-| F3 | Account erasure: credit tables hold FKs without ON DELETE, so erasure would give 503 instead of a controlled 409; completion-status gap in `_erase_locked`; endpoint unmounted | Medium (privacy), not reachable today | credits owner and Najib | earlier source inspection; not executable until credits are composed |
-| F4 | CV controls in #114 (no-store, "me" only, isolated worker) | no defect at source level | Yusuf | not runtime-verified |
-| F5 | Logs record only feature, kind, model, ok, attempts, tokens, seconds; errors log only the exception type; `AIResponseError` text has no values | no defect | Yusuf | passing tests in `test_ai_retry_privacy.py` |
-| F6 | Ranking prompt minimization by alias | no defect | Yusuf | source review |
+| F1 | #119: LLM retries resend the model's raw invalid reply to the provider (`backend/app/ai/llm.py` lines 118-124, `_attempts`). Also, `_short()` (lines 133-139) puts the error location and message into the retry feedback and into `AIResponseError`; a dict key from the reply, or a custom validator message, reaches both. | Confirmed by 7 strict xfail tests | Medium (privacy, NFR-07) | Ahmedsaid3 (assignee of #119, shared gateway); Yusuf coordinates CV-specific use |
+| F2 | Dev has no authentication source; every protected route is 401. The session resolver exists only in the unmerged stack. | Confirmed | Integration blocker | Najib (merge order) |
+| F3a | Account deletion would hit foreign keys without `ON DELETE` on `credit_question_boosts.asker_id`, `credit_cv_runs.user_id` and `credit_notification_outbox.recipient_id` once the credits migration (#115, `credit_ledger.up.sql` lines 34, 42, 58) is applied. See section 3a. | Predicted (not reproducible: deletion unmounted, credits not composed, no PostgreSQL) | Medium (privacy/erasure) | Amr (credits) with Najib (deletion) |
+| F3b | Deletion returns 201 `deleted` only when no file object was queued, 202 `deletion_in_progress` otherwise; no step completes file erasure yet and there is no status polling. Documented design, not a defect. | Confirmed (source and `docs/account-deletion.md`) | Info | Najib |
+| F4 | CV controls in #114 (no-store, "me" only, isolated worker) | No defect at source level; not runtime-verified | - | Yusuf |
+| F5 | Usage logs hold only feature, kind, model, ok, attempts, tokens, seconds; the usage record contains no prompt or reply (test) | Confirmed clean | - | Ahmedsaid3 |
+| F6 | Ranking prompt uses aliases | Source review only | - | Yusuf |
 
 Refuted during D4: that #63 admin routes lack a role check. They have one.
+Correction of the first D4 matrix: #119 is owned by Ahmedsaid3, not Yusuf; "at least 11 protected routes" was wrong (11 routes, 9 protected); student draft visibility and wrong-role mutations are now actually tested.
+
+### 3a. Account deletion and the credit tables
+
+Confirmed from source (`50180d7`, `backend/app/auth/deletion.py`):
+- `_erase_locked` runs everything in one transaction. After the admin and owner blocks (lines 169-172) and pending outbox events, it calls the required `prepare` adapter (line 187), then `DELETE FROM users WHERE id=:uid` (line 193). The comment above line 187 says there is no default planner: module owners must remove or retain their rows in `prepare`.
+- Any `SQLAlchemyError` is turned into 503 `deletion_unavailable` (lines 153-155); a blocked deletion is 409 `deletion_blocked`.
+- Return value: `"deletion_in_progress" if objects else "deleted"` (line 201).
+
+Confirmed from source (#115 `a6bd5d3`):
+
+| Table | Column | Foreign key behaviour |
+|---|---|---|
+| credit_accounts | user_id | `ON DELETE SET NULL` (`credit_ledger.up.sql:3`) |
+| ai_monthly_usage | user_id | `ON DELETE CASCADE` (`credit_allowance.up.sql:2`) |
+| credit_question_boosts | asker_id | none (`credit_ledger.up.sql:34`) |
+| credit_cv_runs | user_id | none (`:42`) |
+| credit_notification_outbox | recipient_id | none (`:58`) |
+
+Predicted: with default `NO ACTION`, a user who has any row in the last three tables makes `DELETE FROM users` fail; the transaction rolls back and the caller sees 503 instead of a controlled outcome. This happens only if the credits module's `prepare` step does not first delete or anonymise those rows. No `prepare` implementation for credits exists in any inspected branch. Not a defect on dev, because neither deletion nor the credits tables are mounted or migrated.
 
 ## 4. Not executable now
 
@@ -54,26 +91,33 @@ Refuted during D4: that #63 admin routes lack a role check. They have one.
 | AI search end to end with fakes | #94 (#82 test automation waits on it) |
 | Cross-user checks for applications, boards, CV, credits, notifications at runtime | not mounted; teammate repositories need `Database.session()/transaction()` (our `db.py` lacks them); migrations 003-010 are teammate-owned |
 | Deleted-account session behaviour on the mounted app | resolver only in the unmerged stack |
-| Account erasure end to end | endpoint unmounted; credits not composed |
+| Account erasure end to end, F3a reproduction | deletion unmounted; credits not composed; needs PostgreSQL and a credits `prepare` step |
 | Notification exposure through the mounted API | stack unmerged; delivery worker disabled |
 | Production HTTPS | pending; local acceptance only |
 
-## 5. Test results
-
-Local scratch environment, FastAPI 0.167 (locked 0.162.7), non-database tests.
+## 5. Test results (locked environment, section 0)
 
 | Target | Result |
 |---|---|
-| dev `662e3b3` plus this branch | 589 passed, 1 xfailed (#119) |
-| new `test_mounted_authorization.py` | 40 passed |
-| new `test_ai_retry_privacy.py` | 2 passed, 1 xfailed |
-| #111 `9044c24`, #117 `5829a14`, #95 `0df0e30`, #126 `ead32e0`, #115 `a6bd5d3`, #63 `abd46f9` | 441, 321, 359, 820, 330, 333 passed |
-| stack `50180d7` | 822 passed, 1 skipped |
-| #114 `343c75a` | 1157 passed, 7 skipped, 1 failed: `test_worker_does_not_inherit_application_secrets` asserts `b"Python" not in argv` and my Windows interpreter path contains "Python". Environmental brittleness, not a defect. |
+| dev `662e3b3` plus this branch, `tests/backend` | 595 passed, 6 skipped (PostgreSQL), 7 xfailed (#119) |
+| `test_mounted_authorization.py` | 45 passed |
+| `test_ai_retry_privacy.py` | 3 passed, 7 strict xfailed |
+| ruff check and format on `tests/backend` | clean |
+| #114 `343c75a`, `test_cv_pdf_worker.py`, dependencies from its own `uv.lock` | 15 passed, 1 skipped (Linux resource limits) when the interpreter path has no "Python" in it; **fails** `test_worker_does_not_inherit_application_secrets` when it does (reproduced with a venv in a directory named `PythonVenv`) |
+
+The xfail tests use `strict=True, raises=AssertionError`: a crash or a changed gateway signature fails the suite rather than passing as the expected privacy failure, and a fix shows up as XPASS and must remove the marker. Each xfail has a passing sibling that proves the retry really happens.
+
+#114 worker test. The test (`test_cv_pdf_worker.py:190-196`) asserts `b"Python" not in json.dumps(args)`, meant to show the PDF content (`make_pdf("Python")`) is not on the command line. `args` also holds `sys.executable`, so any interpreter path containing "Python" (the Windows installer default) breaks it. A suggested change, checked in a scratch checkout (15 passed with the "Python" path), leaves the environment checks (`LLM_API_KEY`, `DATABASE_URL`, `stdout`, `stderr`) untouched and asserts the command line exactly, which is stricter:
+
+```python
+command = args[0]
+assert command[1:] == ["-E", "-B", "-m", "app.profiles.cv_pdf_worker"]
+assert b"Python" not in json.dumps(command[1:]).encode()
+assert "input" in kwargs
+```
+
+This branch does not change #114.
 
 ## 6. Next actions
 
-1. Yusuf: stop resending the raw reply (#119), then remove the xfail marker.
-2. Merge order: #68 and #94, then the auth runtime seam. Then extend `test_mounted_authorization.py` to each newly mounted router.
-3. Credits owner: define erasure order or ON DELETE behaviour before account deletion is mounted.
-4. Yusuf: loosen the "Python" assertion in the #114 worker test.
+See `docs/security/d4-owner-followups.md` for messages and the actionable-versus-blocked split.
