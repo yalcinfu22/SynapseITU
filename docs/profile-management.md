@@ -300,7 +300,8 @@ The CV schema introduces:
 | --- | --- |
 | `cv_documents` | Current private CV metadata |
 | `cv_summaries` | Current summary and durable processing state |
-| `cv_file_intents` | Staged upload and retired file cleanup journal |
+| `cv_file_intents` | Owner-correlated staged upload and retired file cleanup journal |
+| `cv_summary_dispatch_intents` | Unresolved application-level AI dispatch receipts |
 
 Schema scripts:
 
@@ -325,15 +326,20 @@ summary in a database transaction.
 
 The previous document is retired through the cleanup journal.
 
-Account authorization and reservation validity are checked again
-before activation.
+Account authorization, reservation ownership and reservation validity are
+checked again before activation. Minimal owner correlation survives account
+deletion in recovery records without a cascading foreign key. These UUIDs
+remain personal data and are not public API fields.
 
 ### Cleanup consistency
 
 Cleanup workers claim eligible journal entries using database
 locking.
 
-Physical deletion is idempotent.
+Physical deletion is idempotent only within verified private storage.
+Missing or changed storage identity is a cleanup failure, not proof that a
+file is absent. A successful metadata deletion response (204) does not
+certify completed physical cleanup.
 
 A successful deletion removes the journal entry transactionally.
 Failures are recorded for later retry, up to the automatic retry
@@ -360,8 +366,46 @@ current document and valid claim.
 Deleted or replaced summaries cannot be recreated through a
 stale worker completion.
 
-The WBS-4.2 generation core retains its own immediate schema
-retry behavior.
+The WBS-4.2 core allows one immediate retry. CV summary processing does not
+send prior raw model responses or schema feedback on retries. The worker
+selects bounded, explicitly labelled, allowlisted skills and interests;
+unsupported or ambiguous evidence is omitted. Persisted results are restricted
+to the selected evidence and its original category. This provisional selector
+is deliberately conservative and is not general semantic CV understanding or
+comprehensive DLP. Disabled or misconfigured processing before admission
+releases an unused durable claim when it is still current.
+
+Every request obtains fresh authorization under student-first and summary-row
+locks. A unique dispatch receipt is committed before backend invocation. No
+ordinary database transaction spans the network request. A known returned
+backend reply settles only that dispatch; exceptions, timeouts and interrupted
+requests retain their own receipts. A successful retry cannot settle an earlier
+uncertain request. Deletion and lease expiry never cascade-delete receipts.
+The summary-jobs downgrade refuses to discard outstanding receipts.
+
+### Account-erasure handoff (WBS-1.1 / #76)
+
+The authentication owner must confirm the password, revoke credentials and
+serialize account invalidation against the same authoritative student lock.
+A committed hard deletion prevents new reservations and dispatch admission
+for that account; already admitted processing remains potentially in flight.
+The application-generated account identity must not be reused.
+
+The internal `read_cv_erasure_obligations(session, owner_id)` query in
+`profiles/cv_erasure.py` reports, in one statement snapshot, whether the account
+exists, current CV metadata count, outstanding and exhausted file intents,
+and unresolved dispatch receipts. The caller uses a fresh transaction after
+account deletion commits. Missing schema or query errors fail closed. The
+query is not a public API and does not implement password confirmation,
+credential revocation, or durable cross-module erasure receipts.
+
+`tracked_obligations_clear` means that the account is absent and these
+particular tracked records are clear. It does not certify provider-side
+retention, backups, caches, process memory or other modules' personal data.
+Do not mark an account-erasure request complete based solely on this query.
+Exhausted cleanup and uncertain dispatch receipts require an authorized
+operator reconciliation path, not TTL deletion or forced settlement. That
+workflow and provider retention evidence remain deployment blockers.
 
 ## 5. Runtime configuration
 
@@ -372,6 +416,7 @@ The profile runtime is disabled by default.
 | `SYNAPSEITU_PROFILES_ENABLED` | `1` enables runtime initialization |
 | `SYNAPSEITU_PROFILES_DATABASE_URL` | Async PostgreSQL connection URL |
 | `SYNAPSEITU_PRIVATE_CV_ROOT` | Absolute private storage path |
+| `SYNAPSEITU_PRIVATE_CV_STORAGE_ID` | Nonzero UUID of the independently provisioned private storage namespace |
 | `SYNAPSEITU_CV_CONSENT_REVISION` | Current policy revision |
 | `SYNAPSEITU_CV_EXTERNAL_SERVICES` | JSON array of actual external recipients |
 
@@ -423,7 +468,17 @@ The storage location must:
 The backend production image runs as UID 1001.
 
 A deployment must provision a suitable private persistent volume.
-The image alone does not provision that volume.
+The image alone does not provision that volume. A deployment operator must
+provision the directory and an owner-controlled regular `.cv-storage-id`
+file containing the canonical configured UUID (ASCII, optionally one LF).
+Keep the expected UUID in independent trusted deployment configuration.
+Never automatically initialize a missing marker or generate a replacement
+identity on restart. Existing data and recovery obligations must be reconciled
+before any storage namespace migration. Missing, malformed or mismatched
+markers reject startup; changed live identity prevents successful cleanup.
+A copied marker and matching configuration are not proof of the original
+volume's identity. Trusted provisioning, persistent mounts, ACLs and backup
+policy remain mandatory; Windows path-based operations have residual races.
 
 ## 6. Security and privacy boundaries
 
@@ -446,8 +501,15 @@ Implemented safeguards:
 - Observed-session checks before frontend mutations.
 - Consent refresh required after a stale-policy rejection.
 
-The WBS-4.2 core applies structured-output validation, grounding
-checks and best-effort personal-data minimization.
+The WBS-4.2 core applies structured-output validation and grounding checks.
+The profile worker additionally enforces the necessary-evidence boundary,
+category-aware output restriction and per-request dispatch authorization.
+The local-only summary backend requires an owned HTTP client, the exact
+`http://127.0.0.1:11434/v1` base URL, no credential, no environment proxy,
+no redirects and no client event hooks. Nonempty external-service policies
+are not authorized by this adapter. These checks do not attest to the
+local model process's own forwarding or retention behavior. Container
+networking and any alternative recipient require a reviewed deployment design.
 
 These controls do not guarantee that every possible sensitive
 detail will be removed from arbitrary CV text or model responses.
@@ -466,8 +528,11 @@ Before deployment:
 - Verify complete password-confirmed account erasure.
 - Verify authorization and privacy in the assembled production system.
 
-An external AI request already dispatched before account deletion
-cannot necessarily be recalled.
+An AI request admitted before account deletion may still reach the backend
+after metadata deletion commits. Durable receipts track unresolved
+application-level dispatches, not provider-side erasure. Strict ordering of
+administration switches requires shared integration. The worker's generator
+and callback composition assumes trusted in-process collaborators.
 
 The current summary API does not return a document identity.
 Concurrent cross-tab CV modifications may leave displayed metadata
@@ -486,7 +551,7 @@ reactive authentication or backend authorization.
 | FR-21 / US-15 | Existing summary core, durable claims, retry and stale-result tests; live runtime wiring outstanding |
 | FR-09 / US-06 | Cascading metadata deletion and file recovery tested; full account-erasure workflow outstanding |
 | NFR-06 | Private storage and versioned consent implemented; deployment policy verification required |
-| NFR-07 | Best-effort data minimization and sanitized errors; full provider trace review required |
+| NFR-07 | Bounded necessary-evidence selection, private retry payloads, category grounding and recipient checks tested; provider trace and retention review required |
 | NFR-13 / MC-08 | Chromium checks passed at 375px and 1366px in both languages using synthetic authentication and API responses |
 | NFR-14 / MC-09 | Accessible components and test selectors; Lighthouse and manual staging checks required |
 | NFR-16 / MC-11 | Turkish and English resources and language-switch tests |
@@ -497,8 +562,10 @@ reactive authentication or backend authorization.
 The Requirements Specification on main names Anthropic, Voyage AI
 and Langfuse in FR-19 and NFR-06.
 
-The implementation instead supports configurable actual recipients,
-including an explicitly local-only policy.
+The consent model can describe configurable recipients, but the current
+profile summary worker authorizes only the restricted local-only adapter
+and an empty external-service list. Do not enable real CV processing until
+the actual provider, retention, requirements revision and deployment are approved.
 
 The team must reconcile this provider-policy difference through
 the approved requirements revision process before claiming full
@@ -677,3 +744,71 @@ Their normal team review and merge processes remain separate.
 
 Do not merge this feature into dev until the required dependencies,
 migration sequence and production integration have been reviewed.
+
+## 11. Review correction evidence — 2026-12-11
+
+Before the internal erasure-obligation query was added, the local Windows
+verification reported 1,150 standard backend passes and 193 skips (186 opt-in
+PostgreSQL cases and seven platform-specific cases), 89 CV summary integration
+passes, 17 profile runtime integration passes, and 691 focused profile/CV unit
+passes with seven skips. Ruff lint and formatting passed. The earlier cleanup
+regression reported 149 PostgreSQL passes. These runs use synthetic CVs and
+mock AI transports; they do not establish live-model behavior or production
+integration. Two earlier initial-claim failures (idle worker / absent claim)
+did not recur in focused and complete reruns. The root cause remains unknown;
+read-only diagnostics were added and no assertion was relaxed.
+
+The review corrections are separate local commits. Shared Alembic registration
+and upgrade/downgrade on the complete migration chain, actual auth and session
+integration (#76), admin settings (#83), shared gateway privacy (#119),
+transactional rewards (#88/#115/#127/#128), provider retention and operational
+reconciliation remain outstanding. Keep the runtime disabled by default until
+these gates and renewed review are satisfied. Do not apply the draft CV SQL to
+an existing database with private data as an upgrade procedure.
+
+### Final review-correction verification (2026-12-11)
+
+| Verification | Observed result |
+| --- | --- |
+| Complete PostgreSQL-enabled backend suite (Windows) | 1,338 passed, 7 skipped; 569.31 s |
+| New erasure-obligation integration tests | 2 passed |
+| Linux Docker standard backend suite | 1,157 passed, 188 skipped; 25.21 s |
+| Backend Ruff lint and formatting | Passed; 165 files formatted |
+| Frontend unit/component tests (Windows) | 106 passed across 11 test files; 14.40 s |
+| Frontend unit/component tests (Docker) | 106 passed across 11 test files; 17.17 s |
+| Frontend lint and TypeScript checks | Passed locally and in Docker |
+| Frontend production build | Passed |
+| Frontend npm installation audit | 0 reported vulnerabilities |
+| Backend and frontend Docker test stages | Both passed |
+| Backend and frontend runtime images | Both built successfully |
+| Git diff whitespace check | Passed |
+
+All seven Windows-specific skips passed in the Linux Docker
+standard suite. The 188 PostgreSQL integration cases were
+executed in the PostgreSQL-enabled Windows run, not inside
+the Docker test stage.
+
+Across these complementary environments, all 1,345 collected
+backend cases passed. The 106 frontend cases also passed in
+both environments. Repeated executions are not additional
+distinct regression cases.
+
+These checks establish component and disposable-database
+verification, not production deployment approval. Production
+images were built but the assembled production profile runtime
+was not activated.
+
+The earlier intermittent initial-claim failures remain unresolved.
+No sleeps, automatic failure retries or relaxed assertions were
+introduced to conceal them.
+
+Account deletion prevents new eligible reservations and dispatch
+admissions. Existing staged reservations may remain pending until
+their cleanup deadline. Immediate reservation retirement and the
+full cross-module erasure completion contract require coordination
+with WBS-1.1. Uncertain dispatch receipts must not be cleared
+solely because a lease expires.
+
+Real CV processing remains disabled pending shared integration,
+migration registration, provider retention verification, operational
+reconciliation and renewed reviewer acceptance.

@@ -2392,3 +2392,82 @@ async def test_durable_dispatch_receipt_blocks_downgrade(harness, database_url):
     assert result.returncode != 0
     assert "dispatch receipts remain" in result.stderr
     assert await count_active_dispatch_receipts(harness, document) == 1
+
+
+async def test_erasure_obligations_wait_for_file_and_dispatch_completion(harness):
+    from uuid import uuid4
+
+    from app.profiles.cv_cleanup import CvCleanupWorker
+    from app.profiles.cv_erasure import read_cv_erasure_obligations
+
+    document = await harness.upload()
+    claim = await harness.claim()
+    assert claim is not None
+    dispatch_id = uuid4()
+    async with harness.summary_transactions() as repository:
+        assert await repository.record_dispatch(claim, dispatch_id)
+
+    async def snapshot():
+        async with harness.sessions.begin() as session:
+            return await read_cv_erasure_obligations(session, harness.user_id)
+
+    before = await snapshot()
+    assert before.account_present
+    assert before.current_documents == 1
+    assert before.outstanding_files == 0
+    assert before.unresolved_dispatches == 1
+    assert not before.tracked_obligations_clear
+
+    await invalidate_summary_dispatch(harness, document, "delete_account")
+    deleted = await snapshot()
+    assert not deleted.account_present
+    assert deleted.current_documents == 0
+    assert deleted.outstanding_files == 1
+    assert deleted.exhausted_files == 0
+    assert deleted.unresolved_dispatches == 1
+    assert not deleted.tracked_obligations_clear
+
+    cleanup = CvCleanupWorker(
+        transactions=harness.transactions, storage=harness.storage, retry_delay=RETRY_DELAY
+    )
+    assert await cleanup.run_once() == "deleted"
+    after_file = await snapshot()
+    assert after_file.outstanding_files == 0
+    assert after_file.unresolved_dispatches == 1
+    assert not after_file.tracked_obligations_clear
+
+    async with harness.summary_transactions() as repository:
+        assert await repository.settle_dispatch(claim, dispatch_id)
+    after_dispatch = await snapshot()
+    assert after_dispatch.unresolved_dispatches == 0
+    assert after_dispatch.tracked_obligations_clear
+
+
+async def test_erasure_obligations_isolate_owner_and_retain_exhausted_cleanup(harness, new_student):
+    from app.profiles.cv_erasure import read_cv_erasure_obligations
+
+    other = await new_student()
+    other_document = await harness.service.upload(other, content=PDF, consent=harness.consent)
+    document = await harness.upload()
+    await harness.upload()
+    await harness.execute(
+        "UPDATE cv_file_intents SET failed_attempts = 4 WHERE storage_key = :key",
+        key=document.storage_key,
+    )
+    await invalidate_summary_dispatch(harness, document, "delete_account")
+    async with harness.sessions.begin() as session:
+        own = await read_cv_erasure_obligations(session, harness.user_id)
+        unrelated = await read_cv_erasure_obligations(session, other)
+    assert not own.account_present
+    assert own.current_documents == 0
+    assert own.outstanding_files == 2
+    assert own.exhausted_files == 1
+    assert own.unresolved_dispatches == 0
+    assert not own.tracked_obligations_clear
+    assert unrelated.account_present
+    assert unrelated.current_documents == 1
+    assert unrelated.outstanding_files == 0
+    assert unrelated.exhausted_files == 0
+    assert unrelated.unresolved_dispatches == 0
+    assert not unrelated.tracked_obligations_clear
+    assert harness.storage.read(other_document.storage_key) == PDF
