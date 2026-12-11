@@ -90,6 +90,12 @@ Claude Code (Claude Sonnet 5.5) added restricted local-development CORS to the r
 | The first version expected 200 for login and a default-off feature switch to start enabled. | Corrected from the backend source: login is 201 and switches default to off. |
 | An edit in a stacked frontend candidate was committed with merge-conflict markers because a pipeline hid the merge failure. | Found by the lint and type checks before publication and fixed in the same unpublished candidate. |
 
+Follow-up (December 2026). Amr's #107 review asked for real-API recovery tests for a lost mutation response; Claude Code added them to the rehearsal. [Run 48781663579](https://github.com/yalcinfu22/SynapseITU/actions/runs/48781663579) on `4fb5f10c8d8282f84a01b2464abcae38d31adaf3` passed all 13 browser checks (the original 11 plus the two recovery checks). Local development only, not production HTTPS.
+
+| Error | Correction |
+| --- | --- |
+| A scripted splice left two `main` functions in the browser script. The stale one (fixed sleep, `goto` waits) shadowed the corrected one, so run 48778294180 passed without exercising the corrected navigation, and I described that run as verifying it. The new recovery checks then landed in the stale copy and run 48781066530 failed before reaching them (found by the user's independent inspection). | Removed the stale `main` and a misplaced cleanup fragment, kept the corrected section 7 and added the recovery section once. Run 48781663579 is the first run of the corrected script. The earlier record is kept as run, with this limit stated. |
+
 ## Attribution and measurement
 
 - **AI tools and models.** OpenAI Codex, GPT-6 family, for implementation, tests, debugging, documentation and Git operations. Exact variants for disclosed phases are in the PR table. This consolidation used Codex, GPT-6 family. The December 2026 backend extraction and verification work used Claude Code (Claude Sonnet 5.5), which executed the edits, local tests and Git operations it reports; the contributor directed each step, reviewed the results and ran or inspected the GitHub Actions rehearsals. The exact serving variant for this turn is unavailable. The contributor supplied independent ChatGPT source and artifact review. Yusuf's reviews disclose ChatGPT GPT-6.2 assistance, and his test/build execution is recorded as teammate work.

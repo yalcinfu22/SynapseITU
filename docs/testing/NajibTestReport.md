@@ -56,6 +56,16 @@ The tested implementation is `ef3dc2f65d40b281d14c539bc31930489522d52e` (backend
 
 **Limits.** This is local-development acceptance over `http://localhost:3000` and `http://localhost:8000` with the local-development cookie name and path. It is **not** production HTTPS acceptance: `__Host-` cookies, the same-origin HTTPS deployment origin, proxy and security-header behaviour remain **pending** and need staging. The AI-search service, account deletion, the delivery worker, paid boosts and file erasure were not enabled and are not covered.
 
+### Corrected and extended local-development acceptance
+
+| ID | Scope | Result |
+| --- | --- | --- |
+| BR-L02 | The same real PostgreSQL, FastAPI runtime, `next dev` frontend and isolated Chromium, now with the corrected UI navigation and Amr's lost-response recovery request for #107 | [GitHub Actions run 48781663579](https://github.com/yalcinfu22/SynapseITU/actions/runs/48781663579) on rehearsal commit `4fb5f10c8d8282f84a01b2464abcae38d31adaf3`: **13 of 13 browser checks passed** and `ACCEPTANCE COMPLETE` was present. The run was independently verified from its logs. |
+
+The two added checks (BR-L02-a and BR-L02-b) use the real backend and PostgreSQL. A browser route lets the mutation reach the backend and commit, then drops the response before the page receives it. For both mark-read and a preference update the interface shows an unconfirmed-update alert, keeps its actions locked, makes exactly one mutation attempt and shows no saved confirmation. The real Reload control then shows the committed read status, unread count and preference values from the backend, a full page reload shows the same values, and the attempt count stays at one (no automatic replay).
+
+**Correction to BR-L01.** Run 48778294180 passed, but the rehearsal script then contained two `main` functions because of an editing error, and the older one (fixed sleeps and `goto`-based waits) was the one that ran. BR-L01 therefore did not exercise the corrected link-based navigation. BR-L01 remains recorded as run, with that limit. BR-L02 is the first run of the corrected script. Both are local-development acceptance; production HTTPS acceptance stays **pending**.
+
 ## Delivery checklist
 
 | WBS / gate | Completed evidence | Remaining owner and closure evidence |
