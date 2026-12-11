@@ -507,3 +507,45 @@ it("bounds a stalled read and releases the lock for logout", async () => {
   expect(timeout).toHaveBeenCalledWith(15_000);
   timeout.mockRestore();client.dispose();
 });
+
+
+it("refreshes the latest JTI and sends only the supported notification PUTs", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  await a.updateNotification({ kind: "read", id: sid });
+  await b.updateNotification({ kind: "preference", category: "answers", enabled: false });
+  const writes = backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatchObject([origin + "/notifications/" + sid + "/read", { body: undefined }]);
+  expect(writes[1]).toMatchObject([origin + "/notifications/preferences/answers", { body: '{"enabled":false}' }]);
+  await expect(a.updateNotification({ kind: "read", id: "../preferences" })).rejects.toThrow();
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(2);
+  a.dispose();
+  b.dispose();
+});
+
+it.each([401, 403, 404, 503])("does not replay a notification mutation denied with %s", async status => {
+  const backend = statefulBackend();
+  const { a, b, invalidatedA } = await joinedTabs(backend);
+  const original = backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url, init) => init?.method === "PUT"
+    ? Promise.resolve(Response.json({ error: { code: "denied" } }, { status }))
+    : original(url, init));
+  await expect(a.updateNotification({ kind: "read", id: sid })).rejects.toMatchObject({ status });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+  if (status === 401 || status === 403) expect(invalidatedA).toHaveBeenCalled();
+  a.dispose();
+  b.dispose();
+});
+
+it("fences a queued notification mutation across a switch to another account", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  const switching = b.login("other@example.edu", "synthetic password");
+  const update = a.updateNotification({ kind: "read", id: sid });
+  await switching;
+  await expect(update).rejects.toMatchObject({ code: "browser_session_changed" });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
+  a.dispose();
+  b.dispose();
+});

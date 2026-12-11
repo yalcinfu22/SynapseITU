@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession } from "@/lib/browser-session";
+import type { NotificationWrite } from "@/lib/notifications";
 import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError } from "@/lib/api";
 import { clearAiSearchStorage } from "@/lib/ai-search";
@@ -11,6 +12,7 @@ type SessionUser = User & { sessionGeneration: number };
 type Session = ReturnType<typeof createBrowserSession>;
 type Auth = { user: User | null; ready: boolean; unavailable: boolean;
   get: <T>(path: string) => Promise<T>;
+  updateNotification: <T>(change: NotificationWrite) => Promise<T>;
   patch: <T>(path: string, body: object) => Promise<T>;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
 const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
@@ -81,7 +83,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
     return session.current.patch<T>(path, body);
   }, []);
-  return <Context.Provider value={{user,ready,unavailable,run,get,patch}}>{children}</Context.Provider>;
+  const updateNotification = useCallback(<T,>(change: NotificationWrite) => {
+    if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
+    return session.current.updateNotification<T>(change);
+  }, []);
+  return <Context.Provider value={{user,ready,unavailable,run,get,patch,updateNotification}}>{children}</Context.Provider>;
 }
 
 export function useAuth() {
