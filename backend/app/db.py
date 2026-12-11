@@ -5,6 +5,7 @@ migrations read (``backend/migrations/env.py``). Without it, the app has no stor
 modules that need it answer 503 ``not_configured`` (Design Spec, Section 2, R3).
 """
 
+from asyncio import Task, current_task
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -28,7 +29,9 @@ def async_database_url(value: str) -> str:
 
 def create_engine(database_url: str) -> AsyncEngine:
     # pool_pre_ping: a connection dropped by a database restart is replaced, not reused.
-    return create_async_engine(async_database_url(database_url), pool_pre_ping=True)
+    return create_async_engine(
+        async_database_url(database_url), pool_pre_ping=True, hide_parameters=True
+    )
 
 
 def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
@@ -47,24 +50,31 @@ class Database:
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._sessions = session_factory(engine)
-        self._current: ContextVar[AsyncSession | None] = ContextVar(
+        self._current: ContextVar[tuple[Task, AsyncSession] | None] = ContextVar(
             f"database_session_{id(self)}", default=None
         )
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
-        if self._current.get() is not None:  # join the outer transaction
+        if self._current.get() is not None:  # join only in the owning task
+            self.session()
             yield
             return
+        owner = current_task()
+        if owner is None:
+            raise RuntimeError("database transaction requires an asyncio task")
         async with self._sessions() as session, session.begin():
-            token = self._current.set(session)
+            token = self._current.set((owner, session))
             try:
                 yield
             finally:
                 self._current.reset(token)
 
     def session(self) -> AsyncSession:
-        session = self._current.get()
-        if session is None:
+        state = self._current.get()
+        if state is None:
             raise RuntimeError("the repository is used outside repository.transaction()")
+        owner, session = state
+        if current_task() is not owner:
+            raise RuntimeError("database transaction belongs to another asyncio task")
         return session
