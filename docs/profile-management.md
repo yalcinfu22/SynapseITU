@@ -812,3 +812,78 @@ solely because a lease expires.
 Real CV processing remains disabled pending shared integration,
 migration registration, provider retention verification, operational
 reconciliation and renewed reviewer acceptance.
+
+## Bilingual evidence-attribution correction (2026-12-11)
+
+Follow-up to the targeted re-review of commit `5fff4f5`:
+
+https://github.com/yalcinfu22/SynapseITU/pull/114#pullrequestreview-6296115141
+
+The restricted CV summary evidence selector now rejects additional
+Turkish ownership-denial inflections, ASCII Turkish variants and
+explicit third-party ownership statements. Unknown explicit section
+headings with an empty inline value also deny evidence selection.
+
+The selector retains its conservative document-wide rejection policy.
+Canonical vocabulary, category restrictions and existing private
+metadata minimization are unchanged. Valid bilingual qualification
+lists and technical terminology remain covered by positive controls.
+
+This correction complements the retrospective ownership correction
+in CV Adaptor PR #124 at `d0e15f7`. The two modules deliberately retain
+different context policies: the summary selector rejects the entire
+selection when recognizable unsafe context is present, whereas the
+adaptor can preserve unrelated affirmative evidence under its
+supported source-context contract.
+
+Eight selector regressions and eight corresponding PostgreSQL worker
+regressions were added. Six new selector cases reproduced the defect
+before implementation; two additional cases preserved existing
+denial behavior. Exact Turkish Unicode inputs were verified.
+
+The worker tests establish that rejected evidence does not reach the
+synthetic generator, the summary remains pending, and existing
+retry scheduling and attempt accounting are preserved.
+
+### Verification
+
+| Check | Observed result |
+| --- | --- |
+| Selector RED | 6 failed, 53 passed |
+| Complete selector GREEN | 59 passed; 0.18 s |
+| Focused profile/CV unit suite | 699 passed, 7 skipped; 15.09 s |
+| Standard backend regression | 1,158 passed, 203 skipped; 20.03 s |
+| Targeted PostgreSQL worker tests | 17 passed; 47.14 s |
+| Complete CV Summary PostgreSQL suite | 99 passed; 275.12 s |
+| Profile runtime PostgreSQL suite | 17 passed; 50.11 s |
+| Ruff lint and formatting | Passed; 165 files |
+| Git whitespace check | Passed |
+
+The standard backend skips comprise 196 opt-in PostgreSQL cases
+and seven Windows-specific cases. The focused PostgreSQL runs
+use disposable databases and synthetic CVs.
+
+All 16 additional attribution regressions passed, bringing the
+cumulative review-correction count to 204 cases.
+
+The previous intermittent initial-claim failures did not recur in
+these integration runs. Their root cause remains unresolved.
+
+The context rule remains heuristic, not comprehensive semantic
+attribution or DLP. Unknown explicit empty-value headings may cause
+legitimate documents to be excluded. Arbitrary prose and unrecognized
+ownership-denial formulations remain limitations.
+
+No complete PostgreSQL-enabled backend rerun, new application Docker
+build or live-model evaluation was performed for this scoped change.
+Earlier complete verification results apply to their tested revisions.
+
+The runtime remains disabled and the existing production activation
+gates remain unchanged. The account-erasure admission contract
+acknowledged in the renewed review still requires shared integration
+and operational reconciliation under #76.
+
+AI usage (WBS-16.5): ChatGPT GPT-6.2 assisted with regression design,
+the scoped bilingual attribution correction and documentation.
+The contributor executed and inspected local verification, including
+the disposable PostgreSQL tests. Exact token usage was not recorded.

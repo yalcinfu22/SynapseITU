@@ -1272,6 +1272,14 @@ async def test_worker_sends_only_necessary_cv_evidence(
         "Skills: No experience with Python, SQL",
         ("Another person's qualifications\nSkills: Python"),
         ("Learning goals\nSkills: Python"),
+        "Sahip olmad\u0131\u011f\u0131m beceriler:\nBeceriler: Python",
+        "Sahip olmadigim beceriler:\nBeceriler: Python",
+        "Skills: Python\n\nBeceriler bana ait degil.",
+        "Skills: Python\n\nThe skills belong to my friend.",
+        "Unclassified qualifications:\nSkills: Python",
+        "Unclassified source:\n\nInterests: Robotics",
+        "Skills: Python\n\nBeceriler bana ait de\u011fil.",
+        "Skills: Python\n\nNot my own qualifications.",
     ],
 )
 async def test_worker_does_not_dispatch_unsupported_cv_text(

@@ -100,10 +100,12 @@ _VOCABULARY = {
 # Bare 'example' is not matched inside synthetic or ordinary email addresses.
 _UNSAFE_CONTEXT = re.compile(
     r"\b(?:no|not|never|without|neither|nor|lack(?:s|ed|ing)?|unfamiliar|"
-    r"cannot|can't|don't|doesn't|haven't|unable|yok|değil|değilim|bilmiyorum|"
+    r"cannot|can't|don't|doesn't|haven't|unable|yok|de[\u011fg]il\w*|olmadi[\u011fg]\w*|bilmiyorum|"
     r"eksik|requirements?|job\s+(?:posting|advertisement|description|advert)|"
     r"vacancy|third[\s-]+party|another\s+person|other\s+candidates?|"
     r"colleague|team\s+member|learning\s+(?:goals?|objectives?)|"
+    r"belongs?\s+to\s+(?:someone\s+else|another\s+person|"
+    r"(?:my|a|the)\s+(?:colleague|friend|classmate|teammate))|"
     r"(?:desired|expected|required|future|target)\s+(?:skills|qualifications|experience)|"
     r"(?:sample|example|fictional|template)\s+(?:cv|resume|qualifications|skills)|"
     r"planning\s+to|plan\s+to|want\s+to|hope\s+to|would\s+like\s+to|"
@@ -122,8 +124,11 @@ def select_summary_evidence(cv_text: str) -> str:
 
     Only explicitly labelled single-line lists are supported. Arbitrary prose,
     bare headings and unknown values are not forwarded. Recognized ambiguous
-    context anywhere in the document denies the whole selection. Canonical
-    output is built solely from fixed vocabulary entries, never raw CV strings.
+    context anywhere in the document denies the whole selection, including
+    explicit ownership denials and unknown empty-value section headings.
+    Unrecognized metadata with inline values remains omitted rather than
+    forwarded. Canonical output is built solely from fixed vocabulary entries,
+    never raw CV strings.
     """
     if len(cv_text) > MAX_SOURCE_CHARS:
         return ""
@@ -148,6 +153,10 @@ def select_summary_evidence(cv_text: str) -> str:
         label, separator, values = line.partition(":")
         category = _LABELS.get(_fold(label)) if separator else None
         if category is None:
+            # An unknown explicit section heading does not establish
+            # ownership of subsequent labelled qualifications.
+            if separator and not values.strip():
+                return ""
             continue
         if len(line) > MAX_QUALIFICATION_LINE_CHARS or ":" in values:
             return ""
