@@ -39,3 +39,16 @@ CREATE INDEX cv_summaries_pending_jobs_idx
     )
     WHERE status = 'pending'
       AND attempt_count < 4;
+
+-- Minimal correlation for admitted requests with unresolved completion.
+-- Never infer completion from lease expiration, account deletion or CV retirement.
+CREATE TABLE cv_summary_dispatch_intents (
+    dispatch_id uuid PRIMARY KEY,
+    owner_id uuid NOT NULL,
+    cv_document_id uuid NOT NULL,
+    claim_token uuid NOT NULL,
+    admitted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX cv_summary_dispatch_intents_owner_idx
+    ON cv_summary_dispatch_intents (owner_id, cv_document_id);

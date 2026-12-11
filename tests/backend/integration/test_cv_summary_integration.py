@@ -112,7 +112,7 @@ class Generator:
         self.on_generate = None
         self.error = None
 
-    async def generate(self, cv_text, *, before_attempt=None):
+    async def generate(self, cv_text, *, before_attempt=None, after_attempt=None):
         if before_attempt is not None and not await before_attempt():
             return PENDING
         self.calls.append(cv_text)
@@ -123,6 +123,8 @@ class Generator:
         if self.error is not None:
             raise self.error
 
+        if after_attempt is not None:
+            await after_attempt()
         return self.result
 
 
@@ -2037,6 +2039,38 @@ async def test_dispatch_admission_locks_student_and_summary(harness):
 async def test_dispatch_admission_rejects_superseded_claim(harness):
     document = await harness.upload()
     old = await harness.claim()
+    if old is None:
+        diagnostic = await harness.scalar(
+            """
+            SELECT (
+                SELECT jsonb_build_object(
+                    'status', summary.status,
+                    'attempt_count', summary.attempt_count,
+                    'next_attempt_at', summary.next_attempt_at,
+                    'database_now', clock_timestamp(),
+                    'statement_time', statement_timestamp(),
+                    'retry_due',
+                        summary.next_attempt_at <= clock_timestamp(),
+                    'has_claim', summary.claim_token IS NOT NULL,
+                    'lease_until', summary.lease_until,
+                    'consent_matches',
+                        document.consent_version = :version,
+                    'role', account.role,
+                    'verified', account.verified_at IS NOT NULL,
+                    'suspended', account.suspended_at IS NOT NULL
+                )
+                FROM cv_documents AS document
+                LEFT JOIN cv_summaries AS summary
+                    ON summary.cv_document_id = document.id
+                LEFT JOIN users AS account
+                    ON account.id = document.user_id
+                WHERE document.id = :id
+            )
+            """,
+            id=document.id,
+            version=harness.policy.version,
+        )
+        pytest.fail(f"Initial claim unavailable; claim diagnostics: {diagnostic}")
     assert old is not None
     await harness.expire_lease(document.id)
     current = await harness.claim()
@@ -2063,9 +2097,11 @@ async def test_dispatch_admission_refunds_disable_before_first_request(harness, 
         generator = CvSummaryService(LLMGateway(backend, max_retries=1))
         original_generate = generator.generate
 
-        async def disable_before_generate(evidence, *, before_attempt):
+        async def disable_before_generate(evidence, *, before_attempt, after_attempt):
             harness.switches.enabled = False
-            return await original_generate(evidence, before_attempt=before_attempt)
+            return await original_generate(
+                evidence, before_attempt=before_attempt, after_attempt=after_attempt
+            )
 
         monkeypatch.setattr(generator, "generate", disable_before_generate)
         monkeypatch.setattr(harness.worker, "_generator", generator)
@@ -2080,3 +2116,279 @@ async def test_dispatch_admission_refunds_disable_before_first_request(harness, 
         """,
         id=document.id,
     )
+
+
+async def count_active_dispatch_receipts(harness, document):
+    exists = await harness.scalar(
+        """
+        SELECT to_regclass(
+            'public.cv_summary_dispatch_intents'
+        ) IS NOT NULL
+        """
+    )
+
+    if not exists:
+        return 0
+
+    return await harness.scalar(
+        """
+        SELECT count(*)
+        FROM cv_summary_dispatch_intents
+        WHERE owner_id = :owner
+          AND cv_document_id = :document
+        """,
+        owner=harness.user_id,
+        document=document.id,
+    )
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["none", "delete", "delete_account"],
+)
+async def test_durable_dispatch_receipt_tracks_admitted_request(
+    harness,
+    monkeypatch,
+    action,
+):
+    document = await harness.upload()
+    observations = []
+    requests = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+
+        observations.append(await count_active_dispatch_receipts(harness, document))
+
+        if action != "none":
+            await invalidate_summary_dispatch(
+                harness,
+                document,
+                action,
+            )
+
+        observations.append(await count_active_dispatch_receipts(harness, document))
+
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": READY.summary.model_dump_json(),
+                        },
+                    },
+                ],
+            },
+        )
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+        transport=httpx.MockTransport(respond),
+    )
+
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        outcome = await harness.worker.run_once()
+
+    assert len(requests) == 1
+
+    # Admission must be durably visible from another transaction
+    # before the request is processed by the HTTP transport.
+    #
+    # Document and account deletion must not cascade-delete
+    # the outstanding processing receipt.
+    assert observations == [1, 1]
+
+    if action == "none":
+        assert outcome == "ready"
+    else:
+        assert outcome == "stale"
+
+    # A completed HTTP response settles the application-level
+    # in-flight receipt, not the provider's retention obligations.
+    assert (
+        await count_active_dispatch_receipts(
+            harness,
+            document,
+        )
+        == 0
+    )
+
+
+async def test_durable_dispatch_receipt_survives_interrupted_request(
+    harness,
+    monkeypatch,
+):
+    document = await harness.upload()
+    observations = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        observations.append(await count_active_dispatch_receipts(harness, document))
+
+        raise RuntimeError("Synthetic interruption after dispatch admission")
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+        transport=httpx.MockTransport(respond),
+    )
+
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+
+        monkeypatch.setattr(
+            harness.worker,
+            "_generator",
+            generator,
+        )
+
+        with pytest.raises(
+            RuntimeError,
+            match="Synthetic interruption after dispatch admission",
+        ):
+            await harness.worker.run_once()
+
+    after_interruption = await count_active_dispatch_receipts(
+        harness,
+        document,
+    )
+
+    await harness.expire_lease(document.id)
+
+    after_expiry = await count_active_dispatch_receipts(
+        harness,
+        document,
+    )
+
+    await invalidate_summary_dispatch(
+        harness,
+        document,
+        "delete_account",
+    )
+
+    after_erasure = await count_active_dispatch_receipts(
+        harness,
+        document,
+    )
+
+    assert observations == [1]
+    assert after_interruption == 1
+    assert after_expiry == 1
+    assert after_erasure == 1
+
+
+@pytest.mark.parametrize("failure", ["invalid_schema", "transport_error"])
+async def test_durable_dispatch_receipt_retry_isolation(harness, monkeypatch, failure):
+    document = await harness.upload()
+    counts = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        counts.append(await count_active_dispatch_receipts(harness, document))
+        if len(counts) == 1:
+            if failure == "transport_error":
+                raise httpx.ReadError("Synthetic uncertain request", request=request)
+            return httpx.Response(200, json={"choices": [{"message": {"content": "invalid"}}]})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": READY.summary.model_dump_json()}}]}
+        )
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL), transport=httpx.MockTransport(respond)
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+        monkeypatch.setattr(harness.worker, "_generator", generator)
+        assert await harness.worker.run_once() == "ready"
+    # An invalid schema still had a known response. A transport error is
+    # uncertain; completion of its retry must not settle the old receipt.
+    assert counts == ([1, 1] if failure == "invalid_schema" else [1, 2])
+    assert await count_active_dispatch_receipts(harness, document) == (
+        0 if failure == "invalid_schema" else 1
+    )
+
+
+async def test_durable_dispatch_receipt_bound_to_exact_claim(harness):
+    from dataclasses import replace
+    from uuid import uuid4
+
+    document = await harness.upload()
+    claim = await harness.claim()
+    assert claim is not None
+    first_id, second_id = uuid4(), uuid4()
+    async with harness.summary_transactions() as repository:
+        assert await repository.record_dispatch(claim, first_id)
+        assert await repository.record_dispatch(claim, second_id)
+    assert await count_active_dispatch_receipts(harness, document) == 2
+    assert await harness.service.delete(harness.user_id)
+    async with harness.summary_transactions() as repository:
+        assert not await repository.record_dispatch(claim, uuid4())
+        assert not await repository.settle_dispatch(replace(claim, token=uuid4()), first_id)
+        assert await repository.settle_dispatch(claim, second_id)
+        assert not await repository.settle_dispatch(claim, second_id)
+    assert await count_active_dispatch_receipts(harness, document) == 1
+    async with harness.summary_transactions() as repository:
+        assert await repository.settle_dispatch(claim, first_id)
+    assert await count_active_dispatch_receipts(harness, document) == 0
+
+
+async def test_durable_dispatch_receipt_admission_rolls_back(harness):
+    from uuid import uuid4
+
+    document = await harness.upload()
+    claim = await harness.claim()
+    assert claim is not None
+    with pytest.raises(RuntimeError, match="Synthetic rollback"):
+        async with harness.summary_transactions() as repository:
+            assert await repository.record_dispatch(claim, uuid4())
+            raise RuntimeError("Synthetic rollback")
+    assert await count_active_dispatch_receipts(harness, document) == 0
+
+
+async def test_durable_dispatch_receipt_timeout_is_unresolved(harness, monkeypatch):
+    document = await harness.upload()
+    counts = []
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        counts.append(await count_active_dispatch_receipts(harness, document))
+        raise httpx.ReadTimeout("Synthetic uncertain request", request=request)
+
+    backend = LocalCvChatBackend(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL), transport=httpx.MockTransport(respond)
+    )
+    async with backend.client:
+        generator = CvSummaryService(LLMGateway(backend, max_retries=1))
+        monkeypatch.setattr(harness.worker, "_generator", generator)
+        assert await harness.worker.run_once() == "retry_scheduled"
+    assert counts == [1]
+    assert await count_active_dispatch_receipts(harness, document) == 1
+
+
+async def test_durable_dispatch_receipt_blocks_downgrade(harness, database_url):
+    from uuid import uuid4
+
+    document = await harness.upload()
+    claim = await harness.claim()
+    assert claim is not None
+    async with harness.summary_transactions() as repository:
+        assert await repository.record_dispatch(claim, uuid4())
+    await invalidate_summary_dispatch(harness, document, "delete_account")
+    # The original summary row and its retry history are gone; the receipt
+    # independently prevents the migration from discarding uncertain work.
+    result = psql(
+        database_url.database,
+        "--single-transaction",
+        "-f",
+        "-",
+        sql_input=SUMMARY_DOWN.read_text(encoding="utf-8"),
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "dispatch receipts remain" in result.stderr
+    assert await count_active_dispatch_receipts(harness, document) == 1

@@ -42,6 +42,7 @@ class CvSummaryService:
         cv_text: str,
         *,
         before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> CvSummaryResult:
         """Generate from necessary, consented CV text supplied by the caller.
 
@@ -59,6 +60,7 @@ class CvSummaryService:
                 system=SYSTEM_PROMPT,
                 include_retry_feedback=False,
                 before_attempt=before_attempt,
+                after_attempt=after_attempt,
             )
         except AIError:
             return CvSummaryResult(status="pending")

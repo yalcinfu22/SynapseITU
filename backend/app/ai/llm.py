@@ -79,6 +79,7 @@ class LLMGateway:
         system: str | None = None,
         include_retry_feedback: bool = True,
         before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResult[T]:
         messages: list[Message] = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
@@ -94,6 +95,7 @@ class LLMGateway:
                     state,
                     include_retry_feedback=include_retry_feedback,
                     before_attempt=before_attempt,
+                    after_attempt=after_attempt,
                 )
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
@@ -120,6 +122,7 @@ class LLMGateway:
         *,
         include_retry_feedback: bool = True,
         before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> T:
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
@@ -135,6 +138,10 @@ class LLMGateway:
                 continue
             state["prompt_tokens"] += reply.prompt_tokens
             state["completion_tokens"] += reply.completion_tokens
+            # A returned reply is evidence that this backend invocation completed.
+            # Do not settle on exceptions, including transport errors or cancellation.
+            if after_attempt is not None:
+                await after_attempt()
             try:
                 return schema.model_validate_json(reply.content)
             except ValidationError as err:

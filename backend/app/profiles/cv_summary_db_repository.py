@@ -116,6 +116,26 @@ _LOCK_SUMMARY_FOR_DISPATCH = text(
     """
 )
 
+_RECORD_DISPATCH = text(
+    """
+    INSERT INTO cv_summary_dispatch_intents (
+        dispatch_id, owner_id, cv_document_id, claim_token
+    ) VALUES (:dispatch_id, :owner_id, :document_id, :token)
+    RETURNING dispatch_id
+    """
+)
+
+_SETTLE_DISPATCH = text(
+    """
+    DELETE FROM cv_summary_dispatch_intents
+    WHERE dispatch_id = :dispatch_id
+      AND owner_id = :owner_id
+      AND cv_document_id = :document_id
+      AND claim_token = :token
+    RETURNING dispatch_id
+    """
+)
+
 _RELEASE_UNUSED = text(
     """
     UPDATE cv_summaries AS summary
@@ -284,6 +304,36 @@ class SqlCvSummaryRepository:
         if locked.scalar_one_or_none() is None:
             return False
         return await self.is_current(claim)
+
+    async def record_dispatch(self, claim: SummaryClaim, dispatch_id: UUID) -> bool:
+        self._require_transaction()
+        # The authorization locks are held through insertion and commit.
+        if not await self.authorize_dispatch(claim):
+            return False
+        result = await self._session.execute(
+            _RECORD_DISPATCH,
+            {
+                "dispatch_id": dispatch_id,
+                "owner_id": claim.user_id,
+                "document_id": claim.document_id,
+                "token": claim.token,
+            },
+        )
+        return result.scalar_one_or_none() == dispatch_id
+
+    async def settle_dispatch(self, claim: SummaryClaim, dispatch_id: UUID) -> bool:
+        self._require_transaction()
+        # Do not acquire account or summary locks: they may no longer exist.
+        result = await self._session.execute(
+            _SETTLE_DISPATCH,
+            {
+                "dispatch_id": dispatch_id,
+                "owner_id": claim.user_id,
+                "document_id": claim.document_id,
+                "token": claim.token,
+            },
+        )
+        return result.scalar_one_or_none() == dispatch_id
 
     async def release_unused_claim(
         self,

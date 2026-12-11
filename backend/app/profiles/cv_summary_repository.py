@@ -76,6 +76,18 @@ class CvSummaryRepository(Protocol):
         """
         ...
 
+    async def record_dispatch(self, claim: SummaryClaim, dispatch_id: UUID) -> bool:
+        """Authorize and record one attempt in the same short transaction."""
+        ...
+
+    async def settle_dispatch(self, claim: SummaryClaim, dispatch_id: UUID) -> bool:
+        """Remove only the matching receipt after known backend completion.
+
+        This must work after document or account deletion. No lease timeout
+        or metadata cascade may settle an uncertain receipt.
+        """
+        ...
+
     async def release_unused_claim(
         self,
         claim: SummaryClaim,
@@ -126,4 +138,5 @@ class CvSummaryGenerator(Protocol):
         cv_text: str,
         *,
         before_attempt: Callable[[], Awaitable[bool]],
+        after_attempt: Callable[[], Awaitable[None]],
     ) -> CvSummaryResult: ...

@@ -230,6 +230,11 @@ async def _verify_schema(
         FROM cv_summaries
         LIMIT 0
         """,
+        """
+        SELECT dispatch_id, owner_id, cv_document_id, claim_token, admitted_at
+        FROM cv_summary_dispatch_intents
+        LIMIT 0
+        """,
     )
 
     try:

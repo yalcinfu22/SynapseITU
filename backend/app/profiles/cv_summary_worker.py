@@ -3,6 +3,7 @@
 import asyncio
 from datetime import timedelta
 from typing import Literal
+from uuid import UUID, uuid4
 
 from app.ai_search.ports import FeatureSwitch
 from app.cv_summary.models import CvSummaryResult
@@ -217,30 +218,53 @@ class CvSummaryWorker:
             return "stale"
 
         admitted = False
+        active_dispatch: UUID | None = None
         denial: Literal["disabled", "not_configured", "stale"] | None = None
 
         async def before_attempt() -> bool:
-            nonlocal admitted, denial
+            nonlocal admitted, denial, active_dispatch
             if not await self._switches.is_on(SUMMARY_FEATURE):
                 denial = "disabled"
                 return False
             if not self._recipient_authorized():
                 denial = "not_configured"
                 return False
-            if not await self._authorize_dispatch(claim):
+            if not self._policy_matches(claim):
                 denial = "stale"
                 return False
-            if not self._recipient_authorized():
-                denial = "not_configured"
+            dispatch_id = uuid4()
+            async with self._transactions() as repository:
+                allowed = await repository.record_dispatch(claim, dispatch_id)
+            if not allowed:
+                denial = "stale"
+                return False
+            # Record is now committed. If a previous request failed ambiguously,
+            # its receipt stays in the database even when a new attempt starts.
+            active_dispatch = dispatch_id
+            if not self._policy_matches(claim) or not self._recipient_authorized():
+                # We know this invocation has not started; settle only its receipt.
+                await after_attempt()
+                denial = "stale" if not self._policy_matches(claim) else "not_configured"
                 return False
             # Only an admitted attempt may enter the backend. Keep the
             # durable attempt charge if any request has been admitted.
             admitted = True
             return True
 
-        # The trusted adapter must invoke the guard before each attempt,
-        # including the first and any immediate retries.
-        result = await self._generator.generate(evidence, before_attempt=before_attempt)
+        async def after_attempt() -> None:
+            nonlocal active_dispatch
+            if active_dispatch is None:
+                raise RuntimeError("No admitted CV summary dispatch to settle.")
+            async with self._transactions() as repository:
+                if not await repository.settle_dispatch(claim, active_dispatch):
+                    raise RuntimeError("CV summary dispatch receipt is missing.")
+            active_dispatch = None
+
+        # The trusted adapter must invoke the guard before each attempt and
+        # settle only after known completion. Exceptions leave receipts intact.
+        result = await self._generator.generate(
+            evidence, before_attempt=before_attempt, after_attempt=after_attempt
+        )
         if denial == "stale" or not self._policy_matches(claim):
             return "stale"
         if denial is not None:
