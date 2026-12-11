@@ -37,6 +37,35 @@ The separate account-erasure up/down SQL draft depends on delivery.up.sql. It us
 
 There is no approved persistent file-storage adapter, erasure dispatcher, manual reconciliation policy or N-05 workflow in this change. Do not expose the deletion router until those, schema placement, coverage of all private stores and authorized disposable database acceptance are reviewed. No mutation touched SMTP, production routing, teammate schemas or active migrations.
 
+## Reconciliation with teammate revisions
+
+Status of each item below is as reviewed on the named branches; none is an approved retention policy.
+
+- **Locking.** The CV store's `lock_student` (profiles, #114 at `5fff4f5`) and `SqlAuthRepository.lock_user` both take `SELECT ... FROM users WHERE id = :uid FOR UPDATE`, so a CV operation and a deletion serialize on the same row, with deletion also holding advisory lock `(411, 22)` first. This removes the order inversion that was previously suspected between the profile and user locks. Concurrent behaviour across the real modules is still **unverified** (see the tests below).
+- **CV files and dispatch.** #114 keeps its own recovery path: `cv_file_intents` has no foreign key to users, the `enqueue_retired_cv_file` trigger preserves `storage_key` and `owner_id` when `cv_documents` rows are removed, and `CvCleanupWorker` deletes the file. `cv_summary_dispatch_intents` also keeps `owner_id` without a foreign key. The CV planner should therefore return no object IDs for these files; this change adds no second cleanup worker and no adapter for them.
+- **Opportunities.** Yavuz proposes blocking deletion while an owner has draft or open opportunities and retaining closed or archived ones with `owner_id` NULL, subject to an approved retention policy. The current guard blocks on any owned opportunity and is unchanged.
+- **Reports.** #71 permits retained reports without a target. How reporter and target references are scrubbed remains with WBS-2.2 and WBS-9.1.
+- **Chatbot.** Ahmed proposes cascading conversations and messages. In-flight provider dispatch and retained credit records still need verification before an adapter exists.
+- **Credits.** The ledger tables reviewed in #88/#115 reference `users` with differing delete actions (`credit_accounts` sets NULL, allowance usage cascades, boosts, CV runs and the credit notification outbox have no action). Reserved runs, escrows and pending credit notices are unresolved obligations. WBS-11.1 must define the treatment.
+
+## Completion-status gap
+
+`SqlAccountDeletion._erase_locked` returns `deletion_in_progress` (HTTP 202) only when the module planner returns object IDs for the outbox file path, and otherwise `deleted` (201). A module with its own cleanup mechanism, such as the CV recovery intents above, can leave outstanding obligations after commit while the route reports 201 `deleted`. The status must not be read as a certificate that all external or deferred cleanup is complete. Before the route is exposed, the team must decide whether the planner reports outstanding obligations (for example a count or a flag) so that the status reflects them, or whether the response is documented as database-only. `read_cv_erasure_obligations` (`app/profiles/cv_erasure.py`) is documented as a post-commit read and is not a pre-delete check. No change to the status contract is made here.
+
+## Required integration tests before exposure
+
+Run each against disposable PostgreSQL with the real teammate modules, not doubles:
+
+1. Concurrent CV upload, activation and retirement against deletion, in both start orders, with no deadlock and no orphaned `cv_file_intents`.
+2. A CV summary dispatch in flight when deletion starts, ending blocked or fenced, never silently dropped.
+3. A deletion that returns 201 or 202 while CV cleanup remains outstanding, asserting the documented status contract.
+4. Opportunity owners with draft, open, closed and archived records under the approved policy.
+5. Reports, votes and memberships, and a retained report without a target.
+6. Credit records for reserved CV runs, boost escrows, pending credit notices and ledger history.
+7. Chatbot conversations, messages and in-flight provider dispatch.
+8. Duplicate object IDs from several modules, enqueued once, and file-erasure retries to exhaustion.
+9. A delete failure from any module rolling back every other module's change.
+
 ## Verification and WBS-16.5
 
 Codex used OpenAI GPT-6.2 Sol (gpt-6.2-sol) for the requirement trace, SQL and frontend implementation, controlled doubles, validation, debugging and documentation. The contributor supplied the reviewed trees, FR-09 acceptance scope and privacy constraints and reported prior independent ChatGPT acceptance and coordination on PR #102. No contributor manual edits, human-run tests or new coordination for this extraction were recorded. The first backend run showed that the generic transaction context manager attached a driver exception to the sanitized deletion error. The deletion-specific transaction boundary now translates the error after rollback without carrying that context. Human effort was not recorded. Exact AI token counts were unavailable.
