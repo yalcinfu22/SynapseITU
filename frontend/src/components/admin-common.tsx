@@ -10,7 +10,7 @@ export const inputStyle = "mt-1 block w-full rounded border bg-transparent p-2";
 export const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background)] disabled:opacity-50";
 export const secondary = "rounded border px-4 py-2 disabled:opacity-50";
 
-export type FeedbackKey = "saved" | "invalidDates" | "invalidNumber" | "forbidden" | "conflict" | "uncertain" | "loadError";
+export type FeedbackKey = "saved" | "invalidDates" | "invalidNumber" | "forbidden" | "conflict" | "uncertain" | "loadError" | "reportClosed" | "targetUnavailable" | "reportMissing";
 
 export function errorKey(error: unknown, write = false): FeedbackKey {
   if (error instanceof ApiRequestError) {
@@ -53,13 +53,13 @@ export function Pagination({next,first,disabled}:{next:()=>void;first:()=>void;d
   </nav>;
 }
 
-export function Confirmation({name,action,confirm,cancel,pending}:{name:string;action:string;confirm:()=>void;cancel:()=>void;pending:boolean}) {
+export function Confirmation({name,action,confirm,cancel,pending,title,text}:{name:string;action:string;confirm:()=>void;cancel:()=>void;pending:boolean;title?:string;text?:string}) {
   const {t}=useAdminLanguage();
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!pending)cancel();}} aria-labelledby="admin-confirm-title" className="m-auto w-full max-w-lg space-y-4 rounded border bg-[var(--background)] p-6 text-[var(--foreground)]">
-    <h3 id="admin-confirm-title" className="text-xl font-semibold">{t.confirmTitle}</h3>
-    <p>{name} — {action}</p><p>{t.confirmText}</p>
+    <h3 id="admin-confirm-title" className="text-xl font-semibold">{title??t.confirmTitle}</h3>
+    <p>{name} — {action}</p><p>{text??t.confirmText}</p>
     <div className="flex gap-3"><button className={secondary} disabled={pending} onClick={cancel}>{t.cancel}</button>
       <button autoFocus className={primary} disabled={pending} onClick={confirm}>{t.confirm}</button></div>
   </dialog>;
