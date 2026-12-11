@@ -9,6 +9,8 @@ from app.admin.moderation_models import (
     ReportDetails,
     ReportQueueItem,
     ReportState,
+    ReportStatus,
+    ReportTarget,
     ResolutionPlan,
 )
 
@@ -22,10 +24,14 @@ class ModerationWriteError(Exception):
 
 
 class ModerationRepository(Protocol):
-    async def list_open_reports(
-        self, limit: int, after: ReportCursor | None
+    async def list_reports(
+        self,
+        limit: int,
+        after: ReportCursor | None,
+        status: ReportStatus,
+        target: ReportTarget | None,
     ) -> tuple[ReportQueueItem, ...]:
-        """Return at most limit open reports, ordered by (created_at, id) ascending.
+        """Return at most limit matching reports, ordered by (created_at, id) ascending.
 
         With a cursor, use a strict lower bound on that pair. Project only queue fields.
         """

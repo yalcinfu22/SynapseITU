@@ -15,6 +15,8 @@ from app.admin.moderation_models import (
     ReportDetails,
     ReportQueueItem,
     ReportState,
+    ReportStatus,
+    ReportTarget,
 )
 from app.admin.moderation_repository import (
     ModerationWriteError,
@@ -61,8 +63,12 @@ class ReportStore:
         self.calls = 0
         self.lock = asyncio.Lock()
 
-    async def list_open_reports(
-        self, limit: int, after: ReportCursor | None
+    async def list_reports(
+        self,
+        limit: int,
+        after: ReportCursor | None,
+        status: ReportStatus,
+        target: ReportTarget | None,
     ) -> tuple[ReportQueueItem, ...]:
         self.calls += 1
         return tuple(
@@ -70,7 +76,8 @@ class ReportStore:
                 (
                     d.report
                     for d in self.reports.values()
-                    if d.status == "open"
+                    if d.status == status
+                    and (target is None or (target == "post") == (d.report.post_id is not None))
                     and (
                         after is None
                         or (d.report.created_at, d.report.id) > (after.created_at, after.id)
@@ -146,12 +153,12 @@ def service(store: ReportStore) -> ModerationService:
 async def test_open_queue_and_detail_are_bounded_and_privacy_safe(
     store: ReportStore, service: ModerationService
 ) -> None:
-    page = await service.list_open_reports(ADMIN, limit=1)
+    page = await service.list_reports(ADMIN, limit=1)
     [item] = page
     assert item.id == USER_REPORT
-    next_page = await service.list_open_reports(ADMIN, after=ReportCursor(item.created_at, item.id))
+    next_page = await service.list_reports(ADMIN, after=ReportCursor(item.created_at, item.id))
     assert [item.id for item in next_page] == [POST_REPORT]
-    assert await service.list_open_reports(ADMIN, after=ReportCursor(NOW, POST_REPORT)) == ()
+    assert await service.list_reports(ADMIN, after=ReportCursor(NOW, POST_REPORT)) == ()
     detail = await service.get_report(ADMIN, POST_REPORT)
     assert detail.reason == REASON
     assert detail.post and detail.post.body == BODY and detail.post.thread_id == UUID(int=7)
@@ -178,7 +185,7 @@ async def test_non_admins_cannot_read_or_resolve(
     store: ReportStore, service: ModerationService, actor: CurrentUser
 ) -> None:
     for operation in (
-        lambda: service.list_open_reports(actor),
+        lambda: service.list_reports(actor),
         lambda: service.get_report(actor, POST_REPORT),
         lambda: service.resolve_report(actor, POST_REPORT, "hide"),
     ):
@@ -237,7 +244,7 @@ async def test_resolution_applies_action_and_one_audit(
             "recipient_id": AUTHOR.id,
             "outcome": notice,
         }
-    assert report_id not in {r.id for r in await service.list_open_reports(ADMIN)}
+    assert report_id not in {r.id for r in await service.list_reports(ADMIN)}
 
 
 async def test_dismissal_keeps_an_already_hidden_post_hidden(

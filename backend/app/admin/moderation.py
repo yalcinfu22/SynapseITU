@@ -13,6 +13,8 @@ from app.admin.moderation_models import (
     ReportDetails,
     ReportQueueItem,
     ReportState,
+    ReportStatus,
+    ReportTarget,
     ResolutionPlan,
 )
 from app.admin.moderation_repository import ModerationRepository, ModerationWriteError
@@ -34,15 +36,21 @@ class ModerationService:
         self._repository = repository
         self._clock = clock
 
-    async def list_open_reports(
-        self, actor: CurrentUser, *, limit: int = 50, after: ReportCursor | None = None
+    async def list_reports(
+        self,
+        actor: CurrentUser,
+        *,
+        limit: int = 50,
+        after: ReportCursor | None = None,
+        status: ReportStatus = "open",
+        target: ReportTarget | None = None,
     ) -> tuple[ReportQueueItem, ...]:
         require_admin(actor)
         if type(limit) is not int or not 1 <= limit <= MAX_REPORT_PAGE_SIZE:
             raise _invalid("limit", f"Enter a page size from 1 to {MAX_REPORT_PAGE_SIZE}.")
         if after is not None and after.created_at.utcoffset() is None:
             raise _invalid("after", "Enter a time zone-aware report cursor.")
-        return await self._repository.list_open_reports(limit, after)
+        return await self._repository.list_reports(limit, after, status, target)
 
     async def get_report(self, actor: CurrentUser, report_id: UUID) -> ReportDetails:
         require_admin(actor)

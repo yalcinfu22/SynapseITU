@@ -9,6 +9,7 @@ from app.admin.models import AdminAuditEvent
 
 type Visibility = Literal["visible", "hidden", "removed"]
 type ReportStatus = Literal["open", "resolved", "dismissed"]
+type ReportTarget = Literal["post", "user"]
 type ClosedStatus = Literal["resolved", "dismissed"]
 
 
@@ -24,6 +25,7 @@ class ReportQueueItem:
     created_at: datetime
     post_id: UUID | None
     target_user_id: UUID | None
+    status: ReportStatus = "open"
 
 
 @dataclass(frozen=True)

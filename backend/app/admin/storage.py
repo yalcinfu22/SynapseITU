@@ -11,6 +11,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.admin.models import AdminAuditEvent, SettingsAuditEvent, SettingValue
+from app.admin.moderation_repository import ModerationWriteError
 from app.admin.repository import SettingsWriteError
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_repository import UserChangeConflict, UserWriteError
@@ -29,7 +30,9 @@ class AdminStore:
 
     @asynccontextmanager
     async def _transaction(
-        self, rollback_error: type[SettingsWriteError | UserWriteError] | None = None
+        self,
+        rollback_error: type[SettingsWriteError | UserWriteError | ModerationWriteError]
+        | None = None,
     ) -> AsyncIterator[None]:
         committing = False
         try:
@@ -67,6 +70,16 @@ class AdminStore:
                 "occurred_at": event.occurred_at,
             },
         )
+
+    async def _ensure_active_admin_remains(self, admin_id: UUID) -> None:
+        remaining = await self.db.scalar(
+            text("""
+            SELECT EXISTS(SELECT 1 FROM users WHERE id<>:id AND role='admin' AND suspended_at IS NULL)
+            """),
+            {"id": admin_id},
+        )
+        if not remaining:
+            raise UserChangeConflict("last_active_admin")
 
     async def read_settings(self, keys: Sequence[str]) -> dict[str, SettingValue]:
         statement = text("SELECT key, value FROM app_settings WHERE key IN :keys").bindparams(
@@ -153,14 +166,7 @@ class AdminStore:
                 and not previous.suspended
                 and (updated.role != "admin" or updated.suspended)
             ):
-                remaining = await self.db.scalar(
-                    text("""
-                    SELECT EXISTS(SELECT 1 FROM users WHERE id<>:id AND role='admin' AND suspended_at IS NULL)
-                """),
-                    params,
-                )
-                if not remaining:
-                    raise UserChangeConflict("last_active_admin")
+                await self._ensure_active_admin_remains(previous.id)
             if updated.suspended != previous.suspended:
                 if updated.suspended:
                     await SqlAuthRepository(self.db).revoke_account_credentials(

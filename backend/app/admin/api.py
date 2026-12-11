@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.admin.authorization import require_admin
+from app.admin.moderation_api import moderation_router
 from app.admin.schemas import (
     AuditFilter,
     AuditPage,
@@ -24,6 +25,7 @@ from app.admin.storage import AdminStore
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_service import UserManagementService
 from app.auth.current_user import CurrentUser, Role, get_current_user
+from app.auth.tokens import AccessTokenConfig
 from app.db import AsyncSession
 from app.errors import error_responses
 
@@ -39,7 +41,9 @@ def active_admin(
 Admin = Annotated[CurrentUser, Depends(active_admin)]
 
 
-def create_admin_router(sessions: async_sessionmaker[AsyncSession]) -> APIRouter:
+def create_admin_router(
+    sessions: async_sessionmaker[AsyncSession], *, moderation: AccessTokenConfig | None = None
+) -> APIRouter:
     router = APIRouter(
         prefix="/admin",
         tags=["administration"],
@@ -109,4 +113,6 @@ def create_admin_router(sessions: async_sessionmaker[AsyncSession]) -> APIRouter
     async def audit_event(event_id: UUID, store: Store) -> AuditRecord:
         return AuditRecord.model_validate(await store.audit_event(event_id))
 
+    if moderation is not None:
+        router.include_router(moderation_router(sessions, moderation, active_admin))
     return router
