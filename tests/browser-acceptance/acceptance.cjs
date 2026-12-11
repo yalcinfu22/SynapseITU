@@ -52,9 +52,15 @@ function sql(query) {
   }
 }
 
+// Logs in through the real form and returns only when the whole login lifecycle has settled:
+// the credential exchange (201), the identity read (200), the form's own full-document redirect to
+// the role's landing page (auth-form.tsx calls window.location.replace), the identity restoration
+// of that new document, and the role's rendered authenticated state. Callers can then navigate
+// without interrupting a redirect that is still in flight.
 // Sanitized diagnostics: API paths and statuses and static UI state only. Never bodies, headers,
 // cookies, tokens or the typed credentials.
 async function uiLogin(page, who) {
+  const landing = who === "admin" ? "/administration" : "/search";
   const trace = [];
   const onResponse = (r) => {
     if (r.url().startsWith(API)) trace.push(`${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`);
@@ -67,9 +73,13 @@ async function uiLogin(page, who) {
     // Register both waits before the click: the identity read follows the login immediately.
     const sessions = page.waitForResponse((r) => r.url() === API + "/auth/sessions" && r.request().method() === "POST", { timeout: 15000 });
     const identity = waitFor(page, "/auth/sessions/me", 200);
-    await page.click("button[type=submit]", { timeout: 10000 });
-    assert.equal((await sessions).status(), 201);
-    await identity;
+    const arrived = page.waitForURL((url) => url.pathname === landing, { waitUntil: "load", timeout: 20000 });
+    await Promise.all([sessions, identity, arrived, page.click("button[type=submit]", { timeout: 10000 })]).then(([response]) => {
+      assert.equal(response.status(), 201);
+    });
+    // Role-appropriate rendered state of the landing document, which restores the identity itself.
+    if (who === "admin") await page.locator("main section nav").waitFor({ timeout: 20000 });
+    else await page.locator('a[href="/inbox"]').first().waitFor({ timeout: 20000 });
   } catch (error) {
     const submit = page.locator("button[type=submit]");
     const alerts = await page.locator("[role=alert]").allInnerTexts().catch(() => []);
@@ -430,10 +440,6 @@ async function main() {
     track(outsider.page);
     const callsBefore = calls.length;
     await uiLogin(outsider.page, "student");
-    // The login may still be redirecting. The student navigation link only renders once the
-    // identity is restored, so wait for it and for the document to settle before navigating.
-    await outsider.page.locator('a[href="/inbox"]').first().waitFor();
-    await outsider.page.waitForFunction(() => document.readyState === "complete");
     await Promise.all([
       waitFor(outsider.page, "/auth/sessions/me", 200),
       outsider.page.goto("/administration/moderation"),
