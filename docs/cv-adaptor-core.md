@@ -890,3 +890,55 @@ is claimed in this record.
 Production privacy, provider authorization, latency,
 persistence, accounting and downloadable CV acceptance
 remain outstanding integration requirements under #120.
+
+## Retrospective ownership correction (2026-12-11)
+
+Follow-up to the renewed review of commit `44c70f9`:
+
+https://github.com/yalcinfu22/SynapseITU/pull/124#pullrequestreview-6296083539
+
+Explicit retrospective ownership denials now invalidate previously
+collected qualification evidence, even when separated by blank lines.
+
+The conservative context rule recognizes supported English and Turkish
+ownership-denial statements, including third-party attribution and
+ASCII Turkish variants. It clears preceding support when the affected
+scope cannot safely be isolated, blocks further unsupported evidence
+and disables section reordering.
+
+A prospective job-requirement heading does not by itself invalidate
+unrelated earlier affirmative qualifications.
+
+Regression coverage includes evidence extraction, assessment validation,
+editing permissions and fabricated-preview rejection. Exact Turkish
+Unicode inputs were verified independently of terminal encoding.
+
+| Verification | Observed result |
+| --- | --- |
+| Expanded RED | 12 failed, 6 existing controls passed |
+| Targeted GREEN | 18 passed; 0.14 s |
+| Complete contextual grounding tests | 50 passed; 0.17 s |
+| Focused CV Adaptor regression | 304 passed; 4.08 s |
+| Complete standard backend regression | 847 passed, 6 skipped; 12.25 s |
+| Ruff lint and formatting | Passed; 133 files |
+| Git whitespace check | Passed |
+
+The six skipped cases require the optional PostgreSQL test environment.
+This correction adds 12 regression cases, bringing the cumulative
+review-correction count to 122.
+
+The ownership rule is deliberately conservative and is not a general
+semantic attribution parser. Unsupported wording and ambiguous source
+contexts remain limitations of the standalone input contract.
+
+No new live-model evaluation, PostgreSQL-enabled run or Docker build
+was performed for this narrow correction. Earlier results remain
+historical evidence for their respective tested revisions.
+
+The existing production activation gates remain unchanged.
+
+AI usage (WBS-16.5): ChatGPT GPT-6.2 assisted with regression design,
+the scoped context correction and verification documentation. The
+contributor executed and inspected the local verification results.
+The initial PowerShell Turkish-text encoding concern was corrected
+using verified Unicode escapes. Exact token usage was not recorded.

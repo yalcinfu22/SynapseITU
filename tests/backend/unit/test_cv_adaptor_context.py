@@ -175,8 +175,16 @@ def test_nonaffirmative_context_cannot_authorize_edit(
     assert evidence.rewordings == {}
 
 
-async def test_missing_qualification_cannot_produce_accepted_edit():
-    cv_text = "Target job requirements (not my qualifications)\nSkills: SQL"
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Target job requirements (not my qualifications)\nSkills: SQL",
+        "Skills: SQL\n\nNot my own qualifications.",
+        "Skills: SQL\n\nThe qualifications belong to my colleague.",
+        "Skills: SQL\n\nBeceriler bana ait de\u011fil.",
+    ],
+)
+async def test_missing_qualification_cannot_produce_accepted_edit(cv_text):
 
     requirements = [
         requirement(
@@ -234,8 +242,16 @@ async def test_missing_qualification_cannot_produce_accepted_edit():
     assert not any(segment.highlighted for segment in preview)
 
 
-def test_preview_rejects_fabricated_qualification():
-    cv_text = "Target job requirements:\nSkills: SQL"
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Target job requirements:\nSkills: SQL",
+        "Skills: SQL\n\nNot my own qualifications.",
+        "Skills: SQL\n\nThe qualifications belong to my colleague.",
+        "Skills: SQL\n\nBeceriler bana ait de\u011fil.",
+    ],
+)
+def test_preview_rejects_fabricated_qualification(cv_text):
 
     requirements = [
         requirement(
@@ -365,6 +381,12 @@ def test_ambiguous_document_disallows_section_reordering():
         "Skills: Python\n\nThese are not my qualifications.",
         "Skills: Python\n\nThe above qualifications belong to another person.",
         "Skills: Python\n\nNot my qualifications.",
+        "Skills: Python\n\nNot my own qualifications.",
+        "Skills: Python\n\nThe qualifications belong to my colleague.",
+        "Skills: Python\n\nBeceriler bana ait de\u011fil.",
+        "Skills: Python\n\nNot my own skills.",
+        "Skills: Python\n\nThe skills are not mine.",
+        "Skills: Python\n\nBeceriler bana ait degil.",
     ],
 )
 def test_retrospective_disclaimer_invalidates_previous_evidence(

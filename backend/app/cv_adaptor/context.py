@@ -116,6 +116,26 @@ _RETROSPECTIVE_REFERENCE = re.compile(
 )
 
 
+# Explicit retrospective ownership denials may invalidate evidence
+# across blank lines. Anchor these statements to avoid interpreting
+# prospective job-requirement headings as retrospective disclaimers.
+_OWNERSHIP_DENIAL = re.compile(
+    r"^(?:not my (?:own )?"
+    r"(?:qualifications?|skills?|experience|education|credentials)"
+    r"|not mine)\b"
+    r"|^(?:(?:the|these|those|above|listed|previous) )*"
+    r"(?:qualifications?|skills?|experience|education|credentials)"
+    r"(?: (?:listed|above))? "
+    r"(?:are not (?:mine|my own)|is not (?:mine|my own)"
+    r"|(?:belong|belongs) to "
+    r"(?:someone else|another person|"
+    r"(?:my|a|the) (?:colleague|friend|classmate|teammate)))\b"
+    r"|^(?:(?:bu )?"
+    r"(?:beceriler(?:im)?|nitelikler(?:im)?|yetkinlikler(?:im)?) )?"
+    r"bana ait de[\u011fg]il\b"
+)
+
+
 SourceLine = tuple[str, tuple[int, int]]
 
 
@@ -187,6 +207,10 @@ def qualification_lines(
     Negated or aspirational qualification lists are rejected as a
     whole because individual comma-separated terms may share scope.
 
+    Explicit retrospective ownership denials invalidate previously
+    collected evidence even across separate blocks. A prospective
+    job-requirement heading is not itself a retrospective denial.
+
     Reordering is disabled for ambiguous documents to avoid changing
     the relationship between qualifications and surrounding context.
     """
@@ -212,6 +236,15 @@ def qualification_lines(
             heading = _heading(line)
 
             if index == 0 and heading in _OWNER_HEADINGS:
+                continue
+
+            if _OWNERSHIP_DENIAL.search(heading):
+                # Ownership is explicitly denied, and its precise scope
+                # cannot be established safely. Invalidate prior support.
+                supported.clear()
+                block_supported.clear()
+                blocked = True
+                reorder_safe = False
                 continue
 
             label, separator, value = line.partition(":")
