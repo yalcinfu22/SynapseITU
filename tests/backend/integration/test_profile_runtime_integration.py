@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -28,6 +29,7 @@ from app.admin.service import SettingsReader
 from app.auth.current_user import CurrentUser, authenticate
 from app.main import create_app
 from app.profiles.cv_consent import CvConsentPolicy
+from app.profiles.cv_storage import STORAGE_ID_FILENAME
 from app.profiles.runtime import open_profile_runtime
 from app.profiles.runtime_config import (
     ProfileRuntimeConfig,
@@ -72,9 +74,14 @@ def runtime_config(
     summary_schema,
     tmp_path,
 ):
+    root = tmp_path / "private-cvs"
+    root.mkdir(mode=0o700)
+    storage_id = uuid4()
+    (root / STORAGE_ID_FILENAME).write_bytes(str(storage_id).encode("ascii"))
     return ProfileRuntimeConfig(
         database_url=database_url,
-        storage_root=tmp_path / "private-cvs",
+        storage_root=root,
+        storage_id=storage_id,
         consent_policy=CvConsentPolicy(
             revision="runtime-integration-v1",
             external_services=(),
@@ -658,6 +665,7 @@ async def test_runtime_rejects_missing_summary_schema(
     config = ProfileRuntimeConfig(
         database_url=database_url,
         storage_root=tmp_path / "private-cvs",
+        storage_id=uuid4(),
         consent_policy=CvConsentPolicy(
             revision="missing-schema-test",
             external_services=(),
@@ -768,3 +776,162 @@ async def test_cv_summary_respects_admin_settings(
         preserved = await client.get(SUMMARY_URL)
         assert preserved.status_code == 200
         assert preserved.json() == ready.json()
+
+
+@pytest.mark.parametrize("replace_root", [False, True])
+async def test_runtime_restart_rejects_unavailable_original_storage(
+    runtime_config,
+    new_student,
+    sessions,
+    replace_root,
+):
+    user_id = await new_student()
+    root = runtime_config.storage_root
+
+    application = build_test_app(
+        runtime_config,
+        user_id,
+    )
+
+    async with running_client(application) as client:
+        response = await upload_cv(
+            client,
+            runtime_config.consent_policy,
+        )
+
+        assert response.status_code == 201
+        assert len(stored_files(root)) == 1
+
+        deletion = await client.delete(CV_URL)
+
+        assert deletion.status_code == 204
+
+        # Metadata is deleted, but cleanup has not run.
+        assert len(stored_files(root)) == 1
+
+    # The original application has shut down.
+    assert application.state.profile_runtime is None
+
+    original_root = root.with_name(
+        "disconnected-private-cvs",
+    )
+
+    root.rename(original_root)
+
+    if replace_root:
+        root.mkdir(mode=0o700)
+
+    # A fresh runtime must not accept a different
+    # storage namespace merely because its path matches.
+    with pytest.raises(
+        ProfileRuntimeConfigError,
+        match="storage",
+    ):
+        async with open_profile_runtime(
+            runtime_config,
+            run_workers=False,
+        ):
+            pytest.fail("Runtime accepted unavailable original storage")
+
+    # Failed startup must preserve cleanup obligations.
+    async with sessions.begin() as session:
+        count = await session.scalar(
+            text("""
+                SELECT count(*)
+                FROM cv_file_intents
+                WHERE owner_id = :owner
+            """),
+            {"owner": user_id},
+        )
+
+    assert count == 1
+
+    assert len(stored_files(original_root)) == 1
+    assert stored_files(original_root)[0].read_bytes() == PDF
+
+
+async def test_runtime_restart_with_original_storage_completes_cleanup(
+    runtime_config,
+    new_student,
+    sessions,
+):
+    user_id = await new_student()
+
+    application = build_test_app(
+        runtime_config,
+        user_id,
+    )
+
+    async with running_client(application) as client:
+        response = await upload_cv(
+            client,
+            runtime_config.consent_policy,
+        )
+
+        assert response.status_code == 201
+
+        assert (await client.delete(CV_URL)).status_code == 204
+
+        assert len(stored_files(runtime_config.storage_root)) == 1
+
+    # Restart with the original persistent volume.
+    async with open_profile_runtime(
+        runtime_config,
+        run_workers=False,
+    ) as runtime:
+        assert (await runtime.cleanup_worker.run_once()) == "deleted"
+
+        assert (await runtime.cleanup_worker.run_once()) == "idle"
+
+    assert stored_files(runtime_config.storage_root) == []
+
+    async with sessions.begin() as session:
+        count = await session.scalar(
+            text("""
+                SELECT count(*)
+                FROM cv_file_intents
+                WHERE owner_id = :owner
+            """),
+            {"owner": user_id},
+        )
+
+    assert count == 0
+
+
+@pytest.mark.parametrize("marker_state", ["missing", "wrong", "malformed"])
+async def test_runtime_restart_rejects_invalid_storage_marker(runtime_config, marker_state):
+    marker = runtime_config.storage_root / STORAGE_ID_FILENAME
+    if marker_state == "missing":
+        marker.unlink()
+    elif marker_state == "wrong":
+        marker.write_bytes(str(uuid4()).encode("ascii"))
+    else:
+        marker.write_bytes(b"invalid marker")
+    with pytest.raises(ProfileRuntimeConfigError, match="storage"):
+        async with open_profile_runtime(runtime_config, run_workers=False):
+            pytest.fail("Runtime accepted an invalid storage marker")
+    if marker_state == "missing":
+        assert not marker.exists()
+
+
+async def test_runtime_live_marker_loss_retains_cleanup(runtime_config, new_student, sessions):
+    user_id = await new_student()
+    application = build_test_app(runtime_config, user_id)
+    async with running_client(application) as client:
+        response = await upload_cv(client, runtime_config.consent_policy)
+        assert response.status_code == 201
+        assert (await client.delete(CV_URL)).status_code == 204
+        marker = runtime_config.storage_root / STORAGE_ID_FILENAME
+        marker.unlink()
+        runtime = application.state.profile_runtime
+        assert await runtime.cleanup_worker.run_once() == "retry_scheduled"
+        assert len(stored_files(runtime_config.storage_root)) == 1
+        async with sessions.begin() as session:
+            count = await session.scalar(
+                text(
+                    "SELECT count(*) FROM cv_file_intents WHERE owner_id = :owner AND failed_attempts = 1"
+                ),
+                {"owner": user_id},
+            )
+        assert count == 1
+        assert not marker.exists()

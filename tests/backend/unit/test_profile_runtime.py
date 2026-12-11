@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Event
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -30,6 +31,7 @@ def environment(tmp_path):
             "postgresql+asyncpg://student:synthetic-secret@localhost/synapseitu_test"
         ),
         "SYNAPSEITU_PRIVATE_CV_ROOT": str(tmp_path / "private-cvs"),
+        "SYNAPSEITU_PRIVATE_CV_STORAGE_ID": str(uuid4()),
         "SYNAPSEITU_CV_CONSENT_REVISION": "runtime-test-v1",
         "SYNAPSEITU_CV_EXTERNAL_SERVICES": "[]",
     }
@@ -53,6 +55,8 @@ def test_explicit_local_only_runtime_configuration(
     assert config.consent_policy.external_services == ()
 
     assert config.storage_root.is_absolute()
+    assert config.storage_id == UUID(environment["SYNAPSEITU_PRIVATE_CV_STORAGE_ID"])
+    assert not config.storage_root.exists()
 
     assert config.max_uploads == 2
 
@@ -81,6 +85,7 @@ def test_external_service_configuration(environment):
     [
         "SYNAPSEITU_PROFILES_DATABASE_URL",
         "SYNAPSEITU_PRIVATE_CV_ROOT",
+        "SYNAPSEITU_PRIVATE_CV_STORAGE_ID",
         "SYNAPSEITU_CV_CONSENT_REVISION",
         "SYNAPSEITU_CV_EXTERNAL_SERVICES",
     ],
@@ -157,6 +162,9 @@ def test_invalid_runtime_configuration_is_rejected(
 @pytest.mark.parametrize(
     ("setting", "value"),
     [
+        ("storage_id", None),
+        ("storage_id", "not-a-uuid"),
+        ("storage_id", UUID(int=0)),
         ("pool_size", 0),
         ("max_uploads", -1),
         ("max_pdf_extractions", 0),
@@ -458,3 +466,10 @@ async def test_worker_exhaustion_is_observable(caplog):
     )
 
     assert "exhausted" in caplog.text
+
+
+@pytest.mark.parametrize("value", ["not-a-uuid", str(UUID(int=0))])
+def test_invalid_persistent_storage_configuration(environment, value):
+    environment["SYNAPSEITU_PRIVATE_CV_STORAGE_ID"] = value
+    with pytest.raises(ProfileRuntimeConfigError, match="storage identity"):
+        ProfileRuntimeConfig.from_env(environment)

@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -43,6 +44,7 @@ class ProfileRuntimeConfig:
     database_url: URL = field(repr=False)
     storage_root: Path
     consent_policy: CvConsentPolicy
+    storage_id: UUID
 
     pool_size: int = 5
 
@@ -65,6 +67,9 @@ class ProfileRuntimeConfig:
 
         if not self.storage_root.is_absolute():
             raise ProfileRuntimeConfigError("Private CV storage must use an absolute path.")
+
+        if not isinstance(self.storage_id, UUID) or self.storage_id.int == 0:
+            raise ProfileRuntimeConfigError("Private CV storage identity must be a nonzero UUID.")
 
         for value in (
             self.pool_size,
@@ -122,6 +127,12 @@ class ProfileRuntimeConfig:
             "SYNAPSEITU_PRIVATE_CV_ROOT",
         )
 
+        storage_id_text = _required(env, "SYNAPSEITU_PRIVATE_CV_STORAGE_ID")
+        try:
+            storage_id = UUID(storage_id_text)
+        except (ValueError, TypeError):
+            raise ProfileRuntimeConfigError("Invalid private CV storage identity.") from None
+
         revision = _required(
             env,
             "SYNAPSEITU_CV_CONSENT_REVISION",
@@ -159,5 +170,6 @@ class ProfileRuntimeConfig:
         return cls(
             database_url=database_url,
             storage_root=Path(root),
+            storage_id=storage_id,
             consent_policy=policy,
         )

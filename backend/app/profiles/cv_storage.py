@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
+STORAGE_ID_FILENAME = ".cv-storage-id"
+
 
 class PrivateCvStorage(Protocol):
     """Storage contract for private CV documents."""
@@ -34,14 +36,18 @@ class PrivateCvStorage(Protocol):
 class LocalPrivateCvStorage:
     """Filesystem implementation using application-generated UUID keys."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, expected_storage_id: UUID | None = None) -> None:
         root = Path(root)
+        if expected_storage_id is not None and (
+            not isinstance(expected_storage_id, UUID) or expected_storage_id.int == 0
+        ):
+            raise ValueError("Invalid private CV storage identity.")
+        self._expected_storage_id = expected_storage_id
 
-        root.mkdir(
-            mode=0o700,
-            parents=True,
-            exist_ok=True,
-        )
+        # Unbound storage remains available for isolated component tests.
+        # A configured runtime never creates or provisions a volume.
+        if expected_storage_id is None:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         if root.is_symlink() or not root.is_dir():
             raise ValueError("Invalid private CV storage directory.")
@@ -51,7 +57,59 @@ class LocalPrivateCvStorage:
         self._root_identity = (initial.st_dev, initial.st_ino)
         if not stat.S_ISDIR(initial.st_mode) or not initial.st_ino:
             raise ValueError("Private CV storage identity is unavailable.")
+        self._marker_identity: tuple[int, int] | None = None
+        if expected_storage_id is not None:
+            self._marker_identity = self._read_storage_marker()
         self._verify_root()
+
+    def _read_storage_marker(self, directory_fd: int | None = None) -> tuple[int, int]:
+        """Read a bounded, regular identity marker without accepting links."""
+        expected = self._expected_storage_id
+        if expected is None:
+            raise OSError("Private CV storage identity is not configured.")
+        marker = self._root / STORAGE_ID_FILENAME
+        # When deletion pins the directory, validate the marker in that directory.
+        name = marker if directory_fd is None else STORAGE_ID_FILENAME
+        options = {} if directory_fd is None else {"dir_fd": directory_fd}
+        try:
+            before = os.stat(name, follow_symlinks=False, **options)
+            if not stat.S_ISREG(before.st_mode) or not before.st_ino:
+                raise OSError("Invalid storage marker.")
+            if os.name == "posix" and (before.st_uid != os.getuid() or before.st_mode & 0o022):
+                raise OSError("Untrusted storage marker permissions.")
+            flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+            flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            fd = os.open(name, flags, **options)
+            try:
+                opened = os.fstat(fd)
+                identity = (opened.st_dev, opened.st_ino)
+                if not stat.S_ISREG(opened.st_mode) or identity != (before.st_dev, before.st_ino):
+                    raise OSError("Storage marker changed.")
+                if os.name == "posix" and (opened.st_uid != os.getuid() or opened.st_mode & 0o022):
+                    raise OSError("Untrusted storage marker permissions.")
+                # The only supported encoding is a canonical UUID, optionally
+                # followed by one LF. Never read an unbounded marker.
+                with os.fdopen(os.dup(fd), "rb") as stream:
+                    content = stream.read(38)
+                canonical = str(expected).encode("ascii")
+                if content not in (canonical, canonical + b"\n"):
+                    raise OSError("Storage marker does not match configuration.")
+                after = os.stat(name, follow_symlinks=False, **options)
+                if not stat.S_ISREG(after.st_mode) or (after.st_dev, after.st_ino) != identity:
+                    raise OSError("Storage marker changed.")
+                return identity
+            finally:
+                os.close(fd)
+        except OSError:
+            # Never let a missing marker masquerade as a missing CV file.
+            raise OSError("Private CV storage marker is unavailable or invalid.") from None
+
+    def _verify_marker(self, directory_fd: int | None = None) -> None:
+        if (
+            self._expected_storage_id is not None
+            and self._read_storage_marker(directory_fd) != self._marker_identity
+        ):
+            raise OSError("Private CV storage marker identity has changed.")
 
     def _verify_root(self) -> None:
         """Reject a missing or changed live storage directory."""
@@ -64,6 +122,7 @@ class LocalPrivateCvStorage:
             or (current.st_dev, current.st_ino) != self._root_identity
         ):
             raise OSError("Private CV storage identity has changed.")
+        self._verify_marker()
 
     def _path(self, key: UUID) -> Path:
         if not isinstance(key, UUID):
@@ -130,8 +189,10 @@ class LocalPrivateCvStorage:
                 actual = os.fstat(descriptor)
                 if (actual.st_dev, actual.st_ino) != self._root_identity:
                     raise OSError("Private CV storage identity has changed.")
+                self._verify_marker(descriptor)
                 with suppress(FileNotFoundError):
                     os.unlink(path.name, dir_fd=descriptor)
+                self._verify_marker(descriptor)
             finally:
                 os.close(descriptor)
         else:

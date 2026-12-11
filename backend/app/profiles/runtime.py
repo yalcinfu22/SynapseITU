@@ -292,9 +292,15 @@ async def open_profile_runtime(
 
         await _verify_schema(sessions)
 
-        storage = LocalPrivateCvStorage(
-            config.storage_root,
-        )
+        try:
+            storage = LocalPrivateCvStorage(
+                config.storage_root,
+                expected_storage_id=config.storage_id,
+            )
+        except (OSError, ValueError):
+            raise ProfileRuntimeConfigError(
+                "Private CV storage identity is unavailable or invalid."
+            ) from None
 
         # Refuse an existing Unix directory with permissions
         # granting access to other users or groups.

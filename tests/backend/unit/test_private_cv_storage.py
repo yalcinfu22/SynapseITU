@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.profiles.cv_storage import LocalPrivateCvStorage
+from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
 
 PDF_CONTENT = b"%PDF-1.7\nSynthetic storage fixture\n%%EOF"
 OTHER_CONTENT = b"%PDF-1.7\nDifferent storage fixture\n%%EOF"
@@ -376,3 +376,99 @@ def test_restored_original_storage_can_complete_cleanup(storage, storage_root):
     storage.delete(key)
     storage.delete(key)
     assert list(storage_root.iterdir()) == []
+
+
+@pytest.fixture
+def provisioned_storage(tmp_path):
+    root = tmp_path / "bound-private-cvs"
+    root.mkdir(mode=0o700)
+    identity = uuid4()
+    marker = root / STORAGE_ID_FILENAME
+    marker.write_bytes(str(identity).encode("ascii"))
+    return root, identity, marker
+
+
+def test_persistent_storage_identity_survives_reinitialization(provisioned_storage):
+    root, identity, marker = provisioned_storage
+    first = LocalPrivateCvStorage(root, expected_storage_id=identity)
+    key = uuid4()
+    first.store(key, PDF_CONTENT)
+    second = LocalPrivateCvStorage(root, expected_storage_id=identity)
+    assert second.read(key) == PDF_CONTENT
+    second.delete(key)
+    second.delete(key)
+    assert marker.read_bytes() == str(identity).encode("ascii")
+    assert list(root.glob("*.pdf")) == []
+
+
+@pytest.mark.parametrize(
+    "state", ["missing_root", "missing_marker", "wrong", "malformed", "oversized", "directory"]
+)
+def test_persistent_storage_identity_rejects_invalid_volume(provisioned_storage, state):
+    root, identity, marker = provisioned_storage
+    if state == "missing_root":
+        marker.unlink()
+        root.rmdir()
+    elif state == "missing_marker":
+        marker.unlink()
+    elif state == "wrong":
+        marker.write_bytes(str(uuid4()).encode("ascii"))
+    elif state == "malformed":
+        marker.write_bytes(b"not a UUID")
+    elif state == "oversized":
+        marker.write_bytes(str(identity).encode("ascii") + b"\n" + b"x" * 10000)
+    else:
+        marker.unlink()
+        marker.mkdir()
+    with pytest.raises((OSError, ValueError)):
+        LocalPrivateCvStorage(root, expected_storage_id=identity)
+    if state == "missing_root":
+        assert not root.exists()
+    if state == "missing_marker":
+        assert not marker.exists()
+
+
+@pytest.mark.parametrize("state", ["missing", "wrong"])
+@pytest.mark.parametrize("operation", ["store", "read", "delete"])
+def test_persistent_storage_identity_rechecked_for_operations(
+    provisioned_storage, state, operation
+):
+    root, identity, marker = provisioned_storage
+    storage = LocalPrivateCvStorage(root, expected_storage_id=identity)
+    key = uuid4()
+    storage.store(key, PDF_CONTENT)
+    if state == "missing":
+        marker.unlink()
+    else:
+        marker.write_bytes(str(uuid4()).encode("ascii"))
+    with pytest.raises(OSError) as error:
+        if operation == "store":
+            storage.store(uuid4(), OTHER_CONTENT)
+        elif operation == "read":
+            storage.read(key)
+        else:
+            storage.delete(key)
+    assert not isinstance(error.value, FileNotFoundError)
+    assert (root / f"{key.hex}.pdf").read_bytes() == PDF_CONTENT
+    assert len(list(root.glob("*.pdf"))) == 1
+
+
+def test_persistent_storage_identity_rejects_replaced_marker(provisioned_storage):
+    root, identity, marker = provisioned_storage
+    storage = LocalPrivateCvStorage(root, expected_storage_id=identity)
+    key = uuid4()
+    storage.store(key, PDF_CONTENT)
+    marker.rename(root / "original-marker")
+    marker.write_bytes(str(identity).encode("ascii"))
+    with pytest.raises(OSError, match="marker identity"):
+        storage.delete(key)
+    assert (root / f"{key.hex}.pdf").read_bytes() == PDF_CONTENT
+
+
+def test_persistent_storage_identity_rejects_symbolic_link_marker(provisioned_storage):
+    root, identity, marker = provisioned_storage
+    actual = root / "original-marker"
+    marker.rename(actual)
+    create_test_symlink(marker, actual)
+    with pytest.raises(OSError):
+        LocalPrivateCvStorage(root, expected_storage_id=identity)
