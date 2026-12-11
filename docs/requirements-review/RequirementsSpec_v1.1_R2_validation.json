@@ -1,0 +1,45 @@
+{
+  "revision": "R3 (file names keep the R2 prefix)",
+  "previous_clauses": 205,
+  "current_clauses": 217,
+  "acceptance_cases": 217,
+  "families": 73,
+  "nfrs": 28,
+  "use_cases": 25,
+  "diagrams": 7,
+  "new_ids": [
+    "FR-01.5",
+    "FR-09.10",
+    "FR-23.3",
+    "FR-30.5",
+    "FR-31.4",
+    "FR-33.5",
+    "FR-57.4",
+    "FR-60.6",
+    "FR-72.3",
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
+  ],
+  "proposed_pending_decision": [
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
+  ],
+  "validation": "PASS (script): identifier uniqueness, exact clause/acceptance join, Given/when/then in every case, priorities and task/deliverable references retained from the original, traceability equals actual clauses, actor edges equal the use-case table, functional diagrams consistent with the overview, relative links, table arity. Mermaid CLI rendered all seven diagrams without error. Not verified: course UML notation (guide unavailable), acceptance execution, team sign-off.",
+  "files": {
+    "RequirementsSpec_v1.1_R2.md": {
+      "bytes": 58476,
+      "sha256": "ae6716ec8dec5f116714dfccb953fada987a7c46fd25e60d9b9a5aa43bb52a2f"
+    },
+    "RequirementsSpec_v1.1_R2_acceptance.md": {
+      "bytes": 36075,
+      "sha256": "f85cc1a3d13ad4c0f93fee147b5a5aa43ad9764b7e71afcaf9e3fba3629ba538"
+    },
+    "RequirementsSpec_v1.1_R2_reconciliation.md": {
+      "bytes": 20220,
+      "sha256": "93ef05bcfcf5e53fe1a812504b68cedf704958974e2e86aa251b60da0e3567ab"
+    }
+  },
+  "correction": "Discrepancy #2 corrected: Test Specification E05 at 3ee51fa already covers chatbot allowance counting, failure release and successful retry; only post-O10 boundary coverage remains."
+}
