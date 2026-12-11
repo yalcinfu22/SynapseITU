@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.admin.authorization import require_admin
 from app.admin.moderation_api import moderation_router
+from app.admin.moderation_storage import EnqueueNotification
 from app.admin.schemas import (
     AuditFilter,
     AuditPage,
@@ -42,7 +43,10 @@ Admin = Annotated[CurrentUser, Depends(active_admin)]
 
 
 def create_admin_router(
-    sessions: async_sessionmaker[AsyncSession], *, moderation: AccessTokenConfig | None = None
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    moderation: AccessTokenConfig | None = None,
+    enqueue_notification: EnqueueNotification | None = None,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/admin",
@@ -114,5 +118,9 @@ def create_admin_router(
         return AuditRecord.model_validate(await store.audit_event(event_id))
 
     if moderation is not None:
-        router.include_router(moderation_router(sessions, moderation, active_admin))
+        if enqueue_notification is None:
+            raise ValueError("Moderation requires the outbox notification writer.")
+        router.include_router(
+            moderation_router(sessions, moderation, active_admin, enqueue_notification)
+        )
     return router

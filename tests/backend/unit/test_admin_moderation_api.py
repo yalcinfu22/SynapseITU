@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -22,7 +23,9 @@ ADMIN = CurrentUser(USER, "admin", True)
 def app_for(actor, repository):
     app = create_app()
     app.dependency_overrides[authenticate] = lambda: actor
-    app.include_router(create_admin_router(repository, moderation=CONFIG))
+    app.include_router(create_admin_router(
+            repository, moderation=CONFIG, enqueue_notification=AsyncMock()
+        ))
     return app
 
 

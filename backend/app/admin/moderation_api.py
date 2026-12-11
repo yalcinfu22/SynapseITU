@@ -17,7 +17,7 @@ from app.admin.moderation_models import (
     ReportStatus,
     ReportTarget,
 )
-from app.admin.moderation_storage import PostgresModeration
+from app.admin.moderation_storage import EnqueueNotification, PostgresModeration
 from app.auth.current_user import CurrentUser, bearer_token
 from app.auth.tokens import AccessTokenConfig, InvalidAccessToken, validate_access_token
 from app.db import AsyncSession
@@ -38,6 +38,7 @@ def moderation_router(
     sessions: async_sessionmaker[AsyncSession],
     config: AccessTokenConfig,
     admin_dependency: Callable[..., CurrentUser],
+    enqueue_notification: EnqueueNotification,
 ) -> APIRouter:
     router = APIRouter(prefix="/reports", tags=["moderation"])
     Admin = Annotated[CurrentUser, Depends(admin_dependency)]
@@ -95,7 +96,7 @@ def moderation_router(
         if claims is None or claims.user_id != actor.id:
             raise ApiError(401, "not_authenticated", "Log in to continue.")
         async with sessions() as db:
-            return await ModerationService(PostgresModeration(db, claims)).resolve_report(
+            return await ModerationService(PostgresModeration(db, claims, enqueue_notification)).resolve_report(
                 actor, report_id, body.action
             )
 

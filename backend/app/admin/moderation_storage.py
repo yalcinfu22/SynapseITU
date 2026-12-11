@@ -1,5 +1,6 @@
 """PostgreSQL moderation over the boards schema in PRs #70 and #71."""
 
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import text
@@ -27,13 +28,24 @@ from app.auth.tokens import AccessTokenClaims
 from app.db import AsyncSession
 from app.errors import ApiError
 from app.notifications.events import ModerationEvent
-from app.outbox import enqueue_notification
+
+
+class EnqueueNotification(Protocol):
+    """Durable notification writer supplied by the outbox owner. It joins the caller's transaction."""
+
+    async def __call__(self, db: AsyncSession, topic: str, payload: str | bytes) -> None: ...
 
 
 class PostgresModeration(AdminStore):
-    def __init__(self, db: AsyncSession, claims: AccessTokenClaims | None = None) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        claims: AccessTokenClaims | None = None,
+        enqueue_notification: EnqueueNotification | None = None,
+    ) -> None:
         super().__init__(db)
         self._claims = claims
+        self._enqueue_notification = enqueue_notification
 
     async def list_reports(
         self,
@@ -207,9 +219,11 @@ class PostgresModeration(AdminStore):
             )
             await self._append(resolution.audit)
             if (notice := resolution.notice) is not None:
+                if self._enqueue_notification is None:
+                    raise ApiError(503, "not_configured", "Notification delivery is not configured.")
                 payload = ModerationEvent(
                     report_id=notice.report_id,
                     recipient_id=notice.recipient_id,
                     outcome=notice.outcome,
                 )
-                await enqueue_notification(self.db, notice.topic, payload.model_dump_json())
+                await self._enqueue_notification(self.db, notice.topic, payload.model_dump_json())
