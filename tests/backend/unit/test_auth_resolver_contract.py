@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Annotated
 from uuid import UUID
 
 import pytest
@@ -33,11 +34,11 @@ def make_app(user=None, *, configured=True):
         app.state.auth_service_factory = factory
 
     @app.get("/required")
-    async def required(current=Depends(get_current_user)):
+    async def required(current: Annotated[CurrentUser, Depends(get_current_user)]):
         return {"id": str(current.id)}
 
     @app.get("/optional")
-    async def optional(current=Depends(get_optional_user)):
+    async def optional(current: Annotated[CurrentUser | None, Depends(get_optional_user)]):
         return {"id": str(current.id) if current else None}
 
     return app, events
@@ -80,8 +81,8 @@ def test_duplicate_authorization_headers_rejected():
 
 @pytest.mark.parametrize("state, status", [("live", 200), ("revoked", 401), ("suspended", 403)])
 def test_authoritative_resolution_and_context_cleanup(state, status):
-    user = None if state == "revoked" else CurrentUser(
-        UUID(int=1), "student", True, state == "suspended"
+    user = (
+        None if state == "revoked" else CurrentUser(UUID(int=1), "student", True, state == "suspended")
     )
     app, events = make_app(user)
     with TestClient(app) as client:
