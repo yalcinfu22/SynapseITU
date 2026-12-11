@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   auth-storage:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -22,7 +22,7 @@ jobs:
         ports:
           - 55432:5432
         options: >-
-          --health-cmd "pg_isready -U rehearsal"
+          --health-cmd "pg_isready -U rehearsal -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
