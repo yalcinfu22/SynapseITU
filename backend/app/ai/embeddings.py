@@ -13,6 +13,7 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from json import JSONDecodeError
 from typing import Literal, Protocol
 
 import httpx
@@ -58,18 +59,33 @@ class EmbeddingClient:
         self.timeout_s = timeout_s
         self.on_usage = on_usage
 
-    async def embed(self, texts: Sequence[str], *, kind: Kind, feature: str) -> list[Vector]:
+    async def embed(
+        self,
+        texts: Sequence[str],
+        *,
+        kind: Kind,
+        feature: str,
+    ) -> list[Vector]:
         if not texts:
             return []
+
         prefix = QUERY_PREFIX if kind == "query" else ""
         start = time.perf_counter()
+
         batch: EmbeddingBatch | None = None
+        vectors: list[Vector] | None = None
+
         try:
-            async with asyncio.timeout(self.timeout_s):  # NFR-17
+            async with asyncio.timeout(self.timeout_s):
                 batch = await self.backend.embed([prefix + t for t in texts])
-            return [self._fit(v) for v in batch.vectors]
+
+            vectors = [self._fit(v) for v in batch.vectors]
+
+            return vectors
+
         except TimeoutError as err:
             raise AITimeoutError(f"embedding call took longer than {self.timeout_s} s") from err
+
         finally:
             self.on_usage(
                 Usage(
@@ -80,38 +96,146 @@ class EmbeddingClient:
                     completion_tokens=0,
                     attempts=1,
                     seconds=time.perf_counter() - start,
-                    ok=batch is not None,
+                    ok=vectors is not None,
                 )
             )
 
     def _fit(self, vector: Vector) -> Vector:
+        if not isinstance(vector, list):
+            raise AIResponseError("the model returned an invalid embedding vector")
+
         if len(vector) < self.dimensions:
             raise AIResponseError(
                 f"the model returned {len(vector)} dimensions; the column needs {self.dimensions}"
             )
+
         cut = vector[: self.dimensions]
-        length = math.sqrt(sum(x * x for x in cut))
-        return cut if length == 0 else [x / length for x in cut]
+
+        # Validate provider-controlled values before arithmetic.
+        # Boolean values are not embedding components.
+        for component in cut:
+            if isinstance(component, bool) or not isinstance(component, (int, float)):
+                raise AIResponseError("the embedding contains nonnumeric components")
+
+            try:
+                finite = math.isfinite(component)
+            except OverflowError:
+                finite = False
+
+            if not finite:
+                raise AIResponseError("the embedding contains nonfinite components")
+
+        # Scale before normalization to prevent overflow
+        # and underflow when squaring finite components.
+        scale = max(
+            (abs(x) for x in cut),
+            default=0.0,
+        )
+
+        # Preserve existing shared-client zero-vector behavior.
+        # Discovery applies its own zero-vector rejection.
+        if scale == 0:
+            return cut
+
+        scaled = [x / scale for x in cut]
+
+        length = math.sqrt(sum(x * x for x in scaled))
+
+        return [x / length for x in scaled]
 
 
 class OpenAICompatibleEmbeddingBackend:
     """``POST {base_url}/embeddings``."""
 
-    def __init__(self, settings: AISettings, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        settings: AISettings,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
         self.settings = settings
         self.model = settings.embedding_model
         self.client = client or httpx.AsyncClient()
 
-    async def embed(self, texts: list[str]) -> EmbeddingBatch:
+    async def embed(
+        self,
+        texts: list[str],
+    ) -> EmbeddingBatch:
         s = self.settings
+
         url = s.embedding_base_url.rstrip("/") + "/embeddings"
-        body = {"model": s.embedding_model, "input": texts}
-        data = await post_json(self.client, url, s.embedding_api_key, body, s.embedding_timeout_s)
+
+        body = {
+            "model": s.embedding_model,
+            "input": texts,
+        }
+
         try:
-            items = sorted(data["data"], key=lambda d: d["index"])
-            vectors = [item["embedding"] for item in items]
-        except (KeyError, TypeError) as err:
-            raise AIResponseError("the answer has no embeddings") from err
-        if len(vectors) != len(texts):
-            raise AIResponseError(f"sent {len(texts)} texts, received {len(vectors)} vectors")
-        return EmbeddingBatch(vectors, (data.get("usage") or {}).get("prompt_tokens") or 0)
+            data = await post_json(
+                self.client,
+                url,
+                s.embedding_api_key,
+                body,
+                s.embedding_timeout_s,
+            )
+        except (JSONDecodeError, UnicodeDecodeError):
+            raise AIResponseError("the embedding provider returned invalid JSON") from None
+
+        if not isinstance(data, dict):
+            raise AIResponseError("the embedding provider returned an invalid response")
+
+        items = data.get("data")
+
+        if not isinstance(items, list):
+            raise AIResponseError("the answer has no embeddings")
+
+        if len(items) != len(texts):
+            raise AIResponseError(f"sent {len(texts)} texts, received {len(items)} vectors")
+
+        # Establish a one-to-one correspondence between requested
+        # documents and provider response vectors before ordering.
+        indexed_vectors: dict[int, Vector] = {}
+
+        for item in items:
+            if not isinstance(item, dict):
+                raise AIResponseError("the embedding provider returned an invalid item")
+
+            index = item.get("index")
+
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(texts):
+                raise AIResponseError("the embedding provider returned an invalid index")
+
+            if index in indexed_vectors:
+                raise AIResponseError("the embedding provider returned duplicate indices")
+
+            vector = item.get("embedding")
+
+            if not isinstance(vector, list):
+                raise AIResponseError("the model returned an invalid embedding vector")
+
+            indexed_vectors[index] = vector
+
+        vectors = [indexed_vectors[index] for index in range(len(texts))]
+
+        # Missing or null usage metadata remains compatible
+        # with providers that do not report token consumption.
+        usage = data.get("usage")
+
+        if usage is None:
+            usage = {}
+
+        if not isinstance(usage, dict):
+            raise AIResponseError("the embedding provider returned invalid usage metadata")
+
+        prompt_tokens = usage.get("prompt_tokens", 0)
+
+        if (
+            isinstance(prompt_tokens, bool)
+            or not isinstance(prompt_tokens, int)
+            or prompt_tokens < 0
+        ):
+            raise AIResponseError("the embedding provider returned an invalid token count")
+
+        return EmbeddingBatch(
+            vectors=vectors,
+            prompt_tokens=prompt_tokens,
+        )
