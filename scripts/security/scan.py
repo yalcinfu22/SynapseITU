@@ -12,7 +12,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 NODE = "node:22.19.0-alpine"
-ZAP = "ghcr.io/zaproxy/zaproxy:stable"
+# Verified ZAP 2.17.1 image from Security scans run 48835120647; update only after re-verification.
+ZAP = "ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
 PIP_AUDIT = "2.10.1"
 SCOPES = ("frontend-all", "frontend-runtime", "backend-all", "backend-runtime", "zap")
 
