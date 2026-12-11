@@ -1,6 +1,6 @@
 # WBS-16.4 test cases and results — Najib Attar
 
-This contribution extends the [release scenarios and measurable criteria](TestSpecification.md) in PR #99. Case IDs use the parent release scenario and a contributor suffix. Use synthetic accounts, institutional domains, reports and opportunities. Expected results derive from the [pinned requirements and project sources](NajibEvidenceIndex.md#document-sources). Evidence IDs link to [exact revisions and records](NajibEvidenceIndex.md). The assessed local candidate has a preserved backend and a separately published frontend stack. Complete staging cases are **pending**.
+This contribution extends the [release scenarios and measurable criteria](https://github.com/yalcinfu22/SynapseITU/blob/2cfeb238b14e75e6d2d6abb4203dcf4c7ae9b666/docs/testing/TestSpecification.md) in Amr's pending PR #99 (not yet merged; this branch does not include or modify it). Case IDs use the parent release scenario and a contributor suffix. Use synthetic accounts, institutional domains, reports and opportunities. Expected results derive from the [pinned requirements and project sources](NajibEvidenceIndex.md#document-sources). Evidence IDs link to [exact revisions and records](NajibEvidenceIndex.md). The assessed local candidate has a preserved backend and a separately published frontend stack. Complete staging cases are **pending**.
 
 ## Release scenarios and traceability
 
