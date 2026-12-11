@@ -1,5 +1,6 @@
 /* Test-only. Real Next.js UI, real FastAPI runtime, real PostgreSQL, isolated Chromium. */
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { chromium, request } = require(process.env.SYNAPSEITU_PLAYWRIGHT || "@playwright/test");
 
 const UI = "http://localhost:3000";
@@ -39,6 +40,17 @@ async function newPage(browser) {
 
 const waitFor = (page, pathname, status) =>
   page.waitForResponse((r) => new URL(r.url()).pathname === pathname && r.url().startsWith(API) && r.status() === status);
+
+// Reads the synthetic fixture database directly. The connection string is never printed.
+function sql(query) {
+  try {
+    return execFileSync("psql", [process.env.DATABASE_URL, "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", query], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000,
+    }).trim();
+  } catch {
+    throw new Error("The fixture database query failed.");
+  }
+}
 
 // Sanitized diagnostics: API paths and statuses and static UI state only. Never bodies, headers,
 // cookies, tokens or the typed credentials.
@@ -305,6 +317,125 @@ async function main() {
     assert.equal(prefLost.attempts, 1);
     check("lost preference response: uncertain feedback, no replay, Reload and a full reload show the committed values");
     await e.context.close();
+
+    // 9. Moderation (WBS-2.2) against the pinned boards, posts and reports schema (#71, f461b8d).
+    const uid = (n) => "00000000-0000-0000-0000-" + n.toString(16).padStart(12, "0");
+    const [AUTHOR, REPORT_HIDE, REPORT_SECOND, REPORT_CLOSED, REPORT_NONE, POST_ONE] =
+      [uid(0xa1), uid(0xe1), uid(0xe2), uid(0xe3), uid(0xe4), uid(0xd1)];
+    const calls = [];
+    const track = (page) => page.on("request", (r) => {
+      if (!r.url().startsWith(API)) return;
+      const url = new URL(r.url());
+      calls.push({ method: r.method(), path: url.pathname, search: url.search, body: r.method() === "PATCH" ? r.postData() : null });
+    });
+    const moderator = await newPage(browser);
+    track(moderator.page);
+    await uiLogin(moderator.page, "admin");
+    const mp = moderator.page;
+    const mm = mp.locator("main");
+    const rows = mm.locator("ul.divide-y > li");
+    const english = () => mp.locator("main label select").first().selectOption("en");
+    const loadQueue = async (trigger) => {
+      await Promise.all([waitFor(mp, "/admin/reports", 200), trigger()]);
+      await english();
+    };
+    const openReport = async (index, id) => {
+      await Promise.all([waitFor(mp, "/admin/reports/" + id, 200), rows.nth(index).getByRole("button", { name: "Review report" }).click()]);
+    };
+    const choose = async (action) => {
+      await mm.getByRole("button", { name: action }).click();
+      return mp.getByRole("dialog");
+    };
+    const resolve = async (dialog, id) => {
+      const [patched] = await Promise.all([
+        mp.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === `/admin/reports/${id}/resolution`),
+        dialog.getByRole("button", { name: "Confirm change" }).click(),
+      ]);
+      assert.equal(patched.status(), 200);
+    };
+    const actionButtons = mm.getByRole("button", { name: /^(Hide post|Remove post|Warn account|Suspend account|Dismiss report)$/ });
+    const patches = () => calls.filter((c) => c.method === "PATCH" && c.path.startsWith("/admin/reports/"));
+
+    await loadQueue(() => mp.goto("/administration/moderation"));
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 3);
+    assert.ok(calls.some((c) => c.path === "/admin/reports" && c.search === "?limit=20&status=open"));
+    check("moderation queue lists the three open reports by default");
+
+    // Filters and the closed report.
+    await mm.locator("select[name=status]").selectOption("resolved");
+    await Promise.all([waitFor(mp, "/admin/reports", 200), mm.getByRole("button", { name: "Apply filters" }).click()]);
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 1);
+    assert.ok(calls.some((c) => c.search === "?limit=20&status=resolved"));
+    await openReport(0, REPORT_CLOSED);
+    await mm.getByText("This report is closed and read-only.").waitFor();
+    assert.equal(await actionButtons.count(), 0);
+    assert.equal(patches().length, 0);
+    await mm.locator("select[name=status]").selectOption("open");
+    await mm.locator("select[name=target]").selectOption("post");
+    await Promise.all([waitFor(mp, "/admin/reports", 200), mm.getByRole("button", { name: "Apply filters" }).click()]);
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 2);
+    assert.ok(calls.some((c) => c.search === "?limit=20&status=open&target=post"));
+    await mm.locator("select[name=target]").selectOption("");
+    await Promise.all([waitFor(mp, "/admin/reports", 200), mm.getByRole("button", { name: "Apply filters" }).click()]);
+    await rows.nth(2).waitFor();
+    assert.equal(await rows.count(), 3);
+    check("moderation filters and the read-only closed report");
+
+    // Details, cancellation and confirmed resolution of a post report.
+    await openReport(0, REPORT_HIDE);
+    await mm.getByText("Synthetic reason for hide. <i>plain text</i>").waitFor();
+    await mm.getByText("Synthetic body of Synthetic thread one. <b>plain text</b>").waitFor();
+    assert.equal(await mm.locator("b, i").count(), 0, "report content is plain text");
+    const cancelled = await choose("Hide post");
+    await cancelled.getByRole("button", { name: "Cancel" }).click();
+    await cancelled.waitFor({ state: "hidden" });
+    assert.equal(patches().length, 0);
+    assert.equal(sql(`SELECT status FROM reports WHERE id='${REPORT_HIDE}'`), "open");
+    check("report details render as plain text and cancellation sends nothing");
+    const confirmed = await choose("Hide post");
+    await resolve(confirmed, REPORT_HIDE);
+    await mm.getByText("This report is closed and read-only.").waitFor();
+    assert.deepEqual(patches().map((c) => [c.path, JSON.parse(c.body)]), [
+      [`/admin/reports/${REPORT_HIDE}/resolution`, { action: "hide", confirmed: true }],
+    ]);
+    assert.equal(sql(`SELECT status FROM reports WHERE id='${REPORT_HIDE}'`), "resolved");
+    assert.equal(sql(`SELECT visibility FROM posts WHERE id='${POST_ONE}'`), "hidden");
+    assert.equal(sql(`SELECT count(*) FROM admin_audit_events WHERE action='moderation.hide' AND target_type='report' AND target_ref='${REPORT_HIDE}'`), "1");
+    assert.equal(sql(`SELECT count(*) FROM outbox_events WHERE topic='moderation.outcome' AND subject_id='${AUTHOR}' AND payload->>'report_id'='${REPORT_HIDE}' AND payload->>'outcome'='post_hidden'`), "1");
+    await loadQueue(() => mp.reload());
+    await rows.nth(1).waitFor();
+    assert.equal(await rows.count(), 2);
+    check("confirmed hide persists the resolution, the audit entry and the notification intent");
+
+    // A retained report without a target offers only dismissal and creates no notice.
+    await openReport(1, REPORT_NONE);
+    await mm.getByText(/removed with its account/).waitFor();
+    assert.equal(await actionButtons.count(), 1);
+    await mm.getByRole("button", { name: "Dismiss report" }).waitFor();
+    await resolve(await choose("Dismiss report"), REPORT_NONE);
+    await mm.getByText("This report is closed and read-only.").waitFor();
+    assert.equal(sql(`SELECT status FROM reports WHERE id='${REPORT_NONE}'`), "dismissed");
+    assert.equal(sql(`SELECT count(*) FROM admin_audit_events WHERE action='moderation.dismiss' AND target_ref='${REPORT_NONE}'`), "1");
+    assert.equal(sql(`SELECT count(*) FROM outbox_events WHERE topic='moderation.outcome' AND payload->>'report_id'='${REPORT_NONE}'`), "0");
+    assert.equal(sql(`SELECT status FROM reports WHERE id='${REPORT_SECOND}'`), "open");
+    assert.equal(patches().length, 2);
+    check("targetless report offers only dismissal, persists it and sends no notice");
+    await moderator.context.close();
+
+    // A student is denied without any moderation or administration request.
+    const outsider = await newPage(browser);
+    track(outsider.page);
+    const callsBefore = calls.length;
+    await uiLogin(outsider.page, "student");
+    await outsider.page.goto("/administration/moderation");
+    await outsider.page.locator("main [role=alert]").waitFor();
+    assert.equal(await outsider.page.locator("main ul.divide-y").count(), 0);
+    assert.equal(calls.slice(callsBefore).filter((c) => c.path.startsWith("/admin/")).length, 0);
+    await outsider.context.close();
+    check("a student is denied moderation without any administration request");
   } finally {
     await browser.close().catch(() => {});
   }

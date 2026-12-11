@@ -5,6 +5,7 @@ Prints the new database name. Refuses non-loopback hosts. Never point it at an e
 
 import asyncio
 import os
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -14,13 +15,32 @@ import asyncpg
 from app.auth.passwords import hash_password
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = (
-    "backend/migrations/001_baseline.up.sql",
-    "backend/migrations/002_opportunity_requirements.up.sql",
+# The boards, posts and reports schema is the teammate's reviewed SQL at this exact commit (#71).
+BOARDS = "f461b8d578ae06b9e7a915129267d0e90638b36f"
+PINNED = (
+    "001_baseline.up.sql",
+    "002_opportunity_requirements.up.sql",
+    "003_boards_and_posts.up.sql",
+    "004_votes_answers_memberships_reports.up.sql",
+)
+DRAFTS = (
     "docs/database-design/drafts/auth-sessions.up.sql",
     "docs/database-design/drafts/admin-settings-audit.up.sql",
     "docs/database-design/drafts/delivery.up.sql",
 )
+
+
+def schema() -> list[str]:
+    statements = []
+    for name in PINNED:
+        statements.append(
+            subprocess.check_output(
+                ["git", "show", f"{BOARDS}:backend/migrations/{name}"], cwd=ROOT, text=True
+            )
+        )
+    return [*statements, *((ROOT / path).read_text() for path in DRAFTS)]
+
+
 PASSWORD = "synthetic browser password"
 USERS = {  # id, email, role, suspended
     "student": (uuid.UUID(int=0xA1), "student@example.edu", "student", False),
@@ -28,6 +48,15 @@ USERS = {  # id, email, role, suspended
     "suspended": (uuid.UUID(int=0xA3), "suspended@example.edu", "student", True),
 }
 NOTICES = ("answers", "deadlines", "application_status")
+THREAD = uuid.UUID(int=0xD1)  # reported, visible
+SECOND = uuid.UUID(int=0xD2)  # reported, left untouched
+HIDDEN = uuid.UUID(int=0xD3)  # already hidden, closed report
+REPORTS = {  # id, status, post, minutes after the base time
+    "hide": (uuid.UUID(int=0xE1), "open", THREAD, 1),
+    "second": (uuid.UUID(int=0xE2), "open", SECOND, 2),
+    "closed": (uuid.UUID(int=0xE3), "resolved", HIDDEN, 3),
+    "targetless": (uuid.UUID(int=0xE4), "open", None, 4),
+}
 
 
 async def main() -> None:
@@ -49,8 +78,8 @@ async def main() -> None:
     conn = await asyncpg.connect(database=name, **connect)
     try:
         async with conn.transaction():
-            for path in SCHEMA:
-                await conn.execute((ROOT / path).read_text())
+            for statement in schema():
+                await conn.execute(statement)
             hashed = hash_password(PASSWORD)
             for uid, email, role, suspended in USERS.values():
                 await conn.execute(
@@ -63,6 +92,34 @@ async def main() -> None:
                     suspended,
                 )
             student = USERS["student"][0]
+            board = await conn.fetchval("SELECT id FROM group_boards WHERE scope='general'")
+            for post, title, visibility in (
+                (THREAD, "Synthetic thread one", "visible"),
+                (SECOND, "Synthetic thread two", "visible"),
+                (HIDDEN, "Synthetic thread three", "hidden"),
+            ):
+                await conn.execute(
+                    "INSERT INTO posts(id,board_id,author_id,author_role,kind,title,body,visibility) "
+                    "VALUES ($1,$2,$3,'student','discussion',$4,$5,$6)",
+                    post,
+                    board,
+                    student,
+                    title,
+                    f"Synthetic body of {title}. <b>plain text</b>",
+                    visibility,
+                )
+            for key, (rid, status, post, minute) in REPORTS.items():
+                await conn.execute(
+                    "INSERT INTO reports(id,reporter_id,post_id,reason,status,created_at,resolved_at) "
+                    "VALUES ($1,$2,$3,$4,$5,timestamptz '2026-12-01 10:00:00+00' + ($6 * interval '1 minute'),"
+                    "CASE WHEN $5 = 'open' THEN NULL ELSE timestamptz '2026-12-02 10:00:00+00' END)",
+                    rid,
+                    USERS["suspended"][0],
+                    post,
+                    f"Synthetic reason for {key}. <i>plain text</i>",
+                    status,
+                    float(minute),
+                )
             for index, kind in enumerate(NOTICES):
                 key = f"browser-fixture-{index}"
                 await conn.execute(
