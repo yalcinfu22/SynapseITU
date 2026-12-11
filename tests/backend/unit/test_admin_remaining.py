@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -12,7 +13,7 @@ from app.admin.api import create_admin_router
 from app.admin.manual_verification import FailedDelivery, ManualVerification, PendingReview
 from app.admin.service import SettingsReader
 from app.ai_search.ranking import Ranker
-from app.ai_search.service import AISearchService, Outcome
+from app.ai_search.service import AISearchService, Outcome, Result
 from app.auth.current_user import CurrentUser, authenticate
 from app.auth.tokens import AccessTokenConfig, create_access_token, validate_access_token
 from app.errors import ApiError
@@ -312,3 +313,78 @@ async def test_disabled_switch_never_calls_provider_or_reserves_credits(value):
     embeddings.embed.assert_not_awaited()
     gateway.call.assert_not_awaited()
     summaries.text.assert_not_awaited()
+
+
+def test_ai_route_reads_the_switch_for_each_request_before_composition():
+    settings = Settings(False)
+    app = create_app()
+    app.state.ai_search_switch = SettingsReader(settings)
+    app.dependency_overrides[authenticate] = lambda: STUDENT
+    payload = {"key": str(ITEM.id)}
+    with TestClient(app) as client:
+        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "switch_off"
+        settings.value = True
+        response = client.post("/ai-search/runs", json=payload)
+        assert response.status_code == 503 and response.json()["error"]["code"] == "not_configured"
+
+        service = AsyncMock()
+        service.run.return_value = Result(Outcome.EMPTY_POOL)
+        app.state.ai_search_service = service
+        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "empty_pool"
+        service.run.assert_awaited_once_with(str(STUDENT.id), str(ITEM.id))
+
+        settings.value = False
+        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "switch_off"
+        assert service.run.await_count == 1
+
+
+def test_composed_ai_search_without_stored_switch_fails_closed():
+    app = create_app()
+    app.dependency_overrides[authenticate] = lambda: STUDENT
+    service = AsyncMock()
+    service.run.return_value = Result(Outcome.EMPTY_POOL)
+    app.state.ai_search_service = service
+    with TestClient(app) as client:
+        response = client.post("/ai-search/runs", json={"key": str(ITEM.id)})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "not_configured"
+    service.run.assert_not_awaited()
+
+
+def test_unreadable_switch_fails_closed_and_recovers_without_a_restart():
+    settings = Settings(True)
+    reader = SettingsReader(settings)
+    app = create_app()
+    app.state.ai_search_switch = reader
+    service = AsyncMock()
+    service.run.return_value = Result(Outcome.EMPTY_POOL)
+    app.state.ai_search_service = service
+    app.dependency_overrides[authenticate] = lambda: STUDENT
+    payload = {"key": str(ITEM.id)}
+    original = settings.read_settings
+
+    async def unreadable(keys):
+        raise RuntimeError("private driver text")
+
+    with TestClient(app) as client:
+        settings.read_settings = unreadable
+        response = client.post("/ai-search/runs", json=payload)
+        assert response.status_code == 503 and response.json()["error"]["code"] == "not_configured"
+        assert "private" not in response.text
+        service.run.assert_not_awaited()
+        settings.read_settings = original
+        assert client.post("/ai-search/runs", json=payload).json()["outcome"] == "empty_pool"
+        assert service.run.await_count == 1
+
+
+def test_authentication_and_verification_still_precede_the_switch_read():
+    settings = Settings(True)
+    app = create_app()
+    app.state.ai_search_switch = SettingsReader(settings)
+    app.state.ai_search_service = AsyncMock()
+    with TestClient(app) as client:
+        assert client.post("/ai-search/runs", json={"key": str(ITEM.id)}).status_code == 401
+    app.dependency_overrides[authenticate] = lambda: replace(STUDENT, verified=False)
+    with TestClient(app) as client:
+        assert client.post("/ai-search/runs", json={"key": str(ITEM.id)}).status_code == 403
+    app.state.ai_search_service.run.assert_not_awaited()
