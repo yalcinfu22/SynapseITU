@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import text
 from test_delivery_storage import USER, sql
+from test_delivery_storage import sessions as delivery_sessions  # noqa: F401
 from test_notification_producer_storage import (  # noqa: F401
     APPLICATION,
     OPP,
