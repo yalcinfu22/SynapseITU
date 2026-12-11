@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scan import ScanError, dependencies, npm_result, pip_result, zap_result
+from scan import ZAP, ScanError, dependencies, npm_result, pip_result, zap_result
 
 
 def npm_fixture(severity=None):
@@ -142,6 +142,14 @@ class TestPythonAuditEnvironment(unittest.TestCase):
                     dependencies("backend-all", out, {})
             self.assertFalse(any("sh" in args for args in calls))
             self.assertEqual((out / "uv-export.stderr.txt").read_bytes(), b"export failed")
+
+
+class ScannerImageTests(unittest.TestCase):
+    def test_zap_image_is_pinned_to_the_verified_digest(self):
+        self.assertEqual(
+            ZAP,
+            "ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c",
+        )
 
 
 if __name__ == "__main__":
