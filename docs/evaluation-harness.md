@@ -115,6 +115,20 @@ Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It nee
 
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
 
+## Ranking time of the AI search (WBS-15.5)
+
+`evaluation.latency` measures the time of the ranking part of the AI search for each query of the labelled sets. MC-04 asks for 20 s at the 95th percentile over at least 30 requests. The script does not measure HTTP, login, the eligibility check or the database. Thus its result is component evidence, not the MC-04 result.
+
+Run it in `backend/` with the same settings as the harness:
+
+    uv run --locked python -m evaluation.latency --data evaluation/data/labelled_set_v1.json evaluation/data/labelled_set_computing.json evaluation/data/labelled_set_engineering.json evaluation/data/labelled_set_interdisciplinary.json --out latency.json --commit <hash> --machine "<CPU, RAM, GPU>"
+
+- The four sets give 40 requests.
+- The report names the models and the two timeouts of the run. NFR-17 sets 12 s for the LLM and 4 s for the embedding. A run with longer timeouts is not evidence for MC-04 or MC-12.
+- A request that falls back is fast. Thus the report gives the mode counts, the share of LLM answers and the 95th percentile of the LLM answers next to the 95th percentile of all requests.
+- The percentile is the nearest rank: with 40 requests, the 95th percentile is the 38th value.
+- The first request of a set also embeds the documents of the set.
+
 ## GitHub Actions
 
 The **Matching evaluation** workflow runs offline dataset and metric tests for
