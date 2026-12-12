@@ -10,7 +10,7 @@ export type User = { id: string; role: "student" | "owner" | "admin"; verified: 
 type SessionUser = User & { sessionGeneration: number };
 type Session = ReturnType<typeof createBrowserSession>;
 type Auth = { user: User | null; ready: boolean; unavailable: boolean;
-  isCurrentIdentity: (id: string, sessionGeneration: number) => boolean;
+  isCurrentIdentity: (id: string, sessionGeneration: number, role: User["role"]) => boolean;
   get: <T>(path: string) => Promise<T>;
   patch: <T>(path: string, body: object) => Promise<T>;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
@@ -88,9 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
     return session.current.patch<T>(path, body);
   }, []);
-  const isCurrentIdentity = useCallback((id: string, sessionGeneration: number) => {
+  const isCurrentIdentity = useCallback((id: string, sessionGeneration: number, role: User["role"]) => {
     const current = identityRef.current;
-    return !!current && current.id === id && !current.suspended && current.sessionGeneration === sessionGeneration && generation.current === sessionGeneration;
+    return !!current && current.id === id && current.role === role && !current.suspended && current.sessionGeneration === sessionGeneration && generation.current === sessionGeneration;
   }, []);
   return <Context.Provider value={{user,ready,unavailable,run,get,patch,isCurrentIdentity}}>{children}</Context.Provider>;
 }
