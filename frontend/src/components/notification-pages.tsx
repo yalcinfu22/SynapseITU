@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { categories, inboxPageSize, inboxPath, type Notice, type Preference } from "@/lib/notifications";
 import { useAuth } from "./auth-provider";
 import { useNotificationLanguage } from "./notification-navigation";
@@ -24,13 +24,24 @@ export function NotificationPage({ preferences = false }: { preferences?: boolea
     </div>
     {!ready ? <p role="status">{t.loading}</p> : unavailable || !user?.id || user.suspended ?
       <div className="space-y-2"><p>{t.signIn}</p><Link className="underline" href="/login">{t.login}</Link></div> :
-      <section key={user.id} className="space-y-6">
+      <section key={`${user.id}:${user.sessionGeneration}`} className="space-y-6">
         {preferences
           ? <Link href="/inbox" className="underline">{t.inbox}</Link>
           : <Link href="/inbox/preferences" className="underline">{t.preferences}</Link>}
         {preferences ? <Preferences /> : <Inbox />}
       </section>}
   </main>;
+}
+
+function useNotificationOperationFence() {
+  const { user, isCurrentIdentity } = useAuth();
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  return () => live.current && !!user && !user.suspended &&
+    isCurrentIdentity(user.id, user.sessionGeneration, user.role);
 }
 
 function useRows<T>(path: string) {
@@ -73,23 +84,25 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
   const { updateNotification } = useAuth();
   const data = useRows<Notice>(path);
   const busy = useRef(false);
+  const isCurrent = useNotificationOperationFence();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const last = data.items.at(-1);
 
   async function markRead(id: string) {
-    if (busy.current || failed) return;
+    if (busy.current || failed || !isCurrent()) return;
     busy.current = true;
     setPending(true);
     try {
       const updated = await updateNotification<Notice>({ kind: "read", id });
+      if (!isCurrent()) return;
       data.replace(updated, item => item.id === id);
       refreshBadge();
     } catch {
-      setFailed(true);
+      if (isCurrent()) setFailed(true);
     } finally {
       busy.current = false;
-      setPending(false);
+      if (isCurrent()) setPending(false);
     }
   }
 
@@ -120,12 +133,13 @@ function Preferences() {
   const { updateNotification } = useAuth();
   const data = useRows<Preference>("/notifications/preferences");
   const busy = useRef(false);
+  const isCurrent = useNotificationOperationFence();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState(false);
 
   async function save(preference: Preference) {
-    if (busy.current || failed) return;
+    if (busy.current || failed || !isCurrent()) return;
     busy.current = true;
     setPending(true);
     setSaved(false);
@@ -133,13 +147,14 @@ function Preferences() {
       const updated = await updateNotification<Preference>({
         kind: "preference", category: preference.category, enabled: !preference.enabled,
       });
+      if (!isCurrent()) return;
       data.replace(updated, item => item.category === preference.category);
       setSaved(true);
     } catch {
-      setFailed(true);
+      if (isCurrent()) setFailed(true);
     } finally {
       busy.current = false;
-      setPending(false);
+      if (isCurrent()) setPending(false);
     }
   }
 

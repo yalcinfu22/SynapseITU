@@ -20,3 +20,7 @@ Production requires approved schema placement and authentication and notificatio
 ## WBS-16.5
 
 OpenAI Codex gpt-6.2-sol verified the reviewed administration tree, corrected its audit projection and pending-state behavior, and implemented the notification frontend and tests. Validation caught CRLF normalization in the repaired administration test and an unused placeholder context parameter. The focused diff was regenerated after fixing both. Human review time and token usage were not recorded.
+
+## A3 lifecycle correction
+
+Inbox and preferences mutations now fence late state updates and badge refresh by the originating identity generation and component lifetime. The inbox and navigation badge are keyed by identity and generation. No mutation replay or new backend producer is introduced.

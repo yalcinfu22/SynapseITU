@@ -29,7 +29,7 @@ type NotificationLinkProps = { active?: boolean; onNavigate?: () => void };
 export function NotificationLink(props: NotificationLinkProps) {
   const { ready, user, unavailable } = useAuth();
   return ready && !unavailable && user?.id && !user.suspended
-    ? <UnreadLink key={user.id} {...props} /> : null;
+    ? <UnreadLink key={`${user.id}:${user.sessionGeneration}`} {...props} /> : null;
 }
 
 function UnreadLink({ active, onNavigate }: NotificationLinkProps) {
@@ -40,7 +40,7 @@ function UnreadLink({ active, onNavigate }: NotificationLinkProps) {
     let live = true;
     let reading = false;
     async function load() {
-      if (reading) return;
+      if (!live || reading) return;
       reading = true;
       try {
         const { count } = await get<{ count: number }>("/notifications/unread-count");
