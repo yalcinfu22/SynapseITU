@@ -1,10 +1,10 @@
 # TEMPORARY: runs only on the rehearsal branch; delete the branch afterwards.
 # Real PostgreSQL + the real FastAPI runtime + the real Next.js build + isolated Chromium.
-name: browser-acceptance-rehearsal
+name: Stabilization runtime rehearsal
 
 on:
   push:
-    branches: ["najib/browser-acceptance-rehearsal"]
+    branches: ["najib/stabilization-runtime-rehearsal"]
 
 permissions:
   contents: read
@@ -33,6 +33,15 @@ jobs:
       POSTGRES_PASSWORD: synthetic-rehearsal-only
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use corrected A3 frontend tree in disposable checkout
+        run: |
+          git rm -r -- frontend tests/frontend
+          git checkout 500d71ff0cbf6cd116fc6e4f72a6910bd40b7083 -- frontend tests/frontend
+          git diff --cached --stat
+          git diff --cached --exit-code 500d71ff0cbf6cd116fc6e4f72a6910bd40b7083 -- frontend tests/frontend
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13.6"
@@ -51,9 +60,8 @@ jobs:
           npm install --no-audit --no-fund --save-exact @playwright/test@1.65.2
           npx playwright install --with-deps chromium
           echo "SYNAPSEITU_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/@playwright/test" >> "$GITHUB_ENV"
-      - name: Fetch the pinned teammate migration source (read-only, PR 71)
+      - name: Check pinned teammate migration source (read-only)
         run: |
-          git fetch --no-tags origin yavuz/72-wbs-6.1-interest-requests
           git cat-file -e f461b8d578ae06b9e7a915129267d0e90638b36f^{commit}
           psql --version
       - name: Guard the browser script (one main definition and one invocation)
