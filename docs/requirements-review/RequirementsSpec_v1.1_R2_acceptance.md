@@ -1,6 +1,6 @@
 # SynapseITU — v1.1 proposed acceptance appendix
 
-Companion to the R3 review candidate; each AC identifier maps directly to a proposed clause. These are Gherkin-style scenario outlines in table form. Parameter variants (e.g. roles, boundary values, error paths) must be expanded in executable tests; no run results are asserted. Existing US and SC-FR references are retained as source traceability. For every contingent parent (FR-20, 28, 29, 34, 44, 45, 55, 64), all its cases are conditional on explicit scheduling; otherwise mark Not applicable, never pass. Open decisions (reconciliation log) and NFR measurements are tracked separately; cases for clauses marked "[Proposed; O10 open]" are proposals and not approved acceptance. No scenario has been executed.
+Companion to the R4 review candidate; each AC identifier maps directly to a proposed clause. These are Gherkin-style scenario outlines in table form. Parameter variants (e.g. roles, boundary values, error paths) must be expanded in executable tests; no run results are asserted. Existing US and SC-FR references are retained as source traceability. For every contingent parent (FR-20, 28, 29, 34, 44, 45, 55, 64), all its cases are conditional on explicit scheduling; otherwise mark Not applicable, never pass. Open decisions (reconciliation log) and NFR measurements are tracked separately; cases for clauses marked "[Proposed; O10 open]" are proposals and not approved acceptance. No scenario has been executed.
 
 ## Access, roles and administration
 
@@ -36,7 +36,7 @@ Companion to the R3 review candidate; each AC identifier maps directly to a prop
 | AC-FR-09.5 | US-06 | Given authored posts, when erasure completes, then retained posts are anonymous and identifying content is addressed under the agreed retention policy. |
 | AC-FR-09.6 | US-06 | Given a completed deletion, when audit and operational evidence is inspected, then deletion is recorded without personal data. |
 | AC-FR-09.7 | US-06 | Given successful deletion, when the deletion sequence is exercised, then confirmation precedes erasure, no deleted personal data is retained for delivery and the start page is shown. |
-| AC-FR-09.8 | US-06 | Given a file deletion failure, when erasure starts, then pending cleanup is observable and retry follows NFR-18. |
+| AC-FR-09.8 | US-06 | Given a file deletion failure or admitted processing still outstanding, when erasure starts, then pending cleanup is observable and retry follows NFR-18; physical erasure is not declared complete while an obligation remains. |
 | AC-FR-10.1 | US-07 | Given matching and nonmatching users, when Admin searches, then matching accounts and their states are shown. |
 | AC-FR-10.2 | US-07 | Given an account and valid new role, when Admin confirms, then the new role is applied. |
 | AC-FR-10.3 | US-07 | Given an active account, when Admin confirms suspension, then its state is suspended and restricted access is denied. |
@@ -61,7 +61,7 @@ Companion to the R3 review candidate; each AC identifier maps directly to a prop
 | AC-FR-14.4 | US-10 | Given valid existing settings, when a negative value, nonnumeric value or other invalid value is submitted, then an error is shown, the prior state is retained after reload and no successful-change audit entry is created. |
 | AC-FR-14.5 | US-10 | Given known current values, when Admin submits each valid changed parameter, then the new value is displayed and retained. |
 | AC-FR-14.6 | US-10 | Given a valid parameter or switch change, when saved then reloaded and used by a subsequent request, then the saved value governs that request and the correct audit entry exists. |
-| AC-FR-15 | US-10 | Given each disabled AI feature, when directly opened or requested, then no LLM or embedding call occurs and the unavailable state appears (discovery section hides under FR-42.2). |
+| AC-FR-15 | US-10 | Given each disabled AI feature or disablement between calls, when requested or resumed, then no new LLM or embedding dispatch (including retry) occurs and the unavailable state appears (discovery hides under FR-42.2); proposed non-AI fallback exceptions remain subject to the reconciliation log. |
 | AC-FR-16 | US-11 | Given anonymous, Student or Owner access, when each admin operation is attempted, then access is denied with no protected data or changes. |
 
 ## Profile, CV and adaptation
@@ -73,26 +73,26 @@ Companion to the R3 review candidate; each AC identifier maps directly to a prop
 | AC-FR-17.3 | US-12 | Given a failed save, when submitted, then input remains and failure is shown. |
 | AC-FR-17.4 | US-12 | Given a saved profile, when the verified Student opens the editor, then the existing values of each saved section appear. |
 | AC-FR-18.1 | US-14 | Given changes in the five sections, when saved, then the displayed percentage reflects actual completion. |
-| AC-FR-18.2 | US-14 | Given fixtures for 3/5, 4/5 lacking education or skills, qualifying 4/5 and 5/5, when saved, then only the first qualifying save awards the current configured amount (default 10); later saves or recrossing award nothing. |
-| AC-FR-18.3 | US-14 | Given a threshold-crossing save that fails, when attempted, then no completion credit is recorded. |
-| AC-FR-19.1 | US-13 | Given a CV upload attempt, when consent opens, then every approved actual data recipient is named and explicit consent is required before transfer/processing; compare against the approved recipient inventory. |
-| AC-FR-19.2 | US-13 | Given consent withheld, when upload is attempted, then no upload or processing occurs. |
-| AC-FR-71.1 | US-13 | Given consent and a valid PDF at or below the limit, when uploaded, then the file is private and text is extracted. |
+| AC-FR-18.2 | US-14 | Given 3/5, 4/5 lacking education or skills, qualifying 4/5 and 5/5 profiles, when saved, then only the first qualifying save awards the current configured amount (default 10), atomically with the save; repeated or concurrent qualifying saves award no extra credit. |
+| AC-FR-18.3 | US-14 | Given a threshold-crossing save or its reward write fails, when attempted, then neither the profile change nor the completion credit commits. |
+| AC-FR-19.1 | US-13 | Given a CV upload attempt or changed recipient policy, when consent opens, then every approved actual recipient (including fallback and tracing destinations) is named and fresh consent is required before transfer or processing; compare with the approved inventory. |
+| AC-FR-19.2 | US-13 | Given withheld or stale consent, when upload or processing is attempted, then neither occurs under that consent. |
+| AC-FR-71.1 | US-13 | Given consent and a valid PDF at or below the limit, when uploaded, then its text is extracted and only the authorized owner can access the private file; another account and anonymous access are denied. |
 | AC-FR-71.2 | US-13 | Given each invalid file variant, when uploaded, then it is rejected. |
-| AC-FR-71.3 | US-13 | Given an existing file and summary, when replaced or deleted, then the old file and summary are removed. |
+| AC-FR-71.3 | US-13 | Given an existing file and summary, when replacement or deletion succeeds and cleanup finishes, then the old file and summary are removed; a failed replacement preserves the current CV and summary, and pending cleanup is not reported complete. |
 | AC-FR-20.1 | US-18 | Given CV autofill is in scope and a CV exists, when autofill is requested, then proposed profile fields are shown. |
 | AC-FR-20.2 | US-18 | Given suggestions, when not confirmed, then no change persists; when confirmed, then confirmed values persist. |
-| AC-FR-21.1 | US-15 | Given a consented CV and output including unsupported items, when summarized, then only supported items appear and persist. |
+| AC-FR-21.1 | US-15 | Given consented CVs with bilingual ownership denials, third-party or ambiguous qualifications and unsupported model output, when summarized, then only affirmatively attributed supported items are dispatched, displayed and stored. |
 | AC-FR-21.2 | US-15 | Given invalid output twice, when summarization runs, then exactly one immediate retry occurs, no invalid summary is stored, pending status is shown and a later retry can succeed with valid output. |
 | AC-FR-21.3 | US-15 | Given an injected timeout, when summarizing, then the CV stays stored, the summary is pending and retry occurs. |
 | AC-FR-22.1 | US-16 | Given a valid uploaded text-extractable CV, structured opportunity requirements, verified Student, enabled switch and available allowance, when adaptation is requested, then it runs; repeat with each prerequisite absent and verify no unauthorized run starts. |
-| AC-FR-22.2 | US-16 | Given an opportunity containing examples of each assessment, when adapted, then every requirement has an assessment. |
-| AC-FR-22.3 | US-16 | Given a CV and requirements, when suggestions are generated, then suggestions fit these categories and invent no experience. |
-| AC-FR-22.4 | US-16 | Given an invalid or fabricated suggestion, when output is reviewed, then the suggestion is not shown. |
+| AC-FR-22.2 | US-16 | Given an opportunity containing each assessment type and CV evidence including third-party or denied qualifications, when adapted, then each assessment is grounded in the student's own evidence and unsupported qualifications are not marked met. |
+| AC-FR-22.3 | US-16 | Given a CV and requirements, when suggestions are generated, then each suggestion fits a permitted category, is grounded in authorized evidence and cannot highlight or add a fabricated qualification. |
+| AC-FR-22.4 | US-16 | Given an invalid suggestion or fabricated preview, when reviewed, then unsupported output is rejected and cannot enter the exported CV. |
 | AC-FR-23.1 | US-17 | Given multiple suggestions, when individual choices are made, then each choice is retained. |
 | AC-FR-23.2 | US-17 | Given mixed or all-rejected choices, when downloaded, then only accepted edits appear, or the original is returned when all are rejected. |
 | AC-FR-23.3 | US-17 | Given any export, when it completes, then the stored original CV is unchanged. |
-| AC-FR-24.1 | SC-FR-24 | Given available ordinary allowance, when adaptation succeeds, then exactly one run is consumed and no credits charged. |
+| AC-FR-24.1 | SC-FR-24 | Given available ordinary allowance, when a successful adaptation is finalized or its completion is retried, then exactly one run is consumed and no credits charged. |
 | AC-FR-24.2 | SC-FR-24 | Given timeout/failure or disabled feature, when adaptation is requested, then no run is consumed and the appropriate message appears. |
 
 ## Opportunities and applications
@@ -155,10 +155,10 @@ Companion to the R3 review candidate; each AC identifier maps directly to a prop
 | AC-FR-40 | US-35 | Given a CV summary, when searched, then results link to their source opportunities. |
 | AC-FR-41.1 | US-36 | Given matching open/closed and eligible/ineligible opportunities, when discovery runs, then matching items appear with statuses and links. |
 | AC-FR-41.2 | US-36 | Given missing interests, when discovery opens, then guidance appears. |
-| AC-FR-41.3 | US-36 | Given no match, when discovery runs, then empty state appears. |
-| AC-FR-41.4 | US-36 | Given injected embedding timeout, when discovery runs, then full-text matching is used. |
+| AC-FR-41.3 | US-36 | Given a safely searchable catalogue with no match, when discovery runs, then an empty state appears; unavailable or degraded catalogue coverage is distinguishable from genuine no-match. |
+| AC-FR-41.4 | US-36 | Given injected embedding timeout, when discovery runs, then authorized privacy-safe full-text matching is used; no rejected private text is forwarded. |
 | AC-FR-42.1 | SC-FR-42 | Given both result sets, when Most fitting is opened, then separate sections appear. |
-| AC-FR-42.2 | SC-FR-42 | Given disabled discovery, when Most fitting runs, then no discovery section appears and main ranking still works. |
+| AC-FR-42.2 | SC-FR-42 | Given disabled discovery, including disablement between embedding dispatches, when Most fitting runs, then no new discovery AI call occurs, its section hides and independent main ranking remains available. |
 | AC-FR-43.1 | US-26 | Given authorized and unauthorized opportunities, when ranking is requested, then only authorized enabled ranking runs with allowed information. |
 | AC-FR-43.2 | US-26 | Given supported and unsupported model reasons, when ranking displays, then only validated grounded reasons appear. |
 | AC-FR-43.3 | US-26 | Given an applicant without summary, when ranking runs, then not-ranked status and reason appear. |
@@ -219,9 +219,9 @@ Companion to the R3 review candidate; each AC identifier maps directly to a prop
 | AC-FR-59.5 | US-53 | Given an exhausted ordinary allowance, when a new chatbot conversation is started, then no AI run starts, no count changes and the remaining options are shown; an already counted conversation is not asserted until O10 is decided. |
 | AC-FR-60.1 | US-53 | Given exhausted allowance, when extra adaptation is offered, then current cost appears and eligibility is checked. |
 | AC-FR-60.2 | US-53 | Given each confirmation/balance/switch combination, when requested, then only permitted confirmed run starts and reserves cost. |
-| AC-FR-60.3 | US-53 | Given a successful confirmed paid run, when completed, then cost is charged once and new balance shown. |
+| AC-FR-60.3 | US-53 | Given a successful confirmed paid run, when completed or its completion is replayed, then the reserved cost is charged exactly once and the new balance is shown. |
 | AC-FR-60.4 | US-53 | Given declined and insufficient-funds variants, when attempted, then nothing is spent, insufficient funds shows cost and balance and no run starts. |
-| AC-FR-60.6 | US-53 | Given failed and disabled variants after a reservation, when attempted, then the reservation is released and nothing is charged. |
+| AC-FR-60.6 | US-53 | Given a failed or disabled run after a reservation, when the outcome is reconciled, then the reservation is released and no charge is recorded, including repeated failure handling. |
 | AC-FR-60.5 | US-53 | Given ordinary allowance available, when adaptation succeeds, then ordinary allowance is used and credits unchanged. |
 
 ## Notifications

@@ -9,7 +9,7 @@
 | Group members | Yavuz Selim Yağlıca — 150220103, Furkan Yalçın — 150220116, Ahmed Said Gülşen — 150220044, Ahmet Yusuf Kurukız — 150240716, Najib Attar — 150220905, Amr Naweel Zuhdi Taweel — 150220937 |
 | Instructor | Assoc. Prof. Dr. Ayşe Tosun |
 | Submission date | 8 November 2026 |
-| Document version | 1.1 review candidate R3, 11 December 2026 (not released; file names keep the R2 prefix) |
+| Document version | 1.1 review candidate R4, 12 December 2026 (not released; file names keep the R2 prefix) |
 | Repository | https://github.com/yalcinfu22/SynapseITU |
 
 [Acceptance appendix](RequirementsSpec_v1.1_R2_acceptance.md) · [Reconciliation and review log](RequirementsSpec_v1.1_R2_reconciliation.md)
