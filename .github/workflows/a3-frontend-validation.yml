@@ -1,0 +1,35 @@
+# Temporary exact-head A3 checks; never merge this branch.
+name: A3 frontend validation
+on:
+  push:
+    branches: ["najib/a3-frontend-validation"]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    name: Frontend (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: auth
+            sha: e65ccf80618c3c8d436bb1e93eb9046cc40613ae
+          - name: admin
+            sha: 33ae5b839d2da53e3ef77eec4d4216426296a11c
+          - name: notifications
+            sha: 500d71ff0cbf6cd116fc6e4f72a6910bd40b7083
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Verify exact tree
+        env:
+          EXPECTED_SHA: ${{ matrix.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Locked frontend lint typecheck and tests
+        run: docker build --progress=plain -f frontend/Dockerfile --target test .
+      - name: Production image
+        run: docker build --progress=plain -f frontend/Dockerfile .
