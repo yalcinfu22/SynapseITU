@@ -1,0 +1,144 @@
+# Disposable stabilization only. Never merge this branch.
+name: Stabilization rehearsal
+on:
+  push:
+    branches: ["najib/stabilization-rehearsal"]
+permissions:
+  contents: read
+jobs:
+  automation:
+    name: "#82 complete candidate on current dev plus #94"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: b5653e45de019bad14c4404fd26894ce22f46a30
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.19.0"
+          package-manager-cache: false
+      - name: Assemble isolated candidate, preserving current runtime dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b5653e45de019bad14c4404fd26894ce22f46a30"
+          git diff --binary "$(git merge-base HEAD 3cdc3a6)" 3cdc3a6 | git apply --3way --index
+          git diff --binary "$(git merge-base HEAD 2691ffa)" 2691ffa -- . ':(exclude)backend/pyproject.toml' ':(exclude)backend/uv.lock' ':(exclude)frontend/package-lock.json' | git apply --3way --index
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("backend/pyproject.toml")
+          s = p.read_text()
+          assert '"pytest-asyncio",' in s and '"pytest-bdd' not in s
+          p.write_text(s.replace('"pytest-asyncio",', '"pytest-asyncio",\n    "pytest-bdd>=9.0.1",'))
+          PY
+          python -m pip install uv==0.13.0
+          (cd backend && uv lock && uv lock --check)
+          (cd frontend && npm install --package-lock-only --ignore-scripts)
+          git add -A
+          git diff --cached --stat
+          python - <<'PY'
+          import subprocess, tomllib, json
+          from pathlib import Path
+          def old(path):
+              return subprocess.check_output(["git", "show", "HEAD:"+path], text=True)
+          def versions(s):
+              return {p["name"]:p["version"] for p in tomllib.loads(s)["package"]}
+          before=versions(old("backend/uv.lock"))
+          after=versions(Path("backend/uv.lock").read_text())
+          changed={k:(v,after.get(k)) for k,v in before.items() if after.get(k)!=v}
+          print("Existing backend versions changed:",changed)
+          assert not changed
+          before=json.loads(old("frontend/package-lock.json"))["packages"]
+          after=json.loads(Path("frontend/package-lock.json").read_text())["packages"]
+          changed={k:(v.get("version"),after.get(k,{}).get("version")) for k,v in before.items() if k and v.get("version")!=after.get(k,{}).get("version")}
+          print("Existing frontend versions changed:",changed)
+          assert not changed
+          PY
+      - name: Backend locked Docker checks
+        run: docker build --progress=plain -f backend/Dockerfile --target test .
+      - name: Frontend locked Docker checks
+        run: docker build --progress=plain -f frontend/Dockerfile --target test .
+      - name: Playwright landing smoke
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
+      - name: Production images
+        run: |
+          docker build -f backend/Dockerfile .
+          docker build -f frontend/Dockerfile .
+  composition:
+    name: "Combined unmounted delivery candidates on current dev"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: b5653e45de019bad14c4404fd26894ce22f46a30
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assemble exact candidate changes without activating any router
+        run: |
+          set -euo pipefail
+          # Admin includes auth and resolver; notifications share the resolver.
+          git diff --binary 662e3b3 bb48f76 | git apply --3way --index
+          git diff --binary ac5dfd0 763c863 | git apply --3way --index
+          # The same browser transport is already included in auth.
+          test "$(git rev-parse bb48f76:backend/app/auth/browser.py)" = "$(git rev-parse c396a7c:backend/app/auth/browser.py)"
+          git diff --binary 662e3b3 c396a7c -- . ':(exclude)backend/app/auth/browser.py' | git apply --3way --index
+          # Frontend stack includes all three frontend PRs.
+          git diff --binary "$(git merge-base HEAD 500d71f)" 500d71f | git apply --3way --index
+          git diff --cached --stat
+          test -z "$(git diff --cached --name-only -- backend/app/main.py backend/uv.lock backend/pyproject.toml)"
+      - name: Combined backend and frontend component checks
+        run: |
+          docker build --progress=plain -f backend/Dockerfile --target test .
+          docker build --progress=plain -f frontend/Dockerfile --target test .
+  privacy:
+    name: "#146 against independent D4 privacy regressions"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 98d162087db1e93584d2e1b8352c9b8d57cb58c5
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - name: Run unchanged independent D4 regression tests with xfail disabled
+        run: |
+          test "$(git rev-parse HEAD)" = 98d162087db1e93584d2e1b8352c9b8d57cb58c5
+          git checkout 1d1b0d43fe9ea8b04d76fb0f91ac8439c0a74772 -- tests/backend/unit/test_ai_retry_privacy.py
+          python -m pip install uv==0.13.0
+          cd backend
+          uv sync --locked --all-groups --no-install-project
+          uv run --locked python -m pytest -c pyproject.toml -o asyncio_mode=auto -v --runxfail ../tests/backend/unit/test_ai_retry_privacy.py
+      - name: Probe dynamic custom error without context
+        if: always()
+        run: |
+          cd backend
+          uv run --locked python - <<'PY'
+          from pydantic import BaseModel, field_validator, ValidationError
+          from pydantic_core import PydanticCustomError
+          from app.ai.llm import safe_errors
+          class Probe(BaseModel):
+              skills: list[str]
+              @field_validator("skills")
+              @classmethod
+              def validate(cls, values):
+                  raise PydanticCustomError("rejected", "Rejected " + values[0])
+          try:
+              Probe.model_validate({"skills": ["SYNTHETIC-MARKER"]})
+          except ValidationError as exc:
+              assert "SYNTHETIC-MARKER" not in safe_errors(exc, Probe), "Dynamic no-context custom message is not sanitized"
+          else:
+              raise AssertionError("probe did not exercise validation")
+          PY
