@@ -13,6 +13,7 @@ import { requirementDetail } from "@/lib/eligibility";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/most-fitting";
 import { commonTexts } from "@/i18n/resources/common";
+import { authTexts } from "@/i18n/resources/auth";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -200,10 +201,13 @@ export default function MostFittingPage() {
   const { user, ready } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
-  if (!ready) return <LoadingState message={t.loading} />;
-  if (!user) return <EmptyState message={t.loginRequired} />;
-  if (user.suspended || user.role !== "student") return <EmptyState message={t.forbidden} />;
-  if (!user.verified) return <EmptyState message={t.notVerified} />;
+  const denial = !user ? t.loginRequired : user.suspended || user.role !== "student" ? t.forbidden : !user.verified ? t.notVerified : null;
+  if (!ready || denial) return <main id="main-content" tabIndex={-1} className="p-6">
+    {!ready ? <LoadingState message={t.loading} /> : <EmptyState message={denial!}>
+      <Link href="/account" className="underline">{authTexts[language].account}</Link>
+    </EmptyState>}
+  </main>;
+  if (!user) return null;
   return <MostFittingSearch key={`${user.sessionGeneration}:${user.id}`} userId={user.id} />;
 }
 

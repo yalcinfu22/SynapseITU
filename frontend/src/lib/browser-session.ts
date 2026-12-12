@@ -1,6 +1,6 @@
 "use client";
 
-import { ApiRequestError, getApiBaseUrl, parseErrorBody } from "@/lib/api";
+import { ApiRequestError, getApiBaseUrl, isTransientSessionError, parseErrorBody } from "@/lib/api";
 
 import type { RunResult } from "@/lib/ai-search";
 
@@ -128,8 +128,14 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
       response = await action(body ? "/auth/sessions" : "/auth/sessions/refresh", body, "POST", expected);
     } catch (error) {
       assertCurrent();
-      invalidate();
-      if (error instanceof ApiRequestError && [401, 409].includes(error.status)) publish();
+      if (!body && isTransientSessionError(error)) {
+        // Rotation may have committed without a response. Discard the credential, not the identity.
+        access = undefined;
+      } else if (error instanceof ApiRequestError && [401, 409].includes(error.status)) {
+        publish();
+      } else {
+        invalidate();
+      }
       throw error;
     }
     const data = await response.json();
@@ -196,7 +202,7 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
       const expected = bound();
       const started = generation;
       function assertCurrent() {
-        if (disposed || reconcile() !== marker || generation !== started || !access) throw changed();
+        if (disposed || reconcile() !== marker || generation !== started) throw changed();
       }
 
       const { pending, credential } = await locked(async () => {
@@ -205,6 +211,7 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
         await issueLocked(undefined, expected);
         assertCurrent();
         const credential = access;
+        if (!credential) throw new ApiRequestError(401, "not_authenticated");
         const pending = fetch(base + "/ai-search/runs", {
           method: "POST",
           headers: {

@@ -24,6 +24,7 @@ import {
 } from "vitest";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import MostFittingPage from "@/app/most-fitting/page";
+import MostFittingLayout from "@/app/most-fitting/layout";
 import {
   DEFAULT_LANGUAGE,
   LanguageProvider,
@@ -100,6 +101,9 @@ function apiError(status: number, code: string): Response {
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let identity: Json;
+let refreshCount: number;
+let refreshFailureAt: number;
+let tick: () => void;
 
 /** Makes every request answer with `response` (a new copy for each request). */
 function answer(response: () => Response | Promise<Response>) {
@@ -147,6 +151,13 @@ async function firstVisit(body: Json = ranked()) {
 beforeEach(() => {
   fetchMock = vi.fn();
   identity = student;
+  refreshCount = 0;
+  refreshFailureAt = -1;
+  const setIntervalOriginal = window.setInterval;
+  vi.spyOn(window, "setInterval").mockImplementation((callback, delay, ...args) => {
+    if (delay === 10 * MINUTE) { tick = callback as () => void; return 123456; }
+    return setIntervalOriginal(callback, delay, ...args);
+  });
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://synapse.example");
   vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT", "false");
   Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
@@ -163,6 +174,7 @@ beforeEach(() => {
     const path = new URL(url).pathname;
     if (path === "/auth/sessions/me") return json(200, identity);
     if (path === "/auth/sessions/refresh") {
+      if (++refreshCount === refreshFailureAt) return apiError(503, "auth_unavailable");
       return json(200, { token_type: "Bearer", access_token: token, session_id: sessionId });
     }
     if (path === "/auth/sessions/current") return new Response(null, { status: 204 });
@@ -179,6 +191,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -494,4 +507,40 @@ describe("runtime language switching (WBS-14.4)", () => {
     expect(screen.getByText(VISION)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+});
+
+it("offers explicit retry after a failed pre-POST refresh without spending a run", async () => {
+  refreshFailureAt = 2;
+  answer(() => json(200, ranked()));
+  render(<MostFittingLayout><MostFittingPage /></MostFittingLayout>);
+  await screen.findByText(t.error);
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: t.runAgain }));
+  await result(VISION);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the existing result through a temporary background refresh failure and recovery", async () => {
+  answer(() => json(200, ranked()));
+  render(<MostFittingLayout><MostFittingPage /></MostFittingLayout>);
+  await result(VISION);
+  const stored = sessionStorage.getItem(storagePrefix + student.id);
+  refreshFailureAt = 3;
+  await act(async () => { tick(); });
+  await waitFor(() => expect(refreshCount).toBe(3));
+  expect(screen.getByText(VISION)).toBeTruthy();
+  expect(sessionStorage.getItem(storagePrefix + student.id)).toBe(stored);
+  await act(async () => { tick(); });
+  await waitFor(() => expect(refreshCount).toBe(4));
+  expect(screen.getByText(VISION)).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("renders the actual route fallback with a unique focusable main target", async () => {
+  identity = { ...student, verified: false };
+  render(<MostFittingLayout><MostFittingPage /></MostFittingLayout>);
+  await screen.findByText(t.notVerified);
+  expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
+  expect(document.querySelector("main")?.tabIndex).toBe(-1);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
