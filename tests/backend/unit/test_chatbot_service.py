@@ -4,6 +4,7 @@ Design Spec 4.5.3. The LLM is the fake LLM behind the real gateway, so the schem
 retries run too. The tools are a fake with the interface of ChatbotTools (#59).
 """
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,6 +14,8 @@ import pytest
 from app.ai.errors import AIProviderError
 from app.ai.llm import LLMGateway
 from app.ai.testing import FakeLLM
+from app.ai.tools import ToolCall, ToolStep
+from app.ai.usage import Usage
 from app.chatbot.service import (
     HISTORY_MESSAGES,
     MAX_QUESTIONS,
@@ -58,6 +61,8 @@ class FakeTools:
 
     results: list[dict | Exception] = field(default_factory=lambda: [FOUND])
     calls: list[tuple[str, Any]] = field(default_factory=list)
+    delay_s: float = 0
+    on_call: Any = None  # a function run on each call, for example to turn the switch off
     definitions: list[Spec] = field(
         default_factory=lambda: [
             Spec("search_university_records", "Search records.", {"type": "object"})
@@ -66,6 +71,10 @@ class FakeTools:
 
     async def call(self, name: str, arguments: Any) -> dict:
         self.calls.append((name, arguments))
+        if self.on_call:
+            self.on_call()
+        if self.delay_s:
+            await asyncio.sleep(self.delay_s)
         result = self.results.pop(0) if len(self.results) > 1 else self.results[0]
         if isinstance(result, Exception):
             raise result
@@ -121,11 +130,12 @@ def world(answers: list, *, tools: FakeTools | None = None, **options) -> World:
     allowance = FakeAllowance(options.pop("runs_left", 10))
     store = InMemoryConversationStore()
     service = ChatService(
-        gateway=LLMGateway(llm, timeout_s=5, max_retries=1),
+        gateway=options.pop("gateway", None) or LLMGateway(llm, timeout_s=5, max_retries=1),
         tools=tools,
         store=store,
         switch=switch,
         allowance=allowance,
+        **options,
     )
     return World(service, llm, tools, switch, allowance, store)
 
@@ -206,6 +216,60 @@ async def test_no_second_clarifying_question_in_a_row():
     assert second.kind == "answer"
 
 
+async def test_no_second_clarifying_question_even_after_a_failed_turn():
+    # #93 review: the rule looks at the last answer, not at the last message.
+    w = world(
+        [
+            answer("clarify", "Which field?", ids=[]),
+            AIProviderError("503", retryable=False),
+            answer("clarify", "Which city?", ids=[]),
+            search(),
+            answer(),
+        ]
+    )
+    first = await ask(w, "Is there something for me?")
+    with pytest.raises(ChatUnavailable):
+        await ask(w, "Robots", conversation=first.conversation_id, key="k2")
+    third = await ask(w, "Something with robots", conversation=first.conversation_id, key="k3")
+    assert third.kind == "answer"
+
+
+# ---- numbers in the answer (#93 review, FR-53, NFR-24) -----------------------------------------
+# A valid source id does not make the text true. A number (places, years, dates, fees) must be in
+# the tool results of the turn, the question or the history. This catches invented numbers only,
+# not every invented claim.
+
+DEADLINE = {
+    "found": True,
+    "results": [{"id": "r1", "name": "Robotics Lab", "deadline": "2026-12-31", "places": 3}],
+    "sources": [LAB],
+}
+
+
+async def test_a_number_that_is_not_in_the_data_is_refused():
+    invented = answer(text="Robotics Lab offers 10 funded PhD places.")
+    w = world([search(), invented, answer()])
+    result = await ask(w)
+    assert result.text == "Robotics Lab works on robots."
+    feedback = w.llm.calls[2]["messages"][-1]["content"]
+    assert "number" in feedback and "10" not in feedback
+
+
+async def test_numbers_from_the_tool_results_are_accepted():
+    text = "Robotics Lab has 3 places; apply by 31 December 2026."
+    w = world([search(), answer(text=text)], tools=FakeTools([DEADLINE]))
+    result = await ask(w)
+    assert result.text == text
+    assert len(w.llm.calls) == 2
+
+
+async def test_numbers_from_the_question_are_accepted():
+    w = world([NOT_IN_DATA.replace("This is", "Year 2031 is")])
+    result = await ask(w, "Is there a call in 2031?")
+    assert result.kind == "not_in_data"
+    assert len(w.llm.calls) == 1
+
+
 # ---- the tool loop (findings of the manual check with the local model) -----------------------
 
 
@@ -221,6 +285,35 @@ async def test_the_last_round_offers_no_tools_so_the_model_must_answer():
     w = world([search("a"), search("b"), answer()])
     await ask(w)
     assert [len(call["tools"]) for call in w.llm.calls] == [1, 1, 0]
+
+
+async def test_a_tool_call_in_the_answer_only_step_runs_no_tool():
+    # #93 review: the last step offers no tools; a call there must not reach the stores.
+    w = world([search("a"), search("b"), search("c"), search("d")])
+    with pytest.raises(ChatUnavailable):
+        await ask(w)
+    assert [args["query"] for _, args in w.tools.calls] == ["a", "b"]
+    assert w.allowance.released == ["reservation-1"]
+
+
+class LooseGateway:
+    """A gateway that returns any tool call, to test the check of the service itself."""
+
+    timeout_s = 5
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def call_with_tools(self, messages, tools, schema, *, feature):
+        usage = Usage(feature, "llm", "fake", 0, 0, 1, 0.0, True)
+        return ToolStep(None, [ToolCall("c1", self.name, {}, "{}")], usage)
+
+
+async def test_the_service_runs_only_the_tools_it_offered():
+    w = world([], gateway=LooseGateway("delete_records"))
+    with pytest.raises(ChatUnavailable):
+        await ask(w)
+    assert w.tools.calls == []
 
 
 async def test_the_system_prompt_asks_for_keywords_in_turkish_and_english():
@@ -240,6 +333,18 @@ async def test_switch_off_makes_no_ai_call():
     assert result.outcome is Outcome.SWITCH_OFF
     assert w.switch.asked == ["chatbot"]
     assert w.llm.calls == [] and w.allowance.reserved == []
+
+
+async def test_switching_off_during_a_turn_stops_the_next_ai_call():
+    # #93 review: each step checks the switch before a new request to the model (FR-15).
+    tools = FakeTools()
+    w = world([search(), answer()], tools=tools)
+    tools.on_call = lambda: setattr(w.switch, "on", False)
+    result = await ask(w)
+    assert result.outcome is Outcome.SWITCH_OFF
+    assert result.conversation_id
+    assert len(w.llm.calls) == 1
+    assert w.allowance.released == ["reservation-1"]
 
 
 async def test_a_new_conversation_uses_one_run_and_a_follow_up_uses_none():
@@ -310,6 +415,19 @@ async def test_a_failing_tool_store_is_an_error_not_not_in_our_data():
     with pytest.raises(ChatUnavailable):
         await ask(w)
     assert w.allowance.released == ["reservation-1"]
+
+
+async def test_one_time_limit_covers_the_whole_turn():
+    # #93 review: the gateway limit is per step; the turn, with its tools, has its own limit.
+    w = world([search(), answer()], tools=FakeTools(delay_s=1.0), turn_timeout_s=0.05)
+    with pytest.raises(ChatUnavailable):
+        await ask(w)
+    assert w.allowance.released == ["reservation-1"]
+
+
+def test_the_default_turn_limit_follows_the_gateway_limit():
+    w = world([])
+    assert w.service.turn_timeout_s > 3 * w.service.gateway.timeout_s
 
 
 async def test_the_conversation_stays_after_a_failure():
