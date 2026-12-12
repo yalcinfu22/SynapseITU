@@ -1,0 +1,78 @@
+# Isolated Phase B review checks; not for merge.
+name: Phase B blocker verification
+on:
+  push:
+    branches: ["najib/b1-blocker-verification"]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    name: "#94 plus #82 acceptance fixture compatibility"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 3cdc3a60fd7c27499ffd85a59844a24ba5d49bc9
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - name: Overlay only the original #82 acceptance tests in the disposable checkout
+        run: |
+          test "$(git rev-parse HEAD)" = 3cdc3a60fd7c27499ffd85a59844a24ba5d49bc9
+          git checkout 2691fface8ec22503ca58ab01f42ac50b6873377 -- tests/backend/acceptance/conftest.py tests/backend/acceptance/features/eligibility_search.feature tests/backend/acceptance/test_eligibility_feature.py tests/backend/acceptance/test_eligibility_scenarios.py tests/backend/acceptance/test_opportunity_scenarios.py
+          git diff --cached --stat
+          python -m pip install uv==0.13.0
+          cd backend
+          uv sync --locked --all-groups --no-install-project
+          uv pip install --no-deps pytest-bdd==9.0.1 gherkin-official==43.1.0 parse==1.22.4 parse-type==0.6.6 six==1.17.0
+          uv pip check
+      - name: Collect and execute combined backend suite without rewriting lock
+        run: |
+          cd backend
+          uv run --no-sync ruff check . ../tests/backend
+          uv run --no-sync ruff format --check . ../tests/backend
+          uv run --no-sync python -m pytest -q
+  privacy:
+    name: "#92 against independent D4 privacy regressions"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ed3c36d035787d216a74a46a49457c417c4fffb4
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - name: Run unchanged independent D4 regression tests with xfail disabled
+        run: |
+          test "$(git rev-parse HEAD)" = ed3c36d035787d216a74a46a49457c417c4fffb4
+          git checkout 1d1b0d43fe9ea8b04d76fb0f91ac8439c0a74772 -- tests/backend/unit/test_ai_retry_privacy.py
+          python -m pip install uv==0.13.0
+          cd backend
+          uv sync --locked --all-groups --no-install-project
+          uv run --locked python -m pytest -v --runxfail ../tests/backend/unit/test_ai_retry_privacy.py
+      - name: Probe dynamic custom error without context
+        run: |
+          cd backend
+          uv run --locked python - <<'PY'
+          from pydantic import BaseModel, field_validator, ValidationError
+          from pydantic_core import PydanticCustomError
+          from app.ai.llm import safe_errors
+          class Probe(BaseModel):
+              skills: list[str]
+              @field_validator("skills")
+              @classmethod
+              def validate(cls, values):
+                  raise PydanticCustomError("rejected", "Rejected " + values[0])
+          try:
+              Probe.model_validate({"skills": ["SYNTHETIC-MARKER"]})
+          except ValidationError as exc:
+              assert "SYNTHETIC-MARKER" not in safe_errors(exc, Probe), "Dynamic no-context custom message is not sanitized"
+          else:
+              raise AssertionError("probe did not exercise validation")
+          PY
