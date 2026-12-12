@@ -40,6 +40,23 @@ jobs:
           python -m pip install uv==0.13.0
           (cd backend && uv lock && uv lock --check)
           (cd frontend && npm install --package-lock-only --ignore-scripts)
+          cat > tests/frontend/e2e/landing.spec.ts <<'TS'
+          import { expect, test } from "@playwright/test";
+
+          test("the public landing page introduces SynapseITU in both languages", async ({ page }) => {
+            await page.goto("/");
+            const main = page.getByRole("main");
+            await expect(main.getByRole("heading", { level: 1, name: "SynapseITU" })).toBeVisible();
+            await expect(main.getByText("Öğrencileri akademik ve araştırma fırsatlarıyla buluşturuyoruz.", { exact: true })).toBeVisible();
+            await page.getByRole("button", { name: "English", exact: true }).click();
+            await expect(page.locator("html")).toHaveAttribute("lang", "en");
+            await expect(main.getByText("Connecting students with academic and research opportunities.", { exact: true })).toBeVisible();
+            await page.getByRole("button", { name: "Türkçe", exact: true }).click();
+            await expect(page.locator("html")).toHaveAttribute("lang", "tr");
+            await expect(main.getByText("Öğrencileri akademik ve araştırma fırsatlarıyla buluşturuyoruz.", { exact: true })).toBeVisible();
+          });
+          TS
+          git hash-object backend/uv.lock frontend/package-lock.json backend/pyproject.toml README.md tests/frontend/e2e/landing.spec.ts
           git add -A
           git diff --cached --stat
           python - <<'PY'
@@ -74,72 +91,3 @@ jobs:
         run: |
           docker build -f backend/Dockerfile .
           docker build -f frontend/Dockerfile .
-  composition:
-    name: "Combined unmounted delivery candidates on current dev"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: b5653e45de019bad14c4404fd26894ce22f46a30
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Assemble exact candidate changes without activating any router
-        run: |
-          set -euo pipefail
-          # Admin includes auth and resolver; notifications share the resolver.
-          git diff --binary 662e3b3 bb48f76 | git apply --3way --index
-          git diff --binary ac5dfd0 763c863 | git apply --3way --index
-          # The same browser transport is already included in auth.
-          test "$(git rev-parse bb48f76:backend/app/auth/browser.py)" = "$(git rev-parse c396a7c:backend/app/auth/browser.py)"
-          git diff --binary 662e3b3 c396a7c -- . ':(exclude)backend/app/auth/browser.py' | git apply --3way --index
-          # Frontend stack includes all three frontend PRs.
-          git diff --binary "$(git merge-base HEAD 500d71f)" 500d71f | git apply --3way --index
-          git diff --cached --stat
-          test -z "$(git diff --cached --name-only -- backend/app/main.py backend/uv.lock backend/pyproject.toml)"
-      - name: Combined backend and frontend component checks
-        run: |
-          docker build --progress=plain -f backend/Dockerfile --target test .
-          docker build --progress=plain -f frontend/Dockerfile --target test .
-  privacy:
-    name: "#146 against independent D4 privacy regressions"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 98d162087db1e93584d2e1b8352c9b8d57cb58c5
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13.6"
-      - name: Run unchanged independent D4 regression tests with xfail disabled
-        run: |
-          test "$(git rev-parse HEAD)" = 98d162087db1e93584d2e1b8352c9b8d57cb58c5
-          git checkout 1d1b0d43fe9ea8b04d76fb0f91ac8439c0a74772 -- tests/backend/unit/test_ai_retry_privacy.py
-          python -m pip install uv==0.13.0
-          cd backend
-          uv sync --locked --all-groups --no-install-project
-          uv run --locked python -m pytest -c pyproject.toml -o asyncio_mode=auto -v --runxfail ../tests/backend/unit/test_ai_retry_privacy.py
-      - name: Probe dynamic custom error without context
-        if: always()
-        run: |
-          cd backend
-          uv run --locked python - <<'PY'
-          from pydantic import BaseModel, field_validator, ValidationError
-          from pydantic_core import PydanticCustomError
-          from app.ai.llm import safe_errors
-          class Probe(BaseModel):
-              skills: list[str]
-              @field_validator("skills")
-              @classmethod
-              def validate(cls, values):
-                  raise PydanticCustomError("rejected", "Rejected " + values[0])
-          try:
-              Probe.model_validate({"skills": ["SYNTHETIC-MARKER"]})
-          except ValidationError as exc:
-              assert "SYNTHETIC-MARKER" not in safe_errors(exc, Probe), "Dynamic no-context custom message is not sanitized"
-          else:
-              raise AssertionError("probe did not exercise validation")
-          PY
