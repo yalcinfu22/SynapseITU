@@ -1,4 +1,5 @@
 # Disposable stabilization only. Never merge this branch.
+# All candidate composition is in ephemeral read-only-credential CI checkouts.
 name: Stabilization rehearsal
 on:
   push:
