@@ -34,7 +34,8 @@ jobs:
           cd backend
           uv run --no-sync ruff check . ../tests/backend
           uv run --no-sync ruff format --check . ../tests/backend
-          uv run --no-sync python -m pytest -q
+          uv run --no-sync python -m pytest -c pyproject.toml -v ../tests/backend/acceptance
+          uv run --no-sync python -m pytest -c pyproject.toml -q
   privacy:
     name: "#92 against independent D4 privacy regressions"
     runs-on: ubuntu-24.04
@@ -55,8 +56,9 @@ jobs:
           python -m pip install uv==0.13.0
           cd backend
           uv sync --locked --all-groups --no-install-project
-          uv run --locked python -m pytest -v --runxfail ../tests/backend/unit/test_ai_retry_privacy.py
+          uv run --locked python -m pytest -c pyproject.toml -o asyncio_mode=auto -v --runxfail ../tests/backend/unit/test_ai_retry_privacy.py
       - name: Probe dynamic custom error without context
+        if: always()
         run: |
           cd backend
           uv run --locked python - <<'PY'
