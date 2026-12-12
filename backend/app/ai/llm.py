@@ -8,6 +8,9 @@ The gateway validates the answer against the Pydantic schema (NFR-22), retries i
 and provider errors, stops after one total timeout (NFR-17) and reports the token usage.
 A feature catches ``AIError`` and starts its fallback (US-37).
 
+A retry never sends the rejected answer back, because it can hold personal data (#119, NFR-07).
+It repeats the original messages and adds safe feedback (``safe_errors``).
+
 ``call_with_tools`` is one step of a conversation with tools (WBS-10.3); see ``app.ai.tools``.
 """
 
@@ -25,10 +28,15 @@ from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
 from app.ai.http import post_json
 from app.ai.tools import (
+    MAX_ARGUMENT_CHARS,
+    MAX_TOOL_CALLS,
+    SAFE_NAME,
     RawToolCall,
     ToolCall,
     ToolSpec,
     ToolStep,
+    UnusableToolCalls,
+    check_tool_calls,
     function_tools,
     with_schema_instruction,
 )
@@ -37,9 +45,48 @@ from app.ai.usage import Usage, UsageSink, log_usage
 # A chat message. Tool steps add "tool_calls" and "tool_call_id" (app.ai.tools).
 Message = dict[str, Any]
 
+MAX_CHAT_RESPONSE_BYTES = 1_000_000  # an answer with text or tool calls is far smaller
+
 RETRY_FEEDBACK = (
-    "Your answer does not match the JSON schema: {error}\n"
+    "Your previous answer did not match the JSON schema: {error}\n"
     "Answer again with only a JSON object that matches the schema."
+)
+
+# Pydantic errors whose message has only values from the schema (limits, allowed values),
+# never values from the answer. Other errors with values send only their type code.
+SCHEMA_MESSAGES = frozenset(
+    {
+        "json_invalid",
+        "json_type",
+        "missing",
+        "extra_forbidden",
+        "model_type",
+        "model_attributes_type",
+        "dict_type",
+        "list_type",
+        "string_type",
+        "int_type",
+        "int_parsing",
+        "int_from_float",
+        "float_type",
+        "float_parsing",
+        "bool_type",
+        "bool_parsing",
+        "none_required",
+        "string_too_short",
+        "string_too_long",
+        "string_pattern_mismatch",
+        "too_short",
+        "too_long",
+        "greater_than",
+        "greater_than_equal",
+        "less_than",
+        "less_than_equal",
+        "multiple_of",
+        "finite_number",
+        "literal_error",
+        "enum",
+    }
 )
 
 
@@ -96,6 +143,7 @@ class LLMGateway:
             messages,
             lambda m: self.backend.complete(m, schema),
             lambda reply: schema.model_validate_json(reply.content),
+            schema,
             feature,
         )
         return LLMResult(output, usage)
@@ -112,6 +160,7 @@ class LLMGateway:
 
         def parse(reply: ChatReply) -> tuple[T | None, list[ToolCall]]:
             if reply.tool_calls:
+                check_tool_calls(reply.tool_calls, tools)
                 return None, [ToolCall.parse(raw) for raw in reply.tool_calls]
             return schema.model_validate_json(reply.content), []
 
@@ -119,6 +168,7 @@ class LLMGateway:
             list(messages),
             lambda m: self.backend.complete_with_tools(m, tools, schema),
             parse,
+            schema,
             feature,
         )
         return ToolStep(output, calls, usage)
@@ -128,6 +178,7 @@ class LLMGateway:
         messages: list[Message],
         send: Callable[[list[Message]], Awaitable[ChatReply]],
         parse: Callable[[ChatReply], R],
+        schema: type[BaseModel],
         feature: str,
     ) -> tuple[R, Usage]:
         state = {"attempts": 0, "prompt_tokens": 0, "completion_tokens": 0}
@@ -136,7 +187,7 @@ class LLMGateway:
         try:
             # One timeout for all attempts together, so a feature never waits longer (NFR-17).
             async with asyncio.timeout(self.timeout_s):
-                result = await self._attempts(messages, send, parse, state)
+                result = await self._attempts(messages, send, parse, schema, state)
             ok = True
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
@@ -160,13 +211,15 @@ class LLMGateway:
         messages: list[Message],
         send: Callable[[list[Message]], Awaitable[ChatReply]],
         parse: Callable[[ChatReply], R],
+        schema: type[BaseModel],
         state: dict[str, int],
     ) -> R:
         last_error: Exception | None = None
+        sent = messages
         for _ in range(self.max_retries + 1):
             state["attempts"] += 1
             try:
-                reply = await send(messages)
+                reply = await send(sent)
             except AIProviderError as err:
                 if not err.retryable:
                     raise
@@ -178,26 +231,51 @@ class LLMGateway:
                 return parse(reply)
             except ValidationError as err:
                 last_error = err
-                feedback = RETRY_FEEDBACK.format(error=_short(err))
-                messages = [
-                    *messages,
-                    {"role": "assistant", "content": reply.content},
-                    {"role": "user", "content": feedback},
-                ]
+                feedback = RETRY_FEEDBACK.format(error=safe_errors(err, schema))
+                # The original messages and the feedback, without the rejected answer (#119).
+                sent = [*messages, {"role": "user", "content": feedback}]
+            except UnusableToolCalls as err:
+                last_error = err
+                sent = [*messages, {"role": "user", "content": err.feedback}]
         if isinstance(last_error, AIProviderError):
             raise last_error
-        raise AIResponseError(
-            f"no valid answer after {state['attempts']} attempts: {_short(last_error)}"
-        )
+        if isinstance(last_error, ValidationError):
+            detail = safe_errors(last_error, schema)
+        elif isinstance(last_error, UnusableToolCalls):
+            detail = last_error.feedback
+        else:
+            detail = ""
+        raise AIResponseError(f"no valid answer after {state['attempts']} attempts: {detail}")
 
 
-def _short(err: Exception | None) -> str:
-    """Error text without the input values, which can contain CV data (NFR-07)."""
-    if isinstance(err, ValidationError):
-        return "; ".join(
-            f"{'.'.join(map(str, e['loc'])) or 'answer'}: {e['msg']}" for e in err.errors()
-        )
-    return str(err)
+def safe_errors(err: ValidationError, schema: type[BaseModel]) -> str:
+    """The validation errors without values from the answer (#119, NFR-07, NFR-19).
+
+    The path keeps the field names of the schema and list positions; a key written by the
+    model becomes ``*``. The message is sent for a schema rule (``SCHEMA_MESSAGES``) or a fixed
+    message of the feature (a ``PydanticCustomError`` without values); otherwise only the type.
+    """
+    fields = _field_names(schema.model_json_schema())
+    parts = []
+    for e in err.errors(include_url=False, include_input=False):
+        path = ".".join(str(p) if isinstance(p, int) or p in fields else "*" for p in e["loc"])
+        fixed = e["type"] in SCHEMA_MESSAGES or not e.get("ctx")
+        parts.append(f"{path or 'answer'}: {e['msg'] if fixed else e['type']}")
+    return "; ".join(parts)
+
+
+def _field_names(node: Any) -> set[str]:
+    """Every property name in a JSON schema, also in nested models."""
+    names: set[str] = set()
+    if isinstance(node, dict):
+        if isinstance(node.get("properties"), dict):
+            names |= set(node["properties"])
+        for value in node.values():
+            names |= _field_names(value)
+    elif isinstance(node, list):
+        for value in node:
+            names |= _field_names(value)
+    return names
 
 
 class OpenAICompatibleChatBackend:
@@ -240,7 +318,14 @@ class OpenAICompatibleChatBackend:
         if s.llm_reasoning_effort:
             body["reasoning_effort"] = s.llm_reasoning_effort
         url = s.llm_base_url.rstrip("/") + "/chat/completions"
-        data = await post_json(self.client, url, s.llm_api_key, body, s.llm_timeout_s)
+        data = await post_json(
+            self.client,
+            url,
+            s.llm_api_key,
+            body,
+            s.llm_timeout_s,
+            max_bytes=MAX_CHAT_RESPONSE_BYTES,
+        )
         try:
             message = data["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as err:
@@ -249,26 +334,61 @@ class OpenAICompatibleChatBackend:
             raise AIResponseError("the answer has no message")
         content = message.get("content")
         usage = data.get("usage") or {}
+        if not isinstance(usage, dict):
+            raise AIResponseError("the usage is not an object")
         return ChatReply(
             content=content if isinstance(content, str) else "",
-            prompt_tokens=usage.get("prompt_tokens") or 0,
-            completion_tokens=usage.get("completion_tokens") or 0,
+            prompt_tokens=_count(usage.get("prompt_tokens")),
+            completion_tokens=_count(usage.get("completion_tokens")),
             tool_calls=_raw_tool_calls(message.get("tool_calls")),
         )
 
 
+def _count(value: Any) -> int:
+    """A token count: a nonnegative integer, 0 when missing."""
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise AIResponseError("the usage has an invalid token count")
+    return value
+
+
 def _raw_tool_calls(items: Any) -> tuple[RawToolCall, ...]:
-    if not isinstance(items, list):
+    """The tool calls of the provider, checked before anything else reads them (#92 review).
+
+    A malformed call fails the step with a sanitized ``AIResponseError``. A call id that is
+    missing, unsafe or repeated gets a local id. Too many calls are left to the gateway, which
+    asks the model again.
+    """
+    if items is None:
         return ()
+    if not isinstance(items, list):
+        raise AIResponseError("the tool calls are not a list")
+    if len(items) > 4 * MAX_TOOL_CALLS:
+        raise AIResponseError("the answer has too many tool calls")
     calls = []
-    for n, item in enumerate(items):
-        try:
-            function = item["function"]
-            name = function["name"]
-        except (KeyError, TypeError) as err:
-            raise AIResponseError("a tool call has no function name") from err
-        arguments = function.get("arguments") or "{}"
-        if not isinstance(arguments, str):  # some servers send an object, not text
+    seen: set[str] = set()
+    for n, item in enumerate(items, start=1):
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict):
+            raise AIResponseError("a tool call has no function")
+        name = function.get("name")
+        if not isinstance(name, str) or not SAFE_NAME.fullmatch(name):
+            raise AIResponseError("a tool call has an invalid name")
+        arguments = function.get("arguments")
+        if arguments is None:
+            arguments = "{}"
+        elif isinstance(arguments, dict):  # some servers send an object, not text
             arguments = json.dumps(arguments, ensure_ascii=False)
-        calls.append(RawToolCall(item.get("id") or f"call_{n}", name, arguments))
+        elif not isinstance(arguments, str):
+            raise AIResponseError("a tool call has invalid arguments")
+        if len(arguments) > MAX_ARGUMENT_CHARS:
+            raise AIResponseError("the arguments of a tool call are too long")
+        call_id = item.get("id")
+        if not isinstance(call_id, str) or not SAFE_NAME.fullmatch(call_id) or call_id in seen:
+            call_id = f"local_call_{n}"
+            while call_id in seen:
+                call_id += "_"
+        seen.add(call_id)
+        calls.append(RawToolCall(call_id, name, arguments))
     return tuple(calls)
