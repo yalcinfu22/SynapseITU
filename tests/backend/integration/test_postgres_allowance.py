@@ -17,6 +17,7 @@ from app.credits.allowance import AllowancePolicy
 from app.credits.cv_runs import CVRunAlreadyStarted, CVRunCredits, PaidRunConfirmationRequired
 from app.credits.ledger import CreditError, InsufficientCredits
 from app.credits.postgres_allowance import PostgresAllowance
+from app.credits.profile_reward import profile_reward_factory
 from app.credits.service import Answer, CreditSettings, PostgresCredits
 from app.eligibility.service import EligibilityService, InMemoryStore
 from app.main import create_app
@@ -164,6 +165,50 @@ async def test_profile_reward_follows_the_callers_commit_or_rollback(allowance_c
 
     assert await credits.balance(str(user_id)) == 10
     await assert_balanced(pool)
+
+
+async def test_sqlalchemy_profile_reward_shares_profile_write_transaction(allowance_context):
+    from sqlalchemy import make_url, text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    pool, student = allowance_context
+    user_id = UUID(student)
+    reader = SimpleNamespace(
+        credit_parameters=AsyncMock(return_value=CreditSettings(profile_completion_reward=22))
+    )
+    credits = PostgresCredits(pool, reader)
+    reward_factory = profile_reward_factory(credits)
+    await pool.execute("CREATE TABLE profile_updates (user_id uuid PRIMARY KEY)")
+    schema = await pool.fetchval("SELECT current_schema()")
+    url = make_url(os.environ["SYNAPSEITU_ALLOWANCE_TEST_DATABASE_URL"])
+    engine = create_async_engine(
+        url.set(drivername="postgresql+asyncpg"),
+        connect_args={"server_settings": {"search_path": schema}},
+    )
+    sessions = async_sessionmaker(engine)
+    write_profile = text("INSERT INTO profile_updates (user_id) VALUES (:user_id)")
+    try:
+        with pytest.raises(RuntimeError, match="abort profile update"):
+            async with sessions.begin() as session:
+                reward = await reward_factory(session)
+                await session.execute(write_profile, {"user_id": user_id})
+                await reward.reward_profile(user_id)
+                raise RuntimeError("abort profile update")
+
+        assert not await pool.fetchval("SELECT EXISTS (SELECT 1 FROM profile_updates)")
+        assert await credits.balance(student) == 0
+
+        async with sessions.begin() as session:
+            await session.execute(write_profile, {"user_id": user_id})
+            reward = await reward_factory(session)
+            await reward.reward_profile(user_id)
+            await reward.reward_profile(user_id)
+
+        assert await pool.fetchval("SELECT user_id FROM profile_updates") == user_id
+        assert await credits.balance(student) == 22
+        await assert_balanced(pool)
+    finally:
+        await engine.dispose()
 
 
 async def test_rewards_boost_and_accepted_answer(allowance_context):
