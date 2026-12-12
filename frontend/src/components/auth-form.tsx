@@ -59,7 +59,7 @@ export function AuthForm({ mode }: { mode: FormMode }) {
       }, mode === "login");
       credential.current = undefined;
       form.reset();
-      if (mode === "login" && identity) { navigateTo(identity.role === "student" ? "/search" : "/account"); return; }
+      if (mode === "login" && identity) { navigateTo(identity.role === "admin" ? "/administration" : identity.role === "student" ? "/search" : "/account"); return; }
       setComplete(true);
     } catch (error) {
       if (error instanceof ApiRequestError) {
