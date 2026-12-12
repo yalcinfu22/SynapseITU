@@ -234,7 +234,12 @@ def test_an_outcome_without_a_result_is_a_200(session, arguments, outcome):
         s.store._opportunities.clear()
     response = s.run()
     assert response.status_code == 200
-    assert response.json() == {"outcome": outcome, "mode": None, "items": []}
+    assert response.json() == {
+        "outcome": outcome,
+        "mode": None,
+        "items": [],
+        "hidden_eligible": 0,
+    }
     assert s.no_ai_call and s.allowance.settled == []
     # Only the empty pool had a reservation, and it is released.
     assert len(s.allowance.released) == (1 if outcome == "empty_pool" else 0)

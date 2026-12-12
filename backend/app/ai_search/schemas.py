@@ -33,6 +33,7 @@ class RunOut(BaseModel):
     outcome: str
     mode: str | None
     items: list[ItemOut]
+    hidden_eligible: int  # > 0 only with "empty_pool": all eligible opportunities are hidden
 
     @classmethod
     def of(cls, result: Result) -> "RunOut":
@@ -40,4 +41,5 @@ class RunOut(BaseModel):
             outcome=result.outcome,
             mode=result.mode,
             items=[ItemOut.of(i) for i in result.items],
+            hidden_eligible=result.hidden_eligible,
         )

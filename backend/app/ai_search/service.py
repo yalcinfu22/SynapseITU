@@ -30,6 +30,8 @@ class Result:
     outcome: Outcome
     mode: Mode | None = None
     items: list[Item] = field(default_factory=list)
+    # With an empty pool: how many eligible opportunities the student hid (issue #139).
+    hidden_eligible: int = 0
 
 
 class AISearchService:
@@ -64,7 +66,8 @@ class AISearchService:
         try:
             pool = await self.eligibility.eligible_pool(student_id)
             if not pool:
-                return Result(Outcome.EMPTY_POOL)
+                hidden = await self.eligibility.hidden_eligible_count(student_id)
+                return Result(Outcome.EMPTY_POOL, hidden_eligible=hidden)
 
             ranking = await self.ranker.rank(summary, [e.opportunity for e in pool])
             if ranking.mode is Mode.LLM:
