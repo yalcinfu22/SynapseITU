@@ -2,11 +2,11 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 
 from app.auth.current_user import CurrentUser, get_current_user
-from app.eligibility.schemas import SearchItemOut, SearchOut
-from app.eligibility.service import EligibilityService
+from app.eligibility.schemas import HiddenItemOut, HiddenListOut, SearchItemOut, SearchOut
+from app.eligibility.service import EligibilityService, OpportunityNotFound
 from app.errors import ApiError, error_responses
 
 router = APIRouter(prefix="/eligibility", tags=["eligibility"])
@@ -19,6 +19,15 @@ async def require_student(
     needed: a search only reads (FR-03)."""
     if user.role != "student":
         raise ApiError(403, "forbidden", "Only students can use this search.")
+    return user
+
+
+async def require_verified_student(
+    user: Annotated[CurrentUser, Depends(require_student)],
+) -> CurrentUser:
+    """A verified Student. An unverified student has read-only access (FR-03)."""
+    if not user.verified:
+        raise ApiError(403, "not_verified", "Verify your e-mail address to hide opportunities.")
     return user
 
 
@@ -38,6 +47,7 @@ async def search_opportunities(
     q: Annotated[str, Query(max_length=200)] = "",
     institution: str | None = None,
     eligible_only: bool = False,
+    include_hidden: bool = False,
 ) -> SearchOut:
     """Search the open opportunities and mark each one with its eligibility (FR-35, FR-36)."""
     try:
@@ -46,7 +56,62 @@ async def search_opportunities(
             q,
             filters={"institution": institution} if institution else None,
             eligible_only=eligible_only,
+            include_hidden=include_hidden,
         )
     except LookupError as err:
         raise ApiError(404, "profile_not_found", "Complete your profile to search.") from err
-    return SearchOut(items=[SearchItemOut.of(e) for e in result.items], hint=result.hint)
+    return SearchOut(
+        items=[SearchItemOut.of(e, e.opportunity.id in result.hidden_ids) for e in result.items],
+        hint=result.hint,
+    )
+
+
+# --- Hidden opportunities (issue #139) -------------------------------------------------------
+# No route here starts an AI run, reads the AI allowance or calls a provider.
+
+OpportunityId = Annotated[str, Path(min_length=1, max_length=64)]
+
+
+@router.get(
+    "/hidden-opportunities",
+    response_model=HiddenListOut,
+    responses=error_responses(401, 403, 503),
+)
+async def list_hidden_opportunities(
+    student: Annotated[CurrentUser, Depends(require_student)],
+    service: Annotated[EligibilityService, Depends(get_eligibility_service)],
+) -> HiddenListOut:
+    """The opportunities that the student marked as "not interested", newest first."""
+    items = await service.hidden_list(str(student.id))
+    return HiddenListOut(items=[HiddenItemOut.of(i) for i in items])
+
+
+@router.put(
+    "/hidden-opportunities/{opportunity_id}",
+    status_code=204,
+    responses=error_responses(401, 403, 404, 422, 503),
+)
+async def hide_opportunity(
+    opportunity_id: OpportunityId,
+    student: Annotated[CurrentUser, Depends(require_verified_student)],
+    service: Annotated[EligibilityService, Depends(get_eligibility_service)],
+) -> None:
+    """Mark an opportunity as "not interested". A second call changes nothing."""
+    try:
+        await service.hide(str(student.id), opportunity_id)
+    except OpportunityNotFound as err:
+        raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.") from err
+
+
+@router.delete(
+    "/hidden-opportunities/{opportunity_id}",
+    status_code=204,
+    responses=error_responses(401, 403, 422, 503),
+)
+async def show_opportunity(
+    opportunity_id: OpportunityId,
+    student: Annotated[CurrentUser, Depends(require_verified_student)],
+    service: Annotated[EligibilityService, Depends(get_eligibility_service)],
+) -> None:
+    """Remove the mark. No error when there is no mark."""
+    await service.show(str(student.id), opportunity_id)
