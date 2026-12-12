@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field, create_model, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.ai import EmbeddingClient, LLMGateway
 from app.ai.errors import AIError
@@ -65,7 +66,10 @@ def batch_schema(ids: list[str]) -> type[BaseModel]:
         @model_validator(mode="after")
         def each_id_once(self):
             if sorted(r.opportunity_id for r in self.rankings) != sorted(ids):
-                raise ValueError(f"return each of these ids exactly once: {sorted(ids)}")
+                # A fixed message: the gateway sends it back on a retry (#119).
+                raise PydanticCustomError(
+                    "ids_once", "return each opportunity id of the prompt exactly once"
+                )
             return self
 
     return BatchRanking
