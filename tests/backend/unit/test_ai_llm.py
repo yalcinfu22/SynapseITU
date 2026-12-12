@@ -10,7 +10,7 @@ from pydantic_core import PydanticCustomError
 
 from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
-from app.ai.llm import LLMGateway, OpenAICompatibleChatBackend
+from app.ai.llm import MAX_CHAT_RESPONSE_BYTES, LLMGateway, OpenAICompatibleChatBackend
 from app.ai.testing import FakeLLM
 
 
@@ -284,6 +284,21 @@ async def test_http_backend_rejects_an_answer_without_content():
     backend = backend_with(lambda request: httpx.Response(200, json=reply))
     with pytest.raises(AIResponseError):
         await backend.complete([], CvSummary)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json at all",
+        b'["a list", "not an object"]',
+        b'{"choices": []}' + b" " * MAX_CHAT_RESPONSE_BYTES,  # too large
+    ],
+)
+async def test_http_backend_turns_a_malformed_body_into_a_response_error(body):
+    backend = backend_with(lambda request: httpx.Response(200, content=body))
+    with pytest.raises(AIResponseError) as error:
+        await backend.complete([], CvSummary)
+    assert "not json" not in str(error.value)
 
 
 # ---- settings ----------------------------------------------------------------------------
