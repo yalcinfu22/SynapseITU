@@ -28,7 +28,7 @@
       "sha256": "7ec8791d59ac976f492ce97e3e4e399a0ed46bcd9db359a8d7890d2effd84a3e"
     }
   },
-  "correction": "R4 incorporates Yusuf's owner feedback and 19 acceptance refinements without new scope; merged #99 crosswalk and Design O10–O13 remain explicit.",
+  "correction": "R4 incorporates Yusuf's owner feedback and 18 acceptance refinements without new scope; merged #99 crosswalk and Design O10–O13 remain explicit.",
   "refined_acceptance_ids": [
     "AC-FR-09.8",
     "AC-FR-15",
