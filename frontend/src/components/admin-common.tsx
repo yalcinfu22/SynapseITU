@@ -73,5 +73,5 @@ export function useAdminOperationFence() {
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  return () => live.current && !!user && user.role === "admin" && !user.suspended && isCurrentIdentity(user.id, user.sessionGeneration);
+  return () => live.current && !!user && user.role === "admin" && !user.suspended && isCurrentIdentity(user.id, user.sessionGeneration, user.role);
 }
