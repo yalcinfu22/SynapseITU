@@ -146,3 +146,37 @@ def test_include_hidden_lists_the_hidden_opportunity_with_its_mark(s):
     ]
     default = s.call("GET", SEARCH).json()["items"]
     assert [(i["opportunity"]["id"], i["hidden"]) for i in default] == [("nlp", False)]
+
+
+# --- The API document (WBS-16.6: API docs in the same PR) ------------------------------------
+
+
+def test_the_api_document_names_the_error_codes_and_describes_the_new_fields(s):
+    spec = s.app.openapi()
+    one = f"{HIDDEN}/{{opportunity_id}}"
+    login = {"not_authenticated", "forbidden", "account_suspended", "not_configured"}
+    write = login | {"not_verified", "validation_failed"}
+    codes = {
+        ("get", HIDDEN): login,
+        ("put", one): write | {"opportunity_not_found"},
+        ("delete", one): write,
+    }
+    for (method, path), expected in codes.items():
+        text = spec["paths"][path][method]["description"]
+        documented = {code for code in codes[("put", one)] if f"`{code}`" in text}
+        assert documented == expected, (method, path)
+
+    for method in ("put", "delete"):
+        (parameter,) = spec["paths"][one][method]["parameters"]
+        assert parameter["name"] == "opportunity_id" and parameter["description"]
+    search = {p["name"]: p for p in spec["paths"][SEARCH]["get"]["parameters"]}
+    assert search["include_hidden"]["description"]
+
+    schemas = spec["components"]["schemas"]
+    for schema, field in (
+        ("SearchItemOut", "hidden"),
+        ("HiddenItemOut", "hidden_at"),
+        ("HiddenListOut", "items"),
+        ("RunOut", "hidden_eligible"),
+    ):
+        assert schemas[schema]["properties"][field]["description"], (schema, field)

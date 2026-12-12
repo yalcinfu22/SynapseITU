@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.eligibility.models import Opportunity, Requirement
 from app.eligibility.rules import Evaluation, RuleResult
@@ -54,7 +54,10 @@ class SearchItemOut(BaseModel):
     blockers: list[str]
     unmet: list[RequirementResult]  # must-have requirements only
     cannot_check: list[RequirementResult]
-    hidden: bool = False  # the student marked it as "not interested" (issue #139)
+    hidden: bool = Field(
+        default=False,
+        description='The student marked this opportunity as "not interested" (issue #139).',
+    )
 
     @classmethod
     def of(cls, e: Evaluation, hidden: bool = False) -> "SearchItemOut":
@@ -78,7 +81,7 @@ class SearchOut(BaseModel):
 
 class HiddenItemOut(BaseModel):
     opportunity: OpportunityBrief
-    hidden_at: datetime
+    hidden_at: datetime = Field(description="The time of the mark.")
 
     @classmethod
     def of(cls, item: HiddenItem) -> "HiddenItemOut":
@@ -86,4 +89,4 @@ class HiddenItemOut(BaseModel):
 
 
 class HiddenListOut(BaseModel):
-    items: list[HiddenItemOut]  # newest first
+    items: list[HiddenItemOut] = Field(description="The marked opportunities, newest first.")

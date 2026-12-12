@@ -47,7 +47,12 @@ async def search_opportunities(
     q: Annotated[str, Query(max_length=200)] = "",
     institution: str | None = None,
     eligible_only: bool = False,
-    include_hidden: bool = False,
+    include_hidden: Annotated[
+        bool,
+        Query(
+            description='Also list the opportunities that the student marked as "not interested".'
+        ),
+    ] = False,
 ) -> SearchOut:
     """Search the open opportunities and mark each one with its eligibility (FR-35, FR-36)."""
     try:
@@ -69,7 +74,10 @@ async def search_opportunities(
 # --- Hidden opportunities (issue #139) -------------------------------------------------------
 # No route here starts an AI run, reads the AI allowance or calls a provider.
 
-OpportunityId = Annotated[str, Path(min_length=1, max_length=64)]
+OpportunityId = Annotated[
+    str,
+    Path(min_length=1, max_length=64, description="The id of a published opportunity."),
+]
 
 
 @router.get(
@@ -81,7 +89,11 @@ async def list_hidden_opportunities(
     student: Annotated[CurrentUser, Depends(require_student)],
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],
 ) -> HiddenListOut:
-    """The opportunities that the student marked as "not interested", newest first."""
+    """The opportunities that the student marked as "not interested", newest first.
+
+    A closed opportunity stays in the list. Error codes: 401 `not_authenticated`; 403
+    `forbidden` (the user is not a student) or `account_suspended`; 503 `not_configured`.
+    """
     items = await service.hidden_list(str(student.id))
     return HiddenListOut(items=[HiddenItemOut.of(i) for i in items])
 
@@ -96,7 +108,12 @@ async def hide_opportunity(
     student: Annotated[CurrentUser, Depends(require_verified_student)],
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],
 ) -> None:
-    """Mark an opportunity as "not interested". A second call changes nothing."""
+    """Mark an opportunity as "not interested". A second call changes nothing.
+
+    Error codes: 401 `not_authenticated`; 403 `forbidden` (the user is not a student),
+    `not_verified` or `account_suspended`; 404 `opportunity_not_found` (no published
+    opportunity has this id); 422 `validation_failed`; 503 `not_configured`.
+    """
     try:
         await service.hide(str(student.id), opportunity_id)
     except OpportunityNotFound as err:
@@ -113,5 +130,9 @@ async def show_opportunity(
     student: Annotated[CurrentUser, Depends(require_verified_student)],
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],
 ) -> None:
-    """Remove the mark. No error when there is no mark."""
+    """Remove the mark. No error when there is no mark.
+
+    Error codes: 401 `not_authenticated`; 403 `forbidden` (the user is not a student),
+    `not_verified` or `account_suspended`; 422 `validation_failed`; 503 `not_configured`.
+    """
     await service.show(str(student.id), opportunity_id)
