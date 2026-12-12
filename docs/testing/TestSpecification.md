@@ -85,3 +85,47 @@ used LLM ranking each time. Precision@5 was 0.967 for AI search, 0.933 for
 the embedding baseline and 0.467 for the keyword baseline in all three runs.
 This passes the local ranking criterion. Hosted-provider verification and
 integrated latency measurements remain pending. [Run evidence](https://github.com/yalcinfu22/SynapseITU/issues/51#issuecomment-7498012317)
+
+### Component tests for E01, E04, E05, E09 and E10 · eligibility, AI search and chatbot tools
+
+WBS-7.1, WBS-8.2 and the tools part of WBS-10.3. A local run on 12 December 2026 at `b5653e4` passed
+all tests in these files. The stores, the LLM and the
+embedding provider are fakes, so each row is component evidence. The release
+result of each case stays pending.
+
+| Case | Requirement | Test file | Tests |
+|---|---|---|---|
+| E01, E05 | FR-35–37 (US-32, US-33, SC-FR-37) | `tests/backend/acceptance/test_eligibility_scenarios.py` | 6 |
+| E01, E05 | FR-36: one rule test for each requirement type of the WBS-14.7 schema | `tests/backend/unit/test_eligibility_rules.py`, `test_eligibility_verdict.py` | 25, 6 |
+| E01, E05 | FR-35, FR-36, NFR-19: route, roles and error body | `tests/backend/unit/test_eligibility_api.py`, `test_eligibility_accepts_applications.py` | 14, 2 |
+| E04, E05 | FR-38, FR-39 (US-34, US-37, UC-07 E2) | `tests/backend/acceptance/test_ai_search_scenarios.py` | 4 |
+| E05, E10 | FR-38, FR-39, NFR-17, NFR-22: shortlist of 20, batches, schema check and the two fallbacks | `tests/backend/unit/test_ai_search_ranking.py` | 21 |
+| E04 | FR-15, FR-38, FR-59: outcomes; reserve, then settle or release the allowance | `tests/backend/unit/test_ai_search_service.py` | 13 |
+| E04, E05 | FR-38, NFR-19: route, verified student and error body | `tests/backend/unit/test_ai_search_api.py` | 15 |
+| E09 | NFR-07: e-mail addresses and phone numbers removed from the prompt and the embedding input | `tests/backend/unit/test_redaction.py` and cases in `test_ai_search_ranking.py` | 1 |
+| E05 | FR-35, FR-39: shared terms for the search and the full-text fallback | `tests/backend/unit/test_text_shared_terms.py` | 1 |
+| E05 | FR-53, FR-54, NFR-24: chatbot tools | `tests/backend/unit/test_chatbot_tools.py` | 21 |
+| E09 | NFR-26: harness and pass rule | `tests/backend/unit/test_evaluation.py`, `test_evaluation_ai_search.py` | 8, 7 |
+| E05 | FR-35, FR-36, FR-38, FR-39, NFR-16, NFR-19: search page and "Most fitting for me" page | `tests/frontend/search-page.test.tsx`, `most-fitting-page.test.tsx` | 34 |
+
+### Limits of the local evidence · WBS-7.1, WBS-8.2 and chatbot tools
+
+- **NFR-26.** The NFR-26 run of 8 December 2026 (#51) used one labelled set (`labelled_set_v1.json`,
+  10 queries and 24 documents), the 9B model where the default setting has
+  the 4B model, and timeouts longer than the 12 s and 4 s of NFR-17. The
+  three later sets (30 more queries) were not run. The model and the sets of
+  the final measurement are not decided.
+- **NFR-17 and MC-12 for AI search.** The two fallbacks are tested with
+  injected timeouts and provider errors at the component level. The limits
+  of 12 s and 4 s are the code defaults. `backend/.env.example` has 90 s and
+  30 s for a slow local model. A run with those values is not evidence for
+  MC-12.
+- **NFR-23.** It names the CV summary, the CV Adaptor and the candidate
+  ranking. The reasons of the AI search are checked by the output schema
+  (NFR-22) only.
+- **Not connected in `dev`.** `GET /eligibility/opportunities` and
+  `POST /ai-search/runs` answer 503 `not_configured` until their stores are
+  connected. Thus E04 and E05 are pending for these two routes, and MC-03
+  and MC-04 have no value.
+- **Chatbot tools.** The tests call the tools directly. No committed test
+  runs the chat flow with the tools; the chat flow is not in `dev`.
