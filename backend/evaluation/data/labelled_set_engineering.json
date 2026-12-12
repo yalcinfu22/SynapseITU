@@ -1,0 +1,382 @@
+{
+  "documents": [
+    {
+      "id": "525cbaf4-642c-4c32-9fc8-6282ce680806",
+      "text": "Urban flood modelling placement. Calibrate a catchment simulator to estimate peak discharge during intense rain."
+    },
+    {
+      "id": "7273260c-05cc-400f-8059-1137ebd73141",
+      "text": "Bina aydınlatma stajı. Dersliklerde aydınlık düzeyini ölçüp pencere gölgelemesinin görsel konfora etkisini karşılaştırın."
+    },
+    {
+      "id": "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+      "text": "Metallurgy lab placement. Relate heat-treatment schedules to hardness and grain structure in alloy specimens."
+    },
+    {
+      "id": "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+      "text": "Room acoustics placement. Use loudspeaker and microphone tests to tune absorption for clear speech in lecture halls."
+    },
+    {
+      "id": "16997c39-de32-4875-a857-43bbaf61f3b1",
+      "text": "Additive manufacturing placement. Characterize how printing orientation changes the tensile strength of layered polymer coupons."
+    },
+    {
+      "id": "9734750b-01d8-430e-9d12-51bbba68cb88",
+      "text": "Rail operations placement. Compare timetable recovery strategies after delays at shared-track bottlenecks."
+    },
+    {
+      "id": "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+      "text": "Biyomekanik laboratuvarı. Protez kullanıcılarının yürüyüşünü ataletsel sensörlerle ölçün ve adım evrelerini çıkarın."
+    },
+    {
+      "id": "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+      "text": "Eser koruma stajı. Müze depolarında bağıl nem dalgalanmalarını ölçüp malzeme bozulmasını önleyen koşulları değerlendirin."
+    },
+    {
+      "id": "96e78264-b4a7-47fa-b695-81ad49b91e82",
+      "text": "Warehouse inventory research placement. Compare replenishment rules against historical demand and service-level targets."
+    },
+    {
+      "id": "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+      "text": "Mimari akustik araştırması. Dersliklerde dürtü yanıtı ölçüp yankılanma süresini farklı yüzey tasarımlarında karşılaştırın."
+    },
+    {
+      "id": "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+      "text": "Assistive biomechanics placement. Use wearable motion data to compare gait timing across prosthetic fitting sessions."
+    },
+    {
+      "id": "301191e3-1520-4b63-b7b1-0417fc73861a",
+      "text": "Bina fiziği stajı. Duvar yalıtım seçeneklerini sıcaklık sensörleriyle karşılaştırın ve bina kabuğundaki ısı kaybını hesaplayın."
+    },
+    {
+      "id": "8da5520e-3e33-4712-adc5-9531f26df898",
+      "text": "Atık yönetimi stajı. Kampüs kutularındaki geri dönüştürülebilir malzemelerin ağırlığını ölçüp toplama çizelgesi oluşturun."
+    },
+    {
+      "id": "adb16b47-c902-4be7-b281-3b305f459b55",
+      "text": "Kentsel hava kalitesi stajı. Yol kenarı parçacık ölçümlerini doğrulayın ve trafik yoğunluğuyla ilişkili maruziyet haritaları çıkarın."
+    },
+    {
+      "id": "435b564c-e92b-406a-a430-ada43867651f",
+      "text": "Building thermal performance placement. Validate a wall heat-transfer model against instrumented insulation assemblies and compare passive retrofits."
+    },
+    {
+      "id": "e87067b2-5750-4826-b5bf-60f4f3584da7",
+      "text": "Malzeme karakterizasyon stajı. Isıl işlem görmüş metal numunelerde tane yapısını ve sertliği ölçün."
+    },
+    {
+      "id": "aafa84fb-f70e-427f-967f-759ad605f582",
+      "text": "Katmanlı üretim laboratuvarı. Polimer numuneleri farklı yönlerde yazdırıp çekme deneyleriyle mekanik dayanımı ölçün."
+    },
+    {
+      "id": "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+      "text": "Campus event logistics placement. Plan visitor check-in schedules and coordinate room capacity with event organizers."
+    },
+    {
+      "id": "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+      "text": "Museum conservation assistant. Track storage microclimates and compare protective enclosures for fragile collection objects."
+    },
+    {
+      "id": "e383f53a-7238-4334-92cb-7c45b5d422a8",
+      "text": "Air monitoring placement. Calibrate portable particulate monitors and map exposure gradients around busy roads."
+    },
+    {
+      "id": "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+      "text": "Tedarik zinciri stajı. Belirsiz talep altında yeniden sipariş eşiklerini benzetin ve stoksuz kalma sıklığını ölçün."
+    },
+    {
+      "id": "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+      "text": "Demiryolu işletme araştırması. Tek hatlı kesimlerde tren çizelgesini benzetin ve gecikmenin aktarma noktalarına yayılmasını ölçün."
+    },
+    {
+      "id": "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+      "text": "Kent hidrolojisi araştırması. Yağış-akış modeli kurup taşkın tahminlerini dere seviye ölçümleriyle doğrulayın."
+    },
+    {
+      "id": "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+      "text": "Sports equipment testing placement. Record material wear in exercise mats and catalog replacement needs for training venues."
+    }
+  ],
+  "queries": [
+    {
+      "id": "engineering-cv-supply",
+      "text": "I build inventory policies from noisy demand records and evaluate stockout trade-offs. I am interested in warehouse replenishment.",
+      "candidates": [
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "301191e3-1520-4b63-b7b1-0417fc73861a"
+      ],
+      "relevant": [
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82"
+      ]
+    },
+    {
+      "id": "engineering-cv-heat",
+      "text": "I modeled heat flow through building envelopes and compared insulation using transient temperature measurements. I seek passive building energy work.",
+      "candidates": [
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "301191e3-1520-4b63-b7b1-0417fc73861a",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "435b564c-e92b-406a-a430-ada43867651f"
+      ],
+      "relevant": [
+        "301191e3-1520-4b63-b7b1-0417fc73861a",
+        "435b564c-e92b-406a-a430-ada43867651f"
+      ]
+    },
+    {
+      "id": "engineering-cv-water",
+      "text": "I calibrated rainfall-runoff models and checked storm-flow forecasts against stream gauges. I want to estimate urban flood risk.",
+      "candidates": [
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "435b564c-e92b-406a-a430-ada43867651f",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "9734750b-01d8-430e-9d12-51bbba68cb88"
+      ],
+      "relevant": [
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2"
+      ]
+    },
+    {
+      "id": "engineering-cv-air",
+      "text": "Hava kalitesi sensörlerini yol kenarında kalibre ettim. Trafikten kaynaklanan ince parçacık maruziyetini haritalamak istiyorum.",
+      "candidates": [
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "435b564c-e92b-406a-a430-ada43867651f",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "301191e3-1520-4b63-b7b1-0417fc73861a",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9"
+      ],
+      "relevant": [
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "adb16b47-c902-4be7-b281-3b305f459b55"
+      ]
+    },
+    {
+      "id": "engineering-cv-acoustics",
+      "text": "I measure how rooms spread sound and estimate reverberation from impulse responses. I want to improve lecture-hall acoustics.",
+      "candidates": [
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82"
+      ],
+      "relevant": [
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345"
+      ]
+    },
+    {
+      "id": "engineering-cv-materials",
+      "text": "Alaşımların ısıl işleminden sonra sertlik ve mikroyapı görüntülerini karşılaştırdım. Metal numunelerin dayanım değişimini araştırıyorum.",
+      "candidates": [
+        "435b564c-e92b-406a-a430-ada43867651f",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "301191e3-1520-4b63-b7b1-0417fc73861a",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82"
+      ],
+      "relevant": [
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5"
+      ]
+    },
+    {
+      "id": "engineering-cv-prosthetics",
+      "text": "Giyilebilir hareket sensörleriyle yürüyüş evrelerini ayırabiliyorum. Protez kullanıcılarının hareketini değerlendirmek istiyorum.",
+      "candidates": [
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2"
+      ],
+      "relevant": [
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2"
+      ]
+    },
+    {
+      "id": "engineering-cv-conservation",
+      "text": "Ahşap ve metal eserlerin nem değişiminden nasıl etkilendiğini izledim. Müzelerde koruyucu depolama koşullarını araştırmak istiyorum.",
+      "candidates": [
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "1373cae5-f2dd-4dfe-9205-48a4940d4fa8",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "435b564c-e92b-406a-a430-ada43867651f",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8"
+      ],
+      "relevant": [
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead"
+      ]
+    },
+    {
+      "id": "engineering-cv-manufacturing",
+      "text": "Eklemeli üretimde katman yönü ile çekme dayanımı arasındaki ilişkiyi ölçtüm. Yazdırılan parçaların yapısal özellikleriyle ilgileniyorum.",
+      "candidates": [
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "16e73e22-5929-48fd-b173-6a1c34e1cce5",
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "ac76a9f1-e2f3-4f52-9225-7e683527567f",
+        "e383f53a-7238-4334-92cb-7c45b5d422a8",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "adb16b47-c902-4be7-b281-3b305f459b55",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "16997c39-de32-4875-a857-43bbaf61f3b1",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82"
+      ],
+      "relevant": [
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "16997c39-de32-4875-a857-43bbaf61f3b1"
+      ]
+    },
+    {
+      "id": "engineering-cv-rail",
+      "text": "I simulate rail junction timetables and quantify delay propagation when trains share track capacity. I want to study network operations.",
+      "candidates": [
+        "cf7b895a-4386-4acd-8981-f9fc78f0da64",
+        "7ec88a9e-0d17-4b75-8d91-6ae11622e0f3",
+        "301191e3-1520-4b63-b7b1-0417fc73861a",
+        "aafa84fb-f70e-427f-967f-759ad605f582",
+        "8da5520e-3e33-4712-adc5-9531f26df898",
+        "2ff978c0-20f2-40f2-902c-8f7f8ccf3bd9",
+        "7273260c-05cc-400f-8059-1137ebd73141",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2",
+        "e87067b2-5750-4826-b5bf-60f4f3584da7",
+        "b7b909f8-7fde-461f-b5a4-6ed8dd1e32f2",
+        "36fbf9ae-61fb-4cd9-8398-4616209bd345",
+        "64bf1072-a37e-49a8-9adf-f863c6ea0ead",
+        "b671e4a2-add9-49d6-bdda-86267cfc0e55",
+        "3bbd983e-4d28-472b-8f33-9cd8183a22d2",
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "525cbaf4-642c-4c32-9fc8-6282ce680806",
+        "96e78264-b4a7-47fa-b695-81ad49b91e82",
+        "adb16b47-c902-4be7-b281-3b305f459b55"
+      ],
+      "relevant": [
+        "9734750b-01d8-430e-9d12-51bbba68cb88",
+        "32dd6eef-4fe6-45ba-8164-7c5294214db2"
+      ]
+    }
+  ]
+}
