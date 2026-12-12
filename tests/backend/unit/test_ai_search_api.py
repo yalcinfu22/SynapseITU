@@ -7,7 +7,7 @@ are in the decision log of issue #51.
 from uuid import uuid4
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     TODAY,
     FakeAllowance,
     FakeSummaries,

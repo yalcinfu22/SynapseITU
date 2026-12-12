@@ -4,7 +4,7 @@ The Gherkin runner (WBS-15.1) is not in the repository yet, so each scenario is 
 with its Given / When / Then steps. SC-FR-42 (discovery section) is a test of the page.
 """
 
-from conftest import ELIGIBLE, STUDENT, ScoringLLM, ScriptedEmbedder
+from ai_search_fakes import ELIGIBLE, STUDENT, ScoringLLM, ScriptedEmbedder
 
 from app.ai_search.ranking import Mode
 from app.ai_search.service import Outcome
