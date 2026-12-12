@@ -32,8 +32,12 @@ RECORDS = [
     ("program", "p1", "MSc in Computer Engineering", "Thesis master's program in English."),
 ]
 OPPORTUNITIES = [
-    ("o1", "Drone navigation internship", "Summer internship on drone path planning."),
-    ("o2", "Research assistant in medical imaging", "Segmentation of MR images with PyTorch."),
+    ("o1", "Drone navigation internship", "Summer internship on drone path planning. 3 places."),
+    (
+        "o2",
+        "Research assistant in medical imaging",
+        "Segmentation of MR images with PyTorch. 2 places, deadline 2027-03-15.",
+    ),
 ]
 
 

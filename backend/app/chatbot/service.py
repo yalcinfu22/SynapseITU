@@ -5,18 +5,25 @@
     → check the answer → save it → settle the run (or release it on any failure)
 
 The answer schema is made for each step: ``source_ids`` may name only the records that a tool
-returned in this turn, ``answer`` needs at least one of them, and ``clarify`` is left out when
-the last answer was a clarifying question. The gateway sends an invalid answer back to the model.
+returned in this turn, ``answer`` needs at least one of them, every number in the text must be
+in the data, and ``clarify`` is left out when the last answer was a clarifying question. The
+gateway sends an invalid answer back to the model.
+
+Each step checks the switch before it calls the model, the service runs only the tools that the
+step offered, and one time limit covers the whole turn (#93 review).
 """
 
+import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, create_model, model_validator
+from pydantic import BaseModel, Field, create_model, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
-from app.ai.errors import AIError, AIResponseError
+from app.ai.errors import AIError, AIResponseError, AITimeoutError
 from app.ai.llm import LLMGateway, Message
 from app.ai.tools import ToolCall, tool_result_message
 from app.chatbot.ports import Allowance, ChatTools, FeatureSwitch
@@ -39,6 +46,8 @@ MAX_ROUNDS = 3  # LLM steps in one turn; the last one offers no tools, so 2 tool
 HISTORY_MESSAGES = 6  # earlier messages that go to the model (NFR-11; small local context)
 MAX_QUESTIONS = 20  # questions in one conversation, which uses one AI run (open point O5)
 TEXT_LIMIT = 1500
+TOOL_TIME_S = 10  # for the tool stores in one turn, on top of the LLM steps
+NUMBER = re.compile(r"\d+")
 
 SYSTEM_PROMPT = """You are the SynapseITU assistant for students. You answer questions about \
 research opportunities, programs, labs and positions.
@@ -86,19 +95,42 @@ class ConversationNotFound(Exception):
     """No conversation with this id for this student (ADR-0004: 404, not 403)."""
 
 
+def numbers_in(text: str) -> set[str]:
+    """The whole numbers in a text, without leading zeros ("2026-12-31" -> 2026, 12, 31)."""
+    return {n.lstrip("0") or "0" for n in NUMBER.findall(text)}
+
+
 class _AnswerRules(BaseModel):
     kind: str
+    text: str
     source_ids: list[str]
 
     @model_validator(mode="after")
     def answer_needs_a_source(self):
         if self.kind == "answer" and not self.source_ids:
-            raise ValueError('kind "answer" must list at least one source id')
+            raise PydanticCustomError(
+                "answer_without_source", 'kind "answer" must list at least one source id'
+            )
         return self
 
 
-def answer_schema(source_ids: list[str], allow_clarify: bool) -> type[BaseModel]:
-    """The schema of the final answer for one step (NFR-22, NFR-24, FR-54)."""
+def answer_schema(
+    source_ids: list[str], allow_clarify: bool, known_numbers: set[str] | None = None
+) -> type[BaseModel]:
+    """The schema of the final answer for one step (NFR-22, NFR-24, FR-54).
+
+    ``known_numbers``: the numbers in the tool results, the question and the history. A number
+    in the text must be one of them; this catches invented numbers, not every invented claim.
+    """
+    known = known_numbers or set()
+
+    def numbers_from_the_data(cls, text: str) -> str:
+        if not numbers_in(text) <= known:
+            raise PydanticCustomError(
+                "number_not_in_data", "use only numbers that are in the tool results"
+            )
+        return text
+
     kinds = ["answer"] if source_ids else []
     if allow_clarify:
         kinds.append("clarify")
@@ -107,6 +139,7 @@ def answer_schema(source_ids: list[str], allow_clarify: bool) -> type[BaseModel]
     return create_model(
         "ChatAnswer",
         __base__=_AnswerRules,
+        __validators__={"numbers": field_validator("text")(numbers_from_the_data)},
         kind=(Literal[tuple(kinds)], ...),
         language=(Literal["tr", "en"], ...),
         text=(str, Field(min_length=1, max_length=TEXT_LIMIT)),
@@ -126,6 +159,10 @@ class _ToolFailure(Exception):
     """A tool store failed. It is an error, never "not in our data" (R5)."""
 
 
+class _SwitchedOff(Exception):
+    """An admin turned the chatbot off during the turn (FR-15)."""
+
+
 class ChatService:
     def __init__(
         self,
@@ -135,12 +172,16 @@ class ChatService:
         store: ConversationStore,
         switch: FeatureSwitch,
         allowance: Allowance,
+        turn_timeout_s: float | None = None,
     ) -> None:
         self.gateway = gateway
         self.tools = tools
         self.store = store
         self.switch = switch
         self.allowance = allowance
+        # The gateway limit is per step; this one covers the whole turn (#93 review). The
+        # 20 s p95 of NFR-11 is measured on the demo computer, not enforced here.
+        self.turn_timeout_s = turn_timeout_s or MAX_ROUNDS * gateway.timeout_s + TOOL_TIME_S
 
     async def send(
         self, student_id: str, conversation_id: str | None, text: str, key: str
@@ -171,7 +212,12 @@ class ChatService:
             # Saved first, so the question stays when the AI fails (FR-54, UC-15 E1).
             await self.store.append(conversation_id, StoredMessage("user", text))
             try:
-                reply = await self._answer(history, text)
+                async with asyncio.timeout(self.turn_timeout_s):
+                    reply = await self._answer(history, text)
+            except _SwitchedOff:
+                return ChatResult(Outcome.SWITCH_OFF, conversation_id)
+            except TimeoutError as err:
+                raise ChatUnavailable(conversation_id) from AITimeoutError(str(err))
             except (AIError, _ToolFailure) as err:
                 raise ChatUnavailable(conversation_id) from err
             await self.store.append(
@@ -194,24 +240,36 @@ class ChatService:
         # The student's texts lose e-mail addresses and phone numbers on the way out (NFR-07).
         messages += [{"role": m.role, "content": remove_contacts(m.text)} for m in history]
         messages.append({"role": "user", "content": remove_contacts(question)})
-        allow_clarify = not (history and history[-1].kind == "clarify")
+        # No second clarifying question in a row: the last answer counts, even when a failed
+        # question came after it (#93 review).
+        answers = [m for m in history if m.role == "assistant"]
+        allow_clarify = not (answers and answers[-1].kind == "clarify")
+        known = numbers_in(question)
+        for m in history:
+            known |= numbers_in(m.text)
         found: dict[str, Source] = {}  # "type:id" -> source, from the tools of this turn
         done: set[tuple[str, str]] = set()
 
         for step_no in range(1, MAX_ROUNDS + 1):
-            tools = self.tools.definitions if step_no < MAX_ROUNDS else []
-            step = await self.gateway.call_with_tools(
-                messages, tools, answer_schema(list(found), allow_clarify), feature=FEATURE
-            )
+            if step_no > 1 and not await self.switch.is_on(FEATURE):
+                raise _SwitchedOff
+            tools = list(self.tools.definitions) if step_no < MAX_ROUNDS else []
+            schema = answer_schema(list(found), allow_clarify, known)
+            step = await self.gateway.call_with_tools(messages, tools, schema, feature=FEATURE)
             if not step.tool_calls:
                 out: Any = step.output
                 sources = [found[source_id] for source_id in out.source_ids]
                 return _Reply(out.kind, out.language, out.text, sources)
 
+            # The gateway checks this too; the service does not rely on it (#93 review).
+            offered = {tool.name for tool in tools}
+            if any(call.name not in offered for call in step.tool_calls):
+                raise AIResponseError("the model asked for a tool that this step did not offer")
             messages.append(step.assistant_message)
             for call in step.tool_calls:
-                result = await self._run_tool(call, done, found)
-                messages.append(tool_result_message(call, _without_links(result)))
+                result = _without_links(await self._run_tool(call, done, found))
+                known |= numbers_in(json.dumps(result, ensure_ascii=False))
+                messages.append(tool_result_message(call, result))
 
         raise AIResponseError("the model asked for tools in the last step")
 
