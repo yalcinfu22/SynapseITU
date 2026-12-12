@@ -1,0 +1,70 @@
+{
+  "revision": "R4 (file names keep the R2 prefix)",
+  "previous_clauses": 217,
+  "current_clauses": 217,
+  "acceptance_cases": 217,
+  "families": 73,
+  "nfrs": 28,
+  "use_cases": 25,
+  "diagrams": 7,
+  "new_ids": [],
+  "proposed_pending_decision": [
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
+  ],
+  "validation": "R4 checks: unique 217 FR/AC IDs and exact join; unchanged normative rows, use-case edges and diagram source except cover revision; merged E01–E10 family coverage and Pending results. R3 Mermaid rendering is historical evidence on unchanged source; no new rendering, course-notation verification, acceptance execution or whole-team semantic sign-off.",
+  "files": {
+    "RequirementsSpec_v1.1_R2.md": {
+      "bytes": 58476,
+      "sha256": "40415fa8ecccc4cec45e3a7ab90389f933c1e2128e066c2e0b390fc1d6b00dfb"
+    },
+    "RequirementsSpec_v1.1_R2_acceptance.md": {
+      "bytes": 37476,
+      "sha256": "3f070ff43c20498256a14cfdf3f4b972453209f8fe8e83cfad0566ea12cb6cf7"
+    },
+    "RequirementsSpec_v1.1_R2_reconciliation.md": {
+      "bytes": 25999,
+      "sha256": "7ec8791d59ac976f492ce97e3e4e399a0ed46bcd9db359a8d7890d2effd84a3e"
+    }
+  },
+  "correction": "R4 incorporates Yusuf's owner feedback and 18 acceptance refinements without new scope; merged #99 crosswalk and Design O10–O13 remain explicit.",
+  "refined_acceptance_ids": [
+    "AC-FR-09.8",
+    "AC-FR-15",
+    "AC-FR-18.2",
+    "AC-FR-18.3",
+    "AC-FR-19.1",
+    "AC-FR-19.2",
+    "AC-FR-71.1",
+    "AC-FR-71.3",
+    "AC-FR-21.1",
+    "AC-FR-22.2",
+    "AC-FR-22.3",
+    "AC-FR-22.4",
+    "AC-FR-24.1",
+    "AC-FR-41.3",
+    "AC-FR-41.4",
+    "AC-FR-42.2",
+    "AC-FR-60.3",
+    "AC-FR-60.6"
+  ],
+  "release_scenario_crosswalk": {
+    "source": "b5653e45de019bad14c4404fd26894ce22f46a30",
+    "explicit_fr_families": 65,
+    "explicit_nfrs": 27,
+    "contingent_fr_families": [
+      "FR-20",
+      "FR-28",
+      "FR-29",
+      "FR-34",
+      "FR-44",
+      "FR-45",
+      "FR-55",
+      "FR-64"
+    ],
+    "contingent_nfr": "NFR-28",
+    "all_e_results": "Pending",
+    "limitation": "Family references only; no step-level execution or coverage guarantee."
+  }
+}
