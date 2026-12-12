@@ -18,7 +18,7 @@ const auth = vi.hoisted(() => ({
   get: vi.fn(),
   updateNotification: vi.fn(),
 }));
-vi.mock("@/components/auth-provider", () => ({ useAuth: () => auth }));
+vi.mock("@/components/auth-provider", () => ({ useAuth: () => ({ ...auth, isCurrentIdentity: (id: string) => auth.user?.id === id && !auth.user.suspended }) }));
 
 const notice: Notice = {
   id: "12345678-1234-4123-8123-123456789abc",
@@ -156,4 +156,19 @@ it("provides exactly one focusable main landmark", () => {
   expect(main.id).toBe("main-content");
   main.focus();
   expect(document.activeElement).toBe(main);
+});
+
+it("does not refresh another account's badge when a retired mark-read settles", async () => {
+  const view = render(<Page />);
+  const button = await screen.findByRole("button", { name: "Mark as read" });
+  let finish!: (value: Notice) => void;
+  auth.updateNotification.mockImplementationOnce(() => new Promise<Notice>(resolve => { finish = resolve; }));
+  fireEvent.click(button);
+  auth.user = { id: "replacement", suspended: false };
+  view.rerender(<Page />);
+  await screen.findByRole("button", { name: "Mark as read" });
+  const reads = auth.get.mock.calls.length;
+  await act(async () => finish({ ...notice, read_at: "2026-12-07T07:10:00Z" }));
+  expect(auth.get.mock.calls.length).toBe(reads);
+  expect(auth.updateNotification).toHaveBeenCalledTimes(1);
 });
