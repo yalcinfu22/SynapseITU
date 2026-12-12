@@ -1,0 +1,93 @@
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createBrowserSession } from "@/lib/browser-session";
+import type { AuthTextKey } from "@/i18n/resources/auth";
+import { ApiRequestError } from "@/lib/api";
+import { clearAiSearchStorage } from "@/lib/ai-search";
+
+export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
+type SessionUser = User & { sessionGeneration: number };
+type Session = ReturnType<typeof createBrowserSession>;
+type Auth = { user: User | null; ready: boolean; unavailable: boolean;
+  run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
+const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const session = useRef<Session | null>(null);
+  const generation = useRef(0);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [ready, setReady] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  function acceptIdentity(identity: User, sessionGeneration: number) {
+    if (!identity.verified || identity.suspended || identity.role !== "student") clearAiSearchStorage();
+    setUser({ ...identity, sessionGeneration });
+  }
+  useEffect(() => {
+    let live = true;
+    try {
+      const client = createBrowserSession({
+        localDevelopment: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT === "true",
+        onInvalidate: () => {
+          generation.current++;
+          if (live) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        },
+      });
+      session.current = client;
+      async function restore() {
+        const started = generation.current;
+        try {
+          await client.refresh();
+          const identity = await client.get<User>("/auth/sessions/me");
+          if (live && generation.current === started) acceptIdentity(identity, started);
+        } catch {
+          if (live && generation.current === started) {
+            clearAiSearchStorage();
+            setUser(null);
+          }
+        }
+        finally { if (live) setReady(true); }
+      }
+      void restore();
+      const timer = window.setInterval(() => { void restore(); }, 10 * 60_000);
+      return () => { live = false; clearInterval(timer); client.dispose(); session.current = null; };
+    } catch {
+      // Render an explicit unavailable state when origin/security configuration fails.
+      queueMicrotask(() => { if (live) { clearAiSearchStorage(); setUnavailable(true); setReady(true); } });
+      return () => { live = false; };
+    }
+  }, []);
+  async function run(operation: (client: Session) => Promise<void>, identify = false) {
+    const client = session.current;
+    if (!client) throw new Error("Authentication is unavailable.");
+    await operation(client);
+    if (!identify) return null;
+    const started = generation.current;
+    const identity = await client.get<User>("/auth/sessions/me");
+    if (generation.current !== started) throw new ApiRequestError(409, "browser_session_changed");
+    acceptIdentity(identity, started);
+    return identity;
+  }
+  return <Context.Provider value={{ user, ready, unavailable, run }}>{children}</Context.Provider>;
+}
+
+export function useAuth() {
+  const value = useContext(Context);
+  if (!value) throw new Error("Authentication provider is required.");
+  return value;
+}
+
+export function authMessage(error: unknown): AuthTextKey {
+  if (error instanceof ApiRequestError) {
+    if (error.code === "account_suspended") return "suspended";
+    if (error.code === "registration_conflict") return "registrationConflict";
+    if (error.code === "invalid_reset") return "invalidReset";
+    if (error.code === "browser_session_changed") return "accountChanged";
+    if (error.status === 401) return "credentials";
+    if (error.status === 422) return "invalidFields";
+  }
+  return "error";
+}
