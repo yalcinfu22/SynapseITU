@@ -28,10 +28,15 @@ from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
 from app.ai.http import post_json
 from app.ai.tools import (
+    MAX_ARGUMENT_CHARS,
+    MAX_TOOL_CALLS,
+    SAFE_NAME,
     RawToolCall,
     ToolCall,
     ToolSpec,
     ToolStep,
+    UnusableToolCalls,
+    check_tool_calls,
     function_tools,
     with_schema_instruction,
 )
@@ -39,6 +44,8 @@ from app.ai.usage import Usage, UsageSink, log_usage
 
 # A chat message. Tool steps add "tool_calls" and "tool_call_id" (app.ai.tools).
 Message = dict[str, Any]
+
+MAX_CHAT_RESPONSE_BYTES = 1_000_000  # an answer with text or tool calls is far smaller
 
 RETRY_FEEDBACK = (
     "Your previous answer did not match the JSON schema: {error}\n"
@@ -153,6 +160,7 @@ class LLMGateway:
 
         def parse(reply: ChatReply) -> tuple[T | None, list[ToolCall]]:
             if reply.tool_calls:
+                check_tool_calls(reply.tool_calls, tools)
                 return None, [ToolCall.parse(raw) for raw in reply.tool_calls]
             return schema.model_validate_json(reply.content), []
 
@@ -226,9 +234,17 @@ class LLMGateway:
                 feedback = RETRY_FEEDBACK.format(error=safe_errors(err, schema))
                 # The original messages and the feedback, without the rejected answer (#119).
                 sent = [*messages, {"role": "user", "content": feedback}]
+            except UnusableToolCalls as err:
+                last_error = err
+                sent = [*messages, {"role": "user", "content": err.feedback}]
         if isinstance(last_error, AIProviderError):
             raise last_error
-        detail = safe_errors(last_error, schema) if isinstance(last_error, ValidationError) else ""
+        if isinstance(last_error, ValidationError):
+            detail = safe_errors(last_error, schema)
+        elif isinstance(last_error, UnusableToolCalls):
+            detail = last_error.feedback
+        else:
+            detail = ""
         raise AIResponseError(f"no valid answer after {state['attempts']} attempts: {detail}")
 
 
@@ -301,7 +317,14 @@ class OpenAICompatibleChatBackend:
         if s.llm_reasoning_effort:
             body["reasoning_effort"] = s.llm_reasoning_effort
         url = s.llm_base_url.rstrip("/") + "/chat/completions"
-        data = await post_json(self.client, url, s.llm_api_key, body, s.llm_timeout_s)
+        data = await post_json(
+            self.client,
+            url,
+            s.llm_api_key,
+            body,
+            s.llm_timeout_s,
+            max_bytes=MAX_CHAT_RESPONSE_BYTES,
+        )
         try:
             message = data["choices"][0]["message"]
         except (KeyError, IndexError, TypeError) as err:
@@ -310,26 +333,61 @@ class OpenAICompatibleChatBackend:
             raise AIResponseError("the answer has no message")
         content = message.get("content")
         usage = data.get("usage") or {}
+        if not isinstance(usage, dict):
+            raise AIResponseError("the usage is not an object")
         return ChatReply(
             content=content if isinstance(content, str) else "",
-            prompt_tokens=usage.get("prompt_tokens") or 0,
-            completion_tokens=usage.get("completion_tokens") or 0,
+            prompt_tokens=_count(usage.get("prompt_tokens")),
+            completion_tokens=_count(usage.get("completion_tokens")),
             tool_calls=_raw_tool_calls(message.get("tool_calls")),
         )
 
 
+def _count(value: Any) -> int:
+    """A token count: a nonnegative integer, 0 when missing."""
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise AIResponseError("the usage has an invalid token count")
+    return value
+
+
 def _raw_tool_calls(items: Any) -> tuple[RawToolCall, ...]:
-    if not isinstance(items, list):
+    """The tool calls of the provider, checked before anything else reads them (#92 review).
+
+    A malformed call fails the step with a sanitized ``AIResponseError``. A call id that is
+    missing, unsafe or repeated gets a local id. Too many calls are left to the gateway, which
+    asks the model again.
+    """
+    if items is None:
         return ()
+    if not isinstance(items, list):
+        raise AIResponseError("the tool calls are not a list")
+    if len(items) > 4 * MAX_TOOL_CALLS:
+        raise AIResponseError("the answer has too many tool calls")
     calls = []
-    for n, item in enumerate(items):
-        try:
-            function = item["function"]
-            name = function["name"]
-        except (KeyError, TypeError) as err:
-            raise AIResponseError("a tool call has no function name") from err
-        arguments = function.get("arguments") or "{}"
-        if not isinstance(arguments, str):  # some servers send an object, not text
+    seen: set[str] = set()
+    for n, item in enumerate(items, start=1):
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict):
+            raise AIResponseError("a tool call has no function")
+        name = function.get("name")
+        if not isinstance(name, str) or not SAFE_NAME.fullmatch(name):
+            raise AIResponseError("a tool call has an invalid name")
+        arguments = function.get("arguments")
+        if arguments is None:
+            arguments = "{}"
+        elif isinstance(arguments, dict):  # some servers send an object, not text
             arguments = json.dumps(arguments, ensure_ascii=False)
-        calls.append(RawToolCall(item.get("id") or f"call_{n}", name, arguments))
+        elif not isinstance(arguments, str):
+            raise AIResponseError("a tool call has invalid arguments")
+        if len(arguments) > MAX_ARGUMENT_CHARS:
+            raise AIResponseError("the arguments of a tool call are too long")
+        call_id = item.get("id")
+        if not isinstance(call_id, str) or not SAFE_NAME.fullmatch(call_id) or call_id in seen:
+            call_id = f"local_call_{n}"
+            while call_id in seen:
+                call_id += "_"
+        seen.add(call_id)
+        calls.append(RawToolCall(call_id, name, arguments))
     return tuple(calls)

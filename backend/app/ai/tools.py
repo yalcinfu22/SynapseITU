@@ -13,9 +13,14 @@ One step of a tool conversation: the model either asks for tool calls or gives t
 
 The feature runs the tools, so ``app/ai`` depends on no feature. The tool definitions are neutral
 (name, description, input schema); the HTTP backend turns them into the provider's form.
+
+The provider is untrusted (#92 review): the gateway gives the feature only calls to offered
+tools, at most ``MAX_TOOL_CALLS`` in one step, and the next round gets the parsed arguments,
+never the raw text of the model.
 """
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -23,6 +28,10 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from app.ai.usage import Usage
+
+MAX_TOOL_CALLS = 5  # in one step
+MAX_ARGUMENT_CHARS = 4000  # the arguments text of one call
+SAFE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")  # tool names and call ids
 
 SCHEMA_INSTRUCTION = (
     "When you do not call a tool, answer with only a JSON object that matches this JSON schema:\n"
@@ -61,8 +70,8 @@ class ToolCall:
     @classmethod
     def parse(cls, raw: RawToolCall) -> "ToolCall":
         try:
-            arguments = json.loads(raw.arguments)
-        except json.JSONDecodeError:
+            arguments = json.loads(raw.arguments, parse_constant=_not_finite)
+        except (json.JSONDecodeError, ValueError, RecursionError):
             arguments = None
         if not isinstance(arguments, dict):
             arguments = None
@@ -83,7 +92,11 @@ class ToolStep[T: BaseModel]:
 
     @property
     def assistant_message(self) -> dict[str, Any]:
-        """The model's tool calls as a message, to put before the tool results."""
+        """The model's tool calls as a message, to put before the tool results.
+
+        It has the parsed arguments, or ``{}`` when they are invalid: the raw text of the model
+        is not sent again (#119).
+        """
         return {
             "role": "assistant",
             "content": "",
@@ -91,11 +104,43 @@ class ToolStep[T: BaseModel]:
                 {
                     "id": call.id,
                     "type": "function",
-                    "function": {"name": call.name, "arguments": call.raw_arguments},
+                    "function": {"name": call.name, "arguments": _arguments_text(call)},
                 }
                 for call in self.tool_calls
             ],
         }
+
+
+class UnusableToolCalls(Exception):
+    """The model asked for calls that the step does not allow. ``feedback`` is safe to send."""
+
+    def __init__(self, feedback: str) -> None:
+        super().__init__(feedback)
+        self.feedback = feedback
+
+
+def check_tool_calls(calls: Sequence[RawToolCall], tools: Sequence[ToolSpec]) -> None:
+    """Only offered tools, and not too many calls in one step (#92 review)."""
+    offered = {tool.name for tool in tools}
+    if not offered:
+        raise UnusableToolCalls(
+            "Do not call a tool now. Answer with only a JSON object that matches the schema."
+        )
+    if any(call.name not in offered for call in calls):
+        names = ", ".join(sorted(offered))
+        raise UnusableToolCalls(
+            f"Call only these tools: {names}. Or answer with only the JSON object."
+        )
+    if len(calls) > MAX_TOOL_CALLS:
+        raise UnusableToolCalls(f"Call at most {MAX_TOOL_CALLS} tools at once.")
+
+
+def _not_finite(constant: str) -> Any:
+    raise ValueError(f"{constant} is not valid JSON")
+
+
+def _arguments_text(call: ToolCall) -> str:
+    return json.dumps(call.arguments if call.arguments is not None else {}, ensure_ascii=False)
 
 
 def tool_result_message(call: ToolCall, result: Any) -> dict[str, Any]:
