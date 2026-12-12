@@ -26,10 +26,12 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
+| `backend/app/redaction.py` | Shared: removes contact data from a text before it goes to an AI model (NFR-07). |
+| `backend/app/text.py` | Shared: Turkish and English normalization of a text for the keyword search. |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
 | `tests/` | All tests (course rule): `tests/backend/` (pytest) and `tests/frontend/` (Vitest). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
-| `.github/workflows/` | `ci.yml` (lint and tests on every PR) and `deploy.yml` (staging and production). |
+| `.github/workflows/` | `ci.yml` (lint and tests on every PR), `deploy.yml` (staging and production) and `evaluation.yml` (matching evaluation; see `docs/evaluation-harness.md`). |
 
 ## Development workflow
 
@@ -89,7 +91,7 @@ uv sync --locked --all-groups --python 3.13.6
 uv run --locked python -m pytest
 ```
 
-Check that `uv --version` reports `0.13.0`. The Python installation command lets uv install the required interpreter; a separate manual Python installation is unnecessary. The sync command creates `backend/.venv` with Python 3.13.6 and installs the locked dependencies, including the `test` and `lint` groups. All tests should pass.
+Check that `uv --version` reports `0.13.0`. The Python installation command lets uv install the required interpreter; a separate manual Python installation is unnecessary. The sync command creates `backend/.venv` with Python 3.13.6 and installs the locked dependencies, with all dependency groups (`test`, `lint` and `migrations`). All tests should pass.
 
 ### 3. Install Node.js for the frontend
 
@@ -165,11 +167,32 @@ docker compose down -v        # stop and delete the data
 | Mailpit (caught e-mails) | http://localhost:8025 |
 | PostgreSQL | `localhost:5432`, user and password from `.env` |
 
-**AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
+**AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama. Both `.env.example` files set `LLM_TIMEOUT_SECONDS=90` and `EMBEDDING_TIMEOUT_SECONDS=30` for a slow local model. The limits of NFR-17 are 12 s and 4 s; they are the defaults in `backend/app/ai/config.py`, and a latency measurement must use them.
 
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
 
 If a port is already in use, change it in `.env` (for example `BACKEND_PORT=8001`).
+
+### Run the backend with no Docker
+
+From `backend/`, `uv run --locked uvicorn app.main:app` starts the API on http://127.0.0.1:8000 with no database. The API documents are at `/docs`; the machine-readable document is at `/openapi.json`.
+
+### What works today
+
+State of `dev` on 12 December 2026. Change this table in the pull request that connects a route.
+
+| Part | State |
+| --- | --- |
+| `GET /health` | Answers 200. |
+| `/docs` and `/openapi.json` | Generated from the routers that `backend/app/main.py` includes: opportunities, eligibility and AI search. |
+| Login | `main.py` includes no auth router, so no request can log in. Each route that needs a login answers 401 `not_authenticated`. |
+| `/opportunities/...` | No storage is connected. `GET /opportunities/{id}` answers 503 `not_configured`; the other routes need a login. |
+| `GET /eligibility/opportunities` (WBS-7.1) | Needs a login as a student. Behind the login, no store is connected and the route answers 503 `not_configured`. |
+| `POST /ai-search/runs` (WBS-8.2) | Needs a login as a verified student. Behind the login, the service is not connected and the route answers 503 `not_configured`. |
+| Chatbot tools (WBS-10.3) | No HTTP route (see the layout table). |
+| Pages `/search` (WBS-7.1) and `/most-fitting` (WBS-8.2) | Are in the frontend. They call the two routes above with no login, so the answer is 401 today. |
+
+The other packages under `backend/app/` have no router in `main.py`. The tests do not depend on this state: they give each route an in-memory store.
 
 ## Local Docker check: verify the shared test environment
 
