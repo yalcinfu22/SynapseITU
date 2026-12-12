@@ -48,3 +48,9 @@ export async function apiFetch<T>(
   }
   return (await res.json()) as T;
 }
+
+/** Temporary transport failure is not evidence that an account was revoked. */
+export function isTransientSessionError(error: unknown): boolean {
+  return error instanceof ApiRequestError ? error.status === 429 || error.status >= 500
+    : error instanceof TypeError || (error instanceof DOMException && ["TimeoutError", "AbortError", "NetworkError"].includes(error.name));
+}

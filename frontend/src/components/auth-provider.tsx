@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession } from "@/lib/browser-session";
 import type { AuthTextKey } from "@/i18n/resources/auth";
-import { ApiRequestError } from "@/lib/api";
+import { ApiRequestError, isTransientSessionError } from "@/lib/api";
 import { clearAiSearchStorage } from "@/lib/ai-search";
 
 export type User = { id: string; role: "student" | "owner" | "admin"; verified: boolean; suspended: boolean };
@@ -16,12 +16,15 @@ const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const session = useRef<Session | null>(null);
   const generation = useRef(0);
+  const identityRef = useRef<SessionUser | null>(null);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   function acceptIdentity(identity: User, sessionGeneration: number) {
     if (!identity.verified || identity.suspended || identity.role !== "student") clearAiSearchStorage();
-    setUser({ ...identity, sessionGeneration });
+    const next = { ...identity, sessionGeneration };
+    identityRef.current = next;
+    setUser(next);
   }
   useEffect(() => {
     let live = true;
@@ -30,6 +33,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localDevelopment: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT === "true",
         onInvalidate: () => {
           generation.current++;
+          identityRef.current = null;
           if (live) {
             clearAiSearchStorage();
             setUser(null);
@@ -43,8 +47,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await client.refresh();
           const identity = await client.get<User>("/auth/sessions/me");
           if (live && generation.current === started) acceptIdentity(identity, started);
-        } catch {
-          if (live && generation.current === started) {
+        } catch (error) {
+          if (live && generation.current === started &&
+              !(identityRef.current && isTransientSessionError(error))) {
+            identityRef.current = null;
             clearAiSearchStorage();
             setUser(null);
           }
