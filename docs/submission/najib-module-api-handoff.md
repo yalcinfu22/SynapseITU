@@ -1,10 +1,10 @@
 # Owned modules — integration and API handoff (WBS-1.1, 2.2, 12.1 / 16.6)
 
-Snapshot: dev `b5653e4`, 12 December 2026. For Furkan's root README/OpenAPI work (#148) and Yusuf's user guide. This is candidate documentation, not a claim that the routes below exist in dev. Canonical contracts remain the released Design Specification and generated OpenAPI after mounting. Do not copy draft endpoints into the public live API list prematurely.
+Historical API snapshot: dev `b5653e4`, 12 December 2026; current delivery references below. For Furkan's root README/OpenAPI work (#148) and Yusuf's user guide. This is candidate documentation, not a claim that the routes below exist in dev. Canonical contracts remain the released Design Specification and generated OpenAPI after mounting. Do not copy draft endpoints into the public live API list prematurely.
 
 ## Running and inspecting the baseline
 
-Follow the root README for pinned Python 3.13.6, uv 0.13.0 and Node 22. From backend: `uv sync --locked --all-groups --python 3.13.6`, then `uv run --locked uvicorn app.main:app`. Inspect `/health`, `/docs`, `/openapi.json` locally. On current dev, main.py mounts opportunities, eligibility and AI search, but the auth dependency returns no user and runtime repositories/services are not configured. Protected requests fail 401 and public storage-backed reads fail 503; no auth/admin/notification router is mounted. #148 documents the baseline. Do not use loopback HTTP as evidence for the demo HTTPS requirement.
+Follow the root README for pinned Python 3.13.6, uv 0.13.0 and Node 22. From backend: `uv sync --locked --all-groups --python 3.13.6`, then `uv run --locked uvicorn app.main:app`. Inspect `/health`, `/docs`, `/openapi.json` locally. At the historical dev snapshot, main.py mounts opportunities, eligibility and AI search, but the auth dependency returns no user and runtime repositories/services are not configured. Protected requests fail 401 and public storage-backed reads fail 503; no auth/admin/notification router is mounted. #148 documents the baseline. Do not use loopback HTTP as evidence for the demo HTTPS requirement.
 
 ## Candidate endpoints (source inspection, not mounted)
 
@@ -29,3 +29,16 @@ The candidate resolver #131 is a migration-independent fail-closed seam, not a c
 - #107: /inbox, /inbox/preferences. Recipient-only read state and preferences; badge update after authorized writes. No promise that disabled or unmounted producers generate events.
 
 After integration, a teammate who did not author these modules should run the agreed local Compose instructions on a disposable synthetic database, inspect mounted OpenAPI and check bilingual navigation, denial states and each workflow in E01/E02/E03/E06/E09. Never put real passwords, cookies, CVs, SMTP credentials or provider tokens in screenshots/logs. Record the actual integrated SHA and runtime route inventory. Final root README and full three-role user guide stay with their lead owners.
+
+
+## Published frontend handoff — 13 December 2026
+
+The following are reviewed delivery candidates on existing PR branches, not routes confirmed live on dev `6ec2afc1`.
+
+| PR | Published head | Handoff note |
+|---|---|---|
+| #105 | `ea5bea00283b9cac8bc8a59f90ed675f1bd67219` | Auth navigation, bilingual/focusable authorization fallback, transient refresh recovery without duplicate AI POST. |
+| #106 | `16763f7e0e27c5beb244c21504b8ba7c9f176115` | Stacked on #105; applied-filter pagination and identity-fenced admin/moderation continuations. |
+| #107 | `a926284f3229617320c96369ce618403c13cc008` | Stacked on #106; uncertainty blocks pagination, authoritative Reload/full reload without mutation replay. |
+
+#105 CI passed; #106/#107 have reported local suites and mounted Chromium against separate B09-B2 reference backend, not normal dev-target CI yet. #131–135 retain their independent source scopes and reviewed migration/runtime prerequisites. #94/#121 are merged; no auth/admin/notification backend activation or new route publication is inferred. D1 logout, institutional verification/delivery, authorized notification routes and final integrated OpenAPI/HTTPS remain gates. Do not expose real account data or secrets in the user guide.
