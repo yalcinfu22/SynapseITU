@@ -13,16 +13,21 @@ class EvidenceOut(BaseModel):
 
 
 class CandidateOut(BaseModel):
+    """``with_evidence`` and ``without_evidence`` are requirement ids; the page writes the
+    explanation from them and from the evidence phrases, so it shows no text that the model
+    wrote (#117 review)."""
+
     application_id: str
     score: int | None
-    reason: str | None
     evidence: list[EvidenceOut]
+    with_evidence: list[str]
+    without_evidence: list[str]
     not_ranked: NotRanked | None
 
 
 class RankingOut(BaseModel):
     outcome: Literal["ok", "switch_off"]
-    mode: Literal["llm", "unranked"] | None
+    mode: Literal["llm", "unranked", "nothing_to_rank"] | None
     candidates: list[CandidateOut]
 
     @classmethod
@@ -34,11 +39,12 @@ class RankingOut(BaseModel):
                 CandidateOut(
                     application_id=c.application_id,
                     score=c.score,
-                    reason=c.reason,
                     evidence=[
                         EvidenceOut(requirement_id=e.requirement_id, phrase=e.phrase)
                         for e in c.evidence
                     ],
+                    with_evidence=c.with_evidence,
+                    without_evidence=c.without_evidence,
                     not_ranked=c.not_ranked,
                 )
                 for c in result.candidates

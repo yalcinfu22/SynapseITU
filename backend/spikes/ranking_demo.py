@@ -80,7 +80,9 @@ async def main() -> None:
         if c.not_ranked:
             print(f"{c.application_id}: not ranked ({c.not_ranked})")
             continue
-        print(f"{c.application_id}: {c.score} - {c.reason}")
+        print(
+            f"{c.application_id}: {c.score} - evidence for {c.with_evidence}, none for {c.without_evidence}"
+        )
         for e in c.evidence:
             print(f"     {e.requirement_id}: {e.phrase!r}")
 
