@@ -163,9 +163,27 @@ def batch_schema(summaries: dict[str, str], requirement_ids: list[str]) -> type[
         requirement_id=(Literal[tuple([*requirement_ids, GENERAL])], ...),
         phrase=(str, Field(min_length=1, max_length=200)),
     )
+
+    class Checked(BaseModel):
+        """One candidate: its evidence must be in its own summary. The error is raised here, so
+        its path (``rankings.N``) names the candidate, and its message has no value (#146)."""
+
+        model_config = strict
+
+        @model_validator(mode="after")
+        def evidence_in_its_summary(self):
+            summary = summaries[self.alias]  # type: ignore[attr-defined]
+            if not all(phrase_in(e.phrase, summary) for e in self.evidence):  # type: ignore[attr-defined]
+                raise PydanticCustomError(
+                    "evidence_not_in_summary",
+                    "copy each evidence phrase exactly from one sentence of the CV summary of "
+                    "this candidate, or leave it out",
+                )
+            return self
+
     item = create_model(
         "RankedCandidate",
-        __config__=strict,
+        __base__=Checked,
         alias=(Literal[tuple(aliases)], ...),
         score=(int, Field(ge=0, le=100)),
         evidence=(list[evidence], Field(min_length=1, max_length=5)),  # type: ignore[valid-type]
@@ -176,24 +194,10 @@ def batch_schema(summaries: dict[str, str], requirement_ids: list[str]) -> type[
         rankings: list[item]  # type: ignore[valid-type]
 
         @model_validator(mode="after")
-        def each_alias_once_with_real_evidence(self):
-            # The messages name only aliases and requirement ids, never the rejected phrase,
-            # so the gateway can send them back (#119).
+        def each_alias_once(self):
             if sorted(r.alias for r in self.rankings) != sorted(aliases):
                 raise PydanticCustomError(
-                    "aliases_once", "rank each alias of the candidates exactly once"
-                )
-            wrong = [
-                f"{r.alias} {e.requirement_id}"
-                for r in self.rankings
-                for e in r.evidence
-                if not phrase_in(e.phrase, summaries[r.alias])
-            ]
-            if wrong:
-                raise PydanticCustomError(
-                    "evidence_not_in_summary",
-                    "copy each evidence phrase exactly from one sentence of the CV summary "
-                    "of its candidate, or leave it out; check: " + ", ".join(wrong),
+                    "rank_each_alias_once", "rank each alias of the candidates exactly once"
                 )
             return self
 
