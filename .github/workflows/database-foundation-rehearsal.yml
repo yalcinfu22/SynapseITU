@@ -352,7 +352,7 @@ jobs:
           from datetime import UTC, datetime, timedelta
           from pathlib import Path
           from unittest.mock import patch
-          from uuid import uuid4
+          from uuid import UUID, uuid4
           
           import asyncpg
           from httpx import ASGITransport, AsyncClient
@@ -418,6 +418,7 @@ jobs:
                           assert response.status_code == status, (method, path, response.status_code, status)
                           return response.json()
                       for label in ids:
+                          client.cookies.clear()
                           response = await client.post("/auth/sessions", json={"email":f"{label}@example.test","password":PASSWORD}, headers=BROWSER)
                           assert response.status_code == 201
                           headers[label] = {"Authorization":"Bearer "+response.json()["access_token"]}
@@ -449,7 +450,7 @@ jobs:
                           await request("POST", f"/applications/{aid}/status", "owner",500,json={"status":"accepted"})
                           await request("POST", ipath, "student",500,json={"message":"Synthetic request"})
                       assert await counts() == before
-                      assert await conn.fetchval("SELECT status FROM applications WHERE id=$1", __import__("uuid").UUID(aid)) == "submitted"
+                      assert await conn.fetchval("SELECT status FROM applications WHERE id=$1", UUID(aid)) == "submitted"
                       await request("POST",f"/applications/{aid}/status","owner",json={"status":"accepted"})
                       assert await conn.fetchval("SELECT count(*) FROM memberships WHERE user_id=$1",ids["student"]) == 1
                       assert await conn.fetchval("SELECT count(*) FROM application_events") == 2
