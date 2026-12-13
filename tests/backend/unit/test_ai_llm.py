@@ -5,7 +5,8 @@ import logging
 
 import httpx
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+from pydantic_core import PydanticCustomError
 
 from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
@@ -40,7 +41,7 @@ async def test_invalid_answer_is_retried_with_feedback():
     assert result.output.skills == ["Python"]
     assert result.attempts == 2
     retry_messages = fake.calls[1]["messages"]
-    assert retry_messages[-2] == {"role": "assistant", "content": '{"skills": "Python"}'}
+    assert retry_messages[:-1] == fake.calls[0]["messages"]
     assert "schema" in retry_messages[-1]["content"]
 
 
@@ -100,6 +101,139 @@ async def test_default_usage_log_has_counts_but_no_prompt_text(caplog):
     await gateway(FakeLLM([VALID])).call("SECRET CV TEXT", CvSummary, feature="cv")
     assert "feature=cv" in caplog.text
     assert "SECRET CV TEXT" not in caplog.text
+
+
+# ---- safe retries (#119, NFR-07, NFR-19) ----------------------------------------------------
+# The rejected answer can hold personal data or text the model copied from the prompt. A retry
+# repeats the original messages and adds only safe feedback: field paths from the schema, the
+# Pydantic message of a schema constraint, or the error code of a feature's own check.
+
+SECRET = "ayse.yilmaz@mail.example"
+
+
+class Scored(BaseModel):
+    skills: list[str]
+    scores: dict[str, int] = {}
+
+    @field_validator("skills")
+    @classmethod
+    def no_unknown_skill(cls, skills: list[str]) -> list[str]:
+        if "Fortran" in skills:
+            raise ValueError(f"unknown skill in {skills}")
+        return skills
+
+
+class Copied(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def copied_from_the_text(cls, phrase: str) -> str:
+        if phrase != "Python":
+            raise PydanticCustomError("not_in_text", "copy a phrase from the text")
+        return phrase
+
+
+def sent_text(fake: FakeLLM) -> str:
+    return json.dumps([call["messages"] for call in fake.calls])
+
+
+async def retried_once(fake: FakeLLM, schema: type[BaseModel]) -> str:
+    """The feedback message of the retry."""
+    await gateway(fake).call("Summarize", schema, feature="test")
+    assert len(fake.calls) == 2
+    return fake.calls[1]["messages"][-1]["content"]
+
+
+async def test_a_retry_does_not_send_the_rejected_answer_back():
+    fake = FakeLLM([f'{{"skills": "{SECRET}"}}', '{"skills": ["Python"]}'])
+    await retried_once(fake, Scored)
+    assert SECRET not in sent_text(fake)
+    assert all(m["role"] != "assistant" for m in fake.calls[1]["messages"])
+
+
+async def test_the_feedback_names_the_field_and_the_schema_rule():
+    feedback = await retried_once(FakeLLM(['{"skills": "Python"}', VALID]), CvSummary)
+    assert "skills" in feedback and "valid array" in feedback
+    feedback = await retried_once(FakeLLM(['{"skills": []}', VALID]), CvSummary)
+    assert "interests" in feedback and "required" in feedback
+
+
+async def test_the_message_of_a_validator_with_values_is_not_sent():
+    fake = FakeLLM([f'{{"skills": ["Fortran", "{SECRET}"]}}', '{"skills": ["Python"]}'])
+    feedback = await retried_once(fake, Scored)
+    assert "skills" in feedback and "value_error" in feedback
+    assert SECRET not in sent_text(fake)
+
+
+async def test_a_check_of_the_feature_sends_its_code_not_its_message():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "Python"}'])
+    feedback = await retried_once(fake, Copied)
+    assert "phrase: not_in_text" in feedback
+    assert "copy a phrase" not in feedback
+    assert SECRET not in sent_text(fake)
+
+
+class Built(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def built_message(cls, phrase: str) -> str:
+        # #92 review: a message built with values has no ctx, but it is not fixed.
+        raise PydanticCustomError("not_in_text", f"{phrase} is not in the text")
+
+
+class OddCode(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def odd_code(cls, phrase: str) -> str:
+        raise PydanticCustomError(f"bad {phrase}", "fixed")
+
+
+async def test_a_message_built_with_values_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "x"}', '{"phrase": "y"}'])
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", Built, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: not_in_text" in str(error.value)
+
+
+async def test_a_code_that_is_not_a_plain_name_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}'] * 3)
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", OddCode, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: invalid" in str(error.value)
+
+
+async def test_keys_written_by_the_model_are_not_sent():
+    fake = FakeLLM([f'{{"skills": ["Python"], "scores": {{"{SECRET}": "high"}}}}', VALID])
+    feedback = await retried_once(fake, Scored)
+    assert "scores" in feedback
+    assert SECRET not in sent_text(fake)
+
+
+async def test_invalid_json_is_retried_without_the_text():
+    fake = FakeLLM([f"Sure! {SECRET}", VALID])
+    feedback = await retried_once(fake, CvSummary)
+    assert "json" in feedback.lower()
+    assert SECRET not in sent_text(fake)
+
+
+async def test_the_error_and_the_usage_log_have_no_values_from_the_answer(caplog):
+    caplog.set_level(logging.INFO, logger="app.ai.usage")
+    fake = FakeLLM([f'{{"skills": ["Fortran", "{SECRET}"]}}'] * 3)
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", Scored, feature="test")
+    assert "skills" in str(error.value)
+    assert SECRET not in str(error.value)
+    assert SECRET not in caplog.text
+    assert len(fake.calls) == 3  # the retry limit is unchanged
 
 
 async def test_system_prompt_comes_first():
