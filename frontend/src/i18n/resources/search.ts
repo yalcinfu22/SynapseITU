@@ -71,6 +71,3 @@ export const texts = {
     },
   },
 } as const;
-
-// The language switch is part of WBS-14.4. Until then the page uses Turkish.
-export const LANG: keyof typeof texts = "tr";

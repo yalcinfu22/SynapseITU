@@ -5,6 +5,7 @@ import math
 import smtplib
 import ssl
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, field
 from email.errors import HeaderParseError
 from email.headerregistry import Address
@@ -19,6 +20,10 @@ class Mailer(Protocol):
 
 class MailDeliveryError(Exception):
     """SMTP failed or its outcome is unknown. Safe for job error classification."""
+
+
+class MailNotSubmittedError(MailDeliveryError):
+    """An SMTP attempt failed before the message could have been submitted."""
 
 
 def _mailbox(value: str) -> bool:
@@ -103,7 +108,7 @@ class SmtpMailer:
         ):
             raise ValueError("Invalid mail message.")
         if not _slots.acquire(blocking=False):
-            raise MailDeliveryError("SMTP is busy.")
+            raise MailNotSubmittedError("SMTP is busy.")
         try:
             future = _workers.submit(self._send, to, subject, text)
         except BaseException:
@@ -124,18 +129,31 @@ class SmtpMailer:
         message = EmailMessage()
         message["From"], message["To"], message["Subject"] = cfg.sender, to, subject
         message.set_content(text)
-        if cfg.security == "tls":
-            client = smtplib.SMTP_SSL(
-                cfg.host, cfg.port, timeout=cfg.timeout, context=ssl.create_default_context()
-            )
-        else:
-            client = smtplib.SMTP(cfg.host, cfg.port, timeout=cfg.timeout)
+        client = None
         try:
-            if cfg.security == "starttls":
-                client.starttls(context=ssl.create_default_context())
-            if cfg.username is not None:
-                client.login(cfg.username, cfg.password)
-            client.send_message(message, from_addr=cfg.sender, to_addrs=[to])
-            client.quit()
+            try:
+                if cfg.security == "tls":
+                    client = smtplib.SMTP_SSL(
+                        cfg.host,
+                        cfg.port,
+                        timeout=cfg.timeout,
+                        context=ssl.create_default_context(),
+                    )
+                else:
+                    client = smtplib.SMTP(cfg.host, cfg.port, timeout=cfg.timeout)
+                if cfg.security == "starttls":
+                    client.starttls(context=ssl.create_default_context())
+                if cfg.username is not None:
+                    client.login(cfg.username, cfg.password)
+            except (OSError, smtplib.SMTPException, UnicodeError, ValueError):
+                pass
+            else:
+                # A failure in send_message may have occurred after DATA reached the server.
+                client.send_message(message, from_addr=cfg.sender, to_addrs=[to])
+                # DATA was acknowledged. Close without waiting for another server reply.
+                return
+            raise MailNotSubmittedError("SMTP could not start message submission.")
         finally:
-            client.close()
+            if client is not None:
+                with suppress(OSError, smtplib.SMTPException):
+                    client.close()
