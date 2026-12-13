@@ -172,3 +172,19 @@ it("does not refresh another account's badge when a retired mark-read settles", 
   expect(auth.get.mock.calls.length).toBe(reads);
   expect(auth.updateNotification).toHaveBeenCalledTimes(1);
 });
+
+
+it("keeps the inbox on its recovery page after an uncertain write", async () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ ...notice, id: "recovery-" + i }));
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 20 } : { items });
+  auth.updateNotification.mockRejectedValueOnce(new TypeError("synthetic lost response"));
+  render(<Page />);
+  const [mark] = await screen.findAllByRole("button", { name: "Mark as read" });
+  fireEvent.click(mark);
+  await screen.findByRole("alert");
+  const next = screen.getByRole("button", { name: "Next page" });
+  fireEvent.click(next);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(auth.get.mock.calls.some(([path]) => path.includes("after_id"))).toBe(false);
+  expect(auth.updateNotification).toHaveBeenCalledTimes(1);
+});

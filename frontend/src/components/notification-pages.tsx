@@ -88,6 +88,7 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const last = data.items.at(-1);
+  const pagingBlocked = pending || failed || data.loading || data.failed;
 
   async function markRead(id: string) {
     if (busy.current || failed || !isCurrent()) return;
@@ -122,8 +123,8 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
       </li>)}
     </ul>
     <div className="flex flex-wrap gap-3">
-      <button className={secondary} disabled={pending || path === inboxPath()} onClick={() => setCursor()}>{t.first}</button>
-      <button className={secondary} disabled={pending || data.items.length < inboxPageSize} onClick={() => setCursor(last)}>{t.next}</button>
+      <button className={secondary} disabled={pagingBlocked || path === inboxPath()} onClick={() => setCursor()}>{t.first}</button>
+      <button className={secondary} disabled={pagingBlocked || data.items.length < inboxPageSize} onClick={() => setCursor(last)}>{t.next}</button>
     </div>
   </div>;
 }
