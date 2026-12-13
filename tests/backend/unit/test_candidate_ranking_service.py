@@ -358,7 +358,8 @@ async def test_the_feedback_does_not_repeat_the_rejected_phrase():
     await rank(w)
     feedback = w.llm.calls[1]["messages"][-1]["content"]
     assert "MARKER" not in feedback
-    assert "CV summary" in feedback and "C1 req-python" in feedback
+    # The path names the candidate; the message is fixed (#146 sends only its code).
+    assert "rankings.0" in feedback and "summary" in feedback
 
 
 async def test_evidence_with_an_unknown_requirement_is_refused():
