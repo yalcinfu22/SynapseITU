@@ -1,0 +1,299 @@
+# TEMPORARY: runs only on the rehearsal branch; delete the branch afterwards.
+# Real PostgreSQL + the real FastAPI runtime + the real Next.js build + isolated Chromium.
+name: Shared-foundation runtime rehearsal
+
+on:
+  push:
+    branches: ["najib/stabilization-shared-runtime"]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: synthetic-rehearsal-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehearsal -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_PORT: "55432"
+      POSTGRES_USER: rehearsal
+      POSTGRES_PASSWORD: synthetic-rehearsal-only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assemble pinned reconciled foundation and prior runtime in disposable checkout
+        run: |
+          set -euo pipefail
+          git diff --binary "$(git merge-base HEAD 7e285c5)" 7e285c5 -- . ':(exclude)backend/pyproject.toml' ':(exclude)backend/uv.lock' | git apply --3way --index
+          git checkout 014b125 -- backend/pyproject.toml backend/uv.lock
+          test "$(git hash-object backend/uv.lock)" = "0d5dd8da947e0488737a5317ec6f0de998662534"
+          git diff --binary 7e285c5 002068f -- . ':(exclude)backend/migrations/README.md' | git apply --3way --index
+          git checkout e722011 -- backend/app/db.py tests/backend/unit/test_database_task_contract.py
+          git checkout 2ccb8e9 -- backend/app/admin backend/app/auth backend/app/notifications backend/app/outbox.py backend/app/runtime.py backend/app/ai_search/api.py docs/database-design/drafts tests/browser-acceptance
+          git checkout c396a7c -- backend/app/auth/local_cors.py
+          git checkout 2ccb8e9 -- tests/backend/unit/test_runtime_composition.py tests/backend/unit/test_runtime_cors.py
+          git rm -r -- frontend tests/frontend
+          git checkout 500d71f -- frontend tests/frontend
+          cat > backend/app/main.py <<'PY'
+          """FastAPI application (WBS-14.2).
+          
+          Feature modules add their routers here in their own pull requests. Conventions: ADR-0004.
+          """
+          
+          import os
+          from collections.abc import AsyncIterator
+          from contextlib import asynccontextmanager
+          
+          from fastapi import FastAPI
+          
+          from app.ai_search.api import router as ai_search_router
+          from app.applications.api import router as applications_router
+          from app.applications.db_repository import (
+              SqlApplicationRepository,
+              SqlInterestRequestRepository,
+          )
+          from app.applications.interest_service import InterestRequestService
+          from app.applications.service import ApplicationService
+          from app.auth.api import service_factory
+          from app.auth.lifecycle import DEFAULT_SESSION_POLICY, SessionPolicy
+          from app.auth.tokens import AccessTokenConfig
+          from app.boards.api import router as boards_router
+          from app.boards.db_repository import SqlBoardRepository
+          from app.boards.service import BoardService
+          from app.db import Database, create_engine, session_factory
+          from app.eligibility.api import router as eligibility_router
+          from app.errors import install_error_handlers
+          from app.opportunities.api import router as opportunities_router
+          from app.opportunities.db_repository import SqlOpportunityRepository
+          from app.opportunities.service import OpportunityService
+          from app.runtime import RuntimeConfig, mount_runtime
+          
+          
+          def create_app(
+              opportunity_service: OpportunityService | None = None,
+              board_service: BoardService | None = None,
+              application_service: ApplicationService | None = None,
+              interest_request_service: InterestRequestService | None = None,
+              *,
+              database_url: str | None = None,
+              auth_config: AccessTokenConfig | None = None,
+              session_policy: SessionPolicy = DEFAULT_SESSION_POLICY,
+              runtime: RuntimeConfig | None = None,
+          ) -> FastAPI:
+              """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
+              app). A module without storage answers 503 ``not_configured``: the running app has no
+              stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
+              repositories."""
+              if runtime is not None:
+                  if (
+                      database_url is not None
+                      or auth_config is not None
+                      or opportunity_service is not None
+                      or board_service is not None
+                      or application_service is not None
+                      or interest_request_service is not None
+                  ):
+                      raise ValueError("The runtime profile owns its service configuration.")
+                  database_url, auth_config = runtime.database_url, runtime.tokens
+              engine = create_engine(database_url) if database_url else None
+              sessions = session_factory(engine) if engine is not None else None
+          
+              @asynccontextmanager
+              async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+                  try:
+                      yield
+                  finally:
+                      if engine is not None:
+                          await engine.dispose()
+          
+              app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
+              install_error_handlers(app)
+              app.state.auth_service_factory = (
+                  service_factory(sessions, auth_config, session_policy)
+                  if sessions is not None and auth_config is not None
+                  else None
+              )
+          
+              if engine is not None and opportunity_service is None and board_service is None:
+                  # One Database: publishing an opportunity and creating its board share one
+                  # transaction (WBS-14.7). The board service is the opportunity service's
+                  # OpportunityEvents, and reads opportunities back for the owner's answers.
+                  database = Database(engine)
+                  board_service = BoardService(SqlBoardRepository(database))
+                  opportunity_service = OpportunityService(
+                      SqlOpportunityRepository(database), events=board_service
+                  )
+                  board_service.opportunities = opportunity_service
+                  # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
+                  # student becomes a member through the boards module, in the same transaction.
+                  application_service = ApplicationService(
+                      SqlApplicationRepository(database),
+                      opportunity_service,
+                      memberships=board_service,
+                  )
+                  interest_request_service = InterestRequestService(
+                      SqlInterestRequestRepository(database), opportunity_service
+                  )
+              app.state.opportunity_service = opportunity_service
+              app.state.board_service = board_service
+              app.state.application_service = application_service
+              app.state.interest_request_service = interest_request_service
+          
+              @app.get("/health", tags=["ops"])
+              async def health() -> dict[str, str]:
+                  """Liveness endpoint for container health checks and the uptime monitor (MC-14)."""
+                  return {"status": "ok", "service": "backend"}
+          
+              app.include_router(opportunities_router)
+              app.include_router(boards_router)
+              app.include_router(applications_router)
+              app.include_router(eligibility_router)
+              app.include_router(ai_search_router)
+              if runtime is not None and sessions is not None:
+                  mount_runtime(app, sessions, runtime)
+              return app
+          
+          
+          _runtime = RuntimeConfig.from_env(os.environ)
+          app = (
+              create_app(runtime=_runtime)
+              if _runtime is not None
+              else create_app(database_url=os.environ.get("DATABASE_URL"))
+          )
+          PY
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("tests/browser-acceptance/seed.py")
+          s = p.read_text()
+          start = s.index("    statements = []")
+          end = s.index("\n\n\nPASSWORD", start)
+          s = s[:start] + "    return [(ROOT / path).read_text() for path in DRAFTS]" + s[end:]
+          anchor = '    conn = await asyncpg.connect(database=name, **connect)'
+          assert anchor in s
+          insert = '\n'.join([
+              '    url = f"postgresql://{connect[\'user\']}:{connect[\'password\']}@{host}:{connect[\'port\']}/{name}"',
+              '    subprocess.run(',
+              '        [sys.executable, "-m", "alembic", "upgrade", "006"],',
+              '        cwd=ROOT / "backend",',
+              '        env={**os.environ, "DATABASE_URL": url},',
+              '        check=True,',
+              '        stdout=sys.stderr,',
+              '    )',
+              '',
+          ])
+          s = s.replace(anchor, insert + anchor)
+          compile(s, str(p), "exec")
+          p.write_text(s)
+          PY
+          git diff --stat HEAD
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.19.0" # the version pinned in frontend/Dockerfile
+      - name: Install pinned backend and frontend dependencies
+        run: |
+          python -m pip install "uv==0.13.0"
+          (cd backend && uv sync --locked --all-groups --no-install-project)
+          (cd frontend && npm ci --no-audit --no-fund)
+      - name: Install the pinned browser driver outside the repository (not a project dependency)
+        run: |
+          mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --save-exact @playwright/test@1.65.2
+          npx playwright install --with-deps chromium
+          echo "SYNAPSEITU_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/@playwright/test" >> "$GITHUB_ENV"
+      - name: Validate composed runtime contract
+        working-directory: backend
+        run: |
+          uv lock --check
+          uv run --locked ruff check app/main.py
+          uv run --locked ruff format --check app/main.py
+          uv run --locked python -m pytest -c pyproject.toml -q ../tests/backend/unit/test_runtime_composition.py ../tests/backend/unit/test_runtime_cors.py ../tests/backend/unit/test_database_task_contract.py
+          uv run --locked alembic heads
+          test "$(uv run --locked alembic heads)" = "006 (head)"
+          psql --version
+      - name: Guard the browser script (one main definition and one invocation)
+        run: |
+          f=tests/browser-acceptance/acceptance.cjs
+          test "$(grep -c '^async function main' $f)" -eq 1
+          test "$(grep -c '^main()' $f)" -eq 1
+          test "$(grep -c waitForTimeout $f)" -eq 0
+          node --check $f
+      - name: Seed a fresh synthetic database
+        working-directory: backend
+        run: |
+          name=$(PYTHONPATH=. uv run --locked python ../tests/browser-acceptance/seed.py)
+          echo "DATABASE_URL=postgresql://rehearsal:synthetic-rehearsal-only@127.0.0.1:55432/$name" >> "$GITHUB_ENV"
+      - name: Start the real FastAPI runtime (all production gates stay explicit)
+        working-directory: backend
+        env:
+          SYNAPSEITU_RUNTIME: enabled
+          SYNAPSEITU_LOCAL_DEVELOPMENT: "1"
+          SYNAPSEITU_PUBLIC_ORIGIN: http://localhost:3000
+          SYNAPSEITU_TOKEN_ISSUER: synapse-rehearsal
+          SYNAPSEITU_TOKEN_AUDIENCE: synapse-web-rehearsal
+        run: |
+          # Throwaway keys for this run only.
+          export SYNAPSEITU_ACCESS_KEY=$(openssl rand -hex 32)
+          export SYNAPSEITU_RECOVERY_KEY=$(openssl rand -hex 32)
+          nohup uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS --max-time 3 http://127.0.0.1:8000/health && exit 0; sleep 2; done
+          echo "The API did not become ready." >&2; exit 1
+      - name: Production build check (unchanged production configuration, no local-development flag)
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://synapse.example
+        run: npm run build
+      - name: Start the Next.js development server for the loopback browser rehearsal
+        # AuthProvider accepts NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT only outside production
+        # (browser-session.ts), so the loopback rehearsal needs `next dev`, never a production build.
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+          NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          nohup npx next dev --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/ui.log" 2>&1 &
+          for i in $(seq 1 45); do curl -fsS --max-time 20 http://localhost:3000/login >/dev/null && exit 0; sleep 2; done
+          echo "The frontend did not become ready." >&2; exit 1
+      - name: Browser acceptance
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -o pipefail
+          node tests/browser-acceptance/acceptance.cjs 2>&1 | tee "$RUNNER_TEMP/browser.log"
+          status=${PIPESTATUS[0]}
+          test "$status" -eq 0
+          grep -qx "ACCEPTANCE COMPLETE" "$RUNNER_TEMP/browser.log"
+      - name: Logs on failure (request lines only; no headers, cookies or bodies are logged)
+        if: failure()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/api.log" | sed -E 's#postgresql://[^ ]*#postgresql://[redacted]#g' || true
+          tail -n 30 "$RUNNER_TEMP/ui.log" || true
+      - name: Cleanup
+        if: always()
+        run: |
+          pkill -f "uvicorn app.main:app" || true
+          pkill -f "next dev" || true
+          name="${DATABASE_URL##*/}"
+          case "$name" in synapseitu_browser_*) PGPASSWORD=synthetic-rehearsal-only psql -h 127.0.0.1 -p 55432 -U rehearsal -d postgres -c "DROP DATABASE IF EXISTS \"$name\" WITH (FORCE)" || true ;; esac
+      - name: Summary
+        if: always()
+        run: tail -n 4 "$RUNNER_TEMP/browser.log" >> "$GITHUB_STEP_SUMMARY" || true
