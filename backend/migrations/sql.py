@@ -9,7 +9,7 @@ def execute_script(path: Path) -> None:
     sql = path.read_text(encoding="utf-8")
     context = op.get_context()
     if context.as_sql:
-        context.static_output(sql.rstrip())
+        context.impl.static_output(sql.rstrip())
         return
 
     connection = op.get_bind()

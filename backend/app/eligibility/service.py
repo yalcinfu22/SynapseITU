@@ -7,7 +7,7 @@ from typing import Protocol
 
 from app.eligibility.models import Opportunity, Profile
 from app.eligibility.rules import Evaluation, Verdict, evaluate
-from app.text import tokenize
+from app.text import best_matches, tokenize
 
 
 class Store(Protocol):
@@ -64,10 +64,8 @@ class EligibilityService:
         if institution:
             opportunities = [o for o in opportunities if o.institution == institution]
 
-        terms = set(tokenize(query))
-        if terms:
-            scored = [(len(terms & set(tokenize(o.search_text()))), o) for o in opportunities]
-            opportunities = [o for score, o in sorted(scored, key=lambda x: -x[0]) if score > 0]
+        if tokenize(query):
+            opportunities = best_matches(query, opportunities, Opportunity.search_text)
 
         today = self._today()
         items = [evaluate(o, profile, today) for o in opportunities]

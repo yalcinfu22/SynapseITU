@@ -22,7 +22,10 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | Path | Contents |
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
+| `backend/app/eligibility/` | Eligibility engine and filtered search (WBS-7.1). |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
+| `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
+| `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
 | `tests/` | All tests (course rule): `tests/backend/` (pytest, pytest-bdd) and `tests/frontend/` (Vitest, Playwright). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
@@ -129,7 +132,7 @@ Repeat this after small changes. **Docker does not need to be running for local 
 For faster feedback on one test file:
 
 ```bash
-uv run --locked python -m pytest ../tests/backend/unit/test_health.py
+uv run --locked python -m pytest -c pyproject.toml ../tests/backend/unit/test_health.py
 ```
 
 Run the full suite before the Docker check. All tests are in the root `tests/` folder (course rule): backend tests in `tests/backend/`, frontend tests in `tests/frontend/`. Use `test_*.py` and `test_` function names for Python, and `*.test.ts(x)` for TypeScript.

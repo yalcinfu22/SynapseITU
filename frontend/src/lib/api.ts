@@ -11,7 +11,17 @@ export function buildApiUrl(path: string): string {
   return `${getApiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-/** Typed JSON GET/POST helper; throws on non-2xx responses. */
+/** A non-2xx answer. `code` comes from the unified error body (ADR-0004, NFR-19). */
+export class ApiRequestError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(`API request failed: ${status} ${code}`);
+  }
+}
+
+/** Typed JSON GET/POST helper; throws ApiRequestError on non-2xx responses. */
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
@@ -21,7 +31,14 @@ export async function apiFetch<T>(
     headers: { Accept: "application/json", ...init?.headers },
   });
   if (!res.ok) {
-    throw new Error(`API request failed: ${res.status} ${res.statusText}`);
+    let code = "http_error";
+    try {
+      const body = await res.json();
+      code = body?.error?.code ?? code;
+    } catch {
+      // The body is not JSON; keep the general code.
+    }
+    throw new ApiRequestError(res.status, code);
   }
   return (await res.json()) as T;
 }

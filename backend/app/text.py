@@ -9,6 +9,7 @@
 
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 
 _TR_FOLD = str.maketrans(
     {"İ": "i", "I": "i", "ı": "i", "ğ": "g", "Ğ": "g", "ü": "u", "Ü": "u", "ş": "s", "Ş": "s"}
@@ -35,3 +36,17 @@ def fold(text: str) -> str:
 
 def tokenize(text: str) -> list[str]:
     return [t[:STEM_LENGTH] for t in _TOKEN.findall(fold(text)) if t not in STOPWORDS]
+
+
+def shared_terms(query: str, texts: Iterable[str]) -> list[int]:
+    """The number of different query terms in each text. No sort and no filter."""
+    terms = set(tokenize(query))
+    return [len(terms & set(tokenize(text))) for text in texts]
+
+
+def best_matches[T](query: str, items: Iterable[T], text: Callable[[T], str]) -> list[T]:
+    """The items with at least one query term, most shared terms first; ties keep their order."""
+    items = list(items)
+    counts = shared_terms(query, (text(item) for item in items))
+    ranked = sorted(zip(counts, items, strict=True), key=lambda pair: -pair[0])
+    return [item for count, item in ranked if count > 0]

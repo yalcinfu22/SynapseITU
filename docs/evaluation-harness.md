@@ -5,7 +5,7 @@ The harness measures two simple search methods. The AI search (WBS-8.2) must get
 | Part of WBS-15.4 | Owner | Status |
 |---|---|---|
 | Baselines and metrics (code in `backend/evaluation/`) | Furkan | Done |
-| Labelled set and the CI job | Amr | Starter set available. Hosted CI run pending. |
+| Labelled set and the CI job | Amr | Labelled set merged. Pull requests validate it, and the hosted baseline report runs on demand. |
 
 ## What it measures
 
@@ -55,6 +55,51 @@ has expected precision@5 of `5/18` (about 0.278) under the harness's
 normalization. MRR@10 is reported alongside precision@5 to show where the
 first relevant result appears. Precision@5 remains the NFR-26 criterion.
 
+## Additional labelled batches
+
+| Batch | Coverage |
+|---|---|
+| [Computing](../backend/evaluation/data/labelled_set_computing.json) | Systems, compilers, digital archives, data visualization and computing education |
+| [Engineering](../backend/evaluation/data/labelled_set_engineering.json) | Acoustics, materials, manufacturing, transport and environmental measurements |
+| [Interdisciplinary](../backend/evaluation/data/labelled_set_interdisciplinary.json) | Social research, digital humanities, environmental science and astronomy |
+
+Each batch contains 10 new synthetic profiles and 24 new synthetic opportunities,
+with the same English and Turkish split and pool size as v1. Each profile has
+two labelled matches, one in each language. Pools include related roles with
+different work, such as library outreach for a student interested in loan-policy
+assessment. Labels were assigned before running the harness based on the profile's
+skills and stated research interests. Candidate eligibility is synthetic.
+
+The additional batches use fixed, randomly assigned UUIDs for opportunity IDs.
+The LLM sees the IDs when ranking, so the UUIDs carry no topic or language hint.
+The ID correction preserved every document text and the ordered candidate and
+relevant lists after translating their IDs. The historical v1 file is unchanged.
+
+Offline keyword results after the ID correction:
+
+| Batch | Harness precision@5 | MRR@10 |
+|---|---:|---:|
+| v1 | 0.4667 | 0.6143 |
+| Computing | 0.6000 | 1.0000 |
+| Engineering | 0.7000 | 1.0000 |
+| Interdisciplinary | 0.5500 | 1.0000 |
+
+Equal retrieval scores can be ordered by ID, so use the corrected datasets for
+new comparisons. The table records keyword-only diagnostics. Embedding and LLM
+scores for these corrected batches still need provider runs.
+
+Compare both baseline scores by batch and use the per-query scores to identify
+profiles that need a closer look. Keep v1 as the historical reference.
+From `backend/`, with the embedding provider configured, run:
+
+```bash
+for batch in computing engineering interdisciplinary; do
+  uv run --locked python -m evaluation.harness \
+    --data "evaluation/data/labelled_set_${batch}.json" \
+    --out "/tmp/synapseitu-${batch}-baselines.json" || break
+done
+```
+
 ## How to run it
 
 Run the command in `backend/`. The harness uses the embedding client of the product (`app.ai`), so it reads the same settings: `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` and `EMBEDDING_API_KEY` (see `backend/.env.example`). The defaults use Ollama on your computer. Keep the API key in a secret, not in a file. The example below uses DeepInfra (ADR-0002).
@@ -66,5 +111,39 @@ EMBEDDING_API_KEY=$KEY \
   uv run --locked python -m evaluation.harness --data evaluation/data/labelled_set_v1.json --out report.json
 ```
 
+Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It needs the LLM (`LLM_BASE_URL`, `LLM_MODEL`). NFR-26 passes when its precision@5 is higher than both baselines. The report also gives the mode of each AI search query (`ai_search_modes`). If the LLM fails, the AI search uses the similarity order, which is the order of the embedding baseline. Thus a run counts for NFR-26 only when all queries have the mode `llm`.
+
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
-- For CI: keep this folder with `actions/cache`. Use the hash of the labelled set as the key.
+
+## GitHub Actions
+
+The **Matching evaluation** workflow runs offline dataset and metric tests for
+pull requests that change evaluation inputs or code. Those tests use fixture
+embeddings and need no provider credentials.
+
+After the workflow is merged, configure the repository Actions secret
+`EMBEDDING_API_KEY` with a DeepInfra key. In **Actions → Matching evaluation**,
+select **Run workflow** on `dev` or `main`. The hosted job runs the keyword and
+embedding baselines against the 10 fictional student queries. It caches
+embeddings by provider, model, dataset and embedding code, writes the aggregate
+scores to the run summary, and uploads the full JSON report as
+`matching-baselines`.
+
+The workflow records the two baseline scores. The final NFR-26 comparison is
+part of WBS-8.2 and also needs the production AI Search ranking.
+
+### Record the NFR-26 decision
+
+Configure the approved LLM and embedding providers in your shell using the
+settings above. From `backend/`, run the labelled set through all three systems.
+
+```bash
+uv run --locked python -m evaluation.harness \
+  --data evaluation/data/labelled_set_v1.json \
+  --check-nfr26 --out matching-nfr26.json
+```
+
+The report records `nfr26_passed`, precision@5 for each system, and the count
+of queries by ranking mode. A tie, a fallback, or missing LLM results returns
+exit status 1 and still writes the report. Attach the JSON and record the
+commit, provider model names, and run date for release evidence.

@@ -46,7 +46,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build
       - run: npm run test:e2e
+        env:
+          PLAYWRIGHT_PRODUCTION: '1'
 
   images:
     name: Production images build
