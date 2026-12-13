@@ -106,7 +106,7 @@ async def test_default_usage_log_has_counts_but_no_prompt_text(caplog):
 # ---- safe retries (#119, NFR-07, NFR-19) ----------------------------------------------------
 # The rejected answer can hold personal data or text the model copied from the prompt. A retry
 # repeats the original messages and adds only safe feedback: field paths from the schema, the
-# Pydantic message of a schema constraint, or a fixed message of the feature.
+# Pydantic message of a schema constraint, or the error code of a feature's own check.
 
 SECRET = "ayse.yilmaz@mail.example"
 
@@ -166,11 +166,49 @@ async def test_the_message_of_a_validator_with_values_is_not_sent():
     assert SECRET not in sent_text(fake)
 
 
-async def test_a_fixed_message_of_the_feature_is_sent():
+async def test_a_check_of_the_feature_sends_its_code_not_its_message():
     fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "Python"}'])
     feedback = await retried_once(fake, Copied)
-    assert "phrase" in feedback and "copy a phrase from the text" in feedback
+    assert "phrase: not_in_text" in feedback
+    assert "copy a phrase" not in feedback
     assert SECRET not in sent_text(fake)
+
+
+class Built(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def built_message(cls, phrase: str) -> str:
+        # #92 review: a message built with values has no ctx, but it is not fixed.
+        raise PydanticCustomError("not_in_text", f"{phrase} is not in the text")
+
+
+class OddCode(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def odd_code(cls, phrase: str) -> str:
+        raise PydanticCustomError(f"bad {phrase}", "fixed")
+
+
+async def test_a_message_built_with_values_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "x"}', '{"phrase": "y"}'])
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", Built, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: not_in_text" in str(error.value)
+
+
+async def test_a_code_that_is_not_a_plain_name_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}'] * 3)
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", OddCode, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: invalid" in str(error.value)
 
 
 async def test_keys_written_by_the_model_are_not_sent():
