@@ -16,6 +16,7 @@ It repeats the original messages and adds safe feedback (``safe_errors``).
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -53,7 +54,9 @@ RETRY_FEEDBACK = (
 )
 
 # Pydantic errors whose message has only values from the schema (limits, allowed values),
-# never values from the answer. Other errors with values send only their type code.
+# never values from the answer. Every other error sends only its type code (#92 review).
+ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
 SCHEMA_MESSAGES = frozenset(
     {
         "json_invalid",
@@ -252,15 +255,22 @@ def safe_errors(err: ValidationError, schema: type[BaseModel]) -> str:
     """The validation errors without values from the answer (#119, NFR-07, NFR-19).
 
     The path keeps the field names of the schema and list positions; a key written by the
-    model becomes ``*``. The message is sent for a schema rule (``SCHEMA_MESSAGES``) or a fixed
-    message of the feature (a ``PydanticCustomError`` without values); otherwise only the type.
+    model becomes ``*``. A schema rule (``SCHEMA_MESSAGES``) sends Pydantic's message, which
+    has only values of the schema. Any other error, also a feature's own check, sends only its
+    type code, because its message can be built from values (#92 review). A feature names its
+    check with a code such as ``evidence_not_in_summary`` and points to the item by raising
+    the error inside that item, so the path says which one; a code that is not a plain name
+    is sent as ``invalid``.
     """
     fields = _field_names(schema.model_json_schema())
     parts = []
     for e in err.errors(include_url=False, include_input=False):
         path = ".".join(str(p) if isinstance(p, int) or p in fields else "*" for p in e["loc"])
-        fixed = e["type"] in SCHEMA_MESSAGES or not e.get("ctx")
-        parts.append(f"{path or 'answer'}: {e['msg'] if fixed else e['type']}")
+        if e["type"] in SCHEMA_MESSAGES:
+            detail = e["msg"]
+        else:
+            detail = e["type"] if ERROR_CODE.fullmatch(e["type"]) else "invalid"
+        parts.append(f"{path or 'answer'}: {detail}")
     return "; ".join(parts)
 
 

@@ -66,9 +66,9 @@ def batch_schema(ids: list[str]) -> type[BaseModel]:
         @model_validator(mode="after")
         def each_id_once(self):
             if sorted(r.opportunity_id for r in self.rankings) != sorted(ids):
-                # A fixed message: the gateway sends it back on a retry (#119).
+                # The gateway sends only the code back on a retry (#119).
                 raise PydanticCustomError(
-                    "ids_once", "return each opportunity id of the prompt exactly once"
+                    "return_each_id_once", "return each opportunity id of the prompt exactly once"
                 )
             return self
 
