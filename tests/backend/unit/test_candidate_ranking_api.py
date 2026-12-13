@@ -31,7 +31,7 @@ RANKING = CandidateRanking(
     Outcome.OK,
     Mode.LLM,
     [
-        Candidate("app-1", 90, "Knows Python.", [Evidence("req-python", "Python")]),
+        Candidate("app-1", 90, [Evidence("req-python", "Python")], ["req-python"], ["req-english"]),
         Candidate("app-2", not_ranked="no_summary"),
     ],
 )
@@ -73,15 +73,17 @@ def test_the_owner_gets_the_ranked_list():
             {
                 "application_id": "app-1",
                 "score": 90,
-                "reason": "Knows Python.",
                 "evidence": [{"requirement_id": "req-python", "phrase": "Python"}],
+                "with_evidence": ["req-python"],
+                "without_evidence": ["req-english"],
                 "not_ranked": None,
             },
             {
                 "application_id": "app-2",
                 "score": None,
-                "reason": None,
                 "evidence": [],
+                "with_evidence": [],
+                "without_evidence": [],
                 "not_ranked": "no_summary",
             },
         ],
