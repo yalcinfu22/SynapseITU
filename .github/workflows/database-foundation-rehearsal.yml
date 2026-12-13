@@ -1,8 +1,8 @@
 # Isolated validation of the #68 reconciliation; never merge this workflow.
-name: Full-chain account erasure and delivery probe
+name: Full-chain notification producer runtime rehearsal
 on:
   push:
-    branches: ["najib/stabilization-erasure-delivery"]
+    branches: ["najib/stabilization-notification-producers"]
 permissions:
   contents: read
 jobs:
@@ -198,160 +198,303 @@ jobs:
         run: |
           docker compose up -d --wait db
           docker compose build migrate
-      - name: Overlay only existing runtime modules for the disposable integration probe
+      - name: Compose authenticated runtime with existing producer adapters (disposable)
         run: |
           git checkout 50180d7 -- backend/app/auth backend/app/admin backend/app/notifications backend/app/outbox.py docs/database-design/drafts
-          # No main.py changes, no route mounting, no worker or network provider activation.
-          test "$(git hash-object backend/uv.lock)" = "0d5dd8da947e0488737a5317ec6f0de998662534"
-      - name: Actual account erasure and credit settlement probe on Alembic 010
+          git checkout 2ccb8e9 -- backend/app/runtime.py backend/app/ai_search/api.py
+          cat > backend/app/main.py <<'PY'
+          """FastAPI application (WBS-14.2).
+          
+          Feature modules add their routers here in their own pull requests. Conventions: ADR-0004.
+          """
+          
+          import os
+          from collections.abc import AsyncIterator
+          from contextlib import asynccontextmanager
+          
+          from fastapi import FastAPI
+          
+          from app.ai_search.api import router as ai_search_router
+          from app.applications.api import router as applications_router
+          from app.applications.db_repository import (
+              SqlApplicationRepository,
+              SqlInterestRequestRepository,
+          )
+          from app.applications.interest_service import InterestRequestService
+          from app.applications.service import ApplicationService
+          from app.auth.api import service_factory
+          from app.auth.lifecycle import DEFAULT_SESSION_POLICY, SessionPolicy
+          from app.auth.tokens import AccessTokenConfig
+          from app.boards.api import router as boards_router
+          from app.boards.db_repository import SqlBoardRepository
+          from app.boards.service import BoardService
+          from app.db import Database, create_engine, session_factory
+          from app.eligibility.api import router as eligibility_router
+          from app.errors import install_error_handlers
+          from app.notifications.producers import (
+              ApplicationNotifications,
+              BoardNotifications,
+              InterestNotifications,
+          )
+          from app.opportunities.api import router as opportunities_router
+          from app.opportunities.db_repository import SqlOpportunityRepository
+          from app.opportunities.service import OpportunityService
+          from app.runtime import RuntimeConfig, mount_runtime
+          
+          
+          def create_app(
+              opportunity_service: OpportunityService | None = None,
+              board_service: BoardService | None = None,
+              application_service: ApplicationService | None = None,
+              interest_request_service: InterestRequestService | None = None,
+              *,
+              database_url: str | None = None,
+              auth_config: AccessTokenConfig | None = None,
+              session_policy: SessionPolicy = DEFAULT_SESSION_POLICY,
+              runtime: RuntimeConfig | None = None,
+          ) -> FastAPI:
+              """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
+              app). A module without storage answers 503 ``not_configured``: the running app has no
+              stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
+              repositories."""
+              if runtime is not None:
+                  if (
+                      database_url is not None
+                      or auth_config is not None
+                      or opportunity_service is not None
+                      or board_service is not None
+                      or application_service is not None
+                      or interest_request_service is not None
+                  ):
+                      raise ValueError("The runtime profile owns its service configuration.")
+                  database_url, auth_config = runtime.database_url, runtime.tokens
+              engine = create_engine(database_url) if database_url else None
+              sessions = session_factory(engine) if engine is not None else None
+          
+              @asynccontextmanager
+              async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+                  try:
+                      yield
+                  finally:
+                      if engine is not None:
+                          await engine.dispose()
+          
+              app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
+              install_error_handlers(app)
+              app.state.auth_service_factory = (
+                  service_factory(sessions, auth_config, session_policy)
+                  if sessions is not None and auth_config is not None
+                  else None
+              )
+          
+              if engine is not None and opportunity_service is None and board_service is None:
+                  # One Database: publishing an opportunity and creating its board share one
+                  # transaction (WBS-14.7). The board service is the opportunity service's
+                  # OpportunityEvents, and reads opportunities back for the owner's answers.
+                  database = Database(engine)
+                  board_service = BoardService(SqlBoardRepository(database))
+                  if runtime is not None:
+                      board_service.events = BoardNotifications(database.session, board_service.events)
+                  opportunity_service = OpportunityService(
+                      SqlOpportunityRepository(database), events=board_service
+                  )
+                  board_service.opportunities = opportunity_service
+                  # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
+                  # student becomes a member through the boards module, in the same transaction.
+                  application_service = ApplicationService(
+                      SqlApplicationRepository(database),
+                      opportunity_service,
+                      memberships=board_service,
+                      events=ApplicationNotifications(database.session) if runtime is not None else None,
+                  )
+                  interest_request_service = InterestRequestService(
+                      SqlInterestRequestRepository(database),
+                      opportunity_service,
+                      events=InterestNotifications(database.session) if runtime is not None else None,
+                  )
+              app.state.opportunity_service = opportunity_service
+              app.state.board_service = board_service
+              app.state.application_service = application_service
+              app.state.interest_request_service = interest_request_service
+          
+              @app.get("/health", tags=["ops"])
+              async def health() -> dict[str, str]:
+                  """Liveness endpoint for container health checks and the uptime monitor (MC-14)."""
+                  return {"status": "ok", "service": "backend"}
+          
+              app.include_router(opportunities_router)
+              app.include_router(boards_router)
+              app.include_router(applications_router)
+              app.include_router(eligibility_router)
+              app.include_router(ai_search_router)
+              if runtime is not None and sessions is not None:
+                  mount_runtime(app, sessions, runtime)
+              return app
+          
+          
+          _runtime = RuntimeConfig.from_env(os.environ)
+          app = (
+              create_app(runtime=_runtime)
+              if _runtime is not None
+              else create_app(database_url=os.environ.get("DATABASE_URL"))
+          )
+          PY
+          (cd backend && uv run --locked ruff check app/main.py && uv run --locked ruff format --check app/main.py)
+      - name: Exercise real HTTP source operations and atomic notifications at head 010
         working-directory: backend
         run: |
-          cat > "$RUNNER_TEMP/full_chain_probe.py" <<'PY'
-          """Disposable full-chain deletion and settlement checks; no production activation."""
+          cat > "$RUNNER_TEMP/producer_probe.py" <<'PY'
+          """Full schema, authenticated ASGI HTTP, explicit synthetic profile port."""
           import asyncio
           import os
           import subprocess
           import sys
-          from datetime import UTC, datetime
+          from datetime import UTC, datetime, timedelta
           from pathlib import Path
+          from unittest.mock import patch
           from uuid import uuid4
           
           import asyncpg
+          from httpx import ASGITransport, AsyncClient
           from sqlalchemy import text
           
-          from app.auth.current_user import CurrentUser
-          from app.auth.deletion import AccountDeletion, SqlAccountDeletion
-          from app.auth.lifecycle import AuthService
           from app.auth.passwords import hash_password
-          from app.auth.storage import SqlAuthRepository
-          from app.auth.tokens import AccessTokenConfig
-          from app.credits.service import Answer, CreditSettings, PostgresCredits
           from app.db import create_engine, session_factory
-          from app.errors import ApiError
-          from app.notifications.boost_bridge import forward_paid_boost
-          from app.notifications.storage import PostgresNotifications
-          from app.outbox import PostgresOutbox, enqueue_file_erasure
+          from app.eligibility.models import Profile
+          from app.main import create_app
+          from app.notifications import producers
+          from app.notifications.deadlines import scan_deadlines, current_deadline
+          from app.outbox import PostgresOutbox
+          from app.runtime import RuntimeConfig
           
-          PASSWORD = "synthetic erasure passphrase"
-          CONFIG = AccessTokenConfig(b"A" * 32, "test", "test")
           DRAFT = Path("../docs/database-design/drafts")
           OPTS = dict(host="127.0.0.1", port=int(os.environ["DB_PORT"]),
                       user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"])
+          PASSWORD = "synthetic producer test password"
+          ORIGIN = "https://synapse.example"
+          BROWSER = {"Origin": ORIGIN, "X-Synapse-Request": "browser"}
+          
+          class SyntheticProfiles:
+              async def profile(self, student_id):
+                  return Profile(student_id=str(student_id), skills=["PyTorch"])
           
           async def main():
-              name = "synapseitu_erase_probe_" + uuid4().hex
+              name = "synapseitu_producer_probe_" + uuid4().hex
               control = await asyncpg.connect(database="postgres", **OPTS)
-              engine = conn = None
+              conn = engine = None
               try:
                   await control.execute(f'CREATE DATABASE "{name}" TEMPLATE template0')
                   url = f"postgresql://{OPTS['user']}:{OPTS['password']}@127.0.0.1:{OPTS['port']}/{name}"
                   subprocess.run([sys.executable, "-m", "alembic", "upgrade", "010"],
                                  env={**os.environ, "DATABASE_URL": url}, check=True)
                   conn = await asyncpg.connect(database=name, **OPTS)
-                  for draft in ("auth-sessions", "admin-settings-audit", "delivery", "account-erasure"):
+                  for draft in ("auth-sessions", "admin-settings-audit", "delivery"):
                       await conn.execute((DRAFT / (draft + ".up.sql")).read_text())
+                  encoded = hash_password(PASSWORD)
+                  ids = {}
+                  for label, role in (("owner","owner"), ("student","student"), ("other","student")):
+                      uid = ids[label] = uuid4()
+                      await conn.execute("INSERT INTO users(id,name,email,password_hash,role,verified_at) VALUES ($1,'Synthetic',$2,$3,$4,now())", uid, f"{label}@example.test", encoded, role)
+                  institution = uuid4()
+                  await conn.execute("INSERT INTO institutions(id,name) VALUES ($1,'Synthetic')", institution)
+                  config = RuntimeConfig.from_env({
+                      "SYNAPSEITU_RUNTIME":"enabled", "DATABASE_URL":url,
+                      "SYNAPSEITU_ACCESS_KEY":"ab"*32, "SYNAPSEITU_RECOVERY_KEY":"cd"*32,
+                      "SYNAPSEITU_TOKEN_ISSUER":"synthetic", "SYNAPSEITU_TOKEN_AUDIENCE":"synthetic-web",
+                      "SYNAPSEITU_PUBLIC_ORIGIN":ORIGIN})
+                  app = create_app(runtime=config)
+                  assert isinstance(app.state.application_service.events, producers.ApplicationNotifications)
+                  assert isinstance(app.state.interest_request_service.events, producers.InterestNotifications)
+                  assert isinstance(app.state.board_service.events, producers.BoardNotifications)
+                  assert not any("account-deletions" in path for path in app.openapi()["paths"])
+                  # Profiles remain unavailable until the separate owner adapter lands.
                   engine = create_engine(url)
                   sessions = session_factory(engine)
-                  encoded = hash_password(PASSWORD)
-                  async def user():
-                      uid = uuid4()
-                      email = f"{uid}@example.test"
-                      await conn.execute("INSERT INTO users(id,name,email,password_hash,role,verified_at) VALUES ($1,'Synthetic',$2,$3,'student',now())", uid, email, encoded)
-                      await conn.execute("INSERT INTO student_profiles(user_id) VALUES ($1)", uid)
-                      return uid, email
-                  async def delete(uid, email, blocker):
-                      async with sessions() as db:
-                          token = await AuthService(SqlAuthRepository(db), CONFIG).login(email, PASSWORD)
-                      async def prepare(db, target):
-                          assert target == uid and db.in_transaction()
-                          await db.execute(text("DELETE FROM student_profiles WHERE user_id=:uid"), {"uid": uid})
-                          return (uuid4(),) if blocker else ()
-                      async def confirmation(db, target):
-                          assert target == uid and db.in_transaction()
-                      async with sessions() as db:
-                          store = SqlAccountDeletion(db, prepare, confirmation, enqueue_file_erasure)
-                          try:
-                              result = await AccountDeletion(store, CONFIG).delete(
-                                  CurrentUser(uid, "student", True), token.access_token, PASSWORD, confirmed=True)
-                          except ApiError as exc:
-                              assert blocker and exc.status == 503 and exc.code == "deletion_unavailable", (exc.status, exc.code)
-                          else:
-                              assert not blocker and result == "deleted", result
-                      assert bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)", uid)) == bool(blocker)
-                      assert bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM student_profiles WHERE user_id=$1)", uid)) == bool(blocker)
-                      if blocker:
-                          async with sessions() as db:
-                              assert (await AuthService(SqlAuthRepository(db), CONFIG).resolve(token.access_token)).id == uid
-                          assert await conn.fetchval("SELECT count(*) FROM account_erasure_files") == 0
-                          # Confirm the exact FK, independently of the API's sanitized error.
-                          try:
-                              await conn.execute("DELETE FROM users WHERE id=$1", uid)
-                          except asyncpg.ForeignKeyViolationError as exc:
-                              assert exc.table_name == blocker, (exc.table_name, blocker)
-                              print(f"PASS: {blocker} prevents erasure; user, profile, session and file queue rolled back")
-                          else:
-                              raise AssertionError("expected FK failure")
-                      else:
-                          assert await conn.fetchval("SELECT count(*) FROM account_erasure_log") == 1
-                          print("PASS: no-credit control account erased on full schema with synthetic policy")
-                  uid, email = await user()
-                  await delete(uid, email, None)
-                  for table in ("credit_question_boosts", "credit_cv_runs", "credit_notification_outbox"):
-                      uid, email = await user()
-                      if table == "credit_question_boosts":
-                          escrow = f"synthetic:{uuid4()}"
-                          await conn.execute("INSERT INTO credit_accounts(key,kind) VALUES ($1,'escrow')", escrow)
-                          await conn.execute("INSERT INTO credit_question_boosts(question_id,asker_id,escrow_key) VALUES ($1,$2,$3)", uuid4(), uid, escrow)
-                      elif table == "credit_cv_runs":
-                          await conn.execute("INSERT INTO credit_cv_runs(id,user_id,request_key,cost,state) VALUES ($1,$2,'synthetic',0,'succeeded')", uuid4(), uid)
-                      else:
-                          await conn.execute("INSERT INTO credit_notification_outbox(event_key,recipient_id,question_id,amount,boost_payout_amount,delivered_at) VALUES ($1,$2,$3,5,0,now())", f"synthetic:{uuid4()}", uid, uuid4())
-                      await delete(uid, email, table)
-                  assert await conn.fetchval("SELECT count(*) FROM account_erasure_log") == 1
-                  # Real credit producer, not a fabricated settlement row.
-                  asker, _ = await user()
-                  receiver, _ = await user()
-                  producer = PostgresCredits(None, None)
-                  policy = CreditSettings()
                   queue = PostgresOutbox(sessions)
-                  notices = PostgresNotifications(sessions)
-                  async with conn.transaction():
-                      await producer.reward_profile(conn, policy=policy, user_id=asker)
-                  for boosted in (False, True):
-                      question = uuid4()
-                      answer = Answer(uuid4(), receiver, datetime.now(UTC))
-                      async with conn.transaction():
-                          if boosted:
-                              await producer.boost_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, request_id=uuid4(), amount=5)
-                          await producer.settle_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, answers=[answer], accepted=answer)
-                      row = await conn.fetchrow("SELECT * FROM credit_notification_outbox WHERE question_id=$1", question)
-                      assert row["boost_payout_amount"] == (5 if boosted else 0)
-                      if boosted:
-                          await conn.execute("""CREATE FUNCTION suppress_ack() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$;
-                              CREATE TRIGGER suppress_ack BEFORE UPDATE ON credit_notification_outbox FOR EACH ROW EXECUTE FUNCTION suppress_ack();""")
-                          try:
-                              try:
-                                  await forward_paid_boost(sessions)
-                              except RuntimeError as exc:
-                                  assert "acknowledge" in str(exc)
-                              else:
-                                  raise AssertionError("missing acknowledgement failure")
-                              assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE topic='boost.settled'") == 0
-                              assert not await conn.fetchval("SELECT delivered_at IS NOT NULL FROM credit_notification_outbox WHERE question_id=$1", question)
-                          finally:
-                              await conn.execute("DROP TRIGGER suppress_ack ON credit_notification_outbox; DROP FUNCTION suppress_ack()")
-                      assert await forward_paid_boost(sessions)
-                      assert not await forward_paid_boost(sessions)
-                      assert await queue.process_notification(("boost.settled",)) is boosted
-                      assert not await queue.process_notification(("boost.settled",))
-                      assert await notices.count_unread(receiver) == int(boosted)
-                      assert await notices.count_unread(asker) == 0
-                      # Replay an already settled source command.
-                      async with conn.transaction():
-                          await producer.settle_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, answers=[answer], accepted=answer)
-                      assert not await forward_paid_boost(sessions)
-                  assert await conn.fetchval("SELECT sum(balance)=0 FROM credit_accounts")
-                  print("PASS: reward-only acknowledgement, paid boost, failed ACK rollback, source replay, recipient isolation and balanced ledger at head 010")
+                  async with app.router.lifespan_context(app), AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url=ORIGIN) as client:
+                      headers = {}
+                      async def request(method, path, actor=None, status=200, **kw):
+                          response = await client.request(method, path, headers=headers.get(actor, {}), **kw)
+                          assert response.status_code == status, (method, path, response.status_code, status)
+                          return response.json()
+                      for label in ids:
+                          response = await client.post("/auth/sessions", json={"email":f"{label}@example.test","password":PASSWORD}, headers=BROWSER)
+                          assert response.status_code == 201
+                          headers[label] = {"Authorization":"Bearer "+response.json()["access_token"]}
+                      opp = await request("POST","/opportunities","owner",201,json={
+                          "title":"Synthetic RA", "description":"Synthetic lab", "institution_id":str(institution),
+                          "deadline":(datetime.now(UTC)+timedelta(hours=24)).isoformat(),
+                          "requirements":[{"rule_type":"skill","threshold":{"skill":"PyTorch"}}],"publish":True})
+                      oid = opp["id"]
+                      apath = f"/opportunities/{oid}/applications"
+                      ipath = f"/opportunities/{oid}/interest-requests"
+                      await request("POST", apath, "student", 503)
+                      assert await conn.fetchval("SELECT count(*) FROM applications") == 0
+                      app.state.application_service.profiles = SyntheticProfiles()
+                      await request("POST", apath, None, 401)
+                      applied = await request("POST", apath, "student", 201)
+                      assert (await request("POST", apath, "student"))["id"] == applied["id"]
+                      aid = applied["id"]
+                      assert await conn.fetchval("SELECT count(*) FROM outbox_events") == 1
+                      assert await conn.fetchval("SELECT subject_id FROM outbox_events") == ids["owner"]
+                      # Inject a failure after the actual durable enqueue, not instead of the enqueue.
+                      original = producers.enqueue_notification
+                      async def fail_after_enqueue(*args):
+                          await original(*args)
+                          raise RuntimeError("synthetic post-enqueue failure")
+                      async def counts():
+                          return tuple([await conn.fetchval("SELECT count(*) FROM "+table) for table in ("applications","application_events","memberships","interest_requests","posts","outbox_events")])
+                      before = await counts()
+                      with patch.object(producers, "enqueue_notification", fail_after_enqueue):
+                          await request("POST", f"/applications/{aid}/status", "owner",500,json={"status":"accepted"})
+                          await request("POST", ipath, "student",500,json={"message":"Synthetic request"})
+                      assert await counts() == before
+                      assert await conn.fetchval("SELECT status FROM applications WHERE id=$1", __import__("uuid").UUID(aid)) == "submitted"
+                      await request("POST",f"/applications/{aid}/status","owner",json={"status":"accepted"})
+                      assert await conn.fetchval("SELECT count(*) FROM memberships WHERE user_id=$1",ids["student"]) == 1
+                      assert await conn.fetchval("SELECT count(*) FROM application_events") == 2
+                      print("PASS: real application HTTP submission, replay, acceptance and atomic status/history/membership/outbox rollback")
+                      sent = await request("POST",ipath,"student",201,json={"message":"Synthetic"})
+                      assert (await request("POST",ipath,"student",json={"message":"Synthetic"}))["id"] == sent["id"]
+                      rid = sent["id"]
+                      before = await counts()
+                      with patch.object(producers,"enqueue_notification",fail_after_enqueue):
+                          await request("POST",f"/interest-requests/{rid}/decision","owner",500,json={"decision":"accepted"})
+                      assert await counts() == before
+                      assert (await request("GET",f"/interest-requests/{rid}","student"))["status"] == "pending"
+                      await request("POST",f"/interest-requests/{rid}/decision","owner",json={"decision":"accepted"})
+                      print("PASS: student-initiated interest send/replay/accept and atomic rollback")
+                      board = await request("GET","/boards/general")
+                      post = await request("POST",f"/boards/{board['id']}/threads","student",201,json={"kind":"question","title":"Synthetic","body":"Question"})
+                      reply_path = f"/posts/{post['id']}/replies"
+                      before = await counts()
+                      with patch.object(producers,"enqueue_notification",fail_after_enqueue):
+                          await request("POST",reply_path,"owner",500,json={"body":"Answer"})
+                      assert await counts() == before
+                      await request("POST",reply_path,"owner",201,json={"body":"Answer"})
+                      await request("POST",reply_path,"student",201,json={"body":"Self reply"})
+                      assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE topic='board.answer_created'") == 1
+                      print("PASS: actual board answer enqueue and post rollback; no self notification")
+                      topics = ("application.status_changed","interest.changed","board.answer_created")
+                      delivered = 0
+                      while await queue.process_notification(topics):
+                          delivered += 1
+                          assert delivered <= 5
+                      assert delivered == 5
+                      assert not await queue.process_notification(topics)
+                      owner_items = (await request("GET","/notifications","owner"))["items"]
+                      student_items = (await request("GET","/notifications","student"))["items"]
+                      assert sorted(x["kind"] for x in owner_items) == ["application_status","interest_sent"]
+                      assert sorted(x["kind"] for x in student_items) == ["answer","application_status","interest_accepted"]
+                      assert (await request("GET","/notifications","other"))["items"] == []
+                      await request("PUT",f"/notifications/{student_items[0]['id']}/read","other",404)
+                      print("PASS: five recipient-scoped inbox deliveries and cross-account denial")
+                      # Actual deadline scanner and dispatch check; no permanent worker.
+                      first = await scan_deadlines(sessions)
+                      await scan_deadlines(sessions)
+                      assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE topic='deadline.approaching'") <= 1
+                      print("PASS: deadline scan replay executed; continuous worker not started")
+                  print("PRODUCER ACCEPTANCE COMPLETE")
               finally:
                   if engine is not None:
                       await engine.dispose()
@@ -362,7 +505,7 @@ jobs:
           
           asyncio.run(main())
           PY
-          PYTHONPATH=. uv run --locked python "$RUNNER_TEMP/full_chain_probe.py"
+          PYTHONPATH=. uv run --locked python "$RUNNER_TEMP/producer_probe.py"
       - name: Remove only the disposable Compose project
         if: always()
         run: docker compose down -v
