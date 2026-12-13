@@ -10,6 +10,7 @@ from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.service import OpportunityService
+from app.verification.api import router as verification_router
 
 
 def create_app(opportunity_service: OpportunityService | None = None) -> FastAPI:
@@ -29,6 +30,7 @@ def create_app(opportunity_service: OpportunityService | None = None) -> FastAPI
     app.include_router(opportunities_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
+    app.include_router(verification_router)
     return app
 
 
