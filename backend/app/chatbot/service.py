@@ -208,9 +208,13 @@ class ChatService:
         try:
             if conversation_id is None:
                 conversation_id = await self.store.create(student_id)
-            history = await self.store.messages(conversation_id, last=HISTORY_MESSAGES)
-            # Saved first, so the question stays when the AI fails (FR-54, UC-15 E1).
-            await self.store.append(conversation_id, StoredMessage("user", text))
+            history = await self.store.messages(conversation_id, last=HISTORY_MESSAGES + 1)
+            # "Try again" sends the failed question again: it is saved already (#95 review).
+            again = bool(history) and history[-1].role == "user" and history[-1].text == text
+            history = history[:-1] if again else history[-HISTORY_MESSAGES:]
+            if not again:
+                # Saved first, so the question stays when the AI fails (FR-54, UC-15 E1).
+                await self.store.append(conversation_id, StoredMessage("user", text))
             try:
                 async with asyncio.timeout(self.turn_timeout_s):
                     reply = await self._answer(history, text)
@@ -234,6 +238,11 @@ class ChatService:
         finally:
             if reservation is not None and not settled:
                 await self.allowance.release(reservation)
+
+    async def start(self, student_id: str) -> str:
+        """An empty conversation, before the first question, so that a failed first question
+        keeps its conversation in the page (#95 review). It uses no AI run."""
+        return await self.store.create(student_id)
 
     async def history(self, student_id: str, conversation_id: str) -> list[StoredMessage]:
         """All messages of the student's conversation, oldest first."""

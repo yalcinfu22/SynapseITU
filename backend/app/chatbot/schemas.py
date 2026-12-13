@@ -17,6 +17,10 @@ class SendIn(BaseModel):
     key: UUID  # one key for one request: a new conversation reserves one AI run (FR-59)
 
 
+class StartOut(BaseModel):
+    conversation_id: str
+
+
 class SourceOut(BaseModel):
     """A record that the answer used; the page makes the link (NFR-24)."""
 

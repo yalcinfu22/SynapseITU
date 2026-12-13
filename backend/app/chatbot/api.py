@@ -2,14 +2,21 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.auth.current_user import CurrentUser, get_current_user
-from app.chatbot.schemas import HistoryMessageOut, HistoryOut, SendIn, SendOut
+from app.chatbot.schemas import HistoryMessageOut, HistoryOut, SendIn, SendOut, StartOut
 from app.chatbot.service import ChatService, ChatUnavailable, ConversationNotFound
 from app.errors import ApiError, error_responses
 
-router = APIRouter(prefix="/chat", tags=["chat"])
+
+async def no_store(response: Response) -> None:
+    """Conversations are private: the browser and proxies keep no copy (#95 review). The error
+    bodies of this router have only fixed texts."""
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(no_store)])
 
 ERRORS = error_responses(401, 403, 404, 422, 503)
 
@@ -40,6 +47,18 @@ Chat = Annotated[ChatService, Depends(get_chat_service)]
 
 def _not_found(err: ConversationNotFound) -> ApiError:
     return ApiError(404, "conversation_not_found", "This conversation does not exist.")
+
+
+@router.post(
+    "/conversations",
+    status_code=201,
+    response_model=StartOut,
+    responses=error_responses(401, 403, 503),
+)
+async def start_conversation(student: Student, chat: Chat) -> StartOut:
+    """An empty conversation (no AI run). The page starts one before the first question, so a
+    failed first question stays in its conversation and "Try again" answers it (FR-54)."""
+    return StartOut(conversation_id=await chat.start(str(student.id)))
 
 
 @router.post("/messages", response_model=SendOut, responses=ERRORS)

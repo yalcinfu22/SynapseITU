@@ -4,14 +4,21 @@
 // Each answer links the records it used (NFR-24). A failure keeps the conversation, and the
 // student can send the question again (FR-54). Page body only: the layout comes with WBS-14.4.
 import Link from "next/link";
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useLanguage } from "@/i18n/language-provider";
+import { texts } from "@/i18n/resources/chat";
 import { ApiRequestError } from "@/lib/api";
-import { sendMessage, sourceHref, type ChatKind, type ChatOutcome, type ChatSource } from "@/lib/chat";
-import { LANG, texts } from "./texts";
+import {
+  sendMessage,
+  sourceHref,
+  startConversation,
+  type ChatKind,
+  type ChatOutcome,
+  type ChatSource,
+} from "@/lib/chat";
 
-const t = texts[LANG];
-
-type ErrorKey = keyof typeof t.errors;
+type Texts = (typeof texts)["tr"];
+type ErrorKey = keyof Texts["errors"];
 
 interface Entry {
   role: "user" | "assistant";
@@ -52,7 +59,7 @@ function SourceLink({ source }: { source: ChatSource }) {
   );
 }
 
-function Message({ entry }: { entry: Entry }) {
+function Message({ entry, t }: { entry: Entry; t: Texts }) {
   const mine = entry.role === "user";
   return (
     <li className={`flex ${mine ? "justify-end" : "justify-start"}`}>
@@ -77,6 +84,10 @@ function Message({ entry }: { entry: Entry }) {
 }
 
 export default function ChatPage() {
+  const { language } = useLanguage();
+  const t = texts[language];
+  // A new conversation makes the answers of older requests stale (#95 review).
+  const generation = useRef(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -84,19 +95,29 @@ export default function ChatPage() {
   const sending = status.kind === "sending";
 
   async function send(question: string, again = false) {
-    if (!again) setEntries((current) => [...current, { role: "user", text: question }]);
+    const current = generation.current;
+    const stale = () => current !== generation.current;
+    if (!again) setEntries((list) => [...list, { role: "user", text: question }]);
     setStatus({ kind: "sending" });
     try {
-      const result = await sendMessage({ conversationId, text: question, key: crypto.randomUUID() });
+      // The conversation exists before the question, so a failed first question keeps it.
+      let id = conversationId;
+      if (id === null) {
+        id = (await startConversation()).conversation_id;
+        if (stale()) return;
+        setConversationId(id);
+      }
+      const result = await sendMessage({ conversationId: id, text: question, key: crypto.randomUUID() });
+      if (stale()) return;
       if (result.outcome !== "ok" || !result.message) {
         setStatus({ kind: "outcome", outcome: result.outcome as Exclude<ChatOutcome, "ok"> });
         return;
       }
       const { kind, text, sources } = result.message;
-      setConversationId(result.conversation_id);
-      setEntries((current) => [...current, { role: "assistant", text, kind, sources }]);
+      setEntries((list) => [...list, { role: "assistant", text, kind, sources }]);
       setStatus({ kind: "idle" });
     } catch (err) {
+      if (stale()) return;
       // The question stays on the page and in the conversation (FR-54).
       setStatus({ kind: "failed", error: errorKey(err), question });
     }
@@ -123,6 +144,7 @@ export default function ChatPage() {
   }
 
   function newConversation() {
+    generation.current += 1;
     setEntries([]);
     setConversationId(null);
     setDraft("");
@@ -141,7 +163,7 @@ export default function ChatPage() {
 
       <ol className="flex flex-col gap-3" aria-live="polite">
         {entries.map((entry, n) => (
-          <Message key={n} entry={entry} />
+          <Message key={n} entry={entry} t={t} />
         ))}
       </ol>
 

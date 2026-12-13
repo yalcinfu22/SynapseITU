@@ -1,5 +1,4 @@
-// Texts of the chat page in Turkish and English (NFR-16, MC-11).
-// Follow-up (#91): move them to the text resources of WBS-14.4 when they exist.
+// Texts of the chat page in Turkish and English (NFR-16, MC-11; WBS-14.4 resources).
 
 export const texts = {
   tr: {
@@ -53,5 +52,3 @@ export const texts = {
     },
   },
 };
-
-export const LANG: keyof typeof texts = "tr";

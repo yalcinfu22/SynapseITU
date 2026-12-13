@@ -31,6 +31,12 @@ export interface Question {
   key: string; // a new UUID for each request
 }
 
+/** An empty conversation (no AI run). The page starts one before its first question, so a
+ *  failed first question keeps its conversation (FR-54). */
+export function startConversation(): Promise<{ conversation_id: string }> {
+  return apiFetch<{ conversation_id: string }>("/chat/conversations", { method: "POST" });
+}
+
 export function sendMessage(question: Question): Promise<SendResult> {
   return apiFetch<SendResult>("/chat/messages", {
     method: "POST",
