@@ -1,8 +1,8 @@
 # Isolated validation of the #68 reconciliation; never merge this workflow.
-name: Catalogue credits knowledge chain rehearsal
+name: Full-chain account erasure and delivery probe
 on:
   push:
-    branches: ["najib/stabilization-catalogue-credits-knowledge"]
+    branches: ["najib/stabilization-erasure-delivery"]
 permissions:
   contents: read
 jobs:
@@ -198,93 +198,171 @@ jobs:
         run: |
           docker compose up -d --wait db
           docker compose build migrate
-      - name: Locked full backend including real PostgreSQL migrations and repositories
+      - name: Overlay only existing runtime modules for the disposable integration probe
         run: |
-          set -o pipefail
-          cd backend
-          uv run --locked ruff check . ../tests/backend
-          uv run --locked ruff format --check . ../tests/backend
-          uv run --locked python -m pytest -c pyproject.toml -v -rs 2>&1 | tee "$RUNNER_TEMP/db-tests.log"
-          ! grep -E 'SKIPPED|[0-9]+ skipped' "$RUNNER_TEMP/db-tests.log"
-      - name: Exercise actual task ownership and transaction rollback against PostgreSQL
+          git checkout 50180d7 -- backend/app/auth backend/app/admin backend/app/notifications backend/app/outbox.py docs/database-design/drafts
+          # No main.py changes, no route mounting, no worker or network provider activation.
+          test "$(git hash-object backend/uv.lock)" = "0d5dd8da947e0488737a5317ec6f0de998662534"
+      - name: Actual account erasure and credit settlement probe on Alembic 010
         working-directory: backend
         run: |
-          uv run --locked python - <<'PY'
-          import asyncio, os
+          cat > "$RUNNER_TEMP/full_chain_probe.py" <<'PY'
+          """Disposable full-chain deletion and settlement checks; no production activation."""
+          import asyncio
+          import os
+          import subprocess
+          import sys
+          from datetime import UTC, datetime
+          from pathlib import Path
           from uuid import uuid4
+          
+          import asyncpg
           from sqlalchemy import text
-          from app.db import Database, create_engine
-
+          
+          from app.auth.current_user import CurrentUser
+          from app.auth.deletion import AccountDeletion, SqlAccountDeletion
+          from app.auth.lifecycle import AuthService
+          from app.auth.passwords import hash_password
+          from app.auth.storage import SqlAuthRepository
+          from app.auth.tokens import AccessTokenConfig
+          from app.credits.service import Answer, CreditSettings, PostgresCredits
+          from app.db import create_engine, session_factory
+          from app.errors import ApiError
+          from app.notifications.boost_bridge import forward_paid_boost
+          from app.notifications.storage import PostgresNotifications
+          from app.outbox import PostgresOutbox, enqueue_file_erasure
+          
+          PASSWORD = "synthetic erasure passphrase"
+          CONFIG = AccessTokenConfig(b"A" * 32, "test", "test")
+          DRAFT = Path("../docs/database-design/drafts")
+          OPTS = dict(host="127.0.0.1", port=int(os.environ["DB_PORT"]),
+                      user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"])
+          
           async def main():
-              url = f"postgresql://{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}@127.0.0.1:{os.environ['DB_PORT']}/postgres"
-              engine = create_engine(url)
-              db = Database(engine)
-              table = "rehearsal_" + uuid4().hex
+              name = "synapseitu_erase_probe_" + uuid4().hex
+              control = await asyncpg.connect(database="postgres", **OPTS)
+              engine = conn = None
               try:
-                  async with engine.begin() as connection:
-                      await connection.execute(text(f"CREATE TABLE {table} (id integer PRIMARY KEY)"))
-                  async with db.transaction():
-                      outer = db.session()
-                      await outer.execute(text(f"INSERT INTO {table} VALUES (1)"))
-                      async with db.transaction():
-                          assert db.session() is outer
-                          await db.session().execute(text(f"INSERT INTO {table} VALUES (2)"))
-                      async def child():
+                  await control.execute(f'CREATE DATABASE "{name}" TEMPLATE template0')
+                  url = f"postgresql://{OPTS['user']}:{OPTS['password']}@127.0.0.1:{OPTS['port']}/{name}"
+                  subprocess.run([sys.executable, "-m", "alembic", "upgrade", "010"],
+                                 env={**os.environ, "DATABASE_URL": url}, check=True)
+                  conn = await asyncpg.connect(database=name, **OPTS)
+                  for draft in ("auth-sessions", "admin-settings-audit", "delivery", "account-erasure"):
+                      await conn.execute((DRAFT / (draft + ".up.sql")).read_text())
+                  engine = create_engine(url)
+                  sessions = session_factory(engine)
+                  encoded = hash_password(PASSWORD)
+                  async def user():
+                      uid = uuid4()
+                      email = f"{uid}@example.test"
+                      await conn.execute("INSERT INTO users(id,name,email,password_hash,role,verified_at) VALUES ($1,'Synthetic',$2,$3,'student',now())", uid, email, encoded)
+                      await conn.execute("INSERT INTO student_profiles(user_id) VALUES ($1)", uid)
+                      return uid, email
+                  async def delete(uid, email, blocker):
+                      async with sessions() as db:
+                          token = await AuthService(SqlAuthRepository(db), CONFIG).login(email, PASSWORD)
+                      async def prepare(db, target):
+                          assert target == uid and db.in_transaction()
+                          await db.execute(text("DELETE FROM student_profiles WHERE user_id=:uid"), {"uid": uid})
+                          return (uuid4(),) if blocker else ()
+                      async def confirmation(db, target):
+                          assert target == uid and db.in_transaction()
+                      async with sessions() as db:
+                          store = SqlAccountDeletion(db, prepare, confirmation, enqueue_file_erasure)
                           try:
-                              db.session()
-                          except RuntimeError:
-                              pass
+                              result = await AccountDeletion(store, CONFIG).delete(
+                                  CurrentUser(uid, "student", True), token.access_token, PASSWORD, confirmed=True)
+                          except ApiError as exc:
+                              assert blocker and exc.status == 503 and exc.code == "deletion_unavailable", (exc.status, exc.code)
                           else:
-                              raise AssertionError("child reused parent session")
+                              assert not blocker and result == "deleted", result
+                      assert bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)", uid)) == bool(blocker)
+                      assert bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM student_profiles WHERE user_id=$1)", uid)) == bool(blocker)
+                      if blocker:
+                          async with sessions() as db:
+                              assert (await AuthService(SqlAuthRepository(db), CONFIG).resolve(token.access_token)).id == uid
+                          assert await conn.fetchval("SELECT count(*) FROM account_erasure_files") == 0
+                          # Confirm the exact FK, independently of the API's sanitized error.
                           try:
-                              async with db.transaction():
-                                  raise AssertionError("child entered parent transaction")
-                          except RuntimeError:
-                              pass
-                      await asyncio.create_task(child())
-                  try:
-                      async with db.transaction():
-                          await db.session().execute(text(f"INSERT INTO {table} VALUES (3)"))
-                          async with db.transaction():
-                              await db.session().execute(text(f"INSERT INTO {table} VALUES (4)"))
-                              raise ValueError("force rollback")
-                  except ValueError:
-                      pass
-                  async with db.transaction():
-                      rows = (await db.session().execute(text(f"SELECT id FROM {table} ORDER BY id"))).scalars().all()
-                      assert rows == [1, 2], rows
-                  try:
-                      db.session()
-                  except RuntimeError:
-                      pass
-                  else:
-                      raise AssertionError("session survived transaction")
-                  async def independent():
-                      async with db.transaction():
-                          session = db.session()
-                          await session.execute(text("SELECT 1"))
-                          await asyncio.sleep(0.05)
-                          assert db.session() is session
-                          return session
-                  a, b = await asyncio.gather(independent(), independent())
-                  assert a is not b
-                  print("PASS: actual PostgreSQL nested commit, propagated rollback, child rejection, cleanup and independent tasks")
+                              await conn.execute("DELETE FROM users WHERE id=$1", uid)
+                          except asyncpg.ForeignKeyViolationError as exc:
+                              assert exc.table_name == blocker, (exc.table_name, blocker)
+                              print(f"PASS: {blocker} prevents erasure; user, profile, session and file queue rolled back")
+                          else:
+                              raise AssertionError("expected FK failure")
+                      else:
+                          assert await conn.fetchval("SELECT count(*) FROM account_erasure_log") == 1
+                          print("PASS: no-credit control account erased on full schema with synthetic policy")
+                  uid, email = await user()
+                  await delete(uid, email, None)
+                  for table in ("credit_question_boosts", "credit_cv_runs", "credit_notification_outbox"):
+                      uid, email = await user()
+                      if table == "credit_question_boosts":
+                          escrow = f"synthetic:{uuid4()}"
+                          await conn.execute("INSERT INTO credit_accounts(key,kind) VALUES ($1,'escrow')", escrow)
+                          await conn.execute("INSERT INTO credit_question_boosts(question_id,asker_id,escrow_key) VALUES ($1,$2,$3)", uuid4(), uid, escrow)
+                      elif table == "credit_cv_runs":
+                          await conn.execute("INSERT INTO credit_cv_runs(id,user_id,request_key,cost,state) VALUES ($1,$2,'synthetic',0,'succeeded')", uuid4(), uid)
+                      else:
+                          await conn.execute("INSERT INTO credit_notification_outbox(event_key,recipient_id,question_id,amount,boost_payout_amount,delivered_at) VALUES ($1,$2,$3,5,0,now())", f"synthetic:{uuid4()}", uid, uuid4())
+                      await delete(uid, email, table)
+                  assert await conn.fetchval("SELECT count(*) FROM account_erasure_log") == 1
+                  # Real credit producer, not a fabricated settlement row.
+                  asker, _ = await user()
+                  receiver, _ = await user()
+                  producer = PostgresCredits(None, None)
+                  policy = CreditSettings()
+                  queue = PostgresOutbox(sessions)
+                  notices = PostgresNotifications(sessions)
+                  async with conn.transaction():
+                      await producer.reward_profile(conn, policy=policy, user_id=asker)
+                  for boosted in (False, True):
+                      question = uuid4()
+                      answer = Answer(uuid4(), receiver, datetime.now(UTC))
+                      async with conn.transaction():
+                          if boosted:
+                              await producer.boost_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, request_id=uuid4(), amount=5)
+                          await producer.settle_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, answers=[answer], accepted=answer)
+                      row = await conn.fetchrow("SELECT * FROM credit_notification_outbox WHERE question_id=$1", question)
+                      assert row["boost_payout_amount"] == (5 if boosted else 0)
+                      if boosted:
+                          await conn.execute("""CREATE FUNCTION suppress_ack() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$;
+                              CREATE TRIGGER suppress_ack BEFORE UPDATE ON credit_notification_outbox FOR EACH ROW EXECUTE FUNCTION suppress_ack();""")
+                          try:
+                              try:
+                                  await forward_paid_boost(sessions)
+                              except RuntimeError as exc:
+                                  assert "acknowledge" in str(exc)
+                              else:
+                                  raise AssertionError("missing acknowledgement failure")
+                              assert await conn.fetchval("SELECT count(*) FROM outbox_events WHERE topic='boost.settled'") == 0
+                              assert not await conn.fetchval("SELECT delivered_at IS NOT NULL FROM credit_notification_outbox WHERE question_id=$1", question)
+                          finally:
+                              await conn.execute("DROP TRIGGER suppress_ack ON credit_notification_outbox; DROP FUNCTION suppress_ack()")
+                      assert await forward_paid_boost(sessions)
+                      assert not await forward_paid_boost(sessions)
+                      assert await queue.process_notification(("boost.settled",)) is boosted
+                      assert not await queue.process_notification(("boost.settled",))
+                      assert await notices.count_unread(receiver) == int(boosted)
+                      assert await notices.count_unread(asker) == 0
+                      # Replay an already settled source command.
+                      async with conn.transaction():
+                          await producer.settle_question(conn, policy=policy, question_id=question, asker_id=asker, actor_id=asker, answers=[answer], accepted=answer)
+                      assert not await forward_paid_boost(sessions)
+                  assert await conn.fetchval("SELECT sum(balance)=0 FROM credit_accounts")
+                  print("PASS: reward-only acknowledgement, paid boost, failed ACK rollback, source replay, recipient isolation and balanced ledger at head 010")
               finally:
-                  async with engine.begin() as connection:
-                      await connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
-                  await engine.dispose()
-
+                  if engine is not None:
+                      await engine.dispose()
+                  if conn is not None:
+                      await conn.close()
+                  await control.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+                  await control.close()
+          
           asyncio.run(main())
           PY
-      - name: Exercise rollback and restore at migration 010
-        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 006
-      - name: Exercise local synthetic catalogue import (no external provider)
-        run: |
-          docker compose up -d --build dummy-university
-          for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:8001/health > /dev/null; then break; fi; sleep 2; done
-          bash tests/backend/integration/smoke_university_catalogue_import.sh
-      - name: Production backend image
-        run: docker build --progress=plain -f backend/Dockerfile .
+          PYTHONPATH=. uv run --locked python "$RUNNER_TEMP/full_chain_probe.py"
       - name: Remove only the disposable Compose project
         if: always()
         run: docker compose down -v
