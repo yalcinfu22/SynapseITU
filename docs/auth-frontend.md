@@ -1,6 +1,6 @@
 # Authentication frontend integration
 
-This frontend-only review adds AuthProvider to the WBS-14.4 layout at `ab3adc5`. The feature routes use the existing authentication API contract. The role-aware shell link integration and authorized browser harness are separate review items.
+AuthProvider supplies the existing WBS-14.4 shell with the live role and account state. Auth forms and feedback use the shared Turkish/English language provider and each route exposes one focusable main-content target. The feature routes use the reviewed session API contract.
 
 ## Pages and requirements
 
@@ -21,7 +21,11 @@ One AuthProvider owns the reviewed BrowserSession per UI. Access credentials rem
 
 For isolated development, set NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT=true and NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 and use next dev on http://localhost:3000. Production requires reviewed same-origin HTTPS and defaults to unavailable when the base URL or browser capabilities fail the existing transport checks. The shared production app still mounts no auth routes.
 
-AI search now uses session.runAiSearch with bearer authentication and no automatic POST replay. Eligibility GET integration remains owned by the eligibility module. This contribution exposes existing navigation destinations without claiming their provider workflows are integrated.
+Most Fitting uses session.runAiSearch with bearer authentication and never replays a POST. The page owns the single route guard, including the localized login, verification and forbidden states. A transient pre-submit refresh failure leaves the established identity intact and requires the student to choose Run again. A transient periodic refresh preserves the displayed result and does not start another run.
+
+The specific ai_search_request_already_claimed response is a compatibility case for #88. Current dev does not emit that code. The client handles generic conflicts separately. An in-flight search may finish after navigation, but the retired page discards its result and does not write it to tab storage. A later visit follows the normal entry rules. The 150-second transport timeout allows the configured embedding and ranking sequence to finish. MC-04's 20-second p95 remains a separate performance target.
+
+Student sign-in lands at /search. The eligibility module owns the authenticated eligibility GET handoff, which stays outside this PR.
 
 ## Reproducing browser checks
 
@@ -61,7 +65,7 @@ On direct navigation the reset page strips the fragment with history.replaceStat
 
 The login form uses the identity returned by /auth/sessions/me and automatically performs a full document navigation to /search for students. Owner and administrator home pages are absent, so /account is the temporary destination. Successful logout navigates to /login. This preserves the pinned session identity across the document change while keeping access credentials in memory.
 
-Production HTTPS browser checks use auth-https.cjs as an isolated loopback proxy with a temporary self-signed certificate, next build/next start and Chromium with a test-only certificate exception. Production application code still requires HTTPS and same-origin API configuration. auth-browser-mock.cjs marks its intercepted backend responses explicitly. auth-browser.cjs remains the real disposable PostgreSQL handoff and requires the guard marker provisioning described above. Its corrected execution is pending because the tool's automatic approval review rejected the PostgreSQL startup command without a reason. The earlier real database/browser run is inherited evidence, not a pass for these corrections.
+The historical HTTPS harness uses an isolated loopback proxy and a temporary certificate. The mounted-service rehearsal uses disposable PostgreSQL and the explicit HTTP development gate. Production still requires reviewed same-origin HTTPS and deployment configuration.
 
 WBS-16.5 correction disclosure: OpenAI Codex gpt-6.1-sol updated recovery, navigation, synchronization, tests, safety guards and documentation. Tests exposed obsolete same-session invalidation assertions, a reused Response test double and browser label ambiguity after adding visibility buttons; these were corrected. The initial synchronous link-state effect triggered lint and was corrected. Final production screenshots use the revised forms. Human review time and token usage are not recorded.
 
