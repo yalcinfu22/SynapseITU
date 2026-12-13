@@ -1,8 +1,8 @@
 # Isolated validation of the #68 reconciliation; never merge this workflow.
-name: Database foundation reconciliation
+name: Shared Database integration rehearsal
 on:
   push:
-    branches: ["najib/stabilization-db-foundation"]
+    branches: ["najib/stabilization-shared-db"]
 permissions:
   contents: read
 jobs:
@@ -53,6 +53,9 @@ jobs:
           print("Existing backend versions changed:",changed)
           assert not changed
           PY
+          git diff --binary 7e285c5 c7cb9de -- . ':(exclude)backend/migrations/README.md' | git apply --3way --index
+          git checkout e7220114a07876912fd8e3cb6bdacf44db6998d1 -- backend/app/db.py tests/backend/unit/test_database_task_contract.py
+          test "$(git hash-object backend/uv.lock)" = "0d5dd8da947e0488737a5317ec6f0de998662534"
           git add -A
           git diff --cached --stat
           git hash-object backend/pyproject.toml backend/uv.lock
@@ -68,8 +71,78 @@ jobs:
           uv run --locked ruff format --check . ../tests/backend
           uv run --locked python -m pytest -c pyproject.toml -v -rs 2>&1 | tee "$RUNNER_TEMP/db-tests.log"
           ! grep -E 'SKIPPED|[0-9]+ skipped' "$RUNNER_TEMP/db-tests.log"
-      - name: Exercise rollback and restore at migration 002
-        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 001
+      - name: Exercise actual task ownership and transaction rollback against PostgreSQL
+        working-directory: backend
+        run: |
+          uv run --locked python - <<'PY'
+          import asyncio, os
+          from uuid import uuid4
+          from sqlalchemy import text
+          from app.db import Database, create_engine
+
+          async def main():
+              url = f"postgresql://{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}@127.0.0.1:{os.environ['DB_PORT']}/postgres"
+              engine = create_engine(url)
+              db = Database(engine)
+              table = "rehearsal_" + uuid4().hex
+              try:
+                  async with engine.begin() as connection:
+                      await connection.execute(text(f"CREATE TABLE {table} (id integer PRIMARY KEY)"))
+                  async with db.transaction():
+                      outer = db.session()
+                      await outer.execute(text(f"INSERT INTO {table} VALUES (1)"))
+                      async with db.transaction():
+                          assert db.session() is outer
+                          await db.session().execute(text(f"INSERT INTO {table} VALUES (2)"))
+                      async def child():
+                          try:
+                              db.session()
+                          except RuntimeError:
+                              pass
+                          else:
+                              raise AssertionError("child reused parent session")
+                          try:
+                              async with db.transaction():
+                                  raise AssertionError("child entered parent transaction")
+                          except RuntimeError:
+                              pass
+                      await asyncio.create_task(child())
+                  try:
+                      async with db.transaction():
+                          await db.session().execute(text(f"INSERT INTO {table} VALUES (3)"))
+                          async with db.transaction():
+                              await db.session().execute(text(f"INSERT INTO {table} VALUES (4)"))
+                              raise ValueError("force rollback")
+                  except ValueError:
+                      pass
+                  async with db.transaction():
+                      rows = (await db.session().execute(text(f"SELECT id FROM {table} ORDER BY id"))).scalars().all()
+                      assert rows == [1, 2], rows
+                  try:
+                      db.session()
+                  except RuntimeError:
+                      pass
+                  else:
+                      raise AssertionError("session survived transaction")
+                  async def independent():
+                      async with db.transaction():
+                          session = db.session()
+                          await session.execute(text("SELECT 1"))
+                          await asyncio.sleep(0.05)
+                          assert db.session() is session
+                          return session
+                  a, b = await asyncio.gather(independent(), independent())
+                  assert a is not b
+                  print("PASS: actual PostgreSQL nested commit, propagated rollback, child rejection, cleanup and independent tasks")
+              finally:
+                  async with engine.begin() as connection:
+                      await connection.execute(text(f"DROP TABLE IF EXISTS {table}"))
+                  await engine.dispose()
+
+          asyncio.run(main())
+          PY
+      - name: Exercise rollback and restore at migration 003
+        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 002
       - name: Production backend image
         run: docker build --progress=plain -f backend/Dockerfile .
       - name: Remove only the disposable Compose project
