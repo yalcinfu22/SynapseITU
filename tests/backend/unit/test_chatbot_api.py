@@ -36,6 +36,11 @@ class StubChat:
         self.result = result
         self.error = error
         self.sent: list[tuple] = []
+        self.started: list[str] = []
+
+    async def start(self, student_id) -> str:
+        self.started.append(student_id)
+        return "c-new"
 
     async def send(self, student_id, conversation_id, text, key) -> ChatResult:
         self.sent.append((student_id, conversation_id, text, key))
@@ -174,6 +179,42 @@ def test_login_is_checked_before_the_configuration():
     assert response.status_code == 401
 
 
+# ---- POST /chat/conversations (#95 review: a failed first question keeps its conversation) ----
+
+
+def test_a_student_starts_an_empty_conversation():
+    chat = StubChat()
+    response = client(STUDENT, chat).post("/chat/conversations")
+    assert response.status_code == 201
+    assert response.json() == {"conversation_id": "c-new"}
+    assert chat.started == [str(STUDENT.id)]
+    assert chat.sent == []  # no question and no AI run
+
+
+def test_only_a_verified_student_starts_a_conversation():
+    response = client(OWNER, StubChat()).post("/chat/conversations")
+    assert response.status_code == 403
+    assert error_code(response) == "forbidden"
+
+
+# ---- private content (#95 review) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "json"),
+    [
+        ("post", SEND, body()),
+        ("post", "/chat/conversations", None),
+        ("get", "/chat/conversations/c1", None),
+    ],
+)
+def test_the_browser_does_not_store_the_conversation(method, path, json):
+    send = getattr(client(STUDENT, StubChat()), method)
+    response = send(path, json=json) if json else send(path)
+    assert response.status_code < 300
+    assert response.headers["cache-control"] == "no-store"
+
+
 # ---- GET /chat/conversations/{id} -------------------------------------------------------------
 
 
@@ -200,5 +241,7 @@ def test_the_api_document_lists_the_real_error_codes():
     paths = create_app().openapi()["paths"]
     send = set(paths[SEND]["post"]["responses"])
     history = set(paths["/chat/conversations/{conversation_id}"]["get"]["responses"])
+    start = set(paths["/chat/conversations"]["post"]["responses"])
     assert send == {"200", "401", "403", "404", "422", "503"}
     assert history == {"200", "401", "403", "404", "422", "503"}
+    assert start == {"201", "401", "403", "503"}
