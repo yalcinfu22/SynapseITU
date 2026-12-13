@@ -1,8 +1,8 @@
 # Isolated validation of the #68 reconciliation; never merge this workflow.
-name: Shared Database integration rehearsal
+name: Application migration chain rehearsal
 on:
   push:
-    branches: ["najib/stabilization-shared-db"]
+    branches: ["najib/stabilization-application-chain"]
 permissions:
   contents: read
 jobs:
@@ -53,7 +53,7 @@ jobs:
           print("Existing backend versions changed:",changed)
           assert not changed
           PY
-          git diff --binary 7e285c5 c7cb9de -- . ':(exclude)backend/migrations/README.md' | git apply --3way --index
+          git diff --binary 7e285c5 002068f -- . ':(exclude)backend/migrations/README.md' | git apply --3way --index
           git checkout e7220114a07876912fd8e3cb6bdacf44db6998d1 -- backend/app/db.py tests/backend/unit/test_database_task_contract.py
           test "$(git hash-object backend/uv.lock)" = "0d5dd8da947e0488737a5317ec6f0de998662534"
           git add -A
@@ -141,8 +141,8 @@ jobs:
 
           asyncio.run(main())
           PY
-      - name: Exercise rollback and restore at migration 003
-        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 002
+      - name: Exercise rollback and restore at migration 006
+        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 003
       - name: Production backend image
         run: docker build --progress=plain -f backend/Dockerfile .
       - name: Remove only the disposable Compose project
