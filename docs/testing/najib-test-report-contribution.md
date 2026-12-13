@@ -37,7 +37,7 @@ Before final submission record integrated commit, deployment/configuration ident
 
 ## Stabilization evidence — 13 December 2026
 
-Dev remained `b5653e4`. These independently verified CI runs used disposable compositions of pinned, unmerged candidates. The runs are not interchangeable with final integrated release acceptance. Test suites overlap.
+At the historical stabilization checkpoint dev remained `b5653e4`. These independently verified CI runs used disposable compositions of pinned, unmerged candidates. The runs are not interchangeable with final integrated release acceptance. Test suites overlap.
 
 | Rehearsal | Evidence | Actual result | Scope boundary |
 |---|---|---|---|
@@ -55,6 +55,26 @@ Dev remained `b5653e4`. These independently verified CI runs used disposable com
 
 Failed setup/test history remains visible: initial #82 landing smoke expected English instead of default Turkish; initial #68 run used a service container rather than required Compose; initial producer run reused login cookies and retired preceding sessions. Corrected runs above supersede only those test-environment problems. The dynamic privacy failure and account-erasure blockers are genuine unresolved findings.
 
-Yusuf's independent #127 review reports seven real PostgreSQL profile/reward compatibility cases, and 21 combined allowance/reward cases, with synthetic SQL-backed settings and separate bounded pools. Our complete structured-profile HTTP rehearsal was not published because the workflow tool blocked it. Source review identifies possible nested settings-session pool saturation; untested. No actual full-profile, CV, AI, physical-erasure or production worker result is inferred.
+Yusuf's independent #127 review reports seven real PostgreSQL profile/reward compatibility cases, and 21 combined allowance/reward cases, with synthetic SQL-backed settings and separate bounded pools. The earlier complete structured-profile HTTP rehearsal was not published because the workflow tool blocked it. The later local B09-B1/B2 report reproduces and corrects the pool-capacity issue in its disposable composition; see the delivery update below. No actual full-profile, CV, AI, physical-erasure or production worker result is inferred.
 
 All E01–E10 and applicable release MC results remain Pending. The MC-14 candidate is available at [27800654](https://github.com/yalcinfu22/SynapseITU/blob/27800654/scripts/monitoring/uptime_monitor.py); no measurement has begun. Nominal seven-day start is tomorrow, Dec 14. Confirm actual cutoff and approved HTTPS service identity before counting checks; never backfill successes.
+
+
+## Local B09 and published delivery evidence — 13 December 2026
+
+Current GitHub dev `6ec2afc1b4bbbeefefe4d896b3f29298b556b8ad`; #94 and #121 merged. The local checkpoints below are contributor-reported executions, not independent reruns or integrated release results. The published heads and CI conclusions were independently verified on GitHub.
+
+| Evidence | Revision / source | Reported result | Boundary |
+|---|---|---|---|
+| B09-A | `98ced2c35cf7aa2234a354f8af6e9a53c2ff5020` | 864 tests passed, PG numbered 010 rollback/re-upgrade/restore, transaction probe | Local pinned integration, unmerged |
+| B09-B1 | `94c14a8223a4d00e987ea1d071b4aafb8166626a` | 1,991 distinct tests including 358 PG; profile/reward and pool recovery, real settings/transaction probes | Local composition; draft schemas disposable |
+| B09-B2 | `862547e80e80ffe0b30a1c93e64ab75f2f682012` | 2,567 distinct backend incl. 359 PG, 243 Vitest, 23 mounted Chromium + bilingual smoke; all 18 Git-dependent skips resolved in rerun; four clean dependency scopes, three production images, restore at 010 | Synthetic local integration only; no restricted feature activation |
+| #82 | `d21044115a33b40e3b741b752afb8f1670c6c61b` | 553 backend incl. six PG and BDD; 66 frontend; bilingual smoke; builds and audits | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130270527), [matching](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130270623) passed; review pending |
+| #123 | `9c059b40b22228891898a8ec1484d06e147f649b` | 11 scanner regressions, four clean audit scopes, ZAP 0 high/5 medium/4 low/1 info | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130268458), [security](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130268531) passed; findings open |
+| #105 | `ea5bea00283b9cac8bc8a59f90ed675f1bd67219` | 81 targeted / 128 full frontend; 9 mounted browser | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49142853097) passed |
+| #106 | `16763f7e0e27c5beb244c21504b8ba7c9f176115` | 78 targeted / 183 full frontend; 8 mounted browser | Stacked; no normal CI yet |
+| #107 | `a926284f3229617320c96369ce618403c13cc008` | 48 targeted / 203 full frontend; 16 mounted browser | Stacked; no normal CI yet |
+
+All five published trees match validated local candidates; targeted/full suites and successive checkpoints overlap. The mounted frontend checks used the separate reference backend and disposable PG. Reported B09 results cover partial E01–E03 reward/allowance/rollback/pool behavior, all-hidden reservation release with zero allowance/ranker calls, and corrected deadline/inbox recovery. Lost-response reads restored committed state without replay. Initial disk-space failures, ZAP pull timeout, harness syntax error and PG teardown timeout are retained with reruns. No physical-erasure, paid-boost, real-AI, continuous-worker or production HTTPS pass implied. O10/O12, paid settlement, vote toggles, verification-delivery and notification destinations remain owner decisions.
+
+All release E and applicable MC actuals remain Pending. MC-14: approved service and deployment identity and exact Dec 14 start still need confirmation; 2,016 five-minute checks, at most ten failures; never backfill. Final report integration belongs to Amr. Najib's reported manual validation, implementation, analysis and review are separate from automated execution; see the updated AI record. No new test runs performed for this documentation update.
