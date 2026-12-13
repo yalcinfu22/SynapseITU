@@ -9,24 +9,12 @@ jobs:
   database:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: pgvector/pgvector:0.8.7-pg17
-        env:
-          POSTGRES_USER: rehearsal
-          POSTGRES_PASSWORD: synthetic-rehearsal-only
-          POSTGRES_DB: postgres
-        ports:
-          - 55432:5432
-        options: >-
-          --health-cmd "pg_isready -U rehearsal -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
+      COMPOSE_PROJECT_NAME: synapseitu-foundation-rehearsal
       DB_PORT: "55432"
       POSTGRES_USER: rehearsal
       POSTGRES_PASSWORD: synthetic-rehearsal-only
+      POSTGRES_DB: postgres
       SYNAPSEITU_TEST_POSTGRES: "1"
     steps:
       - uses: actions/checkout@v7
@@ -68,6 +56,10 @@ jobs:
           git add -A
           git diff --cached --stat
           git hash-object backend/pyproject.toml backend/uv.lock
+      - name: Start the isolated Compose database and build actual migration image
+        run: |
+          docker compose up -d --wait db
+          docker compose build migrate
       - name: Locked full backend including real PostgreSQL migrations and repositories
         run: |
           set -o pipefail
@@ -76,5 +68,10 @@ jobs:
           uv run --locked ruff format --check . ../tests/backend
           uv run --locked python -m pytest -c pyproject.toml -v -rs 2>&1 | tee "$RUNNER_TEMP/db-tests.log"
           ! grep -E 'SKIPPED|[0-9]+ skipped' "$RUNNER_TEMP/db-tests.log"
+      - name: Exercise rollback and restore at migration 002
+        run: bash tests/backend/integration/smoke_database_restore.sh --rollback 001
       - name: Production backend image
         run: docker build --progress=plain -f backend/Dockerfile .
+      - name: Remove only the disposable Compose project
+        if: always()
+        run: docker compose down -v
