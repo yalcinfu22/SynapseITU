@@ -1,6 +1,6 @@
 # Real-service acceptance readiness (D5)
 
-Base: `origin/dev` `662e3b3`. Evidence only; no application code, workflow or target changed. Scenarios, steps and targets are quoted from Amr's `docs/testing/TestSpecification.md` in #99 at `3ee51fa`, which keeps **every release result Pending** and marks a scenario passed only after its complete workflow runs on the integrated deployment. **No row below is a release pass.** The submission target of 21 December 2026 is unchanged.
+Historical base: `origin/dev` `662e3b3`. Latest delivery update: section 9. Evidence only; no application code, workflow or target changed. Scenarios, steps and targets are quoted from Amr's `docs/testing/TestSpecification.md` in #99 at `3ee51fa`, which keeps **every release result Pending** and marks a scenario passed only after its complete workflow runs on the integrated deployment. **No row below is a release pass.** The submission target of 21 December 2026 is unchanged.
 
 ## 1. Classes of evidence
 
@@ -13,7 +13,7 @@ Base: `origin/dev` `662e3b3`. Evidence only; no application code, workflow or ta
 
 Status per step: **B-blk** integration-blocked (code exists, unmerged or unmounted), **MISS** implementation missing or decision open, **LOCAL** executed in this run (section 4), **EV** class B/D evidence exists for part of it.
 
-## 2. E01-E10, step by step
+## 2. E01-E10, step by step (historical baseline; see section 9 for current evidence)
 
 | Case | Step in the Test Specification | Evidence now | Status | Owner | Needs |
 |---|---|---|---|---|---|
@@ -86,7 +86,7 @@ Targets are as written in #99. All actuals are Pending.
 | MC-14 | At least 99.5% healthy production checks every five minutes for seven days (2,016 checks, at most 10 failed), start and end timestamps recorded | none; LOCAL health smoke only | the seven-day monitor export | demo deployment live |
 | MC-15 | **Contingent:** real-time chat delivers a message within 2 s, two browser sessions on the demo deployment, if scheduled | none | none unless scheduled | team decision; stays contingent |
 
-**Scheduling risk, MC-14.** The record needs seven full days. Counting back from 21 December 2026, the monitor must start no later than 14 December with zero margin for writing the report, and the integrated deployment, which does not yet exist, must already be running healthy at that point. Today is 11 December. If the deployment is not live in time, #99 allows the evidence to stay Pending and an environment decision approved by the team and TA to be recorded; the 99.5% target is not changed. Recommended: decide this week whether to start the monitor on the first stable deployment (even with fewer features) and record its exact window, rather than wait for the full feature set.
+**Scheduling risk, MC-14.** The record needs seven full days. Counting back from 21 December 2026, the monitor must start no later than 14 December with zero margin for writing the report, and the integrated deployment, which does not yet exist, must already be running healthy at that point. This was recorded on 11 December; see section 9 for the current cutoff. If the deployment is not live in time, #99 allows the evidence to stay Pending and an environment decision approved by the team and TA to be recorded; the 99.5% target is not changed. Recommended: decide this week whether to start the monitor on the first stable deployment (even with fewer features) and record its exact window, rather than wait for the full feature set.
 
 ## 4. Najib's 35-case QA supplement (linked in #99)
 
@@ -103,7 +103,7 @@ The supplement (comment 7562876366) has A01-A11 (authentication and erasure), M0
 | S01-S03 | D3 audits and ZAP, D4 authorization, tokens and hashing | integrated route sweep |
 | S04-S05 | D4 F1, F5 (#119 open) | consent recipients, trace review on the deployment |
 
-## 5. Local limitations versus project blockers
+## 5. Historical local limitations versus project blockers (superseded where noted in section 9)
 
 | Local to this machine (Windows, no Docker, no PostgreSQL with pgvector) | Project integration blockers |
 |---|---|
@@ -127,7 +127,7 @@ Disposable environment: dev `662e3b3` backend (`create_app()`, dependencies lock
 
 This is the health step of E08 over loopback HTTP only; it is not a release pass.
 
-## 7. Shortest integration plan
+## 7. Historical integration plan (updated delivery status in section 9)
 
 1. Merge #68 and #94, then the authentication stack (seam, `Database` session, notifications, admin).
 2. Team allocates migrations 003-010 in dependency order.
@@ -135,7 +135,7 @@ This is the health step of E08 over loopback HTTP only; it is not a release pass
 4. Add one rehearsal workflow for the integrated branch on the existing pgvector service pattern; run the E01, E02, E06, E07 steps and the Alembic head and restore check there.
 5. Stand up the demo deployment with HTTPS and Ollama; start the MC-14 monitor immediately (latest 14 December), then run E01-E10, MC-03-13, and record results.
 
-## 8. Requests for Amr (drafts, not sent)
+## 8. Historical requests for Amr (original draft)
 
 1. Keep every "Latest release result" Pending; add a "Rehearsal evidence" column linking runs 48790260107 and 48794265931 (class B and D).
 2. Credits: which adapters compose the module, who owns the migration slot, and the retention rule for the three credit foreign keys without `ON DELETE` (D4 F3a). Is O10 expected to close before E02 is run?
@@ -143,3 +143,37 @@ This is the health step of E08 over loopback HTTP only; it is not a release pass
 4. `smoke_deployment.sh` calls `python3`; add a `python` fallback or note it for Windows.
 5. Demo deployment date, HTTPS endpoint, and who starts the seven-day monitor; if it cannot start by 14 December, the team and TA decision to record.
 6. Which Gherkin criteria in the PR #122 v1.1 candidate each E-row should trace to (I mapped by FR range).
+
+## 9. Delivery update — 13 December 2026
+
+This section supersedes the dated status of the historical tables above, not the acceptance targets or their Pending results. GitHub dev is `6ec2afc1b4bbbeefefe4d896b3f29298b556b8ad`. #121 (dependency fix) merged at `a9f9a8d`; #94 (fixture reconciliation) merged at `6ec2afc`. The remaining source candidates are not assumed merged. #68 and the shared Database/migration chain still require owner delivery.
+
+### Local integration checkpoints (contributor-reported execution)
+
+| Checkpoint | Exact local revision | Evidence and limitations |
+|---|---|---|
+| B09-A | `98ced2c35cf7aa2234a354f8af6e9a53c2ff5020` | 864 PostgreSQL-backed suite tests reported passed, zero skips; numbered chain 010 rollback/re-upgrade/restore; caught-inner transaction behavior reproduced. |
+| B09-B1 | `94c14a8223a4d00e987ea1d071b4aafb8166626a` | 1,991 distinct tests reported, including 358 PostgreSQL cases. Actual profile/reward HTTP and pool-capacity recovery, transactional settings read and rollback probes; draft schemas remain disposable. |
+| B09-B2 | `862547e80e80ffe0b30a1c93e64ab75f2f682012` | 2,567 distinct backend tests (359 PostgreSQL cases included), 243 Vitest, 23 mounted Chromium checks plus bilingual smoke; 18 Git-dependent archive skips passed in Git-backed rerun. PostgreSQL 17.12/pgvector 0.8.7, one numbered head 010, upgrade/downgrade/re-upgrade and synthetic restore. Four dependency scopes clean; backend, Discovery and frontend production images built and returned HTTP 200 with networking disabled. |
+
+These local checkpoints use reviewed pinned source compositions, not release branches. Counts overlap across checkpoints; do not sum them. Local evidence retained by Najib includes applied-revision manifests, commands, tree/file inventories, lockfiles, image digests and failed attempts/retries. This report has not independently executed those local suites.
+
+B09-B1/B2 reported E01–E03 partial workflow evidence: reward boundaries, private balance/allowance reads, cancellation, rollback and pool recovery. A wholly hidden eligible pool released its reservation, consumed zero allowance and did not call the ranker. Deadline flag/cursor and inbox uncertain-write pagination defects were corrected locally. Lost-response recovery restored committed server state without replay. Hidden-opportunity SQL remains outside the numbered migration graph. Account deletion, paid boosts, continuous workers and real AI processing remain inactive. Owner decisions on O10, O12, vote-toggle rewards/paid settlement, verification delivery and notification destination routes remain open. The three credit-erasure FK blockers remain subject to approved retention/erasure policy.
+
+### Published delivery evidence
+
+| PR / exact published head | Local reported evidence | GitHub evidence |
+|---|---|---|
+| [#82](https://github.com/yalcinfu22/SynapseITU/pull/82) `d21044115a33b40e3b741b752afb8f1670c6c61b` | 553 backend incl. six PG cases and BDD; 66 frontend; bilingual Chromium smoke; audits and Docker builds | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130270527), [matching evaluation](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130270623) passed |
+| [#123](https://github.com/yalcinfu22/SynapseITU/pull/123) `9c059b40b222288918a8ec1484d06e147f649b` | 11 scanner regressions, four clean audits, ZAP 0 high/5 medium/4 low/1 informational groups | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130268458), [security scans](https://github.com/yalcinfu22/SynapseITU/actions/runs/49130268531) passed; open findings remain |
+| [#105](https://github.com/yalcinfu22/SynapseITU/pull/105) `ea5bea00283b9cac8bc8a59f90ed675f1bd67219` | 128 Vitest, 9 mounted Chromium checks | [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/49142853097) passed |
+| [#106](https://github.com/yalcinfu22/SynapseITU/pull/106) `16763f7e0e27c5beb244c21504b8ba7c9f176115` | 183 Vitest, 8 mounted Chromium checks | Stacked on #105; normal CI after integration/retarget |
+| [#107](https://github.com/yalcinfu22/SynapseITU/pull/107) `a926284f3229617320c96369ce618403c13cc008` | 203 Vitest, 16 mounted Chromium checks | Stacked on #106; normal CI after integration/retarget |
+
+All five published trees match their validated local candidates; the frontend mounted checks used a separate B09-B2 reference backend and disposable PG. These PRs remain open at this snapshot, and passing CI does not imply teammate approval. Backend source layers #131–135 and security/requirements candidates remain separately reviewed and unmounted as applicable. Retarget dependent PRs only after approved parent delivery; do not merge rehearsal branches.
+
+### Release and measurement gates
+
+Every E01–E10 and applicable MC-01–14 actual remains Pending; MC-15 remains contingent. The real approved demo deployment, HTTPS, institutional mail, reviewed migrations, full producer wiring, privacy/retention and real-provider acceptance remain unresolved. The nominal MC-14 window starts Dec 14: agree the exact UTC/local start, approved service identity and independent always-on monitor with Furkan/Amr; count 2,016 five-minute checks and at most ten failures. No valid release uptime measurement is established by the local reports. Record missed checks and obtain explicit team/TA disposition if the approved window cannot start; never backfill successes. #139 and #140 are open customer requests, not silently approved requirements.
+
+Najib Attar reports hands-on implementation, analysis, manual validation and review throughout the local work. Automated execution and AI-assisted integration are distinct from human tests; exact human review minutes and token counts are unavailable. No new test execution is claimed by this documentation refresh.
