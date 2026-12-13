@@ -132,7 +132,7 @@ Repeat this after small changes. **Docker does not need to be running for local 
 For faster feedback on one test file:
 
 ```bash
-uv run --locked python -m pytest ../tests/backend/unit/test_health.py
+uv run --locked python -m pytest -c pyproject.toml ../tests/backend/unit/test_health.py
 ```
 
 Run the full suite before the Docker check. All tests are in the root `tests/` folder (course rule): backend tests in `tests/backend/`, frontend tests in `tests/frontend/`. Use `test_*.py` and `test_` function names for Python, and `*.test.ts(x)` for TypeScript.
