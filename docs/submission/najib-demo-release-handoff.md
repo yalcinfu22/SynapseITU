@@ -1,6 +1,6 @@
 # Najib — demo and submission handoff (WBS-16.7 and 15.6)
 
-12 December 2026. Module scope: authentication, administration, notifications; QA and requirements documentation. Project Plan dates: Test Specification/Report 21 Dec; code freeze, AI report and full rehearsal by 25 Dec; demo 26 Dec; presentation 28 Dec. Earlier release planning date is not proof of release. Team decides final demo duration; suggested allocation for our module is 3–4 minutes. All steps below are conditional on a working integrated release, not performed now.
+Original snapshot 12 December 2026; updated delivery status below on 13 December 2026. Module scope: authentication, administration, notifications; QA and requirements documentation. Project Plan dates: Test Specification/Report 21 Dec; code freeze, AI report and full rehearsal by 25 Dec; demo 26 Dec; presentation 28 Dec. Earlier release planning date is not proof of release. Team decides final demo duration; suggested allocation for our module is 3–4 minutes. All steps below are conditional on a working integrated release, not performed now.
 
 ## Demo rehearsal sequence
 
@@ -26,7 +26,7 @@
 | Gate / record | Status at snapshot | Next responsible action |
 |---|---|---|
 | #68 database foundation | Unmerged, nonmergeable | Yavuz synchronizes lock and obtains review |
-| #94 fixtures | Mergeable, green CI, unmerged | Furkan obtains review and integrates, then #82 synchronized full CI |
+| #94 fixtures | Merged at 6ec2afc | #82 synchronized, CI passed, teammate approval pending |
 | #131–135 and #105–107 | Validated candidates; draft | Owners review, synchronize to dev, retarget stacked branches after parents merge; reconcile shared transport and DB |
 | #123/#129/#130 | Draft security evidence; reported mergeable on current base | Synchronize, resolve CSP/provider decisions; #119/#146 remain open gates |
 | #121 / #118 | Dependency fix unmerged | Review and merge, rerun final lock audit |
@@ -49,12 +49,21 @@ The following is an owner-ready dependency order, not authorization to merge. Al
 | 2: shared transactions | Yavuz #70 `c7cb9de` | Reconcile task ownership using [e722011](https://github.com/yalcinfu22/SynapseITU/tree/e722011); settle caught-inner-failure semantics and test actual PG. Rehearsal [49079643335](https://github.com/yalcinfu22/SynapseITU/actions/runs/49079643335). |
 | 3: dependent services | #71 → #73 → #74 | Resolve effective visibility, answer-recipient eligibility and owner-initiation gate #109; synchronize each dependent branch after parent integration. Re-run normal CI and application/interest regressions. |
 | 4: numbered migration order | #63, #88 → #115 → #127, #111 | Coordinate 007, 008/009, 010; change 010 predecessor to 009 only with owner agreement. Reproduce [49083443202](https://github.com/yalcinfu22/SynapseITU/actions/runs/49083443202) on actual combined candidate, single head and restore. |
-| Parallel: test infrastructure | #94 then #82; #121 | Integrate reviewed fixture fix before synchronizing #82 and regenerating locks; keep Argon2id/PyJWT and existing versions, carry corrected bilingual smoke, CI. Coordinate independent dependency remediation, re-audit final lock. |
+| Parallel: test infrastructure | #94 / #121 merged; #82 / #123 published | Obtain reviews, recheck current CI and merge in agreed order; retain corrected fixture, lock pins and bilingual smoke. Re-audit final lock at freeze. |
 | Parallel: our deliveries | #131 → #133 → #134; #135 after #131; #132 | Review and synchronize/retarget on actual parents, one browser transport copy, no duplicate DB abstraction. #105 → #106 → #107 frontend chain, re-review corrected heads. |
 | 5: runtime schema & wiring | Auth/admin/notification/profile/credit owners | Assign unnumbered drafts only after migration owner agreement. Compose one authoritative identity, settings and transaction boundary; validate producer rollback and actual profile eligibility/credit accounting, including pool saturation. No fake profile fallback or new AI dispatch. |
 | 6: security and retention | #119/#146; #76, #114, #127, #123/#129/#130 | Fix and independently retest dynamic retry privacy; decide credit retention and anonymization, CV obligations and consent, CSP/provider boundaries. Reproduce three FK blockers, then verify approved correction. Keep deletion, external processing and continuous delivery workers gated. |
 | 7: final acceptance | Amr, Furkan, all module owners | Run final E01–E10 and MC-01–14, MC-15 only if contingent scope accepted. Record actual exact revision, deployment, results and defects; verify TLS, backup/restore, final scans, branch protections. Team approves release and any documented exceptions. |
 
-Do not merge the temporary rehearsal branches or their workflows. If using local Codex, use a disposable checkout of the exact refs and a synthetic database; no dev or teammate writes, no real AI requests, no production worker/deletion activation. The next outstanding execution is structured-profile HTTP composition with actual settings persistence and reward/eligibility adapters, including pool-capacity concurrency. See #149's profile integration handoff. User has not initiated a local Codex session in this chat.
+Do not merge the temporary rehearsal branches or their workflows. If using local Codex, use a disposable checkout of the exact refs and a synthetic database; no dev or teammate writes, no real AI requests, no production worker/deletion activation. The later local B09-B1/B2 reports include structured-profile HTTP composition and pool-capacity tests; see the delivery update below and #149. Approved owner delivery and integrated release acceptance remain outstanding.
 
 The previous demo sequence remains conditional. The newest CI evidence is in the test report contribution. Actual E and MC results are not updated by this handoff.
+
+
+## Latest delivery status and release gates — 13 December 2026
+
+- #94 and #121 are merged; dev `6ec2afc1`. #82, #123 and #105 have published candidates and green GitHub CI. #106/#107 are published stacked candidates with passing reported local tests; require normal CI after parent integration. Backend #131–135 and the other evidence/requirements PRs are available for scoped review, not approved release.
+- Local B09-B2 `862547e80e80ffe0b30a1c93e64ab75f2f682012` reportedly passed 2,567 distinct backend cases (359 PostgreSQL included), 243 frontend cases, 23 Chromium checks plus bilingual smoke, numbered-head 010 restore and three production image builds. These are local synthetic integration results; see #149 and test-report contribution for earlier B09-A/B1 context and evidence limits.
+- Owner gates remain: #68/#70 shared Database, reviewed numbered/unnumbered migration placement, actual auth/verification and mail, moderation/notification producers, O10/O12, vote-toggle/paid settlement, credit retention and erasure, destination routes, real AI/privacy and production HTTPS. No restricted features activated.
+- Nominal MC-14 start is Dec 14. Confirm approved release/service identity, HTTPS endpoint and independent monitor with Furkan and Amr immediately. Record exact start/end and missed checks; do not backfill or substitute a rehearsal. 2,016 five-minute checks, at most ten failures. No valid release uptime record established; if blocked, seek explicit team/TA decision. No presentation or demo execution claimed.
+- #139/#140 remain TA customer requests requiring approved scope and owner decisions. All E01–E10 and applicable MC actuals remain Pending; MC-15 contingent.
