@@ -1,0 +1,80 @@
+# Isolated validation of the #68 reconciliation; never merge this workflow.
+name: Database foundation reconciliation
+on:
+  push:
+    branches: ["najib/stabilization-db-foundation"]
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: synthetic-rehearsal-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehearsal -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_PORT: "55432"
+      POSTGRES_USER: rehearsal
+      POSTGRES_PASSWORD: synthetic-rehearsal-only
+      SYNAPSEITU_TEST_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: b5653e45de019bad14c4404fd26894ce22f46a30
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.6"
+      - name: Reconcile #68 in disposable checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b5653e45de019bad14c4404fd26894ce22f46a30"
+          test "$(git rev-parse 7e285c5)" = "7e285c5702cfbf61a4ac4366eeee181f39c53b51"
+          git diff --binary "$(git merge-base HEAD 7e285c5)" 7e285c5 -- . ':(exclude)backend/pyproject.toml' ':(exclude)backend/uv.lock' | git apply --3way --index
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("backend/pyproject.toml")
+          s = p.read_text()
+          assert '"pyjwt>=2.15.1,<3",' in s
+          assert '"argon2-cffi>=25.1.0",' in s
+          assert '    "sqlalchemy[asyncio]==2.0.48",' not in s
+          p.write_text(s.replace('    "pyjwt>=2.15.1,<3",', '    "pyjwt>=2.15.1,<3",\n    "sqlalchemy[asyncio]==2.0.48",\n    "asyncpg==0.31.0",'))
+          PY
+          python -m pip install uv==0.13.0
+          (cd backend && uv lock && uv lock --check && uv sync --locked --all-groups --no-install-project)
+          python - <<'PY'
+          import subprocess, tomllib
+          from pathlib import Path
+          before=tomllib.loads(subprocess.check_output(["git","show","HEAD:backend/uv.lock"],text=True))
+          after=tomllib.loads(Path("backend/uv.lock").read_text())
+          versions=lambda lock: {p["name"]:p["version"] for p in lock["package"]}
+          old,new=versions(before),versions(after)
+          changed={k:(v,new.get(k)) for k,v in old.items() if new.get(k)!=v}
+          print("Existing backend versions changed:",changed)
+          assert not changed
+          PY
+          git add -A
+          git diff --cached --stat
+          git hash-object backend/pyproject.toml backend/uv.lock
+      - name: Locked full backend including real PostgreSQL migrations and repositories
+        run: |
+          set -o pipefail
+          cd backend
+          uv run --locked ruff check . ../tests/backend
+          uv run --locked ruff format --check . ../tests/backend
+          uv run --locked python -m pytest -c pyproject.toml -v -rs 2>&1 | tee "$RUNNER_TEMP/db-tests.log"
+          ! grep -E 'SKIPPED|[0-9]+ skipped' "$RUNNER_TEMP/db-tests.log"
+      - name: Production backend image
+        run: docker build --progress=plain -f backend/Dockerfile .
