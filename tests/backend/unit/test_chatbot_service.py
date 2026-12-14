@@ -430,6 +430,30 @@ def test_the_default_turn_limit_follows_the_gateway_limit():
     assert w.service.turn_timeout_s > 3 * w.service.gateway.timeout_s
 
 
+async def test_try_again_does_not_save_the_question_twice():
+    # #95 review: the failed question is saved; sending it again answers it, without a copy.
+    w = world([AIProviderError("503", retryable=False), search(), answer()])
+    with pytest.raises(ChatUnavailable) as err:
+        await ask(w)
+    conversation = err.value.conversation_id
+    result = await ask(w, conversation=conversation, key="k2")
+    assert result.outcome is Outcome.OK
+    stored = await w.store.messages(conversation, last=HISTORY_MESSAGES)
+    assert [m.role for m in stored] == ["user", "assistant"]
+    questions = [m for m in w.llm.calls[-1]["messages"] if m["role"] == "user"]
+    assert len(questions) == 1
+
+
+async def test_a_started_conversation_gets_its_first_question():
+    w = world([search(), answer()])
+    conversation = await w.service.start(STUDENT)
+    assert await w.store.messages(conversation, last=HISTORY_MESSAGES) == []
+    result = await ask(w, conversation=conversation)
+    assert result.conversation_id == conversation
+    assert w.allowance.reserved == [(STUDENT, "chatbot", "k1")]
+    assert w.allowance.settled == ["reservation-1"]
+
+
 async def test_the_conversation_stays_after_a_failure():
     w = world([search(), answer(), AIProviderError("503", retryable=False), search(), answer()])
     first = await ask(w)
@@ -495,3 +519,23 @@ async def test_contact_data_of_the_student_does_not_reach_the_model():
     assert "[removed]" in sent
     stored = await w.store.messages(first.conversation_id, last=HISTORY_MESSAGES)
     assert stored[0].text == question  # the conversation keeps what the student wrote
+
+
+# ---- history (GET /chat/conversations/{id}) ----------------------------------------------------
+
+
+async def test_the_history_has_all_messages_of_the_conversation():
+    w = world([NOT_IN_DATA] * 8)
+    first = await ask(w)
+    for n in range(7):
+        await ask(w, f"Question {n}", conversation=first.conversation_id, key=f"k{n + 2}")
+    history = await w.service.history(STUDENT, first.conversation_id)
+    assert len(history) == 16  # not only the last messages that go to the model
+    assert history[0] == StoredMessage("user", "Which labs work on robotics?")
+
+
+async def test_the_history_of_another_student_is_not_found():
+    w = world([NOT_IN_DATA])
+    first = await ask(w)
+    with pytest.raises(ConversationNotFound):
+        await w.service.history(OTHER, first.conversation_id)
