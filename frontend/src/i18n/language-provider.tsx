@@ -23,11 +23,13 @@ const LanguageContext =
 
 export function LanguageProvider({
   children,
+  initialLanguage = DEFAULT_LANGUAGE,
 }: {
   children: ReactNode;
+  initialLanguage?: Language;
 }) {
   const [language, setLanguage] =
-    useState<Language>(DEFAULT_LANGUAGE);
+    useState<Language>(initialLanguage);
 
   useEffect(() => {
     document.documentElement.lang = language;
