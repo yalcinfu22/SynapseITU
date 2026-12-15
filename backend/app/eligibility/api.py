@@ -72,7 +72,8 @@ async def search_opportunities(
 
 
 # --- Hidden opportunities (issue #139) -------------------------------------------------------
-# No route here starts an AI run, reads the AI allowance or calls a provider.
+# No route here starts an AI run, reads the AI allowance or calls a provider. Hide and show
+# are actions under the resource (ADR-0004, section 1): POST, idempotent, 204.
 
 OpportunityId = Annotated[
     str,
@@ -98,8 +99,8 @@ async def list_hidden_opportunities(
     return HiddenListOut(items=[HiddenItemOut.of(i) for i in items])
 
 
-@router.put(
-    "/hidden-opportunities/{opportunity_id}",
+@router.post(
+    "/opportunities/{opportunity_id}/hide",
     status_code=204,
     responses=error_responses(401, 403, 404, 422, 503),
 )
@@ -120,8 +121,8 @@ async def hide_opportunity(
         raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.") from err
 
 
-@router.delete(
-    "/hidden-opportunities/{opportunity_id}",
+@router.post(
+    "/opportunities/{opportunity_id}/show",
     status_code=204,
     responses=error_responses(401, 403, 422, 503),
 )
