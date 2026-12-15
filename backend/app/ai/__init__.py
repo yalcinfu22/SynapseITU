@@ -11,14 +11,18 @@ Unit tests use ``app.ai.testing.FakeLLM`` and ``FakeEmbedder`` instead.
 from app.ai.config import AISettings
 from app.ai.embeddings import EmbeddingClient, OpenAICompatibleEmbeddingBackend
 from app.ai.llm import LLMGateway, LLMResult, OpenAICompatibleChatBackend
+from app.ai.tools import ToolCall, ToolStep, tool_result_message
 
 __all__ = [
     "AISettings",
     "EmbeddingClient",
     "LLMGateway",
     "LLMResult",
+    "ToolCall",
+    "ToolStep",
     "build_embedding_client",
     "build_llm_gateway",
+    "tool_result_message",
 ]
 
 
