@@ -174,6 +174,23 @@ function OutcomeMessage({ result }: { result: RunResult }) {
 
   if (result.outcome === "ok") return null;
 
+  // An empty pool has two causes: nothing is eligible, or the student hid all of it (#139).
+  const hiddenEligible =
+    result.outcome === "empty_pool" ? (result.hidden_eligible ?? 0) : 0;
+
+  if (hiddenEligible > 0) {
+    return (
+      <EmptyState message={`${t.allHidden} ${hiddenEligible}`}>
+        <Link
+          href="/search#hidden"
+          className="font-medium text-[var(--primary)] underline"
+        >
+          {t.openHidden}
+        </Link>
+      </EmptyState>
+    );
+  }
+
   return (
     <EmptyState message={t.outcomes[result.outcome]}>
       {result.outcome === "no_cv_summary" && (
