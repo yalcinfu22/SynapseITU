@@ -24,12 +24,12 @@ const VISITOR_ITEMS: NavigationItem[] = [
   {
     label: "login",
     href: "/login",
-    available: false,
+    available: true,
   },
   {
     label: "register",
     href: "/register",
-    available: false,
+    available: true,
   },
 ];
 
@@ -90,21 +90,24 @@ const COMMON_ITEMS: NavigationItem[] = [
   },
 ];
 
+const ACCOUNT: NavigationItem = { label: "account", href: "/account", available: true };
+
 function navigationFor(
   role: UserRole | null,
+  verified: boolean,
 ): NavigationItem[] {
   switch (role) {
     case "student":
-      return [HOME, ...STUDENT_ITEMS, ...COMMON_ITEMS];
+      return [HOME, ...STUDENT_ITEMS.filter(item => verified || item.label !== "mostFitting"), ...COMMON_ITEMS, ACCOUNT];
 
     case "owner":
-      return [HOME, ...OWNER_ITEMS, ...COMMON_ITEMS];
+      return [HOME, ...OWNER_ITEMS, ...COMMON_ITEMS, ACCOUNT];
 
     case "admin":
-      return [HOME, ...ADMIN_ITEMS];
+      return [HOME, ...ADMIN_ITEMS, ACCOUNT];
 
     default:
-      return [HOME, ...VISITOR_ITEMS];
+      return [HOME, ...VISITOR_ITEMS, ACCOUNT];
   }
 }
 
@@ -112,12 +115,14 @@ interface RoleNavigationProps {
   role: UserRole | null;
   pathname: string;
   onNavigate?: () => void;
+  verified?: boolean;
 }
 
 export function RoleNavigation({
   role,
   pathname,
   onNavigate,
+  verified = false,
 }: RoleNavigationProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -125,7 +130,7 @@ export function RoleNavigation({
   return (
     <nav aria-label={t.navigation}>
       <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap">
-        {navigationFor(role).map((item) => {
+        {navigationFor(role, verified).map((item) => {
           const active = pathname === item.href;
 
           return (
