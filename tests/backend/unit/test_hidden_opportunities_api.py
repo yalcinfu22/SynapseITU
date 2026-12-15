@@ -1,8 +1,9 @@
 """HTTP behaviour of the hidden opportunities (WBS-7.1, issue #139; ADR-0004).
 
-``PUT`` and ``DELETE /eligibility/hidden-opportunities/{id}`` set and remove the mark,
-``GET /eligibility/hidden-opportunities`` lists the marks, and ``include_hidden`` of the
-search brings the hidden opportunities back into the list.
+``POST /eligibility/opportunities/{id}/hide`` and ``.../show`` set and remove the mark. They
+are actions under the resource (ADR-0004, section 1), so the shared authenticated request of
+the frontend can send them. ``GET /eligibility/hidden-opportunities`` lists the marks, and
+``include_hidden`` of the search brings the hidden opportunities back into the list.
 """
 
 from datetime import date
@@ -23,6 +24,16 @@ from app.main import create_app
 
 SEARCH = "/eligibility/opportunities"
 HIDDEN = "/eligibility/hidden-opportunities"
+
+
+def hide(opportunity_id: str) -> str:
+    return f"{SEARCH}/{opportunity_id}/hide"
+
+
+def show(opportunity_id: str) -> str:
+    return f"{SEARCH}/{opportunity_id}/show"
+
+
 TODAY = date(2026, 12, 12)
 
 STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
@@ -86,9 +97,9 @@ def error_code(response) -> str:
 
 
 def test_hide_removes_the_opportunity_from_the_search_and_show_brings_it_back(s):
-    response = s.call("PUT", f"{HIDDEN}/vision")
+    response = s.call("POST", hide("vision"))
     assert response.status_code == 204 and response.content == b""
-    assert s.call("PUT", f"{HIDDEN}/vision").status_code == 204  # a second time: no change
+    assert s.call("POST", hide("vision")).status_code == 204  # a second time: no change
 
     assert s.search_ids() == ["nlp"]
     assert s.search_ids(OTHER) == ["vision", "nlp"]  # the mark is of one student only
@@ -96,15 +107,15 @@ def test_hide_removes_the_opportunity_from_the_search_and_show_brings_it_back(s)
     assert [i["opportunity"]["id"] for i in listed] == ["vision"]
     assert listed[0]["opportunity"]["title"] == "Vision assistant" and listed[0]["hidden_at"]
 
-    assert s.call("DELETE", f"{HIDDEN}/vision").status_code == 204
-    assert s.call("DELETE", f"{HIDDEN}/vision").status_code == 204  # no mark: no error
+    assert s.call("POST", show("vision")).status_code == 204
+    assert s.call("POST", show("vision")).status_code == 204  # no mark: no error
     assert s.search_ids() == ["vision", "nlp"]
     assert s.call("GET", HIDDEN).json() == {"items": []}
 
 
 @pytest.mark.parametrize("opportunity_id", ["no-such-id", "draft"])
 def test_hide_of_an_opportunity_the_student_cannot_see_gives_404(s, opportunity_id):
-    response = s.call("PUT", f"{HIDDEN}/{opportunity_id}")
+    response = s.call("POST", hide(opportunity_id))
 
     assert response.status_code == 404 and error_code(response) == "opportunity_not_found"
     assert s.call("GET", HIDDEN).json() == {"items": []}
@@ -116,8 +127,8 @@ def test_hide_of_an_opportunity_the_student_cannot_see_gives_404(s, opportunity_
 )
 def test_only_a_student_reaches_the_three_routes(s, user, status, code):
     for method, url in (
-        ("PUT", f"{HIDDEN}/vision"),
-        ("DELETE", f"{HIDDEN}/vision"),
+        ("POST", hide("vision")),
+        ("POST", show("vision")),
         ("GET", HIDDEN),
     ):
         response = s.call(method, url, user)
@@ -126,8 +137,8 @@ def test_only_a_student_reaches_the_three_routes(s, user, status, code):
 
 
 def test_an_unverified_student_reads_but_does_not_change_marks(s):
-    for method in ("PUT", "DELETE"):
-        response = s.call(method, f"{HIDDEN}/vision", UNVERIFIED)
+    for url in (hide("vision"), show("vision")):
+        response = s.call("POST", url, UNVERIFIED)
         assert response.status_code == 403 and error_code(response) == "not_verified"
 
     assert s.call("GET", HIDDEN, UNVERIFIED).json() == {"items": []}
@@ -135,7 +146,7 @@ def test_an_unverified_student_reads_but_does_not_change_marks(s):
 
 
 def test_include_hidden_lists_the_hidden_opportunity_with_its_mark(s):
-    s.call("PUT", f"{HIDDEN}/vision")
+    s.call("POST", hide("vision"))
 
     response = s.call("GET", SEARCH, include_hidden="true")
 
@@ -153,21 +164,29 @@ def test_include_hidden_lists_the_hidden_opportunity_with_its_mark(s):
 
 def test_the_api_document_names_the_error_codes_and_describes_the_new_fields(s):
     spec = s.app.openapi()
-    one = f"{HIDDEN}/{{opportunity_id}}"
+    # The methods of ADR-0004, section 1: reads are GET and the two actions are POST.
+    methods = {p: set(ops) for p, ops in spec["paths"].items() if p.startswith("/eligibility")}
+    assert methods == {
+        SEARCH: {"get"},
+        HIDDEN: {"get"},
+        hide("{opportunity_id}"): {"post"},
+        show("{opportunity_id}"): {"post"},
+    }
+
     login = {"not_authenticated", "forbidden", "account_suspended", "not_configured"}
     write = login | {"not_verified", "validation_failed"}
     codes = {
         ("get", HIDDEN): login,
-        ("put", one): write | {"opportunity_not_found"},
-        ("delete", one): write,
+        ("post", hide("{opportunity_id}")): write | {"opportunity_not_found"},
+        ("post", show("{opportunity_id}")): write,
     }
     for (method, path), expected in codes.items():
         text = spec["paths"][path][method]["description"]
-        documented = {code for code in codes[("put", one)] if f"`{code}`" in text}
+        documented = {code for code in write | {"opportunity_not_found"} if f"`{code}`" in text}
         assert documented == expected, (method, path)
 
-    for method in ("put", "delete"):
-        (parameter,) = spec["paths"][one][method]["parameters"]
+    for path in (hide("{opportunity_id}"), show("{opportunity_id}")):
+        (parameter,) = spec["paths"][path]["post"]["parameters"]
         assert parameter["name"] == "opportunity_id" and parameter["description"]
     search = {p["name"]: p for p in spec["paths"][SEARCH]["get"]["parameters"]}
     assert search["include_hidden"]["description"]
