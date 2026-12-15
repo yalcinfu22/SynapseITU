@@ -128,4 +128,5 @@ result of each case stays pending.
   connected. Thus E04 and E05 are pending for these two routes, and MC-03
   and MC-04 have no value.
 - **Chatbot tools.** The tests call the tools directly. No committed test
-  runs the chat flow with the tools; the chat flow is not in `dev`.
+  runs the chat flow with the tools; the chat flow is in `dev` (#95), but no
+  committed test runs it with the real tools.
