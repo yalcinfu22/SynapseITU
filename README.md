@@ -169,6 +169,15 @@ docker compose down -v        # stop and delete the data
 
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama. Both `.env.example` files set `LLM_TIMEOUT_SECONDS=90` and `EMBEDDING_TIMEOUT_SECONDS=30` for a slow local model. The limits of NFR-17 are 12 s and 4 s; they are the defaults in `backend/app/ai/config.py`, and a latency measurement must use them.
 
+**Warm models for a demo or a measurement.** Ollama unloads a model 5 minutes after its last use. With no model loaded, the first embedding request is slower than the 4 s limit of NFR-17 (4.2 s to 5.3 s on a development computer on 16 December 2026; 0.04 s with the model loaded), and a request that is cancelled at the limit does not load the model. So the application cannot warm a cold server by itself. Before a demo or a measurement, load each model once and keep it loaded:
+
+```bash
+curl http://localhost:11434/api/embed -d '{"model": "qwen3-embedding:0.6b", "input": "warm-up", "keep_alive": -1}'
+curl http://localhost:11434/api/generate -d '{"model": "qwen3.5:4b-q4_K_M", "prompt": "", "stream": false, "keep_alive": -1}'
+```
+
+`keep_alive: -1` keeps the model loaded until Ollama stops, also for the later requests of the application. Use the model names of your `.env`. The server setting `OLLAMA_KEEP_ALIVE=-1` does the same for every model (Ollama FAQ).
+
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
 
 If a port is already in use, change it in `.env` (for example `BACKEND_PORT=8001`).
