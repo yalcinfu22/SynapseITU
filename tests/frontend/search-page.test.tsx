@@ -1,6 +1,10 @@
+// @vitest-environment-options {"url":"https://synapse.example"}
+
 // WBS-7.1 search page (UC-06, FR-35, FR-36): form, verdict badges, reasons and page states.
-// Shared TR/EN language resources (WBS-14.4).
+// Shared TR/EN language resources (WBS-14.4). The page reads with the browser session of
+// WBS-1.1 (#46): the tests keep the real AuthProvider and session, and replace only fetch.
 import {
+  act,
   cleanup,
   fireEvent,
   render as renderBase,
@@ -17,6 +21,7 @@ import {
   vi,
 } from "vitest";
 import SearchPage from "@/app/search/page";
+import { AuthProvider, useAuth } from "@/components/auth-provider";
 import {
   DEFAULT_LANGUAGE,
   LanguageProvider,
@@ -26,9 +31,17 @@ import { texts } from "@/i18n/resources/search";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
-    wrapper: LanguageProvider,
+    wrapper: ({ children }) => (
+      <LanguageProvider><AuthProvider>{children}</AuthProvider></LanguageProvider>
+    ),
   });
 }
+
+const API = "https://synapse.example";
+const sessionKey = "synapseitu.browser-session.v1";
+const sessionId = "a0000000-0000-4000-8000-000000000001";
+const token = "synthetic.header.signature";
+const student = { id: "user-a", role: "student", verified: true, suspended: false };
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -80,6 +93,12 @@ function apiError(status: number, code: string): Response {
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
+let identity: Json;
+let refreshCount: number;
+/** Says which refresh requests (counted from 1) answer 503. */
+let refreshFails: (n: number) => boolean;
+/** The 10-minute refresh of the AuthProvider, started by the test. */
+let tick: () => void;
 
 /** Makes every request answer with `response` (a new copy for each request). */
 function answer(response: () => Response | Promise<Response>) {
@@ -88,6 +107,12 @@ function answer(response: () => Response | Promise<Response>) {
 
 function requests(): URL[] {
   return fetchMock.mock.calls.map(([input]) => new URL(String(input instanceof Request ? input.url : input)));
+}
+
+/** Renders the page and waits until the session check is done and the form is there. */
+async function open(ui: Parameters<typeof renderBase>[0] = <SearchPage />) {
+  render(ui);
+  await screen.findByLabelText(t.keywords);
 }
 
 function search(fields: { keywords?: string; institution?: string } = {}) {
@@ -110,12 +135,45 @@ async function result(title: string): Promise<HTMLElement> {
 
 beforeEach(() => {
   fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
+  identity = student;
+  refreshCount = 0;
+  refreshFails = () => false;
+  const setIntervalOriginal = window.setInterval;
+  vi.spyOn(window, "setInterval").mockImplementation((callback, delay, ...args) => {
+    if (delay === 10 * 60_000) { tick = callback as () => void; return 123456; }
+    return setIntervalOriginal(callback, delay, ...args);
+  });
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", API);
+  vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT", "false");
+  Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+  let last: Promise<unknown> = Promise.resolve();
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: { request: (_name: string, work: () => Promise<unknown>) => {
+      const result = last.then(work);
+      last = result.catch(() => {});
+      return result;
+    } },
+  });
+  // The session requests answer here; every other request goes to fetchMock.
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/auth/sessions/me") return json(200, identity);
+    if (path === "/auth/sessions/refresh") {
+      if (refreshFails(++refreshCount)) return apiError(503, "auth_unavailable");
+      return json(200, { token_type: "Bearer", access_token: token, session_id: sessionId });
+    }
+    if (path === "/auth/sessions/current") return new Response(null, { status: 204 });
+    return fetchMock(url, init);
+  });
+  window.sessionStorage.clear();
+  window.sessionStorage.setItem(sessionKey, sessionId);
+  window.localStorage.setItem(sessionKey, sessionId + ":test");
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -123,13 +181,17 @@ afterEach(() => {
 describe("search form", () => {
   it("sends the keywords and the filters to the eligibility endpoint", async () => {
     answer(() => json(200, { items: [VISION], hint: null }));
-    render(<SearchPage />);
+    await open();
     search({ keywords: "segmentation", institution: "ITU" });
     await result(VISION.opportunity.title);
 
     const [url] = requests();
     expect(requests()).toHaveLength(1);
-    expect(url.origin + url.pathname).toBe("http://api.test/eligibility/opportunities");
+    expect(url.origin + url.pathname).toBe(`${API}/eligibility/opportunities`);
+    // The request goes with the credential of the session and with no cookie.
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    expect(init.credentials).toBe("omit");
     expect(url.searchParams.get("q")).toBe("segmentation");
     expect(url.searchParams.get("institution")).toBe("ITU");
     expect(url.searchParams.get("eligible_only") ?? "false").toBe("false");
@@ -137,7 +199,7 @@ describe("search form", () => {
 
   it("asks the server again when the student switches to eligible only", async () => {
     answer(() => json(200, { items: [VISION, MSC], hint: null }));
-    render(<SearchPage />);
+    await open();
     search({ keywords: "position" });
     await result(MSC.opportunity.title);
 
@@ -154,9 +216,9 @@ describe("search form", () => {
 });
 
 describe("results", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     answer(() => json(200, { items: [VISION, MSC, OLD, NLP, BROKEN], hint: null }));
-    render(<SearchPage />);
+    await open();
     search();
   });
 
@@ -192,7 +254,7 @@ describe("page states", () => {
   it("shows a loading text while the request runs", async () => {
     let finish: (response: Response) => void = () => {};
     answer(() => new Promise<Response>((resolve) => (finish = resolve)));
-    render(<SearchPage />);
+    await open();
     search();
     expect(await screen.findByText(t.loading)).toBeTruthy();
 
@@ -203,7 +265,7 @@ describe("page states", () => {
 
   it("shows the hint to relax the filters when there is no result (A1)", async () => {
     answer(() => json(200, { items: [], hint: "relax_filters" }));
-    render(<SearchPage />);
+    await open();
     search({ keywords: "astronomy" });
     expect(await screen.findByText(t.empty)).toBeTruthy();
   });
@@ -214,23 +276,25 @@ describe("page states", () => {
     ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("shows the unified error message for %s (E1)", async (_name, response) => {
     answer(response);
-    render(<SearchPage />);
+    await open();
     search();
     expect(await screen.findByText(t.error)).toBeTruthy();
     expect(screen.queryByText(/Developer text/)).toBeNull();
+    expect(requests()).toHaveLength(1); // a failed read is not sent again
   });
 
-  it("asks an anonymous visitor to log in", async () => {
-    answer(() => apiError(401, "not_authenticated"));
+  it("asks a visitor to log in, shows no form and sends no request", async () => {
+    window.localStorage.removeItem(sessionKey); // no session in this browser
     render(<SearchPage />);
-    search();
     expect(await screen.findByText(t.loginRequired)).toBeTruthy();
-    expect(screen.queryByText(t.error)).toBeNull();
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/account");
+    expect(screen.queryByLabelText(t.keywords)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("sends a student without a profile to the profile page, not to the error text", async () => {
     answer(() => apiError(404, "profile_not_found"));
-    render(<SearchPage />);
+    await open();
     search();
     expect(await screen.findByText(t.profileMissing)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.completeProfile }).getAttribute("href")).toBe("/profile");
@@ -239,7 +303,7 @@ describe("page states", () => {
 
   it("removes the old results when a new search fails", async () => {
     answer(() => json(200, { items: [VISION], hint: null }));
-    render(<SearchPage />);
+    await open();
     search();
     await result(VISION.opportunity.title);
 
@@ -282,7 +346,7 @@ describe("runtime language switching (WBS-14.4)", () => {
       }),
     );
 
-    render(
+    await open(
       <>
         <LanguageControl />
         <SearchPage />
@@ -328,5 +392,87 @@ describe("runtime language switching (WBS-14.4)", () => {
     ).toBe("ITU");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the browser session (WBS-1.1, #46)", () => {
+  function Logout() {
+    const { run } = useAuth();
+    return <button onClick={() => void run((session) => session.logout())}>Sign out</button>;
+  }
+
+  /** Runs the 10-minute refresh of the provider and waits for its request. */
+  async function backgroundRefresh() {
+    const before = refreshCount;
+    await act(async () => { tick(); });
+    await waitFor(() => expect(refreshCount).toBe(before + 1));
+  }
+
+  it("does not send the search for a user who is not a student", async () => {
+    // A 403 answer of a session read clears the identity, so the page must not ask.
+    identity = { ...student, role: "owner" };
+    render(<SearchPage />);
+    expect(await screen.findByText(t.forbidden)).toBeTruthy();
+    expect(screen.queryByLabelText(t.keywords)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("lets a student who is not verified search (read-only access, FR-03)", async () => {
+    identity = { ...student, verified: false };
+    answer(() => json(200, { items: [VISION], hint: null }));
+    await open();
+    search();
+    await result(VISION.opportunity.title);
+  });
+
+  it("refreshes once and reads again when the session has no credential", async () => {
+    answer(() => json(200, { items: [VISION], hint: null }));
+    await open();
+    refreshFails = (n) => n === 2; // the 10-minute refresh fails: identity stays, credential goes
+    await backgroundRefresh();
+    expect(screen.getByLabelText(t.keywords)).toBeTruthy(); // the student is still logged in
+
+    search();
+    await result(VISION.opportunity.title);
+    expect(refreshCount).toBe(3);
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("shows the error text when that refresh fails too, and the next search works", async () => {
+    answer(() => json(200, { items: [VISION], hint: null }));
+    await open();
+    refreshFails = (n) => n === 2 || n === 3;
+    await backgroundRefresh();
+
+    search();
+    expect(await screen.findByText(t.error)).toBeTruthy();
+    expect(screen.queryByText(t.loginRequired)).toBeNull();
+    expect(requests()).toHaveLength(0);
+
+    search();
+    await result(VISION.opportunity.title);
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("asks to log in when the server refuses the credential, after one more read only", async () => {
+    answer(() => apiError(401, "not_authenticated"));
+    await open();
+    search();
+    expect(await screen.findByText(t.loginRequired)).toBeTruthy();
+    expect(screen.queryByText(t.error)).toBeNull();
+    // The session reads once more after its own refresh. The page adds no third read.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests()).toHaveLength(2);
+  });
+
+  it("removes the results when the student logs out", async () => {
+    answer(() => json(200, { items: [VISION], hint: null }));
+    await open(<><Logout /><SearchPage /></>);
+    search();
+    await result(VISION.opportunity.title);
+
+    fireEvent.click(screen.getByText("Sign out"));
+    expect(await screen.findByText(t.loginRequired)).toBeTruthy();
+    expect(screen.queryByText(VISION.opportunity.title)).toBeNull();
   });
 });
