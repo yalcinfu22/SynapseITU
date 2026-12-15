@@ -250,3 +250,19 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert str(NO_PROFILE.id) not in response.text
     assert s.allowance.settled == [] and len(s.allowance.released) == 1
     assert s.no_ai_call
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found(session):
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    s = session(store_class=KeyErrorStore)
+    response = s.run()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
+    assert s.allowance.settled == [] and len(s.allowance.released) == 1
