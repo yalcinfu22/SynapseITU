@@ -16,7 +16,7 @@ from app.admin.repository import SettingsWriteError
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_repository import UserChangeConflict, UserWriteError
 from app.auth.storage import SqlAuthRepository
-from app.errors import ApiError
+from app.errors import ApiError, FieldError, validation_error
 
 _USER = """id, name, email, role, verified_at IS NOT NULL AS verified,
            suspended_at IS NOT NULL AS suspended"""
@@ -229,7 +229,23 @@ class AdminStore:
                 ),
                 params,
             )
-            return rows.mappings().all()
+            events = rows.mappings().all()
+            if not events and before is not None:
+                exists = await self.db.scalar(
+                    text("SELECT EXISTS (SELECT 1 FROM admin_audit_events WHERE id=:before)"),
+                    {"before": before},
+                )
+                if not exists:
+                    raise validation_error(
+                        [
+                            FieldError(
+                                field="before",
+                                code="invalid_cursor",
+                                message="Unknown audit event.",
+                            )
+                        ]
+                    )
+            return events
 
     async def audit_event(self, event_id: UUID) -> RowMapping:
         async with self._transaction():
