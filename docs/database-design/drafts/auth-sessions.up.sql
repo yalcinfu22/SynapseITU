@@ -13,6 +13,7 @@ CREATE TABLE auth_tokens (
     digest text PRIMARY KEY CHECK (digest ~ '^[0-9a-f]{64}$'),
     user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     purpose text NOT NULL CHECK (purpose IN ('refresh', 'verify', 'reset')),
+    issued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz NOT NULL,
     consumed_at timestamptz,
     revoked_at timestamptz,

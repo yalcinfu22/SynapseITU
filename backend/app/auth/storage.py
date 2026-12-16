@@ -88,7 +88,7 @@ class SqlAuthRepository:
             await self.db.execute(
                 text("""
             SELECT id, role, verified_at IS NOT NULL, suspended_at IS NOT NULL, password_hash
-            FROM users WHERE id=:id AND email=:email FOR UPDATE
+            FROM users WHERE id=:id AND email=:email FOR NO KEY UPDATE
         """),
                 {"id": user_id, "email": email},
             )
@@ -122,7 +122,7 @@ class SqlAuthRepository:
         uid = await self.db.scalar(
             text("""
             SELECT u.id FROM auth_tokens t JOIN users u ON u.id=t.user_id
-            WHERE t.purpose='refresh' AND t.digest=:digest FOR UPDATE OF u
+            WHERE t.purpose='refresh' AND t.digest=:digest FOR NO KEY UPDATE OF u
         """),
             {"digest": digest},
         )
@@ -182,7 +182,7 @@ class SqlAuthRepository:
         if not self.db.in_transaction():
             raise RuntimeError("Account credential changes require a caller-owned transaction.")
         await self.db.execute(
-            text("SELECT id FROM users WHERE id=:uid FOR UPDATE"), {"uid": user_id}
+            text("SELECT id FROM users WHERE id=:uid FOR NO KEY UPDATE"), {"uid": user_id}
         )
 
     async def revoke_account_credentials(self, user_id: UUID, now: datetime) -> None:
@@ -211,7 +211,7 @@ class SqlAuthRepository:
             text("""
             INSERT INTO auth_tokens (digest, user_id, purpose, expires_at)
             SELECT CAST(:digest AS text), id, 'reset', CAST(:expiry AS timestamptz)
-            FROM users WHERE email=:email FOR UPDATE
+            FROM users WHERE email=:email FOR NO KEY UPDATE
         """),
             {"digest": digest, "expiry": expiry, "email": email},
         )
