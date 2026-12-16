@@ -129,11 +129,13 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 _DESCRIPTIONS = {
+    400: "The request cannot be used, for example an invalid or expired link",
     401: "Not logged in",
     403: "Not allowed",
     404: "Not found",
     409: "The record's state does not allow this",
     422: "A field is not valid",
+    429: "Too many requests; try again later",
     500: "Unexpected error",
     503: "The service is not configured or not available",
 }
