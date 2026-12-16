@@ -582,3 +582,42 @@ it.each([
   vi.stubEnv("NODE_ENV", "production");
   expect(() => createBrowserSession({ localDemo: true })).toThrow();
 });
+
+it("dispatches a single authorized PATCH, as the opportunity edit form needs (WBS-5.1)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(Response.json({ id: "opp" }));
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities/opp", { method: "PATCH", body: { title: "New" } }))
+    .resolves.toEqual({ id: "opp" });
+  expect(fetcher.mock.calls[2]).toEqual([origin + "/opportunities/opp", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ title: "New" }), credentials: "omit",
+  })]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  session.dispose();
+});
+
+it("keeps every field name of a feature request's validation error (FR-25.2)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const invalid = Response.json({ error: { code: "validation_failed", message: "x", fields: [
+    { field: "deadline", code: "deadline_in_past", message: "x" },
+    { field: "requirements.0.threshold", code: "invalid_threshold", message: "x" },
+  ] } }, { status: 422 });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair()).mockResolvedValueOnce(invalid);
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities", { method: "POST", body: {} })).rejects.toMatchObject({
+    status: 422, code: "validation_failed", fields: ["deadline", "requirements.0.threshold"],
+  });
+  session.dispose();
+});
+
+it("refuses other methods on the authorized request helper", async () => {
+  browser();
+  const session = createBrowserSession();
+  await expect(session.request("/opportunities/opp", { method: "DELETE" } as never)).rejects.toThrow(
+    "Unsupported authenticated request method.",
+  );
+  session.dispose();
+});
