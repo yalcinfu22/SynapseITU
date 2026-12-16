@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 
-const mock = vi.hoisted(() => ({ invalidate: () => {}, refresh: vi.fn(), get: vi.fn(), dispose: vi.fn() }));
+const mock = vi.hoisted(() => ({ invalidate: () => {}, refresh: vi.fn(), get: vi.fn(), request: vi.fn(), dispose: vi.fn() }));
 vi.mock("@/lib/browser-session", () => ({
   createBrowserSession: (options: { onInvalidate: () => void }) => {
     mock.invalidate = options.onInvalidate;
@@ -36,4 +36,20 @@ it("cannot restore stale identity after an account invalidation", async () => {
   act(() => mock.invalidate());
   await act(async () => finish(student));
   expect(screen.getByText("signed out")).toBeTruthy();
+});
+
+
+it("exposes the shared request without exposing the session credential", async () => {
+  mock.refresh.mockResolvedValue(undefined);
+  mock.get.mockResolvedValue(student);
+  mock.request.mockResolvedValueOnce({ conversation_id: "synthetic" });
+  let request!: ReturnType<typeof useAuth>["request"];
+  function Consumer() {
+    request = useAuth().request;
+    return <Identity />;
+  }
+  render(<AuthProvider><Consumer /></AuthProvider>);
+  await screen.findByText("student");
+  await expect(request("/chat/conversations", { method: "POST" })).resolves.toEqual({ conversation_id: "synthetic" });
+  expect(mock.request).toHaveBeenCalledWith("/chat/conversations", { method: "POST" });
 });
