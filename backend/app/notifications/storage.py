@@ -33,14 +33,18 @@ def _item(row: RowMapping) -> Notification:
 
 async def _recipient(db: AsyncSession, uid: UUID) -> bool | None:
     return await db.scalar(
-        text("SELECT suspended_at IS NULL FROM users WHERE id=:uid FOR UPDATE"), {"uid": uid}
+        text("SELECT suspended_at IS NULL FROM users WHERE id=:uid FOR NO KEY UPDATE"), {"uid": uid}
     )
 
 
 async def record_delivery(
     db: AsyncSession, delivery: NotificationDelivery, default_enabled: bool
 ) -> DeliveryOutcome:
-    """Caller owns the transaction, including any outbox acknowledgement."""
+    """Worker owns the delivery transaction, including any outbox acknowledgement.
+
+    Producers persist durable intents in their source transactions; do not call
+    this function while holding source-module locks.
+    """
     p = {"uid": delivery.recipient_id, "key": delivery.event_key, "category": delivery.category}
     active = await _recipient(db, delivery.recipient_id)
     if active is None:
