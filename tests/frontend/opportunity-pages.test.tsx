@@ -95,6 +95,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/** The dialog that is open (each page section has its own ConfirmDialog). */
+async function openDialog(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const open = screen.getAllByRole("dialog", { hidden: true }).find((d) => d.hasAttribute("open"));
+    if (!open) throw new Error("no open dialog");
+    return open;
+  });
+}
+
 describe("requirement rows and dates", () => {
   it("builds the threshold each rule type expects", () => {
     const row = emptyRow("skill");
@@ -229,14 +238,15 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
   });
 
   it("asks before archiving and archives only after confirmation", async () => {
-    state.request.mockImplementation(async (path: string) =>
-      path.endsWith("/archive") ? opportunity({ status: "archived" }) : opportunity({ status: "open" }),
-    );
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return path.endsWith("/archive") ? opportunity({ status: "archived" }) : opportunity({ status: "open" });
+    });
     render(<ManageOpportunityPage />);
     fireEvent.click(await screen.findByRole("button", { name: t.actions.archive }));
-    const dialog = await screen.findByRole("dialog", { hidden: true });
+    const dialog = await openDialog();
     expect(within(dialog).getByText(t.archiveMessage)).toBeTruthy();
-    expect(state.request).toHaveBeenCalledTimes(1); // only the load
+    expect(state.request.mock.calls.some(([path]) => String(path).endsWith("/archive"))).toBe(false);
 
     fireEvent.click(within(dialog).getByRole("button", { name: t.actions.archive, hidden: true }));
     expect(await screen.findByText(t.actionDone.archive)).toBeTruthy();
@@ -245,6 +255,7 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
 
   it("explains a refused reopening", async () => {
     state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
       if (path.endsWith("/reopen")) throw new ApiRequestError(422, "deadline_in_past");
       return opportunity({ status: "closed" });
     });
