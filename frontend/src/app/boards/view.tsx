@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { PostForm, PostMeta, postingBlock } from "@/components/board-posts";
+import { KnowledgeSearch } from "@/components/knowledge-search";
 import { useInstitutions } from "@/components/use-institutions";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -53,7 +54,14 @@ function useBoardTitle(board: Board | null): string | null {
   return opportunityTitle ? t.opportunityTitle(opportunityTitle) : t.boardFallback;
 }
 
-function Threads({ board, kind }: { board: Board; kind: ThreadKind }) {
+/** A question to start the form with (from the knowledge search), and a counter so that the
+ * same question asked twice still refreshes the form. */
+interface Draft {
+  title: string;
+  n: number;
+}
+
+function Threads({ board, kind, draft }: { board: Board; kind: ThreadKind; draft?: Draft }) {
   const { user, ready, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -93,7 +101,8 @@ function Threads({ board, kind }: { board: Board; kind: ThreadKind }) {
             {!user && <Link href="/login" className={LINK}>{commonTexts[language].login}</Link>}
           </p>
         ) : (
-          <PostForm key={kind} withTitle submitLabel={t.post} onSubmit={post} />
+          <PostForm key={`${kind}-${draft?.n ?? 0}`} withTitle submitLabel={t.post} onSubmit={post}
+            initialTitle={kind === "question" ? draft?.title : undefined} />
         )}
       </Card>
 
@@ -178,7 +187,18 @@ export function BoardPage() {
   const board = current?.board ?? null;
   const error = current?.error ?? null;
   const [kind, setKind] = useState<ThreadKind>("question");
+  const [draft, setDraft] = useState<Draft | undefined>(undefined);
   const title = useBoardTitle(board);
+
+  // UC-14 A1: no past answer, so offer to ask the same question on this board.
+  function askOnBoard(question: string) {
+    setKind("question");
+    setDraft((d) => ({ title: question.slice(0, 200), n: (d?.n ?? 0) + 1 }));
+    requestAnimationFrame(() => {
+      document.getElementById("new-thread-heading")?.scrollIntoView?.();
+      document.getElementById("post-title")?.focus();
+    });
+  }
 
   useEffect(() => {
     let live = true;
@@ -202,6 +222,7 @@ export function BoardPage() {
       {!error && !board && <LoadingState message={t.loading} />}
       {board && (
         <>
+          <KnowledgeSearch onAsk={askOnBoard} />
           <div role="tablist" aria-label={title ?? t.boardFallback} className="mb-4 flex gap-2">
             {KINDS.map((k) => (
               <button
@@ -221,7 +242,7 @@ export function BoardPage() {
             ))}
           </div>
           <div role="tabpanel">
-            <Threads key={kind} board={board} kind={kind} />
+            <Threads key={kind} board={board} kind={kind} draft={draft} />
           </div>
           {board.scope === "general" && <InstitutionBoards />}
         </>
