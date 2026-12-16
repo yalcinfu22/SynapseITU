@@ -169,6 +169,16 @@ class BoardService:
             await self.events.post_created(post)
         return post
 
+    async def reply_with_owner_answer(
+        self, user: CurrentUser, thread_id: UUID, data: ReplyCreate
+    ) -> tuple[Post, bool]:
+        """``reply`` and whether it is an owner answer, in ONE transaction: if the lookup
+        fails, the reply is not saved either, so the client's retry cannot duplicate a reply
+        it was told had failed (review of #70)."""
+        async with self.repository.transaction():
+            post = await self.reply(user, thread_id, data)
+            return post, await self.is_owner_answer(post)
+
     def _post(self, user: CurrentUser, **fields) -> Post:
         now = self.clock()
         return Post(

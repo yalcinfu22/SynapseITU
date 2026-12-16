@@ -8,11 +8,12 @@ The pool is bounded and its limits can be set per environment; the defaults are 
 backend container (review of #68). Measure them in the assembled system before changing them.
 """
 
+import asyncio
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import (
@@ -74,35 +75,115 @@ def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
+class RollbackOnly(RuntimeError):
+    """A step inside the transaction failed and its error was caught; the transaction was
+    rolled back instead of committed (review of #70)."""
+
+
+@dataclass(eq=False)
+class _Unit:
+    """One open transaction: its session, the task that owns it and whether it may commit."""
+
+    session: AsyncSession
+    owner: asyncio.Task | None
+    active: bool = True
+    # One flag per open savepoint (the first is the transaction itself): a failed step marks
+    # the innermost one, which then cannot commit.
+    failed: list[bool] = field(default_factory=lambda: [False])
+
+
 class Database:
     """One transaction that every module's repository shares (ADR-0003).
 
     A service method opens ``transaction()``; each repository then reads and writes through
     ``session()``. A transaction opened inside another one joins it, so a change in one module
     and the changes it causes in another (publishing an opportunity and creating its board,
-    WBS-14.7) are saved together or not at all.
+    WBS-14.7) are saved together or not at all. The rules (review of #70):
+
+    - **Only the owner commits.** The outermost ``transaction()`` commits when its block ends
+      normally and rolls back on any exception, including cancellation.
+    - **A failed joined step spoils the whole transaction.** If an exception leaves a joined
+      ``transaction()`` block, the transaction can no longer commit, even when a caller
+      catches the exception: it is rolled back and ``RollbackOnly`` is raised. A step that is
+      allowed to fail runs in ``savepoint()``, which undoes only that step.
+    - **One task, one session.** A transaction belongs to the task that opened it. A task
+      started inside it (``asyncio.create_task``) cannot join it or use its session; it opens
+      ``independent_transaction()``, which commits on its own. A session cannot be used after
+      its transaction has ended.
     """
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._sessions = session_factory(engine)
-        self._current: ContextVar[AsyncSession | None] = ContextVar(
-            f"database_session_{id(self)}", default=None
+        self._current: ContextVar[_Unit | None] = ContextVar(
+            f"database_unit_{id(self)}", default=None
         )
+
+    def _owned(self) -> _Unit | None:
+        """The open transaction of this task, if any."""
+        unit = self._current.get()
+        if unit is None or not unit.active:
+            return None  # none, or one that ended (a context copied before it closed)
+        if unit.owner is not asyncio.current_task():
+            raise RuntimeError(
+                "this transaction belongs to another task; use independent_transaction()"
+            )
+        return unit
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
-        if self._current.get() is not None:  # join the outer transaction
-            yield
-            return
-        async with self._sessions() as session, session.begin():
-            token = self._current.set(session)
-            try:
+        unit = self._owned()
+        if unit is None:
+            async with self._top_level():
                 yield
+            return
+        try:  # join the transaction of this task
+            yield
+        except BaseException:
+            unit.failed[-1] = True
+            raise
+
+    @asynccontextmanager
+    async def independent_transaction(self) -> AsyncIterator[None]:
+        """A transaction of its own, even inside another one: for a background task or a
+        worker whose writes must commit separately (for example claiming a job before
+        processing it). Never use it to work around a failed step of the caller."""
+        async with self._top_level():
+            yield
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncIterator[None]:
+        """Inside a transaction: a step that may fail without spoiling the transaction. On an
+        exception, only the step's changes are undone and the exception is raised again."""
+        unit = self._owned()
+        if unit is None:
+            raise RuntimeError("savepoint() needs an open transaction()")
+        unit.failed.append(False)
+        try:
+            async with unit.session.begin_nested():
+                yield
+                if unit.failed[-1]:  # a joined step inside failed and was caught
+                    raise RollbackOnly("a step inside the savepoint failed")
+        finally:
+            unit.failed.pop()
+
+    @asynccontextmanager
+    async def _top_level(self) -> AsyncIterator[None]:
+        async with self._sessions() as session:
+            unit = _Unit(session, asyncio.current_task())
+            token = self._current.set(unit)
+            try:
+                async with session.begin():  # commits at the end, rolls back on exceptions
+                    yield
+                    if unit.failed[0]:
+                        raise RollbackOnly(
+                            "a step of this transaction failed and its error was caught"
+                        )
             finally:
+                unit.active = False
                 self._current.reset(token)
 
     def session(self) -> AsyncSession:
-        session = self._current.get()
-        if session is None:
+        unit = self._owned()
+        if unit is None:
             raise RuntimeError("the repository is used outside repository.transaction()")
-        return session
+        return unit.session

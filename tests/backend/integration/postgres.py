@@ -8,6 +8,7 @@ import asyncio
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,7 +31,8 @@ def url(database: str) -> str:
 
 
 def query(database: str, sql: str, *args):
-    """Run one statement from synchronous test code; returns its rows."""
+    """Run one statement; returns its rows. Works in sync and in async tests: inside a running
+    event loop, ``asyncio.run`` is not allowed, so the query runs on a short-lived thread."""
 
     async def run():
         connection = await asyncpg.connect(url(database))
@@ -39,7 +41,12 @@ def query(database: str, sql: str, *args):
         finally:
             await connection.close()
 
-    return asyncio.run(run())
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(run())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, run()).result()
 
 
 def alembic(database: str, *args: str) -> None:
