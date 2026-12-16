@@ -221,3 +221,78 @@ async def test_an_embedding_needs_a_model_and_a_hash(database, thread):
             question.id,
             vector,
         )
+
+
+# --- Privacy and freshness (review of #111) ---
+
+
+async def test_an_edited_post_is_not_found_by_its_old_vector_on_postgresql(
+    database, service, thread
+):
+    """The nearest-neighbour query uses a vector only while its hash matches the post's
+    current text; the indexer then embeds the new text."""
+    _, question, answer = thread
+    await service.index_all()
+    found = {s.post_id for s in (await service.search("deadline")).snippets}
+    assert answer.id in found
+    query(database, "UPDATE posts SET body = 'Is there housing?' WHERE id = $1", answer.id)
+    found = {s.post_id for s in (await service.search("deadline")).snippets}
+    assert answer.id not in found  # its old deadline vector is not used
+    assert await service.index_all() == 1
+    assert answer.id in {s.post_id for s in (await service.search("housing")).snippets}
+
+
+class Recording(TopicEmbedder):
+    def __init__(self, change=None):
+        self.calls: list[list[str]] = []
+        self.change = change
+
+    async def embed(self, texts):
+        self.calls.append(list(texts))
+        batch = await super().embed(texts)
+        if self.change is not None:
+            change, self.change = self.change, None
+            change()
+        return batch
+
+
+@pytest.mark.parametrize("what", ["edited", "hidden"])
+async def test_an_embedding_is_not_saved_against_a_changed_post(database, database_, thread, what):
+    _, question, answer = thread
+    sql = {
+        "edited": "UPDATE posts SET body = 'Is there housing?' WHERE id = $1",
+        "hidden": "UPDATE posts SET visibility = 'hidden' WHERE id = $1",
+    }[what]
+    embedder = Recording(change=lambda: query(database, sql, answer.id))
+    service = KnowledgeSearchService(
+        SqlKnowledgeSearchRepository(database_),
+        EmbeddingClient(embedder, on_usage=lambda usage: None),
+    )
+    assert await service.index_pending() == 1  # the question; the answer changed meanwhile
+    assert stored(database, answer.id) == []
+    expected = 1 if what == "edited" else 0  # an edited answer is pending again
+    assert await service.index_all() == expected
+
+
+async def test_contact_data_is_removed_before_the_provider_on_postgresql(
+    database, database_, thread
+):
+    _, question, answer = thread
+    query(
+        database,
+        "UPDATE posts SET body = 'Mail ali.test@example.com or call 0532 123 45 67.' WHERE id = $1",
+        answer.id,
+    )
+    embedder = Recording()
+    service = KnowledgeSearchService(
+        SqlKnowledgeSearchRepository(database_),
+        EmbeddingClient(embedder, on_usage=lambda usage: None),
+    )
+    await service.index_all()
+    await service.search("deadline? write to zeynep.test@example.com")
+    sent = " ".join(t for call in embedder.calls for t in call)
+    assert "example.com" not in sent and "0532" not in sent
+    [row] = stored(database, answer.id)  # the hash is of the post's own text
+    assert row["content_hash"] == content_hash(
+        indexed_text(question.title, "Mail ali.test@example.com or call 0532 123 45 67.")
+    )

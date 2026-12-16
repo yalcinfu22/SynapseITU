@@ -28,10 +28,13 @@ class KnowledgeSearchRepository(Protocol):
 
     async def save_embedding(
         self, post: PostText, model: str, vector: Sequence[float], at: datetime
-    ) -> None: ...
+    ) -> bool:
+        """Saves nothing (False) if the post was deleted, hidden or edited since it was read."""
+        ...
 
     async def nearest(self, vector: Sequence[float], model: str, limit: int) -> list[Hit]:
-        """The searchable posts closest to ``vector`` (cosine distance), closest first."""
+        """The searchable posts closest to ``vector`` (cosine distance), closest first; only
+        vectors of the posts' current text count."""
         ...
 
     async def full_text(self, terms: Sequence[str], limit: int) -> list[Hit]:
@@ -88,14 +91,20 @@ class InMemoryKnowledgeSearchRepository:
                 pending.append(PostText(post.id, text, content_hash(text)))
         return pending[:limit]
 
-    async def save_embedding(self, post, model, vector, at) -> None:
+    async def save_embedding(self, post, model, vector, at) -> bool:
+        current = self.posts.get(post.post_id)
+        if current is None or not self._searchable(current):
+            return False  # deleted or hidden since it was read
+        if content_hash(self._text(current)) != post.content_hash:
+            return False  # edited since it was read
         self.embeddings[(post.post_id, model)] = (post.content_hash, list(vector))
+        return True
 
     async def nearest(self, vector, model, limit) -> list[Hit]:
         hits = []
         for post in self._visible():
             stored = self.embeddings.get((post.id, model))
-            if stored is not None:
+            if stored is not None and stored[0] == content_hash(self._text(post)):
                 hits.append(Hit(post.id, distance=1 - _cosine(vector, stored[1])))
         return sorted(hits, key=lambda h: h.distance)[:limit]
 

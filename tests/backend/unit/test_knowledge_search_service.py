@@ -230,3 +230,78 @@ async def test_a_question_without_search_words_still_answers(question):
     ask(repo, "GPA limit", "Is 2.8 enough?")
     result = await service.search(question)
     assert result.snippets == [] and result.mode == "full_text"
+
+
+# ---- privacy and freshness (review of #111) ----------------------------------------------
+
+
+async def test_contact_data_never_reaches_the_embedding_provider():
+    """NFR-07: synthetic markers in a post and in a question are removed before the call; the
+    stored hash is still the hash of the post's own text, so an edit is still noticed."""
+    repo, backend, service = make()
+    post = ask(repo, "Lab contact", "Write to ali.test@example.com or call +90 532 123 45 67.")
+    await service.index_all()
+    await service.search("is the deadline still on? mail me: zeynep.test@example.com")
+
+    sent = " ".join(text for call in backend.calls for text in call)
+    assert "example.com" not in sent and "532 123" not in sent
+    assert sent.count("[removed]") == 3
+    stored_hash, _ = repo.embeddings[(post, "topic-embedder")]
+    assert stored_hash == content_hash(
+        "Lab contact\n\nWrite to ali.test@example.com or call +90 532 123 45 67."
+    )
+
+
+async def test_an_edited_post_is_not_found_by_its_old_vector_before_reindexing():
+    """FR-52: the deadline post becomes a housing post; until the indexer runs, a deadline
+    question must not return it through its old vector."""
+    repo, _, service = make()
+    post = ask(repo, "Timing", "It closes on 15 January.")
+    await service.index_all()
+    assert post in {s.post_id for s in (await service.search("due")).snippets}
+
+    repo.posts[post].body = "Is there a dorm for students?"  # edited, not yet reindexed
+    assert post not in {s.post_id for s in (await service.search("due")).snippets}
+
+    await service.index_all()  # the new text is embedded
+    assert post not in {s.post_id for s in (await service.search("due")).snippets}
+    assert post in {s.post_id for s in (await service.search("housing")).snippets}
+
+
+class EditingEmbedder(TopicEmbedder):
+    """Changes the source while the embedding call runs, as a user or moderator could."""
+
+    def __init__(self, change) -> None:
+        super().__init__()
+        self.change = change
+
+    async def embed(self, texts):
+        batch = await super().embed(texts)
+        if self.change is not None:
+            self.change()
+            self.change = None
+        return batch
+
+
+@pytest.mark.parametrize("what", ["edited", "hidden"])
+async def test_an_embedding_is_not_saved_for_a_post_that_changed_during_the_call(what):
+    repo = InMemoryKnowledgeSearchRepository()
+    post = ask(repo, "Timing", "It closes on 15 January.")
+
+    def change():
+        if what == "edited":
+            repo.posts[post].body = "Is there a dorm for students?"
+        else:
+            repo.posts[post].visibility = "hidden"
+
+    backend = EditingEmbedder(change)
+    service = KnowledgeSearchService(repo, EmbeddingClient(backend, on_usage=lambda u: None))
+
+    assert await service.index_pending() == 0
+    assert (post, "topic-embedder") not in repo.embeddings
+    if what == "edited":  # pending again, with its new text
+        assert await service.index_all() == 1
+        stored_hash, _ = repo.embeddings[(post, "topic-embedder")]
+        assert stored_hash == content_hash("Timing\n\nIs there a dorm for students?")
+    else:
+        assert await service.index_all() == 0

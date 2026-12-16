@@ -21,6 +21,7 @@ from app.ai.embeddings import EmbeddingClient
 from app.ai.errors import AIError
 from app.knowledge_search.models import Hit, Mode, PostView, SearchResult, Snippet
 from app.knowledge_search.repository import KnowledgeSearchRepository
+from app.redaction import remove_contacts
 
 FEATURE = "knowledge_search"
 INSTRUCTION = (
@@ -134,8 +135,13 @@ class KnowledgeSearchService:
             return None
         try:
             async with asyncio.timeout(self.query_timeout_s):
+                # Only the provider gets the redacted text (NFR-07); the full-text search
+                # runs in our database and uses the question as written.
                 [vector] = await self.embeddings.embed(
-                    [question], kind="query", feature=FEATURE, instruction=INSTRUCTION
+                    [remove_contacts(question)],
+                    kind="query",
+                    feature=FEATURE,
+                    instruction=INSTRUCTION,
                 )
         except (AIError, TimeoutError):
             # FR-52, MC-12: the full-text search still answers. The client logged the call.
@@ -143,34 +149,44 @@ class KnowledgeSearchService:
         return vector
 
     async def index_pending(self, batch_size: int = 32) -> int:
-        """Embeds one batch of new or changed posts; returns how many were saved.
+        """Embeds one batch of new or changed posts; returns how many embeddings were saved.
 
         Stops without saving when the embedding call fails: the same posts stay pending and
         the next run tries them again.
         """
+        _, saved = await self._index_batch(batch_size)
+        return saved
+
+    async def index_all(self, batch_size: int = 32) -> int:
+        """Indexes batches until a batch is not full or a call fails; returns the saved count."""
+        total = 0
+        while True:
+            read, saved = await self._index_batch(batch_size)
+            total += saved
+            if read < batch_size or saved == 0:
+                return total
+
+    async def _index_batch(self, batch_size: int) -> tuple[int, int]:
+        """(posts read, embeddings saved) of one batch."""
         if self.embeddings is None or self.model is None:
-            return 0
+            return 0, 0
         async with self.repository.transaction():
             pending = await self.repository.pending_posts(self.model, batch_size)
         if not pending:
-            return 0
+            return 0, 0
         try:
+            # Contact data never leaves for the provider (NFR-07). The content hash stays the
+            # hash of the post's own text, so an edit is still noticed.
             vectors = await self.embeddings.embed(
-                [p.text for p in pending], kind="document", feature=FEATURE
+                [remove_contacts(p.text) for p in pending], kind="document", feature=FEATURE
             )
         except AIError:
-            return 0
+            return len(pending), 0
         at = self.clock()
+        saved = 0
         async with self.repository.transaction():
             for post, vector in zip(pending, vectors, strict=True):
-                await self.repository.save_embedding(post, self.model, vector, at)
-        return len(pending)
-
-    async def index_all(self, batch_size: int = 32) -> int:
-        """Runs ``index_pending`` until nothing is pending or a call fails."""
-        total = 0
-        while saved := await self.index_pending(batch_size):
-            total += saved
-            if saved < batch_size:
-                break
-        return total
+                # Not saved when the post was edited, hidden or deleted meanwhile; an edited
+                # post is pending again with its new text.
+                saved += await self.repository.save_embedding(post, self.model, vector, at)
+        return len(pending), saved

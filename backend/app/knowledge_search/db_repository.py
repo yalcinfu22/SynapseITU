@@ -34,10 +34,14 @@ _PENDING = text(f"""
     LIMIT :limit
 """)
 
-_SAVE = text("""
+_SAVE = text(f"""
     INSERT INTO post_embeddings (post_id, embedding_model, content_hash, embedding, embedded_at)
     SELECT p.id, :model, :content_hash, CAST(:vector AS vector), :at
-    FROM posts p WHERE p.id = :post_id  -- nothing if the post was deleted since
+    FROM posts p
+    LEFT JOIN posts t ON t.id = p.parent_id
+    -- Nothing if the post was deleted, hidden or edited since it was read for embedding: the
+    -- vector would describe text the post no longer has (review of #111).
+    WHERE p.id = :post_id AND {_SEARCHABLE} AND {_HASH} = :content_hash
     ON CONFLICT (post_id, embedding_model) DO UPDATE
     SET content_hash = EXCLUDED.content_hash,
         embedding = EXCLUDED.embedding,
@@ -49,7 +53,9 @@ _NEAREST = text(f"""
     FROM post_embeddings e
     JOIN posts p ON p.id = e.post_id
     LEFT JOIN posts t ON t.id = p.parent_id
-    WHERE e.embedding_model = :model AND {_SEARCHABLE}
+    -- Only a vector of the post's current text: after an edit, the old vector is not used
+    -- until the indexer embeds the new text (review of #111).
+    WHERE e.embedding_model = :model AND {_SEARCHABLE} AND e.content_hash = {_HASH}
     ORDER BY distance, e.post_id
     LIMIT :limit
 """)
@@ -89,8 +95,8 @@ class SqlKnowledgeSearchRepository:
 
     async def save_embedding(
         self, post: PostText, model: str, vector: Sequence[float], at: datetime
-    ) -> None:
-        await self._database.session().execute(
+    ) -> bool:
+        result = await self._database.session().execute(
             _SAVE,
             {
                 "post_id": post.post_id,
@@ -100,6 +106,7 @@ class SqlKnowledgeSearchRepository:
                 "at": at,
             },
         )
+        return result.rowcount == 1
 
     async def nearest(self, vector: Sequence[float], model: str, limit: int) -> list[Hit]:
         rows = await self._database.session().execute(
