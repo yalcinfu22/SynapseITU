@@ -1,0 +1,36 @@
+// Texts of the e-mail verification page in Turkish and English (WBS-1.2; NFR-16).
+
+export const texts = {
+  tr: {
+    title: "E-posta doğrulama",
+    checking: "Bağlantınız kontrol ediliyor…",
+    verified: "E-posta adresiniz doğrulandı. Artık başvuru yapabilir, gönderi yazabilir ve ilgi isteği gönderebilirsiniz.",
+    alreadyVerified: "Hesabınız zaten doğrulanmış.",
+    invalid: "Bu bağlantı geçerli değil. Hesap sayfanızdan yeni bir bağlantı isteyebilirsiniz.",
+    expired: "Bu bağlantının süresi doldu. Yeni bir bağlantı isteyebilirsiniz.",
+    domainNotAllowed: "E-posta alan adınız platformdaki kurumlardan birine ait değil, bu yüzden hesabınız salt okunur kalıyor.",
+    unavailable: "Doğrulama şu anda yapılamıyor. Lütfen daha sonra tekrar deneyin.",
+    resend: "Yeni bağlantı gönder",
+    sending: "Gönderiliyor…",
+    resent: "Yeni bağlantı e-posta adresinize gönderilecek.",
+    loginToResend: "Yeni bağlantı istemek için giriş yapın.",
+    tooSoon: "Kısa süre önce bir bağlantı gönderildi. Biraz sonra tekrar deneyin.",
+    goHome: "Ana sayfaya dön",
+  },
+  en: {
+    title: "E-mail verification",
+    checking: "Checking your link…",
+    verified: "Your e-mail address is verified. You can now apply, post and send interest requests.",
+    alreadyVerified: "Your account is already verified.",
+    invalid: "This link is not valid. You can ask for a new link on your account page.",
+    expired: "This link has expired. You can ask for a new link.",
+    domainNotAllowed: "Your e-mail domain does not belong to an institution on the platform, so your account stays read-only.",
+    unavailable: "Verification is not available right now. Please try again later.",
+    resend: "Send a new link",
+    sending: "Sending…",
+    resent: "A new link will be sent to your e-mail address.",
+    loginToResend: "Log in to ask for a new link.",
+    tooSoon: "A link was sent a short time ago. Try again in a moment.",
+    goHome: "Back to the home page",
+  },
+};

@@ -1,5 +1,4 @@
-// Types and the request of "Most fitting for me" (WBS-8.2, D-EP-4).
-import { apiFetch } from "@/lib/api";
+// Types and private tab storage of "Most fitting for me" (WBS-8.2, D-EP-4).
 import type { OpportunityOut, RequirementOut } from "@/lib/eligibility";
 
 export type Outcome = "ok" | "switch_off" | "no_cv_summary" | "limit_reached" | "empty_pool";
@@ -17,11 +16,16 @@ export interface RunResult {
   items: RunItem[];
 }
 
-/** One run. `key` makes the reservation of the run unique (one key for one run). */
-export function runAiSearch(key: string): Promise<RunResult> {
-  return apiFetch<RunResult>("/ai-search/runs", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key }),
-  });
+export const AI_SEARCH_STORAGE_PREFIX = "synapseitu.most-fitting.";
+
+export function clearAiSearchStorage(): void {
+  try {
+    const storage = window.sessionStorage;
+    for (let index = storage.length - 1; index >= 0; index--) {
+      const key = storage.key(index);
+      if (key?.startsWith(AI_SEARCH_STORAGE_PREFIX)) storage.removeItem(key);
+    }
+  } catch {
+    // Storage can be unavailable in this browser.
+  }
 }
