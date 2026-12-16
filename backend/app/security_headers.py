@@ -25,6 +25,16 @@ SWAGGER_JS_SRI = "sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+P
 SWAGGER_CSS_SRI = "sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc"
 
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+def response_security_headers(csp: str = API_CSP) -> dict[str, str]:
+    return {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": csp,
+    }
+
+
 FRAME_ONLY_CSP = "frame-ancestors 'none'"  # pages whose third-party assets are not pinned yet
 
 
@@ -78,13 +88,10 @@ class SecurityHeadersMiddleware:
             if message["type"] == "http.response.start":
                 headers = message.setdefault("headers", [])
                 present = {k.lower() for k, _ in headers}
-                for name, value in (
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"x-frame-options", b"DENY"),
-                    (b"content-security-policy", csp.encode()),
-                ):
-                    if name not in present:
-                        headers.append((name, value))
+                for name, value in response_security_headers(csp).items():
+                    key = name.lower().encode()
+                    if key not in present:
+                        headers.append((key, value.encode()))
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

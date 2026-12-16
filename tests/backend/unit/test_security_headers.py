@@ -79,3 +79,21 @@ async def test_openapi_document_and_error_bodies_are_unchanged_by_the_headers(cl
     assert (await client.get("/openapi.json")).json() == plain_schema
     body = (await client.get("/no-such-route")).json()
     assert body["error"]["code"] and "detail" not in body
+
+
+async def test_unexpected_error_has_security_headers():
+    app = create_app()
+
+    @app.get("/failing")
+    async def failing():
+        raise RuntimeError("synthetic error")
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t"
+    ) as c:
+        response = await c.get("/failing")
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
