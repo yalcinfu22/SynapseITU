@@ -1,9 +1,7 @@
 """D4: the AI gateway must not carry personal data further than it has to (NFR-07, issue #119).
 
-The markers are synthetic. No real personal data is used. Known failures are strict xfails that
-accept only an AssertionError, so a crash, a timeout or a changed signature fails the test instead
-of counting as the expected privacy failure, and a fix turns them into a visible XPASS. Setup and
-retry-count problems call pytest.fail, which is not an AssertionError, so they are never expected.
+The markers are synthetic. No real personal data is used. The former #119 expected
+failures are now ordinary regression tests following #146.
 """
 
 import json
@@ -18,7 +16,6 @@ from app.ai.testing import FakeLLM
 
 M1, M2, M3 = "SYNTHETIC-MARKER-ONE", "SYNTHETIC-MARKER-TWO", "SYNTHETIC-MARKER-THREE"
 VALID = '{"skills": ["Python"]}'
-KNOWN = pytest.mark.xfail(strict=True, raises=AssertionError, reason="#119")
 
 
 class Summary(BaseModel):
@@ -62,7 +59,7 @@ def reply(**fields) -> str:
 async def fail_then_succeed(schema, bad, valid):
     fake = FakeLLM([bad, valid])
     await gateway(fake).call("Summarize this CV", schema, feature="test")
-    if len(fake.calls) != 2:  # setup problem: pytest.fail is never an expected failure
+    if len(fake.calls) != 2:
         pytest.fail(f"expected exactly one retry, got {len(fake.calls)} calls")
     return fake
 
@@ -79,19 +76,16 @@ async def fail_every_time(schema, replies):
 # ---- the raw reply is sent back to the provider (#119) -----------------------------------
 
 
-@KNOWN
 async def test_retry_request_does_not_resend_the_raw_reply_in_a_value():
     fake = await fail_then_succeed(Summary, reply(skills=M1), VALID)
     assert M1 not in sent(fake, 1)
 
 
-@KNOWN
 async def test_retry_request_does_not_resend_the_raw_reply_in_an_unknown_key():
     fake = await fail_then_succeed(Strict, reply(skills=["a"], **{M1: 1}), VALID)
     assert M1 not in sent(fake, 1)
 
 
-@KNOWN
 async def test_every_retry_request_stays_free_of_all_earlier_replies():
     bad = [reply(skills=M1), reply(skills=M2), VALID]
     fake = FakeLLM(bad)
@@ -104,14 +98,12 @@ async def test_every_retry_request_stays_free_of_all_earlier_replies():
 # ---- validation locations and custom messages ----------------------------------------------
 
 
-@KNOWN
 async def test_retry_feedback_does_not_carry_a_marker_from_a_validation_location():
     # the key of a dict is part of the error location, and comes from the model reply
     fake = await fail_then_succeed(Scores, reply(scores={M1: "not-a-number"}), '{"scores": {}}')
     assert M1 not in fake.calls[1]["messages"][-1]["content"]
 
 
-@KNOWN
 async def test_retry_feedback_does_not_carry_a_marker_from_a_custom_validation_message():
     fake = await fail_then_succeed(Checked, reply(skills=[M1]), VALID)
     assert M1 not in fake.calls[1]["messages"][-1]["content"]
@@ -133,13 +125,11 @@ async def test_response_error_has_no_value_after_all_retries():
     assert all(marker not in text for marker in (M1, M2, M3))
 
 
-@KNOWN
 async def test_response_error_has_no_marker_from_a_validation_location():
     _, text = await fail_every_time(Scores, [reply(scores={M1: "x"})] * 3)
     assert M1 not in text
 
 
-@KNOWN
 async def test_response_error_has_no_marker_from_a_custom_validation_message():
     _, text = await fail_every_time(Checked, [reply(skills=[M1])] * 3)
     assert M1 not in text

@@ -25,8 +25,12 @@ STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
 ADMIN = CurrentUser(id=uuid4(), role="admin", verified=True)
 SUSPENDED = CurrentUser(id=uuid4(), role="owner", verified=True, suspended=True)
 
-# Routes that are public by design: liveness, and reading a published opportunity.
-PUBLIC = {("GET", "/health"), ("GET", "/opportunities/{opportunity_id}")}
+# Routes that are public by design: liveness, published opportunities and email verification.
+PUBLIC = {
+    ("GET", "/health"),
+    ("GET", "/opportunities/{opportunity_id}"),
+    ("POST", "/auth/verify"),
+}
 STUDENT_ONLY = [("GET", "/eligibility/opportunities"), ("POST", "/ai-search/runs")]
 
 
@@ -79,7 +83,7 @@ def test_the_route_list_equals_what_the_application_mounts():
     assert len(listed) == len(set(listed)), "a route was listed twice"
     mounted = {(m.upper(), p) for p, item in APP.openapi()["paths"].items() for m in item}
     assert set(listed) == mounted
-    assert len(PROTECTED) == len(listed) - len(PUBLIC) and len(listed) == 11
+    assert len(PROTECTED) == len(listed) - len(PUBLIC)
 
 
 def test_every_mounted_route_names_its_authentication_rule():

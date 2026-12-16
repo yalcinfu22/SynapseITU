@@ -13,7 +13,7 @@ Base: `origin/dev` `662e3b3`. Evidence only; no application code changed. Terms:
 | Not run | PostgreSQL tests (6 skipped: no disposable database in this run) |
 | Earlier evidence | the first D4 run used FastAPI 0.167.0 and is superseded by the results below |
 
-## 1. Mounted on dev
+## 1. Historical mounted-route evidence (662e3b3)
 
 `authenticate()` on dev returns no user, so every protected route answers 401 today. The tests in `tests/backend/unit/test_mounted_authorization.py` replace that one dependency with synthetic users and run the real `create_app()` routes, so the role and ownership rules behind it are exercised. Route discovery walks `app.routes` into FastAPI's included-router wrappers, is compared with the OpenAPI paths, rejects duplicates and fixes the total at 11 routes, so a new route fails the suite until it is classified.
 
@@ -32,7 +32,22 @@ Also tested: denial bodies do not echo request data; all denials use the unified
 Not tested, source-only: a suspended user reading a published opportunity is treated as a visitor (`get_optional_user`). Opportunities without storage answer 503 `not_configured` (pending #68).
 Observed behaviour: request bodies are validated before role checks in the service, so a wrong-role caller sending an invalid body gets 422, not 403. No data is disclosed; noted for owners of the opportunities API.
 
-## 2. Not mounted on dev (source review and the PR's own tests only)
+### Review update — December 16
+
+The current dev additionally mounts the following routes. These classifications are from source and reviewer evidence; this update does not claim a new test run. Route enumeration now compares against OpenAPI without a fixed total.
+
+| Route | Authentication | Rule |
+|---|---|---|
+| POST /auth/verify | public | Email token verification before login |
+| POST /auth/verify/resend | required | Current user |
+| POST /chat/conversations | required | Verified student |
+| POST /chat/messages | required | Verified student |
+| GET /chat/conversations/{conversation_id} | required | Verified student; own conversation |
+| POST /opportunities/{opportunity_id}/candidate-ranking | required | Verified owner; own opportunity |
+
+#146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. When the #111 stack lands, classify its six public GET routes (boards/general, boards/institutions/{institution_id}, boards/opportunities/{opportunity_id}, boards/{board_id}/threads, posts/{post_id}, knowledge-search) as public reads, as agreed with Yavuz.
+
+## 2. Historically not mounted on dev (source review and the PR's own tests only)
 
 | Area (PR) | Routes | Rules found in source | Status |
 |---|---|---|---|
