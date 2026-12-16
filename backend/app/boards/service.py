@@ -270,6 +270,16 @@ class BoardService:
             await self.events.post_created(post)
         return post
 
+    async def reply_with_owner_answer(
+        self, user: CurrentUser, thread_id: UUID, data: ReplyCreate
+    ) -> tuple[Post, bool]:
+        """``reply`` and whether it is an owner answer, in ONE transaction: if the lookup
+        fails, the reply is not saved either, so the client's retry cannot duplicate a reply
+        it was told had failed (review of #70)."""
+        async with self.repository.transaction():
+            post = await self.reply(user, thread_id, data)
+            return post, await self.is_owner_answer(post)
+
     def _post(self, user: CurrentUser, **fields) -> Post:
         now = self.clock()
         return Post(
@@ -289,8 +299,9 @@ class BoardService:
         self._check_can_post(user)
         async with self.repository.transaction():
             # The post is locked: two votes on it run one after the other, so each one reads
-            # the vote that the one before left (review of #71).
-            post = await self._visible_post(post_id, for_update=True)
+            # the vote that the one before left (review of #71). Its thread is locked too, so
+            # a moderator hiding the thread and a vote run one after the other.
+            post = await self._reachable_post(post_id, for_update=True)
             if post.author_id == user.id:
                 raise ApiError(403, "self_vote", "You cannot vote on your own post.")
             previous = await self.repository.get_vote(post.id, user.id)
@@ -322,11 +333,21 @@ class BoardService:
                 raise ApiError(
                     409, "answer_already_accepted", "This question already has a best answer."
                 )
-            answer = await self._visible_post(data.answer_id)
+            # Locked after the question (the order of every board write: thread, then reply),
+            # so the answer cannot be hidden or lose its author while it is accepted.
+            answer = await self._visible_post(data.answer_id, for_update=True)
             if answer.parent_id != question.id:
                 raise ApiError(409, "not_an_answer", "This post is not a reply to the question.")
             if answer.author_id == user.id:
                 raise ApiError(409, "own_answer", "You cannot choose your own reply.")
+            if answer.author_id is None:
+                # Its author deleted their account (FR-09): the reply stays, anonymous, but
+                # nobody could receive the acceptance reward or a boost (FR-56, FR-57).
+                raise ApiError(
+                    409,
+                    "answer_author_deleted",
+                    "The author of this reply has deleted their account; choose another reply.",
+                )
             await self.repository.add_accepted_answer(question.id, answer.id, self.clock())
             await self.events.answer_accepted(question, answer)
         return question, answer
@@ -337,7 +358,7 @@ class BoardService:
         """Verified users only (N-03); one open report per reporter and post."""
         self._check_can_post(user)
         async with self.repository.transaction():
-            post = await self._visible_post(post_id)
+            post = await self._reachable_post(post_id)
             report = Report(
                 id=uuid4(),
                 reporter_id=user.id,
@@ -366,6 +387,17 @@ class BoardService:
         if board is None:
             raise _board_not_found()
         return board
+
+    async def _reachable_post(self, post_id: UUID, *, for_update: bool = False) -> Post:
+        """A post that anyone can see on the board: visible, and in a visible thread (a reply
+        under a hidden question is not shown, so it cannot be voted on or reported either;
+        review of #71). ``for_update`` locks the thread first, then the reply."""
+        post = await self._visible_post(post_id)  # the parent of a post never changes
+        if not post.is_thread:
+            await self._visible_post(post.parent_id, for_update=for_update)
+        if for_update:
+            post = await self._visible_post(post_id, for_update=True)  # read again, locked
+        return post
 
     async def _visible_post(self, post_id: UUID | None, *, for_update: bool = False) -> Post:
         post = await self.repository.get_post(post_id, for_update=for_update) if post_id else None

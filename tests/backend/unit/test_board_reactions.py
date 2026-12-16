@@ -231,3 +231,45 @@ async def test_the_thread_list_shows_member_labels(boards):
         member.id: "current_member",
         outsider.id: None,
     }
+
+
+# --- Effective visibility and accepting an answer (review of #71) ---
+
+
+@pytest.mark.parametrize("thread_visibility", ["hidden", "removed"])
+async def test_a_visible_reply_under_a_hidden_thread_cannot_be_voted_on_or_reported(
+    boards, events, thread_visibility
+):
+    asker, answerer, reader = person(), person(), person()
+    thread = await ask(boards, asker)
+    reply = await boards.reply(answerer, thread.id, ReplyCreate(body="Yes, one paper."))
+    boards.repository._posts[thread.id].visibility = thread_visibility  # moderation (FR-11)
+    await raises("post_not_found", boards.vote(reader, reply.id, VoteCreate(value=1)))
+    await raises(
+        "post_not_found", boards.report(reader, reply.id, ReportCreate(reason="Off topic"))
+    )
+    await raises("post_not_found", boards.get_thread(reply.id))  # as the board shows it
+    assert ("vote_changed", reply.id, None, 1) not in events.calls  # no reward could follow
+
+
+async def test_a_hidden_reply_under_a_visible_thread_cannot_be_voted_on(boards):
+    thread = await ask(boards, person())
+    reply = await boards.reply(person(), thread.id, ReplyCreate(body="Spam."))
+    boards.repository._posts[reply.id].visibility = "hidden"
+    await raises("post_not_found", boards.vote(person(), reply.id, VoteCreate(value=1)))
+    assert (await boards.vote(person(), thread.id, VoteCreate(value=1))).score == 1
+
+
+async def test_an_answer_whose_author_deleted_their_account_cannot_be_accepted(boards, events):
+    """FR-09 keeps the reply, anonymous; FR-56/57 need someone to receive the reward."""
+    asker = person()
+    question = await ask(boards, asker)
+    answer = await boards.reply(person(), question.id, ReplyCreate(body="One paper."))
+    boards.repository._posts[answer.id].author_id = None  # the account was deleted
+    await raises(
+        "answer_author_deleted",
+        boards.accept_answer(asker, question.id, AnswerAccept(answer_id=answer.id)),
+    )
+    assert not any(c[0] == "answer_accepted" for c in events.calls)
+    other = await boards.reply(person(), question.id, ReplyCreate(body="Two papers."))
+    await boards.accept_answer(asker, question.id, AnswerAccept(answer_id=other.id))
