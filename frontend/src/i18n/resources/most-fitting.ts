@@ -18,6 +18,8 @@ export const texts = {
     openSearch: "Filtreli aramaya git",
     allHidden: "Uygun olduğunuz açık fırsatların hepsini gizlediniz. Gizlenen uygun fırsat sayısı:",
     openHidden: "Gizlenen fırsatları göster",
+    notInterested: "İlgilenmiyorum",
+    hideError: "Değişiklik kaydedilemedi. Lütfen tekrar deneyin.",
     missingPlus: "Eksik ek nitelikler",
     fallbackNotice: "Yapay zekâ sıralaması şu an kullanılamıyor. Sonuçlar daha basit bir yöntemle sıralandı.",
     modeNote: {
@@ -51,6 +53,8 @@ export const texts = {
     openSearch: "Go to the filtered search",
     allHidden: "You have hidden all open opportunities that you are eligible for. Hidden eligible opportunities:",
     openHidden: "Show the hidden opportunities",
+    notInterested: "Not interested",
+    hideError: "The change was not saved. Please try again.",
     missingPlus: "Missing plus qualifications",
     fallbackNotice: "The AI ranking is not available now. A simpler method ranked the results.",
     modeNote: {

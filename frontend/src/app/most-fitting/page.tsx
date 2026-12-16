@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { AI_SEARCH_STORAGE_PREFIX, type RunItem, type RunResult } from "@/lib/ai-search";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
-import { requirementDetail } from "@/lib/eligibility";
+import { hideOpportunity, requirementDetail } from "@/lib/eligibility";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/most-fitting";
 import { commonTexts } from "@/i18n/resources/common";
@@ -115,9 +115,13 @@ function errorKind(err: unknown): ErrorKind {
 function Result({
   item,
   mode,
+  hideDisabled,
+  onHide,
 }: {
   item: RunItem;
   mode: RunResult["mode"];
+  hideDisabled: boolean;
+  onHide: () => void;
 }) {
   const { language } = useLanguage();
   const t = texts[language];
@@ -164,6 +168,12 @@ function Result({
           </ul>
         </div>
       )}
+
+      <div className="mt-3">
+        <Button variant="secondary" disabled={hideDisabled} onClick={onHide}>
+          {t.notInterested}
+        </Button>
+      </div>
     </Card>
   );
 }
@@ -229,7 +239,7 @@ export default function MostFittingPage() {
 }
 
 function MostFittingSearch({ userId }: { userId: string }) {
-  const { run: withSession } = useAuth();
+  const { run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const common = commonTexts[language];
@@ -262,6 +272,38 @@ function MostFittingSearch({ userId }: { userId: string }) {
         kind: "failed",
         error: errorKind(err),
       });
+    }
+  }
+
+  // "Not interested" (#139): the card leaves the shown and the stored result. The request
+  // starts no run, so the monthly allowance does not change (FR-59).
+  const [hiding, setHiding] = useState<{ busy: boolean; failed: boolean }>({
+    busy: false,
+    failed: false,
+  });
+
+  async function hide(id: string) {
+    setHiding({ busy: true, failed: false });
+
+    try {
+      await hideOpportunity(request, id);
+      if (!active.current) return;
+
+      setState((s) => {
+        if (s.kind !== "result") return s;
+        const items = s.result.items.filter((i) => i.opportunity.id !== id);
+        return { ...s, result: { ...s.result, items } };
+      });
+
+      const stored = readStored(userId);
+      if (stored) {
+        const items = stored.result.items.filter((i) => i.opportunity.id !== id);
+        writeStored(userId, { ...stored, result: { ...stored.result, items } });
+      }
+
+      setHiding({ busy: false, failed: false });
+    } catch {
+      if (active.current) setHiding({ busy: false, failed: true });
     }
   }
 
@@ -377,6 +419,8 @@ function MostFittingSearch({ userId }: { userId: string }) {
 
           <OutcomeMessage result={state.result} />
 
+          {hiding.failed && <ErrorState message={t.hideError} />}
+
           {state.result.outcome === "ok" && (
             <ol className="flex flex-col gap-3">
               {state.result.items.map((item) => (
@@ -384,6 +428,8 @@ function MostFittingSearch({ userId }: { userId: string }) {
                   key={item.opportunity.id}
                   item={item}
                   mode={state.result.mode}
+                  hideDisabled={hiding.busy}
+                  onHide={() => void hide(item.opportunity.id)}
                 />
               ))}
             </ol>
