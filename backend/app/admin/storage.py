@@ -58,7 +58,7 @@ class AdminStore:
     async def _lock_active_admin(self, admin_id: UUID) -> bool:
         active = await self.db.scalar(
             text("""
-            SELECT role='admin' AND suspended_at IS NULL FROM users WHERE id=:id FOR UPDATE
+            SELECT role='admin' AND suspended_at IS NULL FROM users WHERE id=:id FOR NO KEY UPDATE
         """),
             {"id": admin_id},
         )
@@ -159,7 +159,7 @@ class AdminStore:
             row = (
                 (
                     await self.db.execute(
-                        text(f"SELECT {_USER} FROM users WHERE id=:id FOR UPDATE"), params
+                        text(f"SELECT {_USER} FROM users WHERE id=:id FOR NO KEY UPDATE"), params
                     )
                 )
                 .mappings()

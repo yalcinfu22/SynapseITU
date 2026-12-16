@@ -29,6 +29,7 @@ _FEATURE_KEYS = {
         "discovery",
         "candidate_ranking",
         "chatbot",
+        "knowledge_search",
     )
 }
 _CV_ADAPTOR_KEY = _FEATURE_KEYS["cv_adaptor"]

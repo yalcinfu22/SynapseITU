@@ -4,7 +4,8 @@ CREATE TABLE app_settings (
     updated_at timestamptz NOT NULL,
     CHECK (CASE
         WHEN key IN ('ai_feature.ai_search', 'ai_feature.cv_adaptor', 'ai_feature.cv_summary',
-                     'ai_feature.discovery', 'ai_feature.candidate_ranking', 'ai_feature.chatbot')
+                     'ai_feature.discovery', 'ai_feature.candidate_ranking', 'ai_feature.chatbot',
+                     'ai_feature.knowledge_search')
             THEN jsonb_typeof(value) = 'boolean'
         WHEN key IN ('monthly_limit', 'answer_upvote_reward', 'accepted_answer_reward',
                      'profile_completion_reward', 'verified_user_post_reward',
