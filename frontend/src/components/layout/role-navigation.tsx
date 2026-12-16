@@ -82,12 +82,10 @@ const ADMIN_ITEMS: NavigationItem[] = [
   },
 ];
 
+const BOARDS: NavigationItem = { label: "boards", href: "/boards", available: true };
+
 const COMMON_ITEMS: NavigationItem[] = [
-  {
-    label: "boards",
-    href: "/boards",
-    available: false,
-  },
+  BOARDS,
   {
     label: "chat",
     href: "/chat",
@@ -117,7 +115,8 @@ function navigationFor(
       return [HOME, ...ADMIN_ITEMS, ACCOUNT];
 
     default:
-      return [HOME, ...VISITOR_ITEMS, ACCOUNT];
+      // Anyone reads the boards without an account (FR-46).
+      return [HOME, BOARDS, ...VISITOR_ITEMS, ACCOUNT];
   }
 }
 
