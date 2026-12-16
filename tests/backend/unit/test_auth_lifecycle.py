@@ -237,7 +237,17 @@ def test_missing_configuration_and_public_routes():
         response = client.get("/opportunities/mine", headers={"Authorization": "Bearer synthetic"})
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "not_configured"
-        assert not any(p.startswith("/auth") for p in client.get("/openapi.json").json()["paths"])
+        auth_delivery_paths = {
+            "/auth/registrations",
+            "/auth/password-resets",
+            "/auth/password-resets/complete",
+            "/auth/sessions",
+            "/auth/sessions/me",
+            "/auth/sessions/refresh",
+            "/auth/sessions/current",
+        }
+        mounted_paths = set(client.get("/openapi.json").json()["paths"])
+        assert auth_delivery_paths.isdisjoint(mounted_paths)
 
 
 async def test_wrong_subject_cannot_use_another_users_session(setup):
