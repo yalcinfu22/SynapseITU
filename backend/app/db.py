@@ -3,7 +3,14 @@
 ``DATABASE_URL`` is the same variable that Compose gives the backend (WBS-14.6) and that the
 migrations read (``backend/migrations/env.py``). Without it, the app has no storage and the
 modules that need it answer 503 ``not_configured`` (Design Spec, Section 2, R3).
+
+The pool is bounded and its limits can be set per environment; the defaults are for one
+backend container (review of #68). Measure them in the assembled system before changing them.
 """
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
@@ -18,9 +25,42 @@ def async_database_url(value: str) -> str:
     return url.set(drivername="postgresql+asyncpg").render_as_string(hide_password=False)
 
 
-def create_engine(database_url: str) -> AsyncEngine:
-    # pool_pre_ping: a connection dropped by a database restart is replaced, not reused.
-    return create_async_engine(async_database_url(database_url), pool_pre_ping=True)
+@dataclass(frozen=True)
+class PoolSettings:
+    size: int = 5  # connections kept open
+    max_overflow: int = 5  # extra connections under load, closed again afterwards
+    timeout_s: float = 10  # waiting for a free connection; then the request fails
+    connect_timeout_s: float = 10  # opening a new connection to PostgreSQL
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "PoolSettings":
+        env = os.environ if env is None else env
+        d = cls()
+        return cls(
+            size=int(env.get("DB_POOL_SIZE", d.size)),
+            max_overflow=int(env.get("DB_POOL_MAX_OVERFLOW", d.max_overflow)),
+            timeout_s=float(env.get("DB_POOL_TIMEOUT_SECONDS", d.timeout_s)),
+            connect_timeout_s=float(env.get("DB_CONNECT_TIMEOUT_SECONDS", d.connect_timeout_s)),
+        )
+
+
+def create_engine(database_url: str, pool: PoolSettings | None = None) -> AsyncEngine:
+    pool = pool or PoolSettings.from_env()
+    return create_async_engine(
+        async_database_url(database_url),
+        # A connection dropped by a database restart is replaced, not reused.
+        pool_pre_ping=True,
+        pool_size=pool.size,
+        max_overflow=pool.max_overflow,
+        pool_timeout=pool.timeout_s,
+        connect_args={"timeout": pool.connect_timeout_s},
+        # The PostgreSQL default, stated so the locking reads of the repositories can rely on
+        # it (every statement sees the rows committed before it started).
+        isolation_level="READ COMMITTED",
+        # Errors and logs show the SQL but never the values: those can be password hashes,
+        # tokens or personal data once the auth and profile modules use this engine.
+        hide_parameters=True,
+    )
 
 
 def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

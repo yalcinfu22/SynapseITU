@@ -500,3 +500,19 @@ async def test_a_change_that_waited_for_the_lock_reads_the_new_requirements(
     assert published.requirements == [python]
     stored = await service.get(user, draft.id)
     assert stored.requirements == [python]
+
+
+async def test_the_engine_reads_committed_and_hides_parameters(engine):
+    """Review of #68: the locking reads rely on READ COMMITTED, stated in app/db.py; a failing
+    statement shows its SQL but not SQLAlchemy's list of values (they can be secrets once auth
+    uses the engine). The driver's own message can still quote a value it could not convert,
+    so error messages are never shown to clients (ADR-0004 handlers answer 500 without them)."""
+    async with engine.connect() as connection:
+        level = await connection.scalar(text("SHOW transaction_isolation"))
+        assert level == "read committed"
+        with pytest.raises(IntegrityError) as error:
+            await connection.execute(
+                text("INSERT INTO opportunities (id) VALUES (:id)"), {"id": uuid4()}
+            )
+    assert "hidden due to hide_parameters" in str(error.value)
+    assert "[parameters:" not in str(error.value)
