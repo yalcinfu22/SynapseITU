@@ -322,3 +322,73 @@ async def test_two_reports_at_the_same_time_give_one_report_and_one_409(engine, 
     refused = [r for r in results if isinstance(r, ApiError)]
     assert len(refused) == 1 and refused[0].code == "already_reported"
     assert sum(1 for r in results if not isinstance(r, Exception)) == 1
+
+
+# --- Effective visibility and accepting an answer (review of #71) ---
+
+
+async def test_a_vote_waits_for_a_moderator_hiding_the_thread_and_is_refused(
+    engine, repository, users
+):
+    """The vote locks the thread before the reply. A moderator's UPDATE of the thread holds
+    its row lock; the vote waits, then sees the hidden thread: 404, and no vote is saved."""
+    import asyncio
+
+    from app.boards.schemas import VoteCreate
+    from app.errors import ApiError
+
+    asker, answerer, voter = users(3)
+    question, [answer] = await thread_with_replies(repository, asker, answerer)
+    boards = _service(engine)
+    async with engine.begin() as moderator:
+        await moderator.execute(
+            text("UPDATE posts SET visibility = 'hidden' WHERE id = :id"), {"id": question.id}
+        )
+        voting = asyncio.create_task(boards.vote(_person(voter), answer.id, VoteCreate(value=1)))
+        await asyncio.sleep(0.5)
+        assert not voting.done()  # it waits for the thread's lock
+    with pytest.raises(ApiError) as error:
+        await voting
+    assert error.value.code == "post_not_found"
+    async with repository.transaction():
+        assert await repository.get_vote(answer.id, voter) is None
+
+
+async def test_two_acceptances_at_the_same_time_accept_one_answer(engine, repository, users):
+    import asyncio
+
+    from app.boards.schemas import AnswerAccept
+    from app.errors import ApiError
+
+    asker, first, second = users(3)
+    question, [one, two] = await thread_with_replies(repository, asker, first, second)
+    boards = _service(engine)
+    results = await asyncio.gather(
+        boards.accept_answer(_person(asker), question.id, AnswerAccept(answer_id=one.id)),
+        boards.accept_answer(_person(asker), question.id, AnswerAccept(answer_id=two.id)),
+        return_exceptions=True,
+    )
+    refused = [r for r in results if isinstance(r, ApiError)]
+    assert [e.code for e in refused] == ["answer_already_accepted"]
+    async with repository.transaction():
+        assert await repository.accepted_answer(question.id) in {one.id, two.id}
+
+
+async def test_an_answer_of_a_deleted_account_cannot_be_accepted(
+    database, engine, repository, users
+):
+    """FR-09: deleting the account keeps the reply with author_id NULL (ON DELETE SET NULL);
+    accepting it is refused, so no reward or boost goes to a missing account."""
+    from app.boards.schemas import AnswerAccept
+    from app.errors import ApiError
+
+    asker, answerer = users(2)
+    question, [answer] = await thread_with_replies(repository, asker, answerer)
+    query(database, "DELETE FROM users WHERE id = $1", answerer)
+    with pytest.raises(ApiError) as error:
+        await _service(engine).accept_answer(
+            _person(asker), question.id, AnswerAccept(answer_id=answer.id)
+        )
+    assert error.value.code == "answer_author_deleted"
+    async with repository.transaction():
+        assert await repository.accepted_answer(question.id) is None

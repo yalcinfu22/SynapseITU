@@ -21,6 +21,8 @@ from app.applications.service import ApplicationService
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
+from app.candidate_ranking.api import router as candidate_ranking_router
+from app.chatbot.api import router as chatbot_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
@@ -30,6 +32,7 @@ from app.knowledge_search.service import KnowledgeSearchService
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.verification.api import router as verification_router
 
 
 def create_app(
@@ -49,9 +52,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        if engine is not None:
-            await engine.dispose()
+        try:
+            yield
+        finally:  # also when startup or shutdown fails (review of #68)
+            if engine is not None:
+                await engine.dispose()
 
     app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
     install_error_handlers(app)
@@ -97,6 +102,9 @@ def create_app(
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(knowledge_search_router)
+    app.include_router(verification_router)
+    app.include_router(candidate_ranking_router)
+    app.include_router(chatbot_router)
     return app
 
 
