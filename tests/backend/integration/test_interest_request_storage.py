@@ -166,3 +166,21 @@ async def test_a_request_answered_at_the_same_moment_does_not_break_sending(setu
     async with repository.transaction():
         stored, created = await repository.add_if_no_pending(request)
     assert created and stored.id == request.id
+
+
+async def test_a_pending_request_that_keeps_changing_gives_409_try_again(setup, database):
+    """Review of #74 (kept from Yusuf's temporary test): if the pending request disappears
+    before every lookup, the repository gives up after its attempts, the API answers 409
+    try_again and nothing new is saved."""
+    interest, repository, opportunity, owner, student = setup
+    first, _ = await interest.send(student, opportunity.id, InterestCreate(message="Hello"))
+
+    async def always_gone(*args, **kwargs):  # answered just before each lookup
+        return None
+
+    interest.repository.find_pending = always_gone
+    with pytest.raises(ApiError) as error:
+        await interest.send(student, opportunity.id, InterestCreate(message="Again"))
+    assert (error.value.status, error.value.code) == (409, "try_again")
+    rows = query(database, "SELECT id FROM interest_requests WHERE student_id = $1", student.id)
+    assert [r["id"] for r in rows] == [first.id]
