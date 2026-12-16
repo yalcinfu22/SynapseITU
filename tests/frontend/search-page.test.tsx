@@ -533,3 +533,97 @@ describe("hidden opportunities, read side (#139)", () => {
     expect(requests().map((url) => url.pathname)).toEqual([HIDDEN_LIST]);
   });
 });
+
+describe("hide and show again (#139)", () => {
+  const HIDDEN_LIST = "/eligibility/hidden-opportunities";
+  let marks: Set<string>;
+  let writeFails: boolean;
+
+  /** A small server: the search and the list follow the marks; hide and show change them. */
+  function backend(initial: string[] = []) {
+    marks = new Set(initial);
+    writeFails = false;
+    const all = [VISION, MSC];
+    fetchMock.mockImplementation(async (input: string, init: RequestInit = {}) => {
+      const url = new URL(input);
+      const action = /^\/eligibility\/opportunities\/([^/]+)\/(hide|show)$/.exec(url.pathname);
+      if (action) {
+        expect(init.method).toBe("POST");
+        expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+        expect(init.credentials).toBe("omit");
+        if (writeFails) return apiError(503, "not_configured");
+        if (action[2] === "hide") marks.add(action[1]);
+        else marks.delete(action[1]);
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === HIDDEN_LIST) {
+        const items = all
+          .filter((entry) => marks.has(entry.opportunity.id))
+          .map((entry) => ({ opportunity: entry.opportunity, hidden_at: "2026-12-10T09:00:00Z" }));
+        return json(200, { items });
+      }
+      const withHidden = url.searchParams.get("include_hidden") === "true";
+      const items = all
+        .filter((entry) => withHidden || !marks.has(entry.opportunity.id))
+        .map((entry) => ({ ...entry, hidden: marks.has(entry.opportunity.id) }));
+      return json(200, { items, hint: null });
+    });
+  }
+
+  const paths = () => requests().map((url) => url.pathname);
+
+  it("hides a result with Not interested and brings it back with Show again", async () => {
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION.opportunity.title)).toBeNull());
+    expect(screen.getByText(MSC.opportunity.title)).toBeTruthy();
+    expect(paths()).toEqual(["/eligibility/opportunities", "/eligibility/opportunities/vision/hide"]);
+
+    fireEvent.click(screen.getByLabelText(t.showHidden));
+    const hidden = await result(VISION.opportunity.title);
+    expect(within(hidden).getByText(t.hidden)).toBeTruthy();
+    fireEvent.click(within(hidden).getByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(within(hidden).queryByText(t.hidden)).toBeNull());
+    expect(within(hidden).getByRole("button", { name: t.notInterested })).toBeTruthy();
+    expect(paths().at(-1)).toBe("/eligibility/opportunities/vision/show");
+    expect(marks.size).toBe(0);
+  });
+
+  it("keeps the result and shows an error when the hide request fails", async () => {
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+    writeFails = true;
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.hideError)).toBeTruthy();
+    expect(screen.getByText(VISION.opportunity.title)).toBeTruthy();
+    expect(screen.getByLabelText(t.keywords)).toBeTruthy(); // still logged in
+  });
+
+  it("gives no hide button to a student who is not verified", async () => {
+    identity = { ...student, verified: false };
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+    expect(within(vision).queryByRole("button", { name: t.notInterested })).toBeNull();
+  });
+
+  it("removes an entry from the hidden list with Show again", async () => {
+    backend(["vision", "msc"]);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const entry = (await screen.findByText(VISION.opportunity.title)).closest("li")!;
+
+    fireEvent.click(within(entry).getByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(screen.queryByText(VISION.opportunity.title)).toBeNull());
+    expect(screen.getByText(MSC.opportunity.title)).toBeTruthy();
+    expect(paths()).toEqual([HIDDEN_LIST, "/eligibility/opportunities/vision/show"]);
+  });
+});
