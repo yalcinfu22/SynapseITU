@@ -8,6 +8,7 @@ export const commonTexts = {
     skipToContent: "Ana içeriğe geç",
 
     home: "Ana sayfa",
+    account: "Hesabım",
     search: "Fırsat ara",
     mostFitting: "Bana en uygunlar",
     profile: "Profilim",
@@ -49,6 +50,7 @@ export const commonTexts = {
     skipToContent: "Skip to main content",
 
     home: "Home",
+    account: "Account",
     search: "Search opportunities",
     mostFitting: "Most fitting for me",
     profile: "My profile",
