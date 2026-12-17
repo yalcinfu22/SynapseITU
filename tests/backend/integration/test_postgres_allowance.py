@@ -173,17 +173,28 @@ async def test_sqlalchemy_profile_reward_shares_profile_write_transaction(allowa
 
     pool, student = allowance_context
     user_id = UUID(student)
-    reader = SimpleNamespace(
-        credit_parameters=AsyncMock(return_value=CreditSettings(profile_completion_reward=22))
-    )
-    credits = PostgresCredits(pool, reader)
-    reward_factory = profile_reward_factory(credits)
+    shared_reader = SimpleNamespace(credit_parameters=AsyncMock())
+    credits = PostgresCredits(pool, shared_reader)
     await pool.execute("CREATE TABLE profile_updates (user_id uuid PRIMARY KEY)")
+    await pool.execute("CREATE TABLE profile_reward_policy (amount integer NOT NULL)")
+    await pool.execute("INSERT INTO profile_reward_policy VALUES (22)")
+
+    def bind_policy(session):
+        async def credit_parameters():
+            amount = await session.scalar(text("SELECT amount FROM profile_reward_policy"))
+            return CreditSettings(profile_completion_reward=amount)
+
+        return SimpleNamespace(credit_parameters=credit_parameters)
+
+    reward_factory = profile_reward_factory(credits, policy_reader_for_session=bind_policy)
     schema = await pool.fetchval("SELECT current_schema()")
     url = make_url(os.environ["SYNAPSEITU_ALLOWANCE_TEST_DATABASE_URL"])
     engine = create_async_engine(
         url.set(drivername="postgresql+asyncpg"),
         connect_args={"server_settings": {"search_path": schema}},
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=2,
     )
     sessions = async_sessionmaker(engine)
     write_profile = text("INSERT INTO profile_updates (user_id) VALUES (:user_id)")
@@ -206,6 +217,7 @@ async def test_sqlalchemy_profile_reward_shares_profile_write_transaction(allowa
 
         assert await pool.fetchval("SELECT user_id FROM profile_updates") == user_id
         assert await credits.balance(student) == 22
+        shared_reader.credit_parameters.assert_not_awaited()
         await assert_balanced(pool)
     finally:
         await engine.dispose()
