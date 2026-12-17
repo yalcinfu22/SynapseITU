@@ -10,6 +10,11 @@ const AI_SEARCH_TIMEOUT_MS = 150_000;
 
 type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
 
+/** JSON-only bearer requests. Cookie-changing auth operations use their dedicated methods. */
+export type AuthenticatedRequestOptions =
+  | { method?: "GET" }
+  | { method: "POST"; body?: object; timeoutMs?: number };
+
 async function check(response: Response): Promise<void> {
   if (response.ok) return;
   const body = await response.json().catch(() => null);
@@ -22,18 +27,35 @@ async function check(response: Response): Promise<void> {
 }
 
 /** Instantiate once per browser UI. The access credential stays private to this instance. */
-export function createBrowserSession({ localDevelopment = false, onInvalidate = () => { } }:
-  { localDevelopment?: boolean; onInvalidate?: () => void } = {}) {
+export function createBrowserSession({ localDevelopment = false, localDemo = false, onInvalidate = () => { } }:
+  { localDevelopment?: boolean; localDemo?: boolean; onInvalidate?: () => void } = {}) {
   if (typeof window === "undefined") throw new Error("Browser session requires a browser.");
   const base = getApiBaseUrl();
   const origin = window.location.origin;
-  const valid = localDevelopment
-    ? process.env.NODE_ENV !== "production" &&
-    origin === "http://localhost:3000" &&
-    base === "http://localhost:8000"
-    : window.location.protocol === "https:" && base === origin;
+  // The demo is an explicit opt-in, not a production HTTPS exception for arbitrary hosts.
+  // /backend is reserved for the same-origin loopback proxy; /api/health stays with Next.js.
+  const valid = localDemo
+    ? !localDevelopment && origin === "http://localhost" && base === origin + "/backend"
+    : localDevelopment
+      ? process.env.NODE_ENV !== "production" &&
+        origin === "http://localhost:3000" && base === "http://localhost:8000"
+      : window.location.protocol === "https:" && base === origin;
   if (!valid || !window.isSecureContext || !navigator.locks) {
     throw new Error("Browser authentication is not configured.");
+  }
+  const apiOrigin = new URL(base).origin;
+  const apiPrefix = localDemo ? "/backend" : "";
+  function resolveApiPath(path: string): URL {
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") ||
+        path.includes("#") || /[\u0000-\u0020\u007f]/.test(path)) {
+      throw new Error("Invalid API path.");
+    }
+    const url = new URL(base + path);
+    if (url.origin !== apiOrigin || url.username || url.password || url.hash ||
+        !url.pathname.startsWith(apiPrefix + "/") || /%(?:2f|5c)/i.test(url.pathname)) {
+      throw new Error("Invalid API path.");
+    }
+    return url;
   }
   let access: string | undefined;
   const key = "synapseitu.browser-session.v1";
@@ -158,7 +180,68 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
     access = data.access_token;
   }
 
-  return {
+  // Release the Web Lock after dispatch so a long AI request cannot block logout.
+  // Its response is still fenced against account changes and is never replayed.
+  async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
+    accept?: (result: T) => void): Promise<T> {
+    const url = resolveApiPath(path);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const marker = reconcile();
+    const expected = bound();
+    const started = generation;
+    function assertCurrent() {
+      if (disposed || reconcile() !== marker || generation !== started) throw changed();
+    }
+
+    const { pending, credential } = await locked(async () => {
+      assertCurrent();
+      // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
+      await issueLocked(undefined, expected);
+      assertCurrent();
+      const credential = access;
+      if (!credential) throw new ApiRequestError(401, "not_authenticated");
+      const pending = fetch(url.href, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          ...(payload !== undefined && { "Content-Type": "application/json" }),
+          Authorization: `Bearer ${credential}`,
+          "X-Synapse-Request": "browser",
+        },
+        body: payload,
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      }).then((response) => ({ response }), (error: unknown) => ({ error }));
+      // Return the pending request without awaiting it under the lock.
+      return { pending, credential };
+    });
+
+    try {
+      const received = await pending;
+      assertCurrent();
+      if ("error" in received) throw received.error;
+      const { response } = received;
+      await check(response);
+      const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
+      assertCurrent();
+      accept?.(result);
+      return result;
+    } catch (error) {
+      assertCurrent();
+      if (error instanceof ApiRequestError &&
+          (error.status === 401 || error.code === "account_suspended") &&
+          access === credential) {
+        // A late failure is not proof that the shared refresh session was revoked.
+        invalidate();
+      }
+      throw error;
+    }
+  }
+
+  const client = {
     login(email: string, password: string) {
       return issue({ email, password });
     },
@@ -198,67 +281,10 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
       });
     },
     async runAiSearch(key: string, accept: (result: RunResult) => void): Promise<void> {
-      const marker = reconcile();
-      const expected = bound();
-      const started = generation;
-      function assertCurrent() {
-        if (disposed || reconcile() !== marker || generation !== started) throw changed();
-      }
-
-      const { pending, credential } = await locked(async () => {
-        assertCurrent();
-        // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
-        await issueLocked(undefined, expected);
-        assertCurrent();
-        const credential = access;
-        if (!credential) throw new ApiRequestError(401, "not_authenticated");
-        const pending = fetch(base + "/ai-search/runs", {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${credential}`,
-            "X-Synapse-Request": "browser",
-          },
-          body: JSON.stringify({ key }),
-          credentials: "omit",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-          cache: "no-store",
-          signal: AbortSignal.timeout(AI_SEARCH_TIMEOUT_MS),
-        }).then((response) => ({ response }), (error: unknown) => ({ error }));
-        // Return the pending request without awaiting it under the lock.
-        return { pending, credential };
-      });
-
-      try {
-        const received = await pending;
-        assertCurrent();
-        if ("error" in received) throw received.error;
-        const { response } = received;
-        await check(response);
-        const result = (await response.json()) as RunResult;
-        assertCurrent();
-        accept(result);
-      } catch (error) {
-        assertCurrent();
-        if (error instanceof ApiRequestError &&
-            (error.status === 401 || error.code === "account_suspended") &&
-            access === credential) {
-          // A late failure is not proof that the shared refresh session was revoked.
-          invalidate();
-        }
-        throw error;
-      }
+      await postJson<RunResult>("/ai-search/runs", { key }, AI_SEARCH_TIMEOUT_MS, accept);
     },
     async get<T>(path: string): Promise<T> {
-      const url = new URL(path, base);
-      if (
-        !path.startsWith("/") || path.startsWith("//") || path.includes("\\") ||
-        url.origin !== base || url.username || url.password || url.hash
-      ) {
-        throw new Error("Invalid API path.");
-      }
+      const url = resolveApiPath(path);
       const marker = reconcile();
       if (!access) throw new ApiRequestError(401, "not_authenticated");
       const expected = bound();
@@ -290,9 +316,9 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
       });
     },
     async patch<T>(path: string, body: object): Promise<T> {
-      const url = new URL(path, base);
-      if (!url.pathname.startsWith("/admin/") || !path.startsWith("/admin/") || path.includes("\\") || url.origin !== base ||
-          url.username || url.password || url.hash || url.search) {
+      const url = resolveApiPath(path);
+      if (!path.startsWith("/admin/") || !url.pathname.startsWith(apiPrefix + "/admin/") ||
+          url.search) {
         throw new Error("Invalid administration path.");
       }
       const marker = reconcile();
@@ -325,6 +351,23 @@ export function createBrowserSession({ localDevelopment = false, onInvalidate = 
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
       invalidate();
+    },
+  };
+  return {
+    ...client,
+    async request<T>(path: string, options: AuthenticatedRequestOptions = {}): Promise<T> {
+      if (!options.method || options.method === "GET") return client.get<T>(path);
+      if (options.method !== "POST") throw new Error("Unsupported authenticated request method.");
+      const route = resolveApiPath(path).pathname.slice(apiPrefix.length);
+      // Never route cookie-changing or public credential endpoints through this bearer helper.
+      if (route.startsWith("/auth/") && route !== "/auth/verification/resend") {
+        throw new Error("Use the dedicated authentication method.");
+      }
+      const timeout = options.timeoutMs ?? 15_000;
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > AI_SEARCH_TIMEOUT_MS) {
+        throw new Error("Invalid authenticated request timeout.");
+      }
+      return postJson<T>(path, options.body, timeout);
     },
   };
 }
