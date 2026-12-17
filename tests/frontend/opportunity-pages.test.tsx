@@ -314,3 +314,39 @@ describe("the public page (UI-05)", () => {
     expect(await screen.findByText(t.notFound)).toBeTruthy();
   });
 });
+
+describe("logging out or switching accounts (review of #166)", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("removes the owner's draft from the public page at once", async () => {
+    state.request.mockResolvedValue(opportunity());
+    const view = render(<OpportunityPage />);
+    expect(await screen.findByText("Segmentation models.")).toBeTruthy();
+
+    globalThis.fetch = vi.fn(never) as typeof fetch; // the visitor's request has not answered yet
+    state.user = null;
+    view.rerender(<OpportunityPage />);
+    expect(screen.queryByText("Segmentation models.")).toBeNull();
+    expect(screen.queryByRole("link", { name: t.manage })).toBeNull();
+  });
+
+  it("does not show one owner's opportunities to the next", async () => {
+    state.request.mockResolvedValue({ items: [opportunity()] });
+    const view = render(<MyOpportunitiesPage />);
+    expect(await screen.findByText("Vision lab assistant")).toBeTruthy();
+
+    state.request.mockImplementation(never);
+    state.user = { ...OWNER, id: "owner-2" };
+    view.rerender(<MyOpportunitiesPage />);
+    expect(screen.queryByText("Vision lab assistant")).toBeNull();
+  });
+
+  it("keeps unsaved input when the same account's session is renewed", async () => {
+    const view = render(<NewOpportunityPage />);
+    const title = await screen.findByLabelText(new RegExp(t.fields.title));
+    fireEvent.change(title, { target: { value: "Half-written" } });
+    state.user = { ...OWNER }; // the provider sets a new object on every renewal
+    view.rerender(<NewOpportunityPage />);
+    expect((screen.getByLabelText(new RegExp(t.fields.title)) as HTMLInputElement).value).toBe("Half-written");
+  });
+});
