@@ -315,3 +315,33 @@ describe("a thread (FR-48 to FR-51)", () => {
     expect(await screen.findByText(t.threadMissing)).toBeTruthy();
   });
 });
+
+describe("logging out or switching accounts (review of #166)", () => {
+  it("does not keep the reader's own vote after a logout", async () => {
+    state.user = READER;
+    serve({ "/posts/q1": { thread: post(), replies: [] } }, {
+      "/posts/q1": () => ({ thread: post({ my_vote: 1 }), replies: [] }),
+    });
+    const view = render(<ThreadPage />);
+    expect((await screen.findByRole("button", { name: t.upvote })).getAttribute("aria-pressed")).toBe("true");
+
+    state.user = null;
+    view.rerender(<ThreadPage />);
+    expect(screen.queryByRole("button", { name: t.upvote })).toBeNull(); // loading again
+    const up = await screen.findByRole("button", { name: t.upvote });
+    expect(up.getAttribute("aria-pressed")).toBe("false");
+    expect((up as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("does not keep an unsent question for the next user", async () => {
+    state.user = READER;
+    serve({ "/boards/general": GENERAL, "/institutions": { items: [] } }, { "/boards/b1/threads": () => ({ items: [] }) });
+    const view = render(<BoardsPage />);
+    fireEvent.change(await screen.findByLabelText(new RegExp(t.title)), { target: { value: "Private thought" } });
+
+    state.user = ASKER;
+    view.rerender(<BoardsPage />);
+    const title = (await screen.findByLabelText(new RegExp(t.title))) as HTMLInputElement;
+    expect(title.value).toBe("");
+  });
+});
