@@ -9,7 +9,7 @@ Historical base: `origin/dev` `662e3b3`. Latest delivery update: section 9. Evid
 | **C** Component | Unit and acceptance tests with injected authentication, in-memory repositories, fakes or doubles. Includes dev's `tests/backend/acceptance/*` and the D4 route-authorization and privacy tests (`1d1b0d43`). | No (#99: component evidence) |
 | **D** Database integration | Real PostgreSQL (pgvector image) in CI, no browser and often no HTTP: `50180d7` stack storage tests, credit rehearsal run 48794265931 at `db72d34` (31 tests, 0 skips). Unmerged branches. | No |
 | **B** Browser rehearsal | Real FastAPI runtime, disposable synthetic PostgreSQL, real Next.js server and headless browser: run 48790260107 at `2ccb8e9` (login and cookies, CORS, notifications, refresh/logout, unauthorized access, origin enforcement, admin settings and audit, moderation). Unmerged stack, our modules only. | No |
-| **R** Integrated release acceptance | Complete workflow on the integrated deployment with demo HTTPS. | Yes. **None exists.** |
+| **R** Integrated release acceptance | Complete workflow on the integrated deployment using the approved local setup (HTTPS not applicable locally). | Yes. **None exists.** |
 
 Status per step: **B-blk** integration-blocked (code exists, unmerged or unmounted), **MISS** implementation missing or decision open, **LOCAL** executed in this run (section 4), **EV** class B/D evidence exists for part of it.
 
@@ -66,7 +66,7 @@ Status per step: **B-blk** integration-blocked (code exists, unmerged or unmount
 
 ## 3. Measurable criteria MC-01 to MC-15
 
-Targets are as written in #99. All actuals are Pending.
+Targets are as written in #99. MC-01–13 actuals are Pending; MC-14 is not measured for the approved local demo (see section 9); MC-15 remains contingent.
 
 | ID | Exact target | Evidence available | Missing | Depends on |
 |---|---|---|---|---|
@@ -83,10 +83,10 @@ Targets are as written in #99. All actuals are Pending.
 | MC-11 | 100% of main UI text in Turkish and English | C: language provider tests | resource audit and switch test | frontends |
 | MC-12 | LLM and embedding calls fall back on error or at their 12 s and 4 s limits | C: fakes and timeout tests | fault-injection run against real providers | Ollama, #94, #111 |
 | MC-13 | At most three retries after an initial background-job failure | C, D: outbox retry tests, import retry in #63 | run log from the integrated worker | stack, #63 |
-| MC-14 | At least 99.5% healthy production checks every five minutes for seven days (2,016 checks, at most 10 failed), start and end timestamps recorded | none; LOCAL health smoke only | the seven-day monitor export | demo deployment live |
+| MC-14 | At least 99.5% healthy production checks every five minutes for seven days (2,016 checks, at most 10 failed), start and end timestamps recorded | none; LOCAL health smoke only | Not measured for approved local demo (see section 9) | production deployment only |
 | MC-15 | **Contingent:** real-time chat delivers a message within 2 s, two browser sessions on the demo deployment, if scheduled | none | none unless scheduled | team decision; stays contingent |
 
-**Scheduling risk, MC-14.** The record needs seven full days. Counting back from 21 December 2026, the monitor must start no later than 14 December with zero margin for writing the report, and the integrated deployment, which does not yet exist, must already be running healthy at that point. This was recorded on 11 December; see section 9 for the current cutoff. If the deployment is not live in time, #99 allows the evidence to stay Pending and an environment decision approved by the team and TA to be recorded; the 99.5% target is not changed. Recommended: decide this week whether to start the monitor on the first stable deployment (even with fewer features) and record its exact window, rather than wait for the full feature set.
+**Historical scheduling risk, MC-14 (superseded by section 9).** The record needs seven full days. Counting back from 21 December 2026, the monitor must start no later than 14 December with zero margin for writing the report, and the integrated deployment, which does not yet exist, must already be running healthy at that point. This was recorded on 11 December; see section 9 for the current cutoff. If the deployment is not live in time, #99 allows the evidence to stay Pending and an environment decision approved by the team and TA to be recorded; the 99.5% target is not changed. Recommended: decide this week whether to start the monitor on the first stable deployment (even with fewer features) and record its exact window, rather than wait for the full feature set.
 
 ## 4. Najib's 35-case QA supplement (linked in #99)
 
@@ -174,6 +174,6 @@ All five published trees match their validated local candidates; the frontend mo
 
 ### Release and measurement gates
 
-Every E01–E10 and applicable MC-01–14 actual remains Pending; MC-15 remains contingent. The real approved demo deployment, HTTPS, institutional mail, reviewed migrations, full producer wiring, privacy/retention and real-provider acceptance remain unresolved. The nominal MC-14 window starts Dec 14: agree the exact UTC/local start, approved service identity and independent always-on monitor with Furkan/Amr; count 2,016 five-minute checks and at most ten failures. No valid release uptime measurement is established by the local reports. Record missed checks and obtain explicit team/TA disposition if the approved window cannot start; never backfill successes. #139 and #140 are open customer requests, not silently approved requirements.
+Every E01–E10 and MC-01–13 actual remains Pending; MC-15 remains contingent. Per the TA-approved local setup (9 December, #43) and Ahmed's review clarification in #150, MC-14 will not be measured for this local demo; HTTPS is not applicable to the approved local setup. The historical production target remains unchanged and no uptime pass is claimed. Institutional mail, reviewed migrations, full producer wiring, privacy/retention and real-provider acceptance remain unresolved. #139 and #140 are open customer requests, not silently approved requirements.
 
 Najib Attar reports hands-on implementation, analysis, manual validation and review throughout the local work. Automated execution and AI-assisted integration are distinct from human tests; exact human review minutes and token counts are unavailable. No new test execution is claimed by this documentation refresh.
