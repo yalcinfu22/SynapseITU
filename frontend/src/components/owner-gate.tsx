@@ -5,6 +5,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { PerUser } from "@/components/per-user";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
@@ -28,5 +29,5 @@ export function OwnerGate({ children }: { children: ReactNode }) {
   if (user.suspended) return <EmptyState message={t.suspended} />;
   if (user.role !== "owner") return <EmptyState message={t.ownersOnly} />;
   if (!user.verified) return <EmptyState message={t.notVerified} />;
-  return <>{children}</>;
+  return <PerUser>{children}</PerUser>;
 }

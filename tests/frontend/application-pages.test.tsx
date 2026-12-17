@@ -341,3 +341,38 @@ describe("interest requests (FR-33)", () => {
     expect(await screen.findByText(t.decideError.invalid_status_change)).toBeTruthy();
   });
 });
+
+describe("logging out or switching accounts (review of #166)", () => {
+  const never = () => new Promise<never>(() => {});
+  const OTHER = { ...STUDENT, id: "student-2" };
+
+  it("does not show one student's application result to the next", async () => {
+    routes({ "/opportunities/opp-1/applications": () => application() });
+    const view = render(<OpportunityPage />);
+    fireEvent.click(await screen.findByRole("button", { name: t.apply }));
+    expect(await screen.findByText(t.applied)).toBeTruthy();
+
+    state.user = OTHER;
+    view.rerender(<OpportunityPage />);
+    expect(screen.queryByText(t.applied)).toBeNull();
+    expect(await screen.findByRole("button", { name: t.apply })).toBeTruthy();
+  });
+
+  it("does not show one user's applications or interest requests to the next", async () => {
+    routes({
+      "/applications/mine": () => ({ items: [application()] }),
+      "/interest-requests/mine": () => ({ items: [interest()] }),
+    });
+    const applications = render(<ApplicationsPage />);
+    const requests = render(<InterestRequestsPage />);
+    expect(await screen.findByText(t.status.submitted)).toBeTruthy();
+    expect(await screen.findByText("Would you like to join?")).toBeTruthy();
+
+    state.request.mockImplementation(never);
+    state.user = OTHER;
+    applications.rerender(<ApplicationsPage />);
+    requests.rerender(<InterestRequestsPage />);
+    expect(screen.queryByText(t.status.submitted)).toBeNull();
+    expect(screen.queryByText("Would you like to join?")).toBeNull();
+  });
+});

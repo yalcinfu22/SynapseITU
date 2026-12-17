@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { PerUser } from "@/components/per-user";
 import { useOpportunityTitles } from "@/components/use-opportunity-titles";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -133,7 +134,7 @@ function Gate() {
     );
   }
   if (user.role !== "student" && user.role !== "owner") return <EmptyState message={t.notForRole} />;
-  return <Requests userId={user.id} />;
+  return <PerUser><Requests userId={user.id} /></PerUser>;
 }
 
 export default function InterestRequestsPage() {

@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { ApplyPanel } from "@/components/apply-panel";
 import { useAuth } from "@/components/auth-provider";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
+import { PerUser } from "@/components/per-user";
 import { useInstitutions } from "@/components/use-institutions";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -83,7 +84,9 @@ export function OpportunityPage() {
   const { id } = useParams<{ id: string }>();
   return (
     <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
-      <Details id={id} />
+      <PerUser>
+        <Details id={id} />
+      </PerUser>
     </main>
   );
 }
