@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { APPLICATION_TONE } from "@/components/apply-panel";
 import { ApplicationHistory } from "@/components/application-history";
+import { PerUser } from "@/components/per-user";
 import { useOpportunityTitles } from "@/components/use-opportunity-titles";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -138,7 +139,7 @@ function StudentGate() {
     );
   }
   if (user.role !== "student") return <EmptyState message={t.studentsOnly} />;
-  return <Applications />;
+  return <PerUser><Applications /></PerUser>;
 }
 
 export default function ApplicationsPage() {
