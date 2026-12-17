@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { createBrowserSession } from "@/lib/browser-session";
+import { createBrowserSession, type AuthenticatedRequestOptions } from "@/lib/browser-session";
 import type { NotificationWrite } from "@/lib/notifications";
 import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError, isTransientSessionError } from "@/lib/api";
@@ -15,7 +15,8 @@ type Auth = { user: User | null; ready: boolean; unavailable: boolean;
   get: <T>(path: string) => Promise<T>;
   patch: <T>(path: string, body: object) => Promise<T>;
   updateNotification: <T>(change: NotificationWrite) => Promise<T>;
-  run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null> };
+  run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null>;
+  request: <T>(path: string, options?: AuthenticatedRequestOptions) => Promise<T> };
 const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -36,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const client = createBrowserSession({
         localDevelopment: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT === "true",
+        localDemo: process.env.NEXT_PUBLIC_AUTH_LOCAL_DEMO === "true",
         onInvalidate: () => {
           generation.current++;
           identityRef.current = null;
@@ -82,6 +84,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     acceptIdentity(identity, started);
     return identity;
   }
+  const request = useCallback(async <T,>(path: string, options?: AuthenticatedRequestOptions): Promise<T> => {
+    const client = session.current;
+    if (!client) throw new Error("Authentication is unavailable.");
+    return client.request<T>(path, options);
+  }, []);
   const get = useCallback(<T,>(path: string) => {
     if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
     return session.current.get<T>(path);
@@ -98,7 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const current = identityRef.current;
     return !!current && current.id === id && current.role === role && !current.suspended && current.sessionGeneration === sessionGeneration && generation.current === sessionGeneration;
   }, []);
-  return <Context.Provider value={{user,ready,unavailable,run,get,patch,updateNotification,isCurrentIdentity}}>{children}</Context.Provider>;
+  return <Context.Provider value={{ user, ready, unavailable, run, request, get, patch, updateNotification, isCurrentIdentity }}>{children}</Context.Provider>;
 }
 
 export function useAuth() {
