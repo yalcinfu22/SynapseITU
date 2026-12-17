@@ -107,3 +107,19 @@ The PostgreSQL tests cover quota concurrency, rollover, reward deduplication,
 insufficient balance, boost payout and refund, paid-run confirmation and
 settlement, and the database constraint that prevents unbalanced entries.
 Run them with the command above against a disposable PostgreSQL database.
+
+### Profile-completion reward
+
+Pass `profile_reward_factory(credits, policy_reader_for_session=bind_policy)`
+from `app.credits.profile_reward` to the profile runtime. The supplied binder
+must read settings through the same SQLAlchemy session that writes the profile,
+without opening another session or transaction. In production, bind the admin
+settings read query to this session. Use the pool-backed reader for operations
+that do not already hold a database connection. Bindings used for profile
+reads only construct the adapter.
+
+The profile service determines when a profile qualifies. It saves the update
+before calling the adapter, ensuring asyncpg has started the underlying
+transaction. The adapter forwards that connection and the current credit policy
+to the ledger. The session owns commit and rollback, and the ledger's
+`profile:<user_id>` event key makes repeated qualifying edits idempotent.
