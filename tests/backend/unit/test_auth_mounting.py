@@ -7,7 +7,7 @@ This file tests only how ``create_app`` mounts them: from explicit settings, nev
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth.runtime import AuthSettings
+from app.auth.runtime import AuthSettings, mailer_from_env
 from app.main import create_app
 
 UI = "http://localhost:3000"
@@ -26,6 +26,10 @@ SESSION_PATHS = {
     "/auth/sessions/refresh",
     "/auth/sessions/current",
 }
+
+
+class Outgoing:
+    async def send(self, to: str, subject: str, text: str) -> None: ...
 
 
 def paths(app) -> set[str]:
@@ -53,12 +57,13 @@ def test_settings_that_are_not_complete_or_not_safe_stop_the_start():
 
 
 def test_with_settings_and_a_database_the_session_routes_are_mounted():
-    app = create_app(database_url=DATABASE, auth=AuthSettings.from_env(ENV))
+    app = create_app(database_url=DATABASE, auth=AuthSettings.from_env(ENV), mailer=Outgoing())
 
     assert paths(app) >= SESSION_PATHS
     assert app.state.auth_service_factory is not None
-    # Registration and password reset need a mail writer that is not connected: not mounted.
-    assert "/auth/registrations" not in paths(app)
+    # Registration writes its verification job to the outbox of the same database.
+    assert "/auth/registrations" in paths(app)
+    # Password reset needs its own mail delivery, which is not connected: not mounted.
     assert not any(path.startswith("/auth/password-resets") for path in paths(app))
     # Settings with no database cannot serve a login.
     with pytest.raises(ValueError):
@@ -93,3 +98,10 @@ def test_cors_is_on_only_for_the_local_development_origin():
         not in preflight(production, "https://synapse.example").headers
     )
     assert "access-control-allow-origin" not in preflight(create_app()).headers
+
+
+def test_with_no_mailer_an_account_cannot_be_made_and_login_still_works():
+    app = create_app(database_url=DATABASE, auth=AuthSettings.from_env(ENV))
+    assert "/auth/registrations" not in paths(app) and paths(app) >= SESSION_PATHS
+    assert mailer_from_env({}) is None
+    assert mailer_from_env({"SMTP_HOST": "mailpit", "SMTP_PORT": "1025"}) is not None
