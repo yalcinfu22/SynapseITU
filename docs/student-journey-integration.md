@@ -43,3 +43,7 @@ profile requirements or authorization for the demo.
 Python syntax compilation and static migration graph checks were performed.
 The environment lacks Docker and the pinned dependencies; the test suite,
 frontend build and browser walkthrough remain required on CI/a demo machine.
+
+For a local browser login, the current production frontend build does not
+permit the cross-origin development exception. See the follow-on profile
+integration document for the supported localhost development setup.

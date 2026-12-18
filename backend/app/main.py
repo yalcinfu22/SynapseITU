@@ -6,13 +6,16 @@ Feature modules add their routers here in their own pull requests. Conventions: 
 import asyncio
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI
+from sqlalchemy import make_url
 
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
+from app.ai_search.ports import FeatureSwitch
+from app.ai_search.postgres import PostgresAISearch
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
@@ -27,7 +30,10 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
-from app.db import Database, create_engine
+from app.credits.api import CreditOptionsReader
+from app.credits.api import router as credits_router
+from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore
 from app.eligibility.service import EligibilityService
@@ -40,6 +46,14 @@ from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.profiles.api import router as profiles_router
+from app.profiles.cv_api import router as cv_router
+from app.profiles.cv_pdf import PdfTextExtractor
+from app.profiles.cv_summary_api import router as cv_summary_router
+from app.profiles.cv_summary_repository import CvSummaryGenerator
+from app.profiles.runtime import RewardFactory, open_profile_runtime
+from app.profiles.runtime_config import ProfileRuntimeConfig
+from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
 from app.verification.api import router as verification_router
 
@@ -54,6 +68,14 @@ def create_app(
     database_url: str | None = None,
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
+    profile_config: ProfileRuntimeConfig | None = None,
+    profile_reward_factory: RewardFactory | None = None,
+    cv_switches: FeatureSwitch | None = None,
+    cv_generator: CvSummaryGenerator | None = None,
+    cv_extractor: PdfTextExtractor | None = None,
+    run_profile_workers: bool = True,
+    credit_options_reader: CreditOptionsReader | None = None,
+    postgres_ai_search: PostgresAISearch | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -61,13 +83,35 @@ def create_app(
     repositories."""
     if auth is not None and not database_url:
         raise ValueError("the session routes need a database")
+    if (
+        profile_config is not None
+        and database_url is not None
+        and profile_config.database_url != make_url(async_database_url(database_url))
+    ):
+        raise ValueError("profile and application runtime must use the same database")
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
+        jobs = []
         try:
-            yield
+            async with AsyncExitStack() as stack:
+                if profile_config is not None:
+                    app.state.profile_runtime = await stack.enter_async_context(
+                        open_profile_runtime(
+                            profile_config,
+                            reward_factory=profile_reward_factory,
+                            switches=cv_switches,
+                            generator=cv_generator,
+                            extractor=cv_extractor,
+                            run_workers=run_profile_workers,
+                        )
+                    )
+                jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
+                try:
+                    yield
+                finally:
+                    app.state.profile_runtime = None
         finally:  # also when startup or shutdown fails (review of #68)
             for job in jobs:
                 job.cancel()
@@ -80,6 +124,17 @@ def create_app(
     install_error_handlers(app)
     install_security_headers(app)
     app.state.background_jobs = []
+    app.state.profile_runtime = None
+    if profile_config is not None:
+        install_profile_runtime_dependencies(app)
+    app.state.ai_search_service = None
+    if postgres_ai_search is not None:
+        if credit_options_reader is not None:
+            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
+    if credit_options_reader is None and engine is not None:
+        credit_options_reader = credit_options(session_factory(engine))
+    app.state.credit_options_reader = credit_options_reader
     eligibility_service = None
 
     if engine is not None and opportunity_service is None and board_service is None:
@@ -132,6 +187,10 @@ def create_app(
     app.include_router(applications_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
+    app.include_router(credits_router)
+    app.include_router(profiles_router)
+    app.include_router(cv_router)
+    app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
@@ -143,4 +202,6 @@ app = create_app(
     database_url=os.environ.get("DATABASE_URL"),
     auth=AuthSettings.from_env(),
     mailer=mailer_from_env(),
+    profile_config=ProfileRuntimeConfig.from_env(),
+    profile_reward_factory=bind_profile_reward,
 )
