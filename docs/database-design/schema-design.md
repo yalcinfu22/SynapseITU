@@ -42,7 +42,7 @@ A user row holds login and common identity fields. A student profile extends tha
 | Table | Fields and constraints |
 |---|---|
 | group_boards | scope (general, institution, opportunity), optional institution and opportunity FKs; check exactly the corresponding scope target; one row per scope target and one general row via partial unique indexes |
-| posts | board FK, optional author FK, optional parent FK, kind (question, discussion, reply), optional question_state, title optional for replies, body, visibility, created_at, updated_at. Parent and reply share board via composite FK; require a parent for replies only. |
+| posts | board FK, optional author FK, author_role (the author's role when posting, shown on the post for FR-50 without reading the users table of the Auth module; WBS-9.1), optional parent FK, kind (question, discussion, reply), optional question_state, title optional for replies, body, visibility, created_at, updated_at. Parent and reply share board via composite FK; require a parent for replies only. |
 | post_votes | PK (post_id, voter_id), both FKs, value in (-1, 1), updated_at |
 | accepted_answers | question_id PK/FK, answer_id unique FK, accepted_at. Composite reference to posts(id, parent_id) enforces that the answer replies to this question. |
 | memberships | user FK, optional institution and opportunity FKs, start date, optional end date. Exactly one scope target, end date >= start date. |

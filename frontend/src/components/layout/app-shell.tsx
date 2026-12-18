@@ -17,6 +17,7 @@ interface AppShellProps {
   role: UserRole | null;
   pathname: string;
   verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function AppShell({
@@ -24,6 +25,7 @@ export function AppShell({
   role,
   pathname,
   verified,
+  showInbox,
 }: AppShellProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -76,6 +78,7 @@ export function AppShell({
               role={role}
               pathname={pathname}
               verified={verified}
+              showInbox={showInbox}
               onNavigate={() => setMenuOpen(false)}
             />
           </div>
@@ -110,6 +113,7 @@ export function CurrentUserShell({
     <AppShell
       role={active?.role ?? null}
       verified={active?.verified}
+      showInbox={active !== null}
       pathname={pathname ?? "/"}
     >
       {children}
