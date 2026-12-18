@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createBrowserSession, type AuthenticatedRequestOptions } from "@/lib/browser-session";
+import type { NotificationWrite } from "@/lib/notifications";
 import type { AuthTextKey } from "@/i18n/resources/auth";
 import { ApiRequestError, isTransientSessionError } from "@/lib/api";
 import { clearAiSearchStorage } from "@/lib/ai-search";
@@ -13,6 +14,7 @@ type Auth = { user: User | null; ready: boolean; unavailable: boolean;
   isCurrentIdentity: (id: string, sessionGeneration: number, role: User["role"]) => boolean;
   get: <T>(path: string) => Promise<T>;
   patch: <T>(path: string, body: object) => Promise<T>;
+  updateNotification: <T>(change: NotificationWrite) => Promise<T>;
   run: (operation: (session: Session) => Promise<void>, identify?: boolean) => Promise<User | null>;
   request: <T>(path: string, options?: AuthenticatedRequestOptions) => Promise<T> };
 const Context = createContext<(Auth & { user: SessionUser | null }) | null>(null);
@@ -95,11 +97,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
     return session.current.patch<T>(path, body);
   }, []);
+  const updateNotification = useCallback(<T,>(change: NotificationWrite) => {
+    if (!session.current) return Promise.reject(new Error("Authentication is unavailable."));
+    return session.current.updateNotification<T>(change);
+  }, []);
   const isCurrentIdentity = useCallback((id: string, sessionGeneration: number, role: User["role"]) => {
     const current = identityRef.current;
     return !!current && current.id === id && current.role === role && !current.suspended && current.sessionGeneration === sessionGeneration && generation.current === sessionGeneration;
   }, []);
-  return <Context.Provider value={{ user, ready, unavailable, run, request, get, patch, isCurrentIdentity }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ user, ready, unavailable, run, request, get, patch, updateNotification, isCurrentIdentity }}>{children}</Context.Provider>;
 }
 
 export function useAuth() {

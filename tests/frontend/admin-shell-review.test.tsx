@@ -4,6 +4,7 @@ import { AdminAudit } from "@/components/admin-audit";
 import { AdminSettings } from "@/components/admin-settings";
 import { AdminShell, Dashboard } from "@/components/admin-shell";
 import { AuthProvider } from "@/components/auth-provider";
+import { NotificationProvider } from "@/components/notification-navigation";
 import { CurrentUserShell } from "@/components/layout/app-shell";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { en, tr } from "@/components/admin-texts";
@@ -23,9 +24,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function show(child: React.ReactNode) {
-  render(<LanguageProvider><AuthProvider><CurrentUserShell>
+  render(<LanguageProvider><AuthProvider><NotificationProvider><CurrentUserShell>
     <AdminShell>{child}</AdminShell>
-  </CurrentUserShell></AuthProvider></LanguageProvider>);
+  </CurrentUserShell></NotificationProvider></AuthProvider></LanguageProvider>);
   fireEvent.click(screen.getByRole("button", { name: "English" }));
 }
 
