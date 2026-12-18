@@ -161,6 +161,7 @@ Playwright starts and stops Next.js on 127.0.0.1:3100 and needs no backend servi
 ```bash
 cp .env.example .env          # once; all values have defaults
 docker compose up --build -d  # build and start in the background
+docker compose run --rm --build migrate upgrade head   # create or update the tables
 docker compose ps             # all services should be "healthy"
 docker compose logs -f backend
 docker compose down           # stop; the data stays
