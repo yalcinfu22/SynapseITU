@@ -22,9 +22,16 @@ a replacement for the owners' individual PRs.
 
 ## Deliberate limitations
 
-The migration chain now follows 010 -> auth_sessions -> verification_jobs. This
-is the auth candidate's independent e-mail job design; coordinate the final
-chain and ownership with the credits and shared delivery PRs before merging.
+The draft now follows the agreed sequence 010 -> 008 -> 009 -> 011 -> 012.
+The credit SQL is from #172, shared delivery SQL from #174 and authentication
+schema from #133/#175. This replaces the draft-only verification_jobs schema;
+use a fresh disposable database (do not rewrite revisions on a deployed DB).
+Verification uses the shared outbox topic, a claim lease and a durable SMTP
+dispatch fence. A known pre-submission failure may retry; an ambiguous SMTP
+outcome or abandoned admitted send is terminal and requires explicit resend.
+Verification takes the user lock before token locks. Ahmed and Najib should
+review the adapter and harmonize original PRs before any merge; notification
+worker activation is separate.
 The application service now shares the database-backed profile reader used by
 eligibility; a missing profile still blocks an application. Profile editing,
 private CV storage, credits, AI execution, password reset and general

@@ -4,9 +4,9 @@ from pathlib import Path
 
 from migrations.sql import execute_script
 
-revision = "auth_sessions"
-# The knowledge-search migration is the current dev head.
-down_revision = "010"
+revision = "012"
+# Shared notification delivery precedes authentication (agreed sequence).
+down_revision = "011"
 branch_labels = None
 depends_on = None
 

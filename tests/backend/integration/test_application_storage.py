@@ -216,8 +216,8 @@ async def test_a_failure_after_accepting_undoes_status_history_and_membership(
     assert labels == {}
 
 
-def test_the_running_app_answers_503_for_applying_until_profiles_exist(database, institution):
-    """Design Spec, Section 2, R3: app/main.py has no StudentProfiles adapter yet (WBS-3.1)."""
+def test_the_running_app_refuses_applying_without_a_stored_profile(database, institution):
+    """The wired profile reader must refuse an application when no profile exists."""
     owner, student = person(database, "owner"), person(database, "student")
     app = create_app(database_url=url(database))
     current = {"user": owner}
@@ -235,8 +235,8 @@ def test_the_running_app_answers_503_for_applying_until_profiles_exist(database,
         ).json()
         current["user"] = student
         resp = client.post(f"/opportunities/{created['id']}/applications")
-        assert resp.status_code == 503
-        assert resp.json()["error"]["code"] == "not_configured"
+        assert resp.status_code == 409
+        assert resp.json()["error"]["code"] == "not_eligible"
         assert client.get("/applications/mine").json() == {"items": []}
 
 

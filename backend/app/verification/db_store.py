@@ -1,6 +1,6 @@
 """The four ports of the e-mail verification over PostgreSQL (WBS-1.2; ADR-0003).
 
-- ``SqlOutbox``: the delivery jobs in ``verification_jobs``.
+- ``SqlOutbox``: the shared outbox with fenced delivery claims.
 - ``SqlAccounts``: the address of an unverified, active account in ``users``.
 - ``SqlVerificationTokens``: the link digests in ``auth_tokens`` (purpose ``verify``), the
   table of the authentication module.
@@ -10,64 +10,70 @@
 transaction, so an account never exists without its first delivery job.
 """
 
+import json
 from collections.abc import Callable
 from datetime import datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.registration import VerificationDeliveryIntent
 from app.db import Database
+from app.outbox import Claim, PostgresOutbox, VERIFICATION_TOPIC
+from app.outbox import enqueue_verification as enqueue_intent
 from app.verification.ports import DeliveryJob, TokenCheck
 
-_ADD_JOB = text("INSERT INTO verification_jobs (id, user_id) VALUES (:id, :user_id)")
-
-
 async def enqueue_verification(session: AsyncSession, intent: VerificationDeliveryIntent) -> None:
-    """In the caller's transaction: no commit here and no mail."""
-    await session.execute(_ADD_JOB, {"id": uuid4(), "user_id": intent.user_id})
+    """Use the caller's transaction and the shared delivery schema."""
+    await enqueue_intent(session, intent.user_id)
 
 
 class SqlOutbox:
-    def __init__(self, database: Database) -> None:
-        self._database = database
+    """Adapter of the verification port to the shared leased queue."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+        self._queue = PostgresOutbox(sessions)
+
+    @staticmethod
+    def _claim(job_id: str) -> Claim:
+        key, token = job_id.split(":", 1)
+        return Claim(key, UUID(token), VERIFICATION_TOPIC, "")
 
     async def due(self, now: datetime, limit: int) -> list[DeliveryJob]:
-        query = text(
-            "SELECT id, user_id, attempts FROM verification_jobs "
-            "WHERE state = 'open' AND (retry_at IS NULL OR retry_at <= :now) "
-            "ORDER BY created_at, id LIMIT :limit"
-        )
-        async with self._database.transaction():
-            rows = await self._database.session().execute(query, {"now": now, "limit": limit})
-            return [DeliveryJob(str(row.id), row.user_id, row.attempts) for row in rows]
+        # Leases use the database clock, not clocks on individual workers.
+        jobs = []
+        for _ in range(limit):
+            claim = await self._queue.claim_verification()
+            if claim is None:
+                break
+            if claim.subject_id is None:
+                await self._queue.finish_verification(claim, "recipient_unavailable")
+                continue
+            if json.loads(claim.payload) != {"user_id": str(claim.subject_id)}:
+                await self._queue.finish_verification(claim, "invalid_payload")
+                continue
+            jobs.append(
+                DeliveryJob(f"{claim.event_key}:{claim.claim_id}", claim.subject_id, claim.attempts)
+            )
+        return jobs
+
+    async def begin_dispatch(self, job_id: str) -> bool:
+        return await self._queue.begin_verification_dispatch(self._claim(job_id))
 
     async def done(self, job_id: str) -> None:
-        await self._run(
-            "UPDATE verification_jobs SET state = 'done' WHERE id = :id", {"id": UUID(job_id)}
-        )
+        await self._queue.finish_verification(self._claim(job_id), "handled")
+
+    async def uncertain(self, job_id: str) -> None:
+        await self._queue.finish_verification(self._claim(job_id), "delivery_uncertain")
 
     async def failed(self, job_id: str, attempts: int, retry_at: datetime | None) -> None:
-        # No retry time: no more retries, the job waits for an Admin (FR-04).
-        await self._run(
-            "UPDATE verification_jobs SET attempts = :attempts, retry_at = :retry_at, "
-            "state = :state WHERE id = :id",
-            {
-                "id": UUID(job_id),
-                "attempts": attempts,
-                "retry_at": retry_at,
-                "state": "manual" if retry_at is None else "open",
-            },
-        )
+        await self._queue.retry_verification(self._claim(job_id), retry_at)
 
     async def add(self, user_id: UUID) -> None:
-        async with self._database.transaction():
-            await self._database.session().execute(_ADD_JOB, {"id": uuid4(), "user_id": user_id})
-
-    async def _run(self, sql: str, values: dict) -> None:
-        async with self._database.transaction():
-            await self._database.session().execute(text(sql), values)
+        async with self._sessions.begin() as session:
+            await enqueue_intent(session, user_id)
 
 
 class SqlAccounts:
@@ -101,7 +107,7 @@ class SqlVerificationTokens:
 
     async def save(
         self, user_id: UUID, digest: str, issued_at: datetime, expires_at: datetime
-    ) -> None:
+    ) -> bool:
         query = text(
             "INSERT INTO auth_tokens (digest, user_id, purpose, issued_at, expires_at) "
             "VALUES (:digest, :user_id, 'verify', :issued_at, :expires_at)"
@@ -113,7 +119,18 @@ class SqlVerificationTokens:
             "expires_at": expires_at,
         }
         async with self._database.transaction():
-            await self._database.session().execute(query, values)
+            session = self._database.session()
+            pending = await session.scalar(
+                text(
+                    "SELECT id FROM users WHERE id=:id AND verified_at IS NULL "
+                    "AND suspended_at IS NULL FOR NO KEY UPDATE"
+                ),
+                {"id": user_id},
+            )
+            if pending is None:
+                return False
+            await session.execute(query, values)
+            return True
 
     async def last_issued(self, user_id: UUID) -> datetime | None:
         query = text(
@@ -125,11 +142,15 @@ class SqlVerificationTokens:
     async def verify(
         self, digest: str, now: datetime, domain_allowed: Callable[[str], bool]
     ) -> TokenCheck:
-        """One transaction, as the port says: the token row is locked first."""
+        """Lock the account first, then read/lock the token in a fresh statement."""
+        lock_user = text(
+            "SELECT u.id FROM auth_tokens t JOIN users u ON u.id=t.user_id "
+            "WHERE t.digest=:digest AND t.purpose='verify' FOR NO KEY UPDATE OF u"
+        )
         find = text(
-            "SELECT t.user_id, t.expires_at, t.consumed_at, t.revoked_at, u.email, u.verified_at "
+            "SELECT t.user_id, t.expires_at, t.consumed_at, t.revoked_at, u.email, u.verified_at, u.suspended_at "
             "FROM auth_tokens t JOIN users u ON u.id = t.user_id "
-            "WHERE t.digest = :digest AND t.purpose = 'verify' FOR UPDATE OF t, u"
+            "WHERE t.digest = :digest AND t.purpose = 'verify' FOR UPDATE OF t"
         )
         # The institution of the longest domain that the address is in.
         mark_user = text(
@@ -145,8 +166,10 @@ class SqlVerificationTokens:
         )
         async with self._database.transaction():
             session = self._database.session()
+            if await session.scalar(lock_user, {"digest": digest}) is None:
+                return TokenCheck.INVALID
             row = (await session.execute(find, {"digest": digest})).first()
-            if row is None:
+            if row is None or row.suspended_at is not None:
                 return TokenCheck.INVALID
             if row.verified_at is not None:
                 return TokenCheck.ALREADY_VERIFIED
