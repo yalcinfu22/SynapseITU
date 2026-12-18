@@ -88,6 +88,18 @@ class PreflightResult:
     extra_run_cost: int | None = None
 
 
+def require_verified_actor(student: CurrentUser | None) -> CurrentUser:
+    if student is None:
+        raise ApiError(401, "not_authenticated", "Log in to continue.")
+    if student.suspended:
+        raise ApiError(403, "account_suspended", "This account is suspended.")
+    if student.role != "student":
+        raise ApiError(403, "forbidden", "Only students can adapt a CV.")
+    if not student.verified:
+        raise ApiError(403, "not_verified", "Verify your e-mail address first.")
+    return student
+
+
 class CvAdaptorPreflight:
     def __init__(
         self,
@@ -107,14 +119,7 @@ class CvAdaptorPreflight:
         student: CurrentUser | None,
         request: AdaptationRequest,
     ) -> PreflightResult:
-        if student is None:
-            raise ApiError(401, "not_authenticated", "Log in to continue.")
-        if student.suspended:
-            raise ApiError(403, "account_suspended", "This account is suspended.")
-        if student.role != "student":
-            raise ApiError(403, "forbidden", "Only students can adapt a CV.")
-        if not student.verified:
-            raise ApiError(403, "not_verified", "Verify your e-mail address first.")
+        student = require_verified_actor(student)
 
         enabled = await self.switch.is_on("cv_adaptor")
 
