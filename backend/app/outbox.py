@@ -212,7 +212,12 @@ class PostgresOutbox:
 
     @_storage_boundary
     async def finish_verification(self, claim: Claim, outcome: str) -> None:
-        if outcome not in {"handled", "recipient_unavailable", "delivery_uncertain", "invalid_payload"}:
+        if outcome not in {
+            "handled",
+            "recipient_unavailable",
+            "delivery_uncertain",
+            "invalid_payload",
+        }:
             raise ValueError("Invalid verification outcome.")
         async with self.sessions.begin() as db:
             if await self._owns_verification(db, claim):
