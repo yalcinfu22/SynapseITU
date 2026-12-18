@@ -1,0 +1,25 @@
+"""The Alembic chain of the repository (WBS-14.3, E08): one line, one head.
+
+Each new migration follows the head of ``dev`` on its merge day. Two heads, or a revision
+that points to one that is not in the repository, stop every ``alembic upgrade``.
+"""
+
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+BACKEND = Path(__file__).resolve().parents[3] / "backend"
+
+
+def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "migrations"))
+    script = ScriptDirectory.from_config(config)
+
+    assert len(script.get_heads()) == 1
+    chain = [revision.revision for revision in script.walk_revisions()]
+    versions = list((BACKEND / "migrations" / "versions").glob("*.py"))
+    assert chain[-1] == "001" and len(chain) == len(versions)
+    # The session tables of WBS-1.1 follow the boards of WBS-9.1.
+    assert chain[:2] == ["auth_sessions", "003"]
