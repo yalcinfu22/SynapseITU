@@ -171,11 +171,16 @@ class SqlAccountDeletion:
         if await self.db.scalar(
             text("""
                 SELECT EXISTS(SELECT 1 FROM admin_audit_events WHERE admin_id=:uid)
-                    OR EXISTS(SELECT 1 FROM opportunities WHERE owner_id=:uid)
             """),
             params,
         ):
             raise _blocked()
+        if await self.db.scalar(
+            text("SELECT EXISTS(SELECT 1 FROM opportunities WHERE owner_id=:uid)"), params
+        ):
+            raise ApiError(
+                409, "owner_has_opportunities", "Accounts that own opportunities cannot be deleted."
+            )
         pending = await self.db.scalars(
             text("""
                 SELECT dispatch_started FROM outbox_events

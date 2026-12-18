@@ -198,8 +198,9 @@ class TransactionDouble:
         if "password_hash" in sql:
             return self.hash_value
         if "admin_audit_events" in sql:
-            assert "opportunities WHERE owner_id=:uid" in sql
-            return self.referenced or self.owns_opportunity
+            return self.referenced
+        if "opportunities WHERE owner_id=:uid" in sql:
+            return self.owns_opportunity
         if "DELETE FROM users" in sql:
             assert self.state["revoked"] and self.state["notified"]
             self.state["exists"] = False
@@ -266,7 +267,7 @@ async def test_transaction_rechecks_then_erases_or_leaves_everything_unchanged(
             replace(
                 ACTOR,
                 suspended=scenario == "suspension",
-                role="admin" if scenario == "role" else "student",
+                role={"role": "admin", "opportunity": "owner"}.get(scenario, "student"),
             ),
             NOW,
         )
@@ -290,5 +291,11 @@ async def test_transaction_rechecks_then_erases_or_leaves_everything_unchanged(
     else:
         with pytest.raises(ApiError) as error:
             await store.erase(AccessTokenClaims(UID, JTI, NOW, NOW.replace(year=2027)), "hash")
+        if scenario in {"audit", "opportunity"}:
+            assert error.value.status == 409
+            assert error.value.code == (
+                "owner_has_opportunities" if scenario == "opportunity" else "deletion_blocked"
+            )
+            assert "module policy" not in db.order
         assert db.order[:2] == ["membership", "user"] and db.state == initial
         assert "private diagnostic" not in str(error.value) and error.value.__context__ is None

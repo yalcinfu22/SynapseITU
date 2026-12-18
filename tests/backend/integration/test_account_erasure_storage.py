@@ -360,9 +360,11 @@ async def test_account_erasure_blockers_roll_back(erasure_sessions, blocker):
             await AccountDeletion(store, CONFIG).delete(
                 actor, pair.access_token, PASSWORD, confirmed=True
             )
-        assert failed.value.code == (
-            "deletion_unavailable" if blocker == "writer" else "deletion_blocked"
-        )
+        assert failed.value.status == (503 if blocker == "writer" else 409)
+        assert failed.value.code == {
+            "writer": "deletion_unavailable",
+            "owner": "owner_has_opportunities",
+        }.get(blocker, "deletion_blocked")
         assert failed.value.__context__ is None
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
     async with sessions() as db:
