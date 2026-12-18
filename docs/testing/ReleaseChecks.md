@@ -7,7 +7,7 @@ local SynapseITU deployment is already running.
 ## WBS-13.2 · University catalogue (PR #63)
 
 ```bash
-(cd backend && uv run --locked --group test python -m pytest -q \
+(cd backend && uv run --locked --group test python -m pytest -c pyproject.toml -q \
   ../tests/backend/unit/test_university_program_import.py \
   ../tests/backend/unit/test_university_import_admin_api.py)
 docker compose up -d --wait db
@@ -32,7 +32,7 @@ admin dashboard also needs the authenticated route and request-scoped DB wiring.
 ## WBS-11.1 · Shared allowance and credits (PR #88)
 
 ```bash
-(cd backend && uv run --locked --group test python -m pytest -q \
+(cd backend && uv run --locked --group test python -m pytest -c pyproject.toml -q \
   ../tests/backend/unit/test_ai_search_api.py \
   ../tests/backend/unit/test_credit_allowance.py \
   ../tests/backend/unit/test_credit_allowance_api.py \
@@ -64,6 +64,12 @@ docker compose build migrate
 bash tests/backend/integration/smoke_database_restore.sh --rollback 006
 ```
 
+For the live rollback command, select an isolated Compose project and unused
+DB port before starting the database (for example, set
+`COMPOSE_PROJECT_NAME=synapseitu-release-check` and an available `DB_PORT`).
+The restore smoke script creates and removes separate disposable databases
+inside that PostgreSQL instance. Record the tested head and rollback revision.
+
 For a release backup verification, run `smoke_database_restore.sh --backup DUMP`
 against an isolated Compose instance using the matching revision. Record the
 backup timestamp and restored revision. See the [migration guide](../../backend/migrations/README.md).
@@ -71,7 +77,7 @@ backup timestamp and restored revision. See the [migration guide](../../backend/
 ## WBS-15.4 · Matching evaluation
 
 ```bash
-(cd backend && uv run --locked --group test python -m pytest -q \
+(cd backend && uv run --locked --group test python -m pytest -c pyproject.toml -q \
   ../tests/backend/unit/test_evaluation.py \
   ../tests/backend/unit/test_evaluation_ai_search.py \
   ../tests/backend/unit/test_labelled_set.py)
