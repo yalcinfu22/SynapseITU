@@ -188,6 +188,52 @@ async def test_a_session_cannot_be_used_after_its_transaction_ended(db, saved):
         await child
 
 
+@pytest.mark.parametrize(
+    "parent_fails", [True, False], ids=["parent-rolled-back", "parent-committed"]
+)
+async def test_a_late_child_cannot_open_an_implicit_transaction(db, saved, parent_fails):
+    """Second review of #70 (Yusuf's reproduction): a task started inside a transaction runs
+    after it ended. Its transaction() must not commit on its own, whatever the parent did."""
+    p = saved.prefix
+    release = asyncio.Event()
+
+    async def late_child():
+        await release.wait()
+        async with db.transaction():
+            await write(db, p + "child")
+
+    child = None
+    with contextlib.suppress(StepFailed):
+        async with db.transaction():
+            child = asyncio.create_task(late_child())
+            await write(db, p + "parent")
+            if parent_fails:
+                raise StepFailed
+    release.set()
+    [result] = await asyncio.gather(child, return_exceptions=True)
+    assert isinstance(result, RuntimeError)
+    assert saved() == ([] if parent_fails else ["parent"])
+
+
+async def test_a_late_child_commits_with_an_explicit_independent_transaction(db, saved):
+    """The positive control: the same late child, asking for its own transaction, commits."""
+    p = saved.prefix
+    release = asyncio.Event()
+
+    async def late_worker():
+        await release.wait()
+        async with db.independent_transaction():
+            await write(db, p + "worker")
+
+    with pytest.raises(StepFailed):
+        async with db.transaction():
+            worker = asyncio.create_task(late_worker())
+            raise StepFailed
+    release.set()
+    await worker
+    assert saved() == ["worker"]
+
+
 async def test_a_worker_commits_on_its_own_with_an_independent_transaction(db, saved):
     p = saved.prefix
 
