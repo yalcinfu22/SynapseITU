@@ -13,12 +13,18 @@ const auth = vi.hoisted(() => ({
     sessionGeneration: 1,
   },
   request: vi.fn(),
+  download: vi.fn(),
 }));
 
 vi.mock("@/components/auth-provider", () => ({
   useAuth: () => ({
     ...auth,
     ready: true,
+    run: async (operation: (session: {
+      downloadCvAdaptation: typeof auth.download;
+    }) => Promise<void>) => {
+      await operation({ downloadCvAdaptation: auth.download });
+    },
     isCurrentIdentity: (id: string, generation: number) =>
       auth.user.id === id && auth.user.sessionGeneration === generation,
   }),
@@ -81,6 +87,7 @@ beforeEach(() => {
   };
 
   auth.request.mockReset();
+  auth.download.mockReset();
 });
 
 afterEach(cleanup);
@@ -264,4 +271,45 @@ it("drops a delayed result after an account change", async () => {
 
   expect(screen.queryByText("Skills: Python")).toBeNull();
   expect(screen.getByRole("button", { name: "Check availability" })).toBeTruthy();
+});
+
+it("downloads the current adaptation without navigating to a public URL", async () => {
+  render(page());
+  await generated();
+
+  const blob = new Blob(["synthetic CV"]);
+  const createObjectURL = vi.fn(() => "blob:synthetic-cv");
+  const revokeObjectURL = vi.fn();
+
+  const OriginalURL = URL;
+
+  vi.stubGlobal("URL", class extends OriginalURL {
+    static createObjectURL = createObjectURL;
+    static revokeObjectURL = revokeObjectURL;
+  });
+
+  const click = vi.spyOn(
+    HTMLAnchorElement.prototype, "click"
+  ).mockImplementation(() => {});
+
+  auth.download.mockResolvedValueOnce({
+    blob,
+    filename: "adapted-cv.html",
+  });
+
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Download CV" }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+
+    expect(auth.download).toHaveBeenCalledWith("adaptation-1");
+    expect(createObjectURL).toHaveBeenCalledWith(blob);
+
+    await waitFor(() =>
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:synthetic-cv")
+    );
+  } finally {
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

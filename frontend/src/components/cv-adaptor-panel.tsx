@@ -16,6 +16,7 @@ import type {
   Preflight,
 } from "@/lib/cv-adaptor";
 import type { Opportunity } from "@/lib/opportunities";
+import { ApiRequestError } from "@/lib/api";
 
 type State =
   | { kind: "idle" }
@@ -51,12 +52,13 @@ function Panel({
   studentId: string;
   generation: number;
 }) {
-  const { request, isCurrentIdentity } = useAuth();
+  const { request, isCurrentIdentity, run } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
 
   const [state, setState] = useState<State>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
 
   const active = useRef(false);
   const running = useRef(false);
@@ -73,7 +75,7 @@ function Panel({
 
   async function perform(
     operation: () => Promise<void>,
-    failure: () => void,
+    failure: (error: unknown) => void,
   ) {
     if (running.current || !current()) return;
 
@@ -82,8 +84,8 @@ function Panel({
 
     try {
       await operation();
-    } catch {
-      if (current()) failure();
+    } catch (error) {
+      if (current()) failure(error);
     } finally {
       running.current = false;
       if (current()) setBusy(false);
@@ -121,7 +123,23 @@ function Panel({
       if (current()) {
         setState({ kind: "result", record, needsReload: false });
       }
-    }, () => setState({ kind: "uncertain", intent }));
+    }, (error) => {
+      if (error instanceof ApiRequestError && [
+        "confirmation_required",
+        "insufficient_credits",
+        "switch_off",
+        "no_cv",
+        "consent_required",
+        "opportunity_unavailable",
+        "no_requirements",
+        "invalid_requirements",
+      ].includes(error.code)) {
+        setState({ kind: "failed" });
+        return;
+      }
+
+      setState({ kind: "uncertain", intent });
+    });
   }
 
   async function read(id: string) {
@@ -158,6 +176,34 @@ function Panel({
       () => read(record.id),
       () => setState({ kind: "result", record, needsReload: true }),
     );
+  }
+
+  function download(record: Adaptation) {
+    void perform(async () => {
+      setDownloadFailed(false);
+
+      await run(async (session) => {
+        const file = await session.downloadCvAdaptation(record.id);
+
+        if (!current()) return;
+
+        const url = URL.createObjectURL(file.blob);
+        const anchor = document.createElement("a");
+
+        anchor.href = url;
+        anchor.download = file.filename;
+        anchor.rel = "noopener noreferrer";
+
+        document.body.appendChild(anchor);
+
+        try {
+          anchor.click();
+        } finally {
+          anchor.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+      });
+    }, () => setDownloadFailed(true));
   }
 
   function evidence(record: Adaptation, ids: string[]) {
@@ -300,9 +346,15 @@ function Panel({
             </ul>
           </section>
 
-          <Button variant="secondary" busy={busy} onClick={check}>
-            {t.newRun}
-          </Button>
+          {downloadFailed && <p role="alert">{t.downloadFailed}</p>}
+          <div className="flex flex-wrap gap-3">
+            <Button busy={busy} onClick={() => download(state.record)}>
+              {t.download}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={check}>
+              {t.newRun}
+            </Button>
+          </div>
         </div>
       )}
     </Card>
