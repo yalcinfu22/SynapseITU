@@ -61,7 +61,7 @@ const OWNER_ITEMS: NavigationItem[] = [
   {
     label: "opportunities",
     href: "/owner/opportunities",
-    available: false,
+    available: true,
   },
 ];
 

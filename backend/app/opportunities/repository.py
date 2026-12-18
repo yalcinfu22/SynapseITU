@@ -10,13 +10,13 @@ change in the same transaction (WBS-9.1 creates the board when an opportunity is
 run inside it too.
 """
 
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
 from typing import Protocol
 from uuid import UUID
 
-from app.opportunities.models import Opportunity
+from app.opportunities.models import Institution, Opportunity
 
 
 class OpportunityRepository(Protocol):
@@ -46,13 +46,19 @@ class OpportunityRepository(Protocol):
 
     async def institution_exists(self, institution_id: UUID) -> bool: ...
 
+    async def list_institutions(self) -> list[Institution]:
+        """Every institution, by name: what the owner chooses from in the form (FR-25)."""
+        ...
+
 
 class InMemoryOpportunityRepository:
     """For tests. Keeps copies, so a caller that changes a returned object does not change
     the store."""
 
-    def __init__(self, institutions: Iterable[UUID] = ()) -> None:
-        self._institutions = set(institutions)
+    def __init__(self, institutions: Iterable[UUID] | Mapping[UUID, str] = ()) -> None:
+        """``institutions``: ids, or ids with their names."""
+        names = dict(institutions) if isinstance(institutions, Mapping) else {}
+        self._institutions = {i: names.get(i, str(i)) for i in institutions}
         self._items: dict[UUID, Opportunity] = {}
 
     @asynccontextmanager
@@ -79,3 +85,7 @@ class InMemoryOpportunityRepository:
 
     async def institution_exists(self, institution_id: UUID) -> bool:
         return institution_id in self._institutions
+
+    async def list_institutions(self) -> list[Institution]:
+        found = [Institution(i, name) for i, name in self._institutions.items()]
+        return sorted(found, key=lambda i: (i.name.casefold(), str(i.id)))
