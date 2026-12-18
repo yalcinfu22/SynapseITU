@@ -39,7 +39,7 @@ order before any overlapping PRs merge.
   the current user's CV endpoint; no mutation is replayed.
 - Profile completion uses the same database transaction for the real reward
   ledger, and eligibility/application reads see the committed profile.
-- The chain follows verification_jobs -> 008 -> 009 -> admin_settings ->
+- The chain follows 010 -> 008 -> 009 -> 011 -> 012 -> admin_settings ->
   cv_profiles -> cv_summary_jobs. Coordinate final revision names/ordering.
 - Credit allowance options are wired to real storage, while AI runs, board
   rewards, notifications, password recovery and account erasure still need

@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "admin_settings"
-down_revision = "009"
+down_revision = "012"
 branch_labels = None
 depends_on = None
 
