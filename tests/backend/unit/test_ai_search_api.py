@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     TODAY,
     FakeAllowance,
     FakeSummaries,
