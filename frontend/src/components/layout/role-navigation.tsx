@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import { NotificationLink } from "@/components/notification-navigation";
 import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
@@ -77,8 +78,8 @@ const OWNER_ITEMS: NavigationItem[] = [
 const ADMIN_ITEMS: NavigationItem[] = [
   {
     label: "admin",
-    href: "/admin",
-    available: false,
+    href: "/administration",
+    available: true,
   },
 ];
 
@@ -89,11 +90,6 @@ const COMMON_ITEMS: NavigationItem[] = [
   {
     label: "chat",
     href: "/chat",
-    available: false,
-  },
-  {
-    label: "notifications",
-    href: "/notifications",
     available: false,
   },
 ];
@@ -125,6 +121,7 @@ interface RoleNavigationProps {
   pathname: string;
   onNavigate?: () => void;
   verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function RoleNavigation({
@@ -132,6 +129,7 @@ export function RoleNavigation({
   pathname,
   onNavigate,
   verified = false,
+  showInbox = false,
 }: RoleNavigationProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -171,6 +169,10 @@ export function RoleNavigation({
             </li>
           );
         })}
+        {showInbox && <li>
+          <NotificationLink active={pathname === "/inbox" || pathname.startsWith("/inbox/")}
+            onNavigate={onNavigate} />
+        </li>}
       </ul>
     </nav>
   );
