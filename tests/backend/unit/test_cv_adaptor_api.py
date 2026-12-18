@@ -22,6 +22,7 @@ class FakeWorkflow:
     def __init__(self, context):
         self.context = context
         self.calls = []
+        self.pdf_content = b"%PDF-1.7 synthetic fixture"
         self.result = ExecutionResult(
             ExecutionOutcome.COMPLETED,
             adaptation_id=context.record.id,
@@ -56,6 +57,25 @@ class FakeWorkflow:
         )
 
         return self.context
+
+    async def original_pdf(
+        self,
+        student,
+        adaptation_id,
+        *,
+        document_id,
+        consent_version,
+        source_digest,
+    ):
+        self.calls.append("original_pdf")
+
+        assert student.id == self.context.record.student_id
+        assert adaptation_id == self.context.record.id
+        assert document_id == self.context.record.cv_document_id
+        assert consent_version == self.context.record.consent_version
+        assert source_digest == self.context.record.source_digest
+
+        return self.pdf_content
 
 
 @pytest.fixture
@@ -288,4 +308,104 @@ def test_invalid_decision_never_mutates(case):
     )
 
     assert response.status_code == 422
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [SuggestionDecision.PENDING, SuggestionDecision.REJECTED],
+)
+def test_export_returns_unchanged_pdf(case, decision):
+    _, client, fake, _, record = case
+
+    fake.context = replace(
+        fake.context,
+        record=replace(record, decisions=(decision,)),
+    )
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == 200
+    assert response.content == fake.pdf_content
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "no-store"
+    assert "original-cv.pdf" in response.headers["content-disposition"]
+    assert fake.calls == ["read", "original_pdf"]
+
+
+def test_accepted_export_preserves_highlight_and_escapes_content(case):
+    _, client, fake, _, record = case
+
+    cv_text = fake.context.cv_text + "\n<script>alert(1)</script>"
+
+    evidence = build_evidence(cv_text, fake.context.requirements)
+
+    fake.context = replace(
+        fake.context,
+        cv_text=cv_text,
+        record=replace(
+            record,
+            source_digest=evidence.source_digest,
+            decisions=(SuggestionDecision.ACCEPTED,),
+        ),
+    )
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "adapted-cv.html" in response.headers["content-disposition"]
+    assert "<mark>Skills: Python</mark>" in response.text
+    assert "<script>" not in response.text
+    assert "&lt;script&gt;" in response.text
+    assert fake.calls == ["read"]
+
+
+@pytest.mark.parametrize(
+    "original,status",
+    [(None, 409), (b"invalid PDF", 503)],
+)
+def test_export_refuses_unavailable_original(case, original, status):
+    _, client, fake, _, record = case
+
+    fake.pdf_content = original
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == status
+
+
+def test_export_refuses_foreign_record(case):
+    _, client, fake, _, record = case
+
+    fake.context = replace(
+        fake.context,
+        record=replace(record, student_id=uuid4()),
+    )
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == 404
+    assert fake.calls == ["read"]
+
+
+def test_export_refuses_changed_context(case):
+    _, client, fake, _, record = case
+
+    fake.context = replace(fake.context, cv_text="Skills: Java")
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == 409
+    assert fake.calls == ["read"]
+
+
+def test_export_requires_authentication(case):
+    app, client, fake, _, record = case
+
+    app.dependency_overrides[authenticate] = lambda: None
+
+    response = client.get(f"/cv-adaptations/{record.id}/export")
+
+    assert response.status_code == 401
     assert fake.calls == []

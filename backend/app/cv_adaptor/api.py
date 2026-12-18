@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.cv_adaptor.execution import CvAdaptorExecution, ExecutionOutcome
+from app.cv_adaptor.export import render_adapted_html
 from app.cv_adaptor.models import RequirementAssessment, SuggestionKind
 from app.cv_adaptor.repository import StoredAdaptation, SuggestionDecision
 from app.cv_adaptor.workflow import (
@@ -69,6 +70,18 @@ class RecordAccess(Protocol):
         ordinal: int,
         decision: SuggestionDecision,
     ) -> RecordContext | None: ...
+
+    async def original_pdf(
+        self,
+        student: CurrentUser,
+        adaptation_id: UUID,
+        *,
+        document_id: UUID,
+        consent_version: str,
+        source_digest: str,
+    ) -> bytes | None:
+        """Recheck ownership, current consent and exact document identity."""
+        ...
 
 
 async def require_student(
@@ -247,5 +260,82 @@ def create_cv_adaptor_router(
         response.headers["Cache-Control"] = "no-store"
 
         return adaptation.suggestions[suggestion_id]
+
+    @router.get(
+        "/{adaptation_id}/export",
+        response_class=Response,
+        responses={
+            **error_responses(401, 403, 404, 409, 422, 503),
+            200: {
+                "content": {
+                    "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                    "text/html": {"schema": {"type": "string"}},
+                }
+            },
+        },
+    )
+    async def export(
+        adaptation_id: UUID,
+        student: Student,
+    ) -> Response:
+        context = await records.read(student, adaptation_id)
+
+        if (
+            context is None
+            or context.record.student_id != student.id
+            or context.record.id != adaptation_id
+        ):
+            raise ApiError(404, "adaptation_not_found", "Adaptation not found.")
+
+        try:
+            content = render_adapted_html(
+                context.record,
+                context.cv_text,
+                context.requirements,
+            )
+        except ValueError:
+            raise ApiError(409, "adaptation_context_changed", "Create a new adaptation.") from None
+
+        headers = {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+
+        if content is not None:
+            headers["Content-Disposition"] = 'attachment; filename="adapted-cv.html"'
+
+            return Response(
+                content,
+                media_type="text/html",
+                headers=headers,
+            )
+
+        record = context.record
+
+        original = await records.original_pdf(
+            student,
+            adaptation_id,
+            document_id=record.cv_document_id,
+            consent_version=record.consent_version,
+            source_digest=record.source_digest,
+        )
+
+        if original is None:
+            raise ApiError(409, "adaptation_context_changed", "Create a new adaptation.")
+
+        if (
+            not isinstance(original, bytes)
+            or not original.startswith(b"%PDF-")
+            or len(original) > 10_000_000
+        ):
+            raise ApiError(503, "cv_export_unavailable", "CV export is unavailable.")
+
+        headers["Content-Disposition"] = 'attachment; filename="original-cv.pdf"'
+
+        return Response(
+            original,
+            media_type="application/pdf",
+            headers=headers,
+        )
 
     return router
