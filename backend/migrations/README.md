@@ -16,11 +16,18 @@ docker compose run --rm migrate upgrade head
 docker compose run --rm migrate current
 ```
 
-The baseline is revision `001` and its reviewed SQL lives next to this README.
-Later revisions extend the same chain. Reuse `migrations.sql.execute_script`
-for file-based SQL. The helper sends the complete file to PostgreSQL, including
-semicolons in comments and string literals. For migration 002, set
-`down_revision = "001"` in its Alembic revision.
+Each revision runs reviewed SQL that lives next to this README:
+
+| Revision | SQL | Content | WBS |
+|---|---|---|---|
+| `001` | `001_baseline.*.sql` | Institutions, users, profiles, opportunities, embeddings | 14.3 |
+| `002` | `002_opportunity_requirements.*.sql` | Opportunity requirements, `opportunities.published_at` | 5.1 |
+
+A new revision sets `down_revision` to the previous one and reuses
+`migrations.sql.execute_script` for its SQL file. The helper sends the complete file to
+PostgreSQL, including semicolons in comments and string literals. The `migrate` image copies
+the revisions when it is built, so run `docker compose build migrate` after adding or pulling
+a revision.
 
 ## Local database already initialized by the original SQL script
 

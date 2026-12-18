@@ -342,3 +342,18 @@ async def test_only_an_open_opportunity_before_its_deadline_accepts_applications
     assert not o.accepts_applications(o.deadline)
     closed = await service.close(owner, o.id)
     assert not closed.accepts_applications(NOW)
+
+
+# --- What other modules read (WBS-7.1, 8.2, 10.3) ---
+
+
+async def test_list_open_gives_only_open_opportunities_with_their_requirements(service):
+    owner = user()
+    draft = await service.create(owner, new())
+    open_ = await service.create(owner, new(publish=True))
+    closed = await service.create(owner, new(publish=True))
+    await service.close(owner, closed.id)
+    listed = await service.list_open()
+    assert [o.id for o in listed] == [open_.id]
+    assert listed[0].requirements == open_.requirements
+    assert draft.id not in [o.id for o in listed]
