@@ -16,13 +16,18 @@ from app.applications.db_repository import (
     SqlApplicationRepository,
     SqlInterestRequestRepository,
 )
+from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
+from app.boards.export import BoardsExporter
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
+from app.data_export.account import AccountExporter, ProfileExporter, SqlCredentials
+from app.data_export.api import router as data_export_router
+from app.data_export.service import DataExportService
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
@@ -32,6 +37,7 @@ from app.knowledge_search.service import KnowledgeSearchService
 from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
+from app.opportunities.export import OpportunitiesExporter
 from app.opportunities.service import OpportunityService
 from app.security_headers import install_security_headers
 from app.verification.api import router as verification_router
@@ -43,6 +49,7 @@ def create_app(
     application_service: ApplicationService | None = None,
     interest_request_service: InterestRequestService | None = None,
     knowledge_search_service: KnowledgeSearchService | None = None,
+    data_export_service: DataExportService | None = None,
     *,
     database_url: str | None = None,
 ) -> FastAPI:
@@ -89,11 +96,24 @@ def create_app(
         knowledge_search_service = KnowledgeSearchService(
             SqlKnowledgeSearchRepository(database), build_embedding_client()
         )
+        # Each module exports its own tables (#140); one transaction for all of them.
+        data_export_service = DataExportService(
+            SqlCredentials(database),
+            [
+                AccountExporter(database),
+                ProfileExporter(database),
+                ApplicationsExporter(database),
+                OpportunitiesExporter(database),
+                BoardsExporter(database),
+            ],
+            transaction=database.transaction,
+        )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
     app.state.application_service = application_service
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
+    app.state.data_export_service = data_export_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
@@ -110,6 +130,7 @@ def create_app(
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
+    app.include_router(data_export_router)
     return app
 
 
