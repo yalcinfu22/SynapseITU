@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccountView, VerifiedStudent } from "@/components/account-view";
 import { AuthForm, type FormMode } from "@/components/auth-form";
 import { AuthProvider, type User } from "@/components/auth-provider";
+import { NotificationProvider } from "@/components/notification-navigation";
 import { CurrentUserShell } from "@/components/layout/app-shell";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { authTexts } from "@/i18n/resources/auth";
@@ -28,9 +29,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function renderShell(child: React.ReactNode) {
-  return render(<LanguageProvider><AuthProvider>
+  return render(<LanguageProvider><AuthProvider><NotificationProvider>
     <CurrentUserShell>{child}</CurrentUserShell>
-  </AuthProvider></LanguageProvider>);
+  </NotificationProvider></AuthProvider></LanguageProvider>);
 }
 
 it("exposes the implemented visitor links and reacts to restored and invalidated identity", async () => {

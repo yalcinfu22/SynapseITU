@@ -2,6 +2,7 @@
 
 import { ApiRequestError, getApiBaseUrl, isTransientSessionError, parseErrorBody } from "@/lib/api";
 
+import { categories, type NotificationWrite } from "@/lib/notifications";
 import type { RunResult } from "@/lib/ai-search";
 
 // Embedding and ranking run in sequence. The checked-in local AI configuration
@@ -13,16 +14,18 @@ type Registration = { email: string; name: string; password: string; role: "stud
 /** JSON-only bearer requests. Cookie-changing auth operations use their dedicated methods. */
 export type AuthenticatedRequestOptions =
   | { method?: "GET" }
-  | { method: "POST"; body?: object; timeoutMs?: number };
+  | { method: "POST" | "PATCH"; body?: object; timeoutMs?: number };
 
-async function check(response: Response): Promise<void> {
+/** Auth forms show errors only for their own fields. Feature requests (``request``) keep
+ * every field name, so a form such as the opportunity form can mark each invalid field. */
+async function check(response: Response, allFields = false): Promise<void> {
   if (response.ok) return;
   const body = await response.json().catch(() => null);
   const { code, fields } = parseErrorBody(body);
   throw new ApiRequestError(
     response.status,
     code,
-    fields.filter((name) => ["name", "email", "password", "role"].includes(name)),
+    allFields ? fields : fields.filter((name) => ["name", "email", "password", "role"].includes(name)),
   );
 }
 
@@ -183,7 +186,8 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   // Release the Web Lock after dispatch so a long AI request cannot block logout.
   // Its response is still fenced against account changes and is never replayed.
   async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
-    accept?: (result: T) => void): Promise<T> {
+    accept?: (result: T) => void, method: "POST" | "PATCH" = "POST",
+    allFields = false): Promise<T> {
     const url = resolveApiPath(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const marker = reconcile();
@@ -201,7 +205,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       const credential = access;
       if (!credential) throw new ApiRequestError(401, "not_authenticated");
       const pending = fetch(url.href, {
-        method: "POST",
+        method,
         headers: {
           Accept: "application/json",
           ...(payload !== undefined && { "Content-Type": "application/json" }),
@@ -224,7 +228,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       assertCurrent();
       if ("error" in received) throw received.error;
       const { response } = received;
-      await check(response);
+      await check(response, allFields);
       const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
       assertCurrent();
       accept?.(result);
@@ -239,6 +243,31 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       }
       throw error;
     }
+  }
+
+  async function mutate<T>(url: URL, method: "PATCH" | "PUT", body?: object): Promise<T> {
+    const marker = reconcile();
+    const expected = bound();
+    return locked(async () => {
+      if (reconcile() !== marker || bound() !== expected) throw changed();
+      // Refresh before sending exactly one mutation under the same lock.
+      await issueLocked(undefined, expected);
+      if (reconcile() !== marker || bound() !== expected) throw changed();
+      const response = await fetch(url.href, {
+        method,
+        headers: { Accept: "application/json", ...(body && { "Content-Type": "application/json" }),
+          Authorization: `Bearer ${access}`, "X-Synapse-Request": "browser" },
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: "omit", redirect: "error", cache: "no-store",
+        referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 401) publish();
+      if (response.status === 403) invalidate();
+      await check(response);
+      const result = await response.json() as T;
+      if (reconcile() !== marker || !access) throw changed();
+      return result;
+    });
   }
 
   const client = {
@@ -315,6 +344,23 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         return result;
       });
     },
+    async patch<T>(path: string, body: object): Promise<T> {
+      const url = resolveApiPath(path);
+      if (!path.startsWith("/admin/") || !url.pathname.startsWith(apiPrefix + "/admin/") ||
+          url.search) {
+        throw new Error("Invalid administration path.");
+      }
+      return mutate<T>(url, "PATCH", body);
+    },
+    updateNotification<T>(change: NotificationWrite): Promise<T> {
+      if (change.kind === "read" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(change.id)) {
+        return mutate<T>(resolveApiPath(`/notifications/${change.id}/read`), "PUT");
+      }
+      if (change.kind === "preference" && categories.includes(change.category) && typeof change.enabled === "boolean") {
+        return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}`), "PUT", { enabled: change.enabled });
+      }
+      return Promise.reject(new Error("Invalid notification update."));
+    },
     dispose() {
       disposed = true;
       window.removeEventListener("storage", wake);
@@ -328,7 +374,9 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     ...client,
     async request<T>(path: string, options: AuthenticatedRequestOptions = {}): Promise<T> {
       if (!options.method || options.method === "GET") return client.get<T>(path);
-      if (options.method !== "POST") throw new Error("Unsupported authenticated request method.");
+      if (options.method !== "POST" && options.method !== "PATCH") {
+        throw new Error("Unsupported authenticated request method.");
+      }
       const route = resolveApiPath(path).pathname.slice(apiPrefix.length);
       // Never route cookie-changing or public credential endpoints through this bearer helper.
       if (route.startsWith("/auth/") && route !== "/auth/verification/resend") {
@@ -338,7 +386,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > AI_SEARCH_TIMEOUT_MS) {
         throw new Error("Invalid authenticated request timeout.");
       }
-      return postJson<T>(path, options.body, timeout);
+      return postJson<T>(path, options.body, timeout, undefined, options.method, true);
     },
   };
 }
