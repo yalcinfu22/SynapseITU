@@ -49,7 +49,7 @@ def test_deadline_window_includes_48_hours_but_excludes_now(offset, included):
 
 @pytest.fixture
 async def deadline_case(sessions):
-    institution, opportunity, application = uuid4(), uuid4(), uuid4()
+    institution, opportunity, interest = uuid4(), uuid4(), uuid4()
     async with sessions.begin() as db:
         await db.execute(text("UPDATE users SET verified_at=now() WHERE id=:id"), {"id": USER})
         await db.execute(text("UPDATE users SET role='owner' WHERE id=:id"), {"id": OTHER})
@@ -65,16 +65,17 @@ async def deadline_case(sessions):
             {"id": opportunity, "owner": OTHER, "institution": institution},
         )
         await db.execute(
-            text(
-                "INSERT INTO applications(id,opportunity_id,student_id) VALUES (:id,:opportunity,:student)"
-            ),
-            {"id": application, "opportunity": opportunity, "student": USER},
+            text("""
+                INSERT INTO interest_requests(id,opportunity_id,student_id,owner_id,initiator,status,decided_at)
+                VALUES (:id,:opportunity,:student,:owner,'student','accepted',now())
+            """),
+            {"id": interest, "opportunity": opportunity, "student": USER, "owner": OTHER},
         )
     return DeadlineEvent(recipient_id=USER, opportunity_id=opportunity, deadline_at=deadline)
 
 
 @requires_postgres
-async def test_deadline_uses_the_applicant_and_deduplicates_utc_occurrences(
+async def test_deadline_uses_accepted_interest_and_deduplicates_utc_occurrences(
     sessions, deadline_case
 ):
     assert (await scan_deadlines(sessions)).eligible_occurrences == 1
@@ -100,7 +101,7 @@ async def test_deadline_uses_the_applicant_and_deduplicates_utc_occurrences(
 @pytest.mark.parametrize(
     "change",
     [
-        "UPDATE applications SET status='withdrawn'",
+        "UPDATE interest_requests SET status='withdrawn'",
         "UPDATE opportunities SET status='closed'",
         "UPDATE opportunities SET deadline=now()+interval '2 hours'",
         "UPDATE users SET verified_at=NULL",
@@ -122,7 +123,7 @@ async def test_locked_deadline_retries_then_respects_preferences(sessions, deadl
     assert (await scan_deadlines(sessions)).eligible_occurrences == 1
     queue = PostgresOutbox(sessions)
     async with sessions.begin() as db:
-        await db.execute(text("SELECT id FROM applications FOR UPDATE"))
+        await db.execute(text("SELECT id FROM interest_requests FOR UPDATE"))
         with pytest.raises(OutboxUnavailable) as failed:
             await queue.process_notification((DEADLINE_TOPIC,), deadline_check=current_deadline)
         assert failed.value.__context__ is None
@@ -238,13 +239,59 @@ async def test_deadline_scan_resumes_after_a_full_page(sessions, deadline_case):
         )
         await db.execute(
             text("""
-                INSERT INTO applications(id,opportunity_id,student_id)
-                SELECT gen_random_uuid(),:opportunity,id FROM users WHERE email LIKE 'deadline-%'
+                INSERT INTO interest_requests(id,opportunity_id,student_id,owner_id,initiator,status,decided_at)
+                SELECT gen_random_uuid(),:opportunity,id,:owner,'owner','accepted',now()
+                FROM users WHERE email LIKE 'deadline-%'
             """),
-            {"opportunity": deadline_case.opportunity_id},
+            {"opportunity": deadline_case.opportunity_id, "owner": OTHER},
         )
     first = await scan_deadlines(sessions)
     assert first.eligible_occurrences == 50 and first.next_after is not None
     second = await scan_deadlines(sessions, after=first.next_after)
     assert second.eligible_occurrences == 1 and second.next_after is None
     assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 51
+
+
+@pytest.mark.parametrize("status", ["submitted", "under_review", "accepted", "rejected", "withdrawn"])
+@pytest.mark.parametrize("after_enqueue", [False, True])
+@requires_postgres
+async def test_any_application_excludes_deadline_recipient(
+    sessions, deadline_case, status, after_enqueue
+):
+    if after_enqueue:
+        assert (await scan_deadlines(sessions)).eligible_occurrences == 1
+    async with sessions.begin() as db:
+        await db.execute(
+            text("""
+                INSERT INTO applications(id,opportunity_id,student_id,status)
+                VALUES (:id,:opportunity,:student,:status)
+            """),
+            {
+                "id": uuid4(),
+                "opportunity": deadline_case.opportunity_id,
+                "student": USER,
+                "status": status,
+            },
+        )
+    assert (await scan_deadlines(sessions)).eligible_occurrences == 0
+    queue = PostgresOutbox(sessions)
+    assert (
+        await queue.process_notification((DEADLINE_TOPIC,), deadline_check=current_deadline)
+        == after_enqueue
+    )
+    assert await sql(sessions, "SELECT count(*) FROM notifications") == 0
+
+
+@pytest.mark.parametrize("status", ["pending", "declined", "withdrawn"])
+@requires_postgres
+async def test_only_accepted_interest_qualifies(sessions, deadline_case, status):
+    async with sessions.begin() as db:
+        await db.execute(
+            text("""
+                UPDATE interest_requests SET status=:status,
+                    decided_at=CASE WHEN :status='pending' THEN NULL ELSE now() END
+            """),
+            {"status": status},
+        )
+    assert (await scan_deadlines(sessions)).eligible_occurrences == 0
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 0

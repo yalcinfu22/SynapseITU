@@ -1,4 +1,4 @@
-"""Review-only deadline producer for qualifying pending applications."""
+"""Review-only deadline producer for students with accepted interest and no application."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,13 +14,16 @@ DEADLINE_TOPIC = "deadline.approaching"
 WINDOW = timedelta(hours=48)
 _BATCH = 50
 
-# A draft audience for acceptance review. Keep out of the automated worker
-# until the team agrees on the audience and reminders after rescheduling.
+# Audience confirmed by WBS-5.1/6.1. Runtime scheduling remains disabled.
 _ELIGIBLE = """
-    FROM applications AS a
-    JOIN opportunities AS o ON o.id=a.opportunity_id
-    JOIN users AS u ON u.id=a.student_id
-    WHERE a.status IN ('submitted','under_review') AND o.status='open'
+    FROM interest_requests AS i
+    JOIN opportunities AS o ON o.id=i.opportunity_id
+    JOIN users AS u ON u.id=i.student_id
+    WHERE i.status='accepted' AND o.status='open'
+      AND NOT EXISTS (
+          SELECT 1 FROM applications AS a
+          WHERE a.student_id=i.student_id AND a.opportunity_id=i.opportunity_id
+      )
       AND o.published_at IS NOT NULL
       AND u.role='student' AND u.verified_at IS NOT NULL AND u.suspended_at IS NULL
 """
@@ -45,8 +48,8 @@ async def current_deadline(db: AsyncSession, event: DeadlineEvent) -> bool:
         """
             + _ELIGIBLE
             + """
-            AND a.student_id=:recipient AND o.id=:opportunity AND o.deadline=:deadline
-            FOR SHARE OF a,o NOWAIT
+            AND i.student_id=:recipient AND o.id=:opportunity AND o.deadline=:deadline
+            FOR SHARE OF i,o NOWAIT
         """
         ),
         {
@@ -73,14 +76,14 @@ async def scan_deadlines(
                 await db.execute(
                     text(
                         """
-                SELECT a.id, a.student_id, o.id AS opportunity_id, o.deadline
+                SELECT i.id, i.student_id, o.id AS opportunity_id, o.deadline
             """
                         + _ELIGIBLE
                         + """
-                AND (CAST(:after AS uuid) IS NULL OR a.id>:after)
+                AND (CAST(:after AS uuid) IS NULL OR i.id>:after)
                 AND o.deadline>statement_timestamp()
                 AND o.deadline<=statement_timestamp()+interval '48 hours'
-                ORDER BY a.id LIMIT :limit
+                ORDER BY i.id LIMIT :limit
             """
                     ),
                     {"after": after, "limit": _BATCH},

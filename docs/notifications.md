@@ -32,13 +32,11 @@ The current draft proposes enabled defaults for absent preference rows and check
 
 ## Approaching deadlines
 
-For each eligible recipient, propose enqueueing when 0 < deadline minus current time ≤ 48 hours. Repeated scans for the same opportunity, recipient and UTC deadline collapse to one event. A changed effective deadline can create a distinct event. Before enabling delivery, agree how to revalidate canceled or rescheduled deadlines, which students qualify, and which timezone applies when an upstream deadline has only a date. The review-only scanner pages pending applications by ID for verified, unsuspended students.
-It rechecks the exact UTC deadline, opportunity and application state under locks when it
-enqueues and when it dispatches. Obsolete occurrences finish without an inbox item.
-A contended source row causes a retry instead of a stale reminder. The first scan cursor and
-recurrence schedule belong to the eventual worker. Keep automated scans and boost forwarding
-disabled until #174/#172 land and the deadline audience, rescheduling and reward-only policies
-are confirmed.
+The [WBS-5.1/6.1 owner review](https://github.com/yalcinfu22/SynapseITU/pull/180#pullrequestreview-6417349795) confirms the audience: verified, unsuspended students with accepted interest (either initiator) and no application in any status for the published, open opportunity. The scanner pages interest rows by ID and rechecks these conditions and the exact UTC deadline under recipient, interest and opportunity locks at enqueue and delivery. The application absence check is repeated at delivery; it is not a lock on a nonexistent application row.
+
+Enqueue when 0 < deadline minus current time ≤ 48 hours. Repeated scans collapse to one event per student, opportunity and UTC deadline. A moved deadline can produce one new reminder when it enters the window; stale occurrences finish without a notice. Contended source rows cause a retry from the same cursor. The recurrence schedule and date-only timezone handling remain activation concerns. Keep automated scans and boost forwarding disabled until #174/#172 land and runtime composition and authorized destinations are reviewed.
+
+Reward-only settlements remain outside the paid boost flow, as agreed by Amr. Their separate disposition remains with credits. An invalid oldest paid settlement may block later rows; confirm source constraints or agree a failure disposition with the credits owner before activation. No boost behavior is changed here.
 
 ## Notification-only delivery runtime
 
