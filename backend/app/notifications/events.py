@@ -73,6 +73,8 @@ _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
     "moderation.outcome": ModerationEvent,
     "boost.settled": BoostEvent,
 }
+NOTIFICATION_TOPICS = tuple(_EVENT_MODELS)
+
 _INTEREST_KINDS: dict[str, NotificationKind] = {
     "sent": "interest_sent",
     "accepted": "interest_accepted",
@@ -85,14 +87,17 @@ class InvalidNotificationEvent(ValueError):
     """An outbox event cannot be processed by the notification service."""
 
 
-def paid_boost_from_credit_row(row: Mapping[str, object], *, boost_paid: bool) -> BoostEvent | None:
-    """Project a #88 outbox row. The caller must establish payout separately from amount."""
+def paid_boost_from_credit_row(row: Mapping[str, object]) -> BoostEvent | None:
+    """Validate the authoritative #88 settlement and project only an actual payout."""
+    total, payout = row.get("amount"), row.get("boost_payout_amount")
+    if type(total) is not int or type(payout) is not int or total <= 0 or not 0 <= payout <= total:
+        raise InvalidNotificationEvent("Invalid credit settlement amounts.")
     try:
         event = BoostEvent.model_validate({name: row.get(name) for name in BoostEvent.model_fields})
     except ValidationError:
         pass
     else:
-        return event if boost_paid is True else None
+        return event if payout else None
     raise InvalidNotificationEvent("Invalid credit settlement identity.")
 
 
