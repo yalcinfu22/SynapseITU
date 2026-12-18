@@ -337,7 +337,7 @@ async def test_composed_producers_deliver_to_application_owner_and_question_auth
 
 
 async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
-    database = new_database("010" if REVISION_ACTIVE else "head")
+    database = new_database("009" if REVISION_ACTIVE else "head")
     try:
         database_url = url(database)
         default_app = create_app(database_url=database_url)
@@ -361,10 +361,10 @@ async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
 
 
 @pytest.mark.skipif(
-    not REVISION_ACTIVE, reason="Activate the staged revision in a 010 rehearsal tree"
+    not REVISION_ACTIVE, reason="Activate the staged revision in a 009 rehearsal tree"
 )
 def test_delivery_revision_up_down_up_preserves_predecessor():
-    name = new_database("010")
+    name = new_database("009")
     try:
         query(
             name,
@@ -413,8 +413,8 @@ def test_delivery_revision_up_down_up_preserves_predecessor():
                 """INSERT INTO outbox_events(event_key,topic,fingerprint,payload)
                    VALUES ('shared-auth','auth.verification_requested','hash','{}')""",
             )
-        alembic(name, "downgrade", "010")
-        assert query(name, "SELECT version_num FROM alembic_version")[0]["version_num"] == "010"
+        alembic(name, "downgrade", "009")
+        assert query(name, "SELECT version_num FROM alembic_version")[0]["version_num"] == "009"
         assert query(
             name,
             """SELECT to_regclass('outbox_events') IS NULL

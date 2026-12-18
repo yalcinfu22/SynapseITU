@@ -35,8 +35,7 @@ For each eligible recipient, propose enqueueing when 0 < deadline minus current 
 On a database with the reviewed delivery schema installed, set
 `SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables transaction-bound
 application and question-answer producers. The flag defaults to disabled while the delivery DDL is
-staged as [revision 011](../backend/migrations/pending/011_notification_delivery.py). Its activation and
-final predecessor are pending confirmation. Opt-in startup checks for the four delivery
+staged as [revision 011](../backend/migrations/pending/011_notification_delivery.py). The wrapper will enter the active chain once #172 lands and revision 009 is available. Opt-in startup checks for the four delivery
 tables before installing producer hooks or processing jobs, and fails if any table is missing.
 
 Run `docker compose --profile notifications up notification-worker`, or

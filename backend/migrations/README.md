@@ -26,6 +26,8 @@ Each revision runs reviewed SQL that lives next to this README:
 | `004` | `004_votes_answers_memberships_reports.*.sql` | Votes, accepted answers, memberships, reports | 9.1 |
 | `005` | `005_applications.*.sql` | Applications and their history | 6.1 |
 | `006` | `006_interest_requests.*.sql` | Interest requests | 6.1 |
+| `007` | `007_university_catalogue.*.sql` | University import sources, catalogue records and import runs | 13.2 |
+| `010` | `010_post_search.*.sql` | Full-text column and embeddings of board posts (follows 007; 008-009 of #88 come after it) | 10.1 |
 
 A new revision sets `down_revision` to the previous one and reuses
 `migrations.sql.execute_script` for its SQL file. The helper sends the complete file to
@@ -35,12 +37,11 @@ a revision.
 
 ## Pending shared outbox and notification delivery
 
-Amr confirmed ownership and [proposed the order](https://github.com/yalcinfu22/SynapseITU/issues/85#issuecomment-7850266813):
-`010` knowledge search, `011` shared outbox and notification delivery, then `012` authentication
-persistence. Revision `011` lives in [pending](pending/011_notification_delivery.py) so Alembic can
-still resolve dev's active chain. Move the wrapper into `versions/` only after `010` is available
-and the final predecessor is agreed. Check the ordering of the credits revisions with Amr and
-Yavuz so each revision has a single successor in the active chain.
+Amr confirmed the order on [#174](https://github.com/yalcinfu22/SynapseITU/pull/174):
+`010` knowledge search → `008` and `009` credits/allowance (#172) → `011` shared outbox
+and notification delivery → `012` authentication. The `011` wrapper points to `009` and stays
+in [pending](pending/011_notification_delivery.py) until #172 lands with `009` as the single
+dev head. Then move the wrapper into `versions/` and verify the active chain.
 
 The shared outbox is created by `011` and reused by authentication. Apply the numbered migration
 before enabling delivery. Downgrading `011` drops the outbox, notification history, receipts and
