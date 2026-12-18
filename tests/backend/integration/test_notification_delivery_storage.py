@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
-from postgres import drop_database, new_database, query, requires_postgres, url
+from postgres import alembic, drop_database, new_database, query, requires_postgres, url
 from sqlalchemy import text
 from test_application_storage import Profiles, published
 
@@ -31,7 +31,8 @@ from app.notifications.storage import PostgresNotifications
 from app.outbox import OutboxUnavailable, PostgresOutbox, enqueue_notification
 
 pytestmark = requires_postgres
-DRAFT = Path(__file__).resolve().parents[3] / "docs/database-design/drafts"
+MIGRATIONS = Path(__file__).resolve().parents[3] / "backend/migrations"
+REVISION_ACTIVE = (MIGRATIONS / "versions/011_notification_delivery.py").is_file()
 TOPIC = "board.answer_created"
 USER = UUID(int=101)
 OTHER = UUID(int=102)
@@ -44,14 +45,16 @@ async def delivery_database():
     try:
         conn = await asyncpg.connect(url(name))
         try:
-            await conn.execute((DRAFT / "delivery.up.sql").read_text())
+            if not REVISION_ACTIVE:
+                await conn.execute((MIGRATIONS / "011_notification_delivery.up.sql").read_text())
             await conn.executemany(
                 "INSERT INTO users(id,email,name,password_hash,role) VALUES ($1,$2,'Synthetic','unused','student')",
                 [(USER, "first@example.test"), (OTHER, "second@example.test")],
             )
             yield name
-            await conn.execute((DRAFT / "delivery.down.sql").read_text())
-            assert await conn.fetchval("SELECT to_regclass('outbox_events') IS NULL")
+            if not REVISION_ACTIVE:
+                await conn.execute((MIGRATIONS / "011_notification_delivery.down.sql").read_text())
+                assert await conn.fetchval("SELECT to_regclass('outbox_events') IS NULL")
         finally:
             await conn.close()
     finally:
@@ -334,7 +337,7 @@ async def test_composed_producers_deliver_to_application_owner_and_question_auth
 
 
 async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
-    database = new_database()
+    database = new_database("010" if REVISION_ACTIVE else "head")
     try:
         database_url = url(database)
         default_app = create_app(database_url=database_url)
@@ -355,3 +358,75 @@ async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
             await delivery_worker.main(("--once",), env | {delivery_worker.ENABLE_ENV: "enabled"})
     finally:
         drop_database(database)
+
+
+@pytest.mark.skipif(
+    not REVISION_ACTIVE, reason="Activate the staged revision in a 010 rehearsal tree"
+)
+def test_delivery_revision_up_down_up_preserves_predecessor():
+    name = new_database("010")
+    try:
+        query(
+            name,
+            "INSERT INTO users (id,email,name,password_hash,role) VALUES ($1,'owner@example.test','Owner','unused','owner')",
+            USER,
+        )
+        alembic(name, "upgrade", "011")
+        assert query(name, "SELECT version_num FROM alembic_version")[0]["version_num"] == "011"
+        assert query(name, "SELECT to_regclass('post_embeddings') IS NOT NULL AS found")[0]["found"]
+        with pytest.raises(asyncpg.CheckViolationError):
+            query(
+                name,
+                "INSERT INTO outbox_events(event_key,topic,fingerprint,payload) VALUES ('invalid','unknown','hash','{}')",
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            query(
+                name,
+                """INSERT INTO outbox_events(event_key,topic,fingerprint,payload,attempt_count)
+                   VALUES ('invalid','board.answer_created','hash','{}',5)""",
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            query(
+                name,
+                """INSERT INTO outbox_events(event_key,topic,fingerprint,payload,outcome)
+                   VALUES ('invalid','board.answer_created','hash','{}','created')""",
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            query(name, "INSERT INTO notification_preferences VALUES ($1,'unknown',true)", USER)
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            query(
+                name,
+                """INSERT INTO notifications
+                   (id,recipient_id,event_key,kind,object_kind,object_id,created_at)
+                   VALUES ($1,$2,'missing-receipt','answer_created','post',$1,now())""",
+                uuid4(),
+                USER,
+            )
+        query(
+            name,
+            """INSERT INTO outbox_events(event_key,topic,fingerprint,payload)
+               VALUES ('shared-auth','auth.verification_requested','hash','{}')""",
+        )
+        with pytest.raises(asyncpg.UniqueViolationError):
+            query(
+                name,
+                """INSERT INTO outbox_events(event_key,topic,fingerprint,payload)
+                   VALUES ('shared-auth','auth.verification_requested','hash','{}')""",
+            )
+        alembic(name, "downgrade", "010")
+        assert query(name, "SELECT version_num FROM alembic_version")[0]["version_num"] == "010"
+        assert query(
+            name,
+            """SELECT to_regclass('outbox_events') IS NULL
+                   AND to_regclass('notifications') IS NULL
+                   AND to_regclass('notification_receipts') IS NULL
+                   AND to_regclass('notification_preferences') IS NULL
+                   AND to_regprocedure('scrub_deleted_outbox_subject()') IS NULL AS removed""",
+        )[0]["removed"]
+        assert query(name, "SELECT id FROM users WHERE id=$1", USER)
+        assert query(name, "SELECT to_regclass('post_embeddings') IS NOT NULL AS found")[0]["found"]
+
+        alembic(name, "upgrade", "011")
+        assert query(name, "SELECT count(*) AS count FROM outbox_events")[0]["count"] == 0
+    finally:
+        drop_database(name)

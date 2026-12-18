@@ -33,6 +33,19 @@ PostgreSQL, including semicolons in comments and string literals. The `migrate` 
 the revisions when it is built, so run `docker compose build migrate` after adding or pulling
 a revision.
 
+## Pending shared outbox and notification delivery
+
+Amr confirmed ownership and [proposed the order](https://github.com/yalcinfu22/SynapseITU/issues/85#issuecomment-7850266813):
+`010` knowledge search, `011` shared outbox and notification delivery, then `012` authentication
+persistence. Revision `011` lives in [pending](pending/011_notification_delivery.py) so Alembic can
+still resolve dev's active chain. Move the wrapper into `versions/` only after `010` is available
+and the final predecessor is agreed. Check the ordering of the credits revisions with Amr and
+Yavuz so each revision has a single successor in the active chain.
+
+The shared outbox is created by `011` and reused by authentication. Apply the numbered migration
+before enabling delivery. Downgrading `011` drops the outbox, notification history, receipts and
+preferences, so use it on a disposable database for rehearsal.
+
 ## Local database already initialized by the original SQL script
 
 Use this only if you already applied `001_baseline.up.sql` successfully to

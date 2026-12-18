@@ -1,6 +1,6 @@
 # In-app notification contracts
 
-WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery adapter uses the existing notification and outbox schema draft pending a numbered migration.
+WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery adapter uses the shared outbox and notification schema prepared for Alembic revision 011.
 
 ## Producers and proposed categories
 
@@ -35,8 +35,8 @@ For each eligible recipient, propose enqueueing when 0 < deadline minus current 
 On a database with the reviewed delivery schema installed, set
 `SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables transaction-bound
 application and question-answer producers. The flag defaults to disabled while the delivery DDL is
-still a [review draft](database-design/drafts/delivery.up.sql). The numbered Alembic revision and its
-order relative to authentication are pending agreement. Opt-in startup checks for the four delivery
+staged as [revision 011](../backend/migrations/pending/011_notification_delivery.py). Its activation and
+final predecessor are pending confirmation. Opt-in startup checks for the four delivery
 tables before installing producer hooks or processing jobs, and fails if any table is missing.
 
 Run `docker compose --profile notifications up notification-worker`, or
@@ -54,4 +54,4 @@ the intent. Terminal outcomes clear the payload. Polling logs report failure typ
 
 For local PostgreSQL coverage, set `SYNAPSEITU_TEST_POSTGRES=1` and run
 `pytest ../tests/backend/integration/test_notification_delivery_storage.py` from `backend`.
-The tests apply and remove the draft schema in disposable databases.
+The tests use disposable databases. On a rehearsal chain with 011 active, they use Alembic to apply the schema. On dev, they exercise the same SQL directly.
