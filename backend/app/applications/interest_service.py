@@ -18,6 +18,7 @@ from app.applications.repository import ConcurrentChange, InterestRequestReposit
 from app.applications.schemas import InterestCreate
 from app.applications.service import OpportunityReader
 from app.auth.current_user import CurrentUser
+from app.auth.user_directory import UserDirectory
 from app.errors import ApiError, FieldError, validation_error
 
 
@@ -49,11 +50,17 @@ class InterestRequestService:
         repository: InterestRequestRepository,
         opportunities: OpportunityReader,
         *,
+        directory: UserDirectory,
         events: InterestRequestEvents | None = None,
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
+        """``directory`` checks the recipient (UC-10, #109). It is required: without it the
+        service cannot tell whether the person written to is a verified, active student or
+        owner. Give it the same ``Database`` as the repository, so the check and the saved
+        request are one transaction."""
         self.repository = repository
         self.opportunities = opportunities
+        self.directory = directory
         self.events = events or NoInterestRequestEvents()
         self.clock = clock
 
@@ -91,6 +98,7 @@ class InterestRequestService:
                         [_field("student_id", "self", "You cannot send a request to yourself.")]
                     )
                 student_id, owner_id = data.student_id, user.id
+            await self._check_recipient(user, student_id, owner_id)
             now = self.clock()
             request = InterestRequest(
                 id=uuid4(),
@@ -114,6 +122,32 @@ class InterestRequestService:
             if created:
                 await self.events.interest_request_sent(stored)
             return stored, created
+
+    async def _check_recipient(self, user: CurrentUser, student_id: UUID, owner_id: UUID) -> None:
+        """The person written to must be a verified, active student or owner (UC-10, #109).
+
+        The sender was checked from the login. The lookup locks the recipient's user row
+        until the request is saved, so a suspension or role change at the same moment waits
+        (#173). Before the pending-request lookup too: an existing request is not shown to
+        someone who may no longer write to this recipient.
+        """
+        if user.role == "owner":
+            recipient = await self.directory.get(student_id)
+            if recipient is None or recipient.role != "student":
+                # One answer for both, so the endpoint cannot be used to probe accounts.
+                raise ApiError(404, "student_not_found", "This student does not exist.")
+        else:
+            recipient = await self.directory.get(owner_id)
+            if recipient is None or recipient.role != "owner":
+                raise ApiError(
+                    409, "recipient_unavailable", "This opportunity's owner cannot be contacted."
+                )
+        if recipient.suspended:
+            raise ApiError(409, "recipient_unavailable", "This person cannot be contacted now.")
+        if not recipient.verified:
+            raise ApiError(
+                409, "recipient_not_verified", "This person has not verified their e-mail yet."
+            )
 
     async def decide(
         self,

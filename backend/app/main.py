@@ -3,9 +3,11 @@
 Feature modules add their routers here in their own pull requests. Conventions: ADR-0004.
 """
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
@@ -18,6 +20,8 @@ from app.applications.db_repository import (
 )
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
+from app.auth.runtime import AuthSettings, mailer_from_env, mount_sessions
+from app.auth.user_directory import SqlUserDirectory
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -25,10 +29,13 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
+from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
+from app.mailer import Mailer
 from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -45,18 +52,26 @@ def create_app(
     knowledge_search_service: KnowledgeSearchService | None = None,
     *,
     database_url: str | None = None,
+    auth: AuthSettings | None = None,
+    mailer: Mailer | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
     repositories."""
+    if auth is not None and not database_url:
+        raise ValueError("the session routes need a database")
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
         try:
             yield
         finally:  # also when startup or shutdown fails (review of #68)
+            for job in jobs:
+                job.cancel()
+            await asyncio.gather(*jobs, return_exceptions=True)
             if engine is not None:
                 await engine.dispose()
 
@@ -64,6 +79,8 @@ def create_app(
     app = FastAPI(title="SynapseITU API", version="0.1.0", docs_url=None, lifespan=lifespan)
     install_error_handlers(app)
     install_security_headers(app)
+    app.state.background_jobs = []
+    eligibility_service = None
 
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -75,15 +92,21 @@ def create_app(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
-        # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
-        # student becomes a member through the boards module, in the same transaction.
+        eligibility_store = SqlEligibilityStore(database, opportunity_service)
+        eligibility_service = EligibilityService(
+            eligibility_store, today=lambda: datetime.now(UTC).date()
+        )
+        # Use the same profile read for applications and search.
         application_service = ApplicationService(
             SqlApplicationRepository(database),
             opportunity_service,
+            profiles=eligibility_store,
             memberships=board_service,
         )
         interest_request_service = InterestRequestService(
-            SqlInterestRequestRepository(database), opportunity_service
+            SqlInterestRequestRepository(database),
+            opportunity_service,
+            directory=SqlUserDirectory(database),
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
@@ -91,6 +114,7 @@ def create_app(
         )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
+    app.state.eligibility_service = eligibility_service
     app.state.application_service = application_service
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
@@ -100,6 +124,8 @@ def create_app(
         """Liveness endpoint for container health checks and the uptime monitor (MC-14)."""
         return {"status": "ok", "service": "backend"}
 
+    if auth is not None and engine is not None:
+        mount_sessions(app, engine, auth, mailer)
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
@@ -113,4 +139,8 @@ def create_app(
     return app
 
 
-app = create_app(database_url=os.environ.get("DATABASE_URL"))
+app = create_app(
+    database_url=os.environ.get("DATABASE_URL"),
+    auth=AuthSettings.from_env(),
+    mailer=mailer_from_env(),
+)

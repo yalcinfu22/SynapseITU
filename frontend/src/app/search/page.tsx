@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import {
   requirementDetail,
   searchOpportunities,
@@ -15,6 +16,7 @@ import {
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
 import { commonTexts } from "@/i18n/resources/common";
+import { authTexts } from "@/i18n/resources/auth";
 
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -64,7 +66,9 @@ function Result({ item }: { item: SearchItem }) {
     <Card as="li">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="min-w-0 font-semibold">
-          {o.title}
+          <Link href={`/opportunities/${o.id}`} className="hover:underline">
+            {o.title}
+          </Link>
         </h2>
 
         <StatusBadge tone={BADGE[item.verdict]}>
@@ -126,7 +130,50 @@ function Result({ item }: { item: SearchItem }) {
   );
 }
 
+// The page sends a search only for a student. A student who is not verified can search
+// (read-only access, FR-03). A 403 answer of a session read clears the identity, so a user
+// of another role gets the text here and no request.
 export default function SearchPage() {
+  const { user, ready } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+
+  const denial = !user
+    ? t.loginRequired
+    : user.suspended || user.role !== "student"
+      ? t.forbidden
+      : null;
+
+  if (ready && !denial) return <SearchForm />;
+
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6"
+    >
+      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
+        {t.title}
+      </h1>
+
+      {!ready ? (
+        <LoadingState message={commonTexts[language].loading} />
+      ) : (
+        <EmptyState message={denial!}>
+          <Link
+            href="/account"
+            className="font-medium text-[var(--primary)] underline"
+          >
+            {authTexts[language].account}
+          </Link>
+        </EmptyState>
+      )}
+    </main>
+  );
+}
+
+function SearchForm() {
+  const { run: withSession } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const common = commonTexts[language];
@@ -142,12 +189,12 @@ export default function SearchPage() {
     setState({ kind: "loading" });
 
     try {
-      const result = await searchOpportunities(query);
-
-      setState({
-        kind: "done",
-        items: result.items,
+      let items: SearchItem[] = [];
+      await withSession(async (session) => {
+        items = (await searchOpportunities(session, query)).items;
       });
+
+      setState({ kind: "done", items });
     } catch (err) {
       if (
         err instanceof ApiRequestError &&

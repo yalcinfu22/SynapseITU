@@ -1,5 +1,5 @@
 // Types and the request of the eligibility search (WBS-7.1, D-EP-2).
-import { apiFetch } from "@/lib/api";
+import { ApiRequestError } from "@/lib/api";
 
 export type Verdict = "eligible" | "not_eligible" | "cannot_check";
 
@@ -38,10 +38,37 @@ export interface SearchQuery {
   eligibleOnly: boolean;
 }
 
-export function searchOpportunities(query: SearchQuery): Promise<SearchResult> {
+/** The part of the browser session (WBS-1.1) that a read needs. */
+export interface SessionRead {
+  get<T>(path: string): Promise<T>;
+  refresh(): Promise<unknown>;
+}
+
+/**
+ * One read with the credential of the browser session.
+ *
+ * After a temporary failure of the 10-minute refresh the session has the identity but no
+ * access credential, and `get` answers 401 with no request. Then: one refresh and one more
+ * read. When the server refused the credential, the session has no marker and this refresh
+ * fails with no request, so the page never reads a third time.
+ */
+export async function readWithSession<T>(session: SessionRead, path: string): Promise<T> {
+  try {
+    return await session.get<T>(path);
+  } catch (err) {
+    if (!(err instanceof ApiRequestError && err.status === 401)) throw err;
+    await session.refresh();
+    return session.get<T>(path);
+  }
+}
+
+export function searchOpportunities(
+  session: SessionRead,
+  query: SearchQuery,
+): Promise<SearchResult> {
   const params = new URLSearchParams({ q: query.q, eligible_only: String(query.eligibleOnly) });
   if (query.institution) params.set("institution", query.institution);
-  return apiFetch<SearchResult>(`/eligibility/opportunities?${params}`);
+  return readWithSession<SearchResult>(session, `/eligibility/opportunities?${params}`);
 }
 
 /** The value of a requirement for the reason line, for example "MATLAB" or "EN C1". */
