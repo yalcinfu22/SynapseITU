@@ -4,6 +4,7 @@ The decisions D-8.2-03, 04, 05, 09 and 13 are in the decision log of issue #51.
 """
 
 import json
+import re
 
 import pytest
 from ai_search_fakes import (
@@ -242,3 +243,61 @@ async def test_a_failed_chunk_is_the_only_one_embedded_in_the_next_search(make_r
     assert second.mode is Mode.LLM
     new_texts = [t for call in embedder.calls[calls_before:] for t in call]
     assert sorted(t for t in new_texts if not t.startswith(QUERY_PREFIX)) == sorted(failed)
+
+
+# --- A fallback leaves one log line with its stage and cause (NFR-19) ------------------------
+
+
+def fallback_lines(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "app.ai_search.ranking"]
+
+
+async def test_an_llm_fallback_logs_the_stage_and_the_error_without_the_summary(
+    make_ranker, caplog
+):
+    pool = numbered_pool(3)
+    failure = AIProviderError(
+        "https://llm.test/v1/chat/completions returned HTTP 400", retryable=False
+    )
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    assert ranking.mode is Mode.SIMILARITY
+    [line] = fallback_lines(caplog)
+    assert "stage=llm" in line and "mode=similarity" in line
+    assert "error=AIProviderError" in line and "returned HTTP 400" in line
+    assert re.search(r" seconds=\d+\.\d ", line + " ")
+    assert SUMMARY not in caplog.text and "Python" not in caplog.text
+
+
+async def test_an_invalid_answer_logs_only_the_kind_of_the_error(make_ranker, caplog):
+    pool = numbered_pool(3)
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure="PRIVATE words of the model")
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert "stage=llm" in line and "error=AIResponseError" in line
+    assert "PRIVATE" not in caplog.text
+
+
+async def test_an_embedding_fallback_logs_its_stage(make_ranker, caplog):
+    embedder = ScriptedEmbedder(delay_s=1)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(embedder=embedder, embedding_timeout_s=0.05).ranker.rank(
+            "Skills: Python, PyTorch.", text_pool()
+        )
+
+    assert ranking.mode is Mode.FULL_TEXT
+    [line] = fallback_lines(caplog)
+    assert "stage=embedding" in line and "mode=full_text" in line
+    assert "error=AITimeoutError" in line
+
+
+async def test_a_run_with_no_fallback_logs_nothing(make_ranker, caplog):
+    pool = numbered_pool(3)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(similarity=descending(pool)).ranker.rank(SUMMARY, pool)
+
+    assert ranking.mode is Mode.LLM and fallback_lines(caplog) == []
