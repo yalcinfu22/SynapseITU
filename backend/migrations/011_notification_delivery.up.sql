@@ -1,4 +1,4 @@
--- Review draft. Run after the identity baseline, outside the active migration chain.
+-- Shared delivery schema. Authentication persistence reuses this outbox.
 CREATE TABLE outbox_events (
     event_key text PRIMARY KEY,
     topic text NOT NULL CHECK (topic IN ('application.status_changed','board.answer_created',

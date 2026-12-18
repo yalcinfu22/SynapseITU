@@ -37,7 +37,7 @@ async def test_producer_event_replay_counts_once():
             try:
                 for path in (
                     "backend/migrations/001_baseline.up.sql",
-                    "docs/database-design/drafts/delivery.up.sql",
+                    "backend/migrations/011_notification_delivery.up.sql",
                 ):
                     await conn.execute((ROOT / path).read_text())
                 uid = uuid4()

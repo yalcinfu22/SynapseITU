@@ -71,6 +71,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+      SYNAPSEITU_NOTIFICATION_DELIVERY: ${SYNAPSEITU_NOTIFICATION_DELIVERY:-disabled}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
@@ -84,6 +85,22 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+
+  notification-worker:
+    profiles: ["notifications"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["/app/backend/.venv/bin/python", "-m", "app.delivery_worker"]
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+      SYNAPSEITU_NOTIFICATION_DELIVERY: ${SYNAPSEITU_NOTIFICATION_DELIVERY:-disabled}
+      SYNAPSEITU_NOTIFICATION_INTERVAL: ${SYNAPSEITU_NOTIFICATION_INTERVAL:-30}
+    depends_on:
+      db:
+        condition: service_healthy
 
   dummy-university:
     profiles: ["university"]

@@ -24,14 +24,17 @@ from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.db import Database, create_engine
+from app.delivery_worker import ENABLE_ENV
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
+from app.notifications.producers import ApplicationNotifications, BoardNotifications
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.outbox import require_delivery_schema
 from app.security_headers import install_security_headers
 from app.verification.api import router as verification_router
 
@@ -44,17 +47,33 @@ def create_app(
     knowledge_search_service: KnowledgeSearchService | None = None,
     *,
     database_url: str | None = None,
+    notification_delivery: bool = False,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
     repositories."""
     engine = create_engine(database_url) if database_url else None
+    delivery_database: Database | None = None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
-            yield
+            if delivery_database is None:
+                yield
+                return
+            assert (
+                engine is not None and board_service is not None and application_service is not None
+            )
+            await require_delivery_schema(engine)
+            board_events, application_events = board_service.events, application_service.events
+            board_service.events = BoardNotifications(delivery_database.session, board_events)
+            application_service.events = ApplicationNotifications(delivery_database.session)
+            try:
+                yield
+            finally:
+                board_service.events = board_events
+                application_service.events = application_events
         finally:  # also when startup or shutdown fails (review of #68)
             if engine is not None:
                 await engine.dispose()
@@ -81,6 +100,8 @@ def create_app(
             opportunity_service,
             memberships=board_service,
         )
+        if notification_delivery:
+            delivery_database = database
         interest_request_service = InterestRequestService(
             SqlInterestRequestRepository(database), opportunity_service
         )
@@ -111,4 +132,7 @@ def create_app(
     return app
 
 
-app = create_app(database_url=os.environ.get("DATABASE_URL"))
+app = create_app(
+    database_url=os.environ.get("DATABASE_URL"),
+    notification_delivery=os.environ.get(ENABLE_ENV) == "enabled",
+)
