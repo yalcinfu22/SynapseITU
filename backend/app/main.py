@@ -18,6 +18,7 @@ from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.security_headers import install_security_headers
 from app.verification.api import router as verification_router
 
 
@@ -38,8 +39,10 @@ def create_app(
             if engine is not None:
                 await engine.dispose()
 
-    app = FastAPI(title="SynapseITU API", version="0.1.0", lifespan=lifespan)
+    # docs_url=None: install_security_headers serves /docs with pinned assets (#129).
+    app = FastAPI(title="SynapseITU API", version="0.1.0", docs_url=None, lifespan=lifespan)
     install_error_handlers(app)
+    install_security_headers(app)
 
     if opportunity_service is None and engine is not None:
         opportunity_service = OpportunityService(SqlOpportunityRepository(session_factory(engine)))
