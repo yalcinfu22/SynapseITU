@@ -459,6 +459,55 @@ it("does not rotate on a direct forbidden read and never retries a credential mu
 });
 
 
+it("refreshes to the latest JTI before a mutation and sends it exactly once", async () => {
+  const backend=statefulBackend();
+  const {a,b}=await joinedTabs(backend);
+  const before=backend.rotations();
+  await a.patch("/admin/settings/monthly_limit",{value:10});
+  expect(backend.rotations()-before).toBe(1);
+  const writes=backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH");
+  expect(writes).toHaveLength(1);
+  expect(writes[0][1]).toMatchObject({body:'{"value":10}',credentials:"omit"});
+  await b.get("/auth/sessions/me");
+  a.dispose();b.dispose();
+});
+
+it.each([401,409,503])("does not replay a submitted mutation returning %s", async status => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url,init)=>init?.method==="PATCH"?
+    Promise.resolve(Response.json({error:{code:"mutation_failed"}},{status})):original(url,init));
+  await expect(client.patch("/admin/settings/monthly_limit",{value:10})).rejects.toMatchObject({status});
+  expect(backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH")).toHaveLength(1);
+  client.dispose();
+});
+
+it("bounds a stalled read and releases the lock for logout", async () => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  let abort!:()=>void;
+  const timeout=vi.spyOn(AbortSignal,"timeout").mockImplementation(()=>{
+    const controller=new AbortController();
+    abort=()=>controller.abort(new DOMException("Timed out","TimeoutError"));
+    return controller.signal;
+  });
+  backend.fetcher.mockImplementation((url,init)=>String(url).endsWith("/current") ? Promise.resolve(new Response(null,{status:204})) : String(url).endsWith("/stalled")?
+    new Promise((_resolve,reject)=>init?.signal?.addEventListener("abort",()=>reject(init.signal!.reason))):original(url,init));
+  const stalled=client.get("/stalled");
+  await vi.waitFor(()=>expect(abort).toBeTypeOf("function"));
+  const rejected=expect(stalled).rejects.toMatchObject({name:"TimeoutError"});
+  const logout=client.logout();
+  abort();
+  await rejected;
+  await logout;
+  expect(timeout).toHaveBeenCalledWith(15_000);
+  timeout.mockRestore();client.dispose();
+});
+
 it("shares the one-retry GET transport with generic authorized requests", async () => {
   const { fetcher } = browser();
   const session = createBrowserSession();
@@ -581,4 +630,84 @@ it.each([
   browser(ui, api);
   vi.stubEnv("NODE_ENV", "production");
   expect(() => createBrowserSession({ localDemo: true })).toThrow();
+});
+
+it("refreshes the latest JTI and sends only the supported notification PUTs", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  await a.updateNotification({ kind: "read", id: sid });
+  await b.updateNotification({ kind: "preference", category: "answers", enabled: false });
+  const writes = backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT");
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatchObject([origin + "/notifications/" + sid + "/read", { body: undefined }]);
+  expect(writes[1]).toMatchObject([origin + "/notifications/preferences/answers", { body: '{"enabled":false}' }]);
+  await expect(a.updateNotification({ kind: "read", id: "../preferences" })).rejects.toThrow();
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(2);
+  a.dispose();
+  b.dispose();
+});
+
+it.each([401, 403, 404, 503])("does not replay a notification mutation denied with %s", async status => {
+  const backend = statefulBackend();
+  const { a, b, invalidatedA } = await joinedTabs(backend);
+  const original = backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url, init) => init?.method === "PUT"
+    ? Promise.resolve(Response.json({ error: { code: "denied" } }, { status }))
+    : original(url, init));
+  await expect(a.updateNotification({ kind: "read", id: sid })).rejects.toMatchObject({ status });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1);
+  if (status === 401 || status === 403) expect(invalidatedA).toHaveBeenCalled();
+  a.dispose();
+  b.dispose();
+});
+
+it("fences a queued notification mutation across a switch to another account", async () => {
+  const backend = statefulBackend();
+  const { a, b } = await joinedTabs(backend);
+  const switching = b.login("other@example.edu", "synthetic password");
+  const update = a.updateNotification({ kind: "read", id: sid });
+  await switching;
+  await expect(update).rejects.toMatchObject({ code: "browser_session_changed" });
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
+  a.dispose();
+  b.dispose();
+});
+
+it("dispatches a single authorized PATCH, as the opportunity edit form needs (WBS-5.1)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(Response.json({ id: "opp" }));
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities/opp", { method: "PATCH", body: { title: "New" } }))
+    .resolves.toEqual({ id: "opp" });
+  expect(fetcher.mock.calls[2]).toEqual([origin + "/opportunities/opp", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ title: "New" }), credentials: "omit",
+  })]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  session.dispose();
+});
+
+it("keeps every field name of a feature request's validation error (FR-25.2)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const invalid = Response.json({ error: { code: "validation_failed", message: "x", fields: [
+    { field: "deadline", code: "deadline_in_past", message: "x" },
+    { field: "requirements.0.threshold", code: "invalid_threshold", message: "x" },
+  ] } }, { status: 422 });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair()).mockResolvedValueOnce(invalid);
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities", { method: "POST", body: {} })).rejects.toMatchObject({
+    status: 422, code: "validation_failed", fields: ["deadline", "requirements.0.threshold"],
+  });
+  session.dispose();
+});
+
+it("refuses other methods on the authorized request helper", async () => {
+  browser();
+  const session = createBrowserSession();
+  await expect(session.request("/opportunities/opp", { method: "DELETE" } as never)).rejects.toThrow(
+    "Unsupported authenticated request method.",
+  );
+  session.dispose();
 });

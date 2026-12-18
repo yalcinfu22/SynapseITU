@@ -4,8 +4,9 @@
     [cv_vector] = await client.embed([cv_summary], kind="query", feature="ai_search")
     vectors = await client.embed(opportunity_texts, kind="document", feature="ai_search")
 
-Queries get the instruction prefix of ADR-0002; documents get none. The vectors are cut to the
-column size (1024) and normalized to length 1.
+Queries get the instruction prefix of ADR-0002; documents get none. A feature that searches
+something else gives its own ``instruction`` (the knowledge search, WBS-10.1). The vectors
+are cut to the column size (1024) and normalized to length 1.
 """
 
 import asyncio
@@ -65,11 +66,17 @@ class EmbeddingClient:
         *,
         kind: Kind,
         feature: str,
+        instruction: str | None = None,
     ) -> list[Vector]:
+        """``instruction`` replaces the default query instruction (what the query retrieves);
+        documents never get one."""
         if not texts:
             return []
 
-        prefix = QUERY_PREFIX if kind == "query" else ""
+        if kind == "query":
+            prefix = QUERY_PREFIX if instruction is None else f"Instruct: {instruction}\nQuery: "
+        else:
+            prefix = ""
         start = time.perf_counter()
 
         batch: EmbeddingBatch | None = None
