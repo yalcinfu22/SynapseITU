@@ -11,6 +11,13 @@ from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.postgres import PostgresAISearch
+from app.applications.api import router as applications_router
+from app.applications.db_repository import (
+    SqlApplicationRepository,
+    SqlInterestRequestRepository,
+)
+from app.applications.interest_service import InterestRequestService
+from app.applications.service import ApplicationService
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -31,6 +38,8 @@ from app.verification.api import router as verification_router
 def create_app(
     opportunity_service: OpportunityService | None = None,
     board_service: BoardService | None = None,
+    application_service: ApplicationService | None = None,
+    interest_request_service: InterestRequestService | None = None,
     *,
     database_url: str | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
@@ -71,8 +80,20 @@ def create_app(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
+        # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
+        # student becomes a member through the boards module, in the same transaction.
+        application_service = ApplicationService(
+            SqlApplicationRepository(database),
+            opportunity_service,
+            memberships=board_service,
+        )
+        interest_request_service = InterestRequestService(
+            SqlInterestRequestRepository(database), opportunity_service
+        )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
+    app.state.application_service = application_service
+    app.state.interest_request_service = interest_request_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
@@ -81,6 +102,7 @@ def create_app(
 
     app.include_router(opportunities_router)
     app.include_router(boards_router)
+    app.include_router(applications_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)

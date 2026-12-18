@@ -23,4 +23,4 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
         list((BACKEND / "migrations" / "versions").glob("*.py"))
     )
     # The AI allowance and the credit ledger (WBS-11.1) follow the boards of WBS-9.1.
-    assert chain[:3] == ["009", "008", "003"]
+    assert chain[:3] == ["009", "008", "006"]
