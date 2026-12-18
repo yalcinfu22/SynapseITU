@@ -303,7 +303,10 @@ function ActiveDiscoverySection({
 
       if (
         error instanceof ApiRequestError &&
-        (error.status === 401 || error.status === 403)
+        (error.status === 401 ||
+          error.status === 403 ||
+          (error.status === 409 &&
+            error.code === "browser_session_changed"))
       ) {
         hideSection();
         return;

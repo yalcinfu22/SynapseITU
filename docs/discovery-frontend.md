@@ -8,7 +8,7 @@ contract in PR #126.
 
 Backend baseline:
 
-`b94e90ae45113a967745390c1169146f6b3b4148`
+`83964d0b20f96e79ef44650d8a7313568dd5cf1d`
 
 The frontend contribution is deliberately separate from the backend
 review. It does not activate Discovery in production or resolve O12.
@@ -59,6 +59,10 @@ The frontend supplies an abort signal, requests no-store caching and
 rejects redirects through its request initialization.
 
 The integration-owned transport must honor these restrictions.
+Non-success HTTP responses use the shared ApiRequestError contract.
+HTTP 401, HTTP 403 and HTTP 409/browser_session_changed retire the
+Discovery authorization context without offering automatic retry.
+Other errors remain localized and retryable only by explicit action.
 
 No student ID, CV text, interest text or access token is constructed
 by the Discovery section.
@@ -72,8 +76,9 @@ general response decoder retains the backend's maximum of twenty.
 
 ## 4. Response handling
 
-The frontend validates the exact response and item fields before
-rendering results.
+The frontend validates all required response and item fields
+before rendering results. Additive unknown fields are discarded
+through explicit projections onto the recognized response contract.
 
 Validation covers:
 
@@ -86,8 +91,12 @@ Validation covers:
 - Bounded, nonempty public title and institution strings.
 - Calendar-valid deadlines, including leap-year handling.
 
-Unknown fields, malformed structures, draft statuses and unsafe or
-mismatched links produce a localized unavailable state.
+Missing or malformed recognized fields, draft statuses and unsafe
+or mismatched links produce a localized unavailable state.
+
+Unknown fields are not rendered or retained in the decoded result.
+This does not remove the backend's responsibility to minimize the
+actual response payload; raw network responses reach the browser.
 
 React renders public result text as text, not injected HTML.
 
@@ -247,43 +256,37 @@ This evidence supports responsive, keyboard and bilingual acceptance
 of the tested states. It is not a Lighthouse score, a full manual
 accessibility assessment or system-wide MC-09/MC-11 acceptance.
 
-## 9. Reproducing browser acceptance
+## 9. Shared browser verification
 
-The exact executed Chromium harness is retained at:
+The historical December 11 browser evidence in Section 8 belongs to
+the original contribution, not the synchronized authentication
+implementation.
 
-`tests/browser/discovery/discovery-browser-check.cjs`
+The obsolete standalone harness and synthetic route template have
+been retired from the current tree. They remain recoverable from
+Git commit 814cbc6d5c4bcb08567a05f05e12f505f314d2fe.
 
-The synthetic route template is retained at:
+The current smoke tests use the repository's existing locked
+Playwright dependency and frontend/playwright.config.ts:
 
-`tests/browser/discovery/page.tsx.txt`
+    npm ci
+    npx playwright install --only-shell chromium
+    npm run build
+    npm run test:e2e
 
-Do not copy the fixture into a tracked application directory.
+Run these commands in frontend. Set PLAYWRIGHT_PRODUCTION=1 for the
+shared production-build smoke workflow.
 
-1. Create a disposable snapshot of the intended contribution.
-2. Install application dependencies with `npm ci` in its frontend.
-3. In a separate tooling directory, install Playwright 1.58.2 and
-   axe-core 4.10.3. Install the pinned Playwright Chromium browser.
-4. Copy the browser-check script to that tooling directory so Node
-   resolves the separately installed packages.
-5. Copy the fixture template only into the disposable snapshot as
-   `frontend/src/app/discovery-browser-review/page.tsx`.
-6. Set `NEXT_PUBLIC_API_BASE_URL=/__review_api` and
-   `NEXT_TELEMETRY_DISABLED=1` in the disposable server environment.
-7. Run Next.js dev in the snapshot on an unused loopback-only port.
-8. Create a dedicated evidence directory and run:
+The Discovery browser smoke covers inactive-by-default behavior,
+anonymous access, TR/EN switching and horizontal overflow at 375
+and 1366 pixels. No deployable synthetic capability route is added.
 
-```sh
-node discovery-browser-check.cjs http://127.0.0.1:PORT EVIDENCE_DIRECTORY
-```
+Capability-enabled functionality, the actual authenticated main
+page, response projection and request retirement are exercised
+by the Vitest suites using synthetic HTTP responses.
 
-9. Inspect the console assertions, axe-results.json and screenshots.
-10. Stop the disposable server. Never publish the synthetic fixture.
-
-The browser harness intercepts synthetic API requests and blocks
-external HTTP destinations. It does not require a real backend,
-student account, CV, embedding provider or credit allowance.
-
-The tooling is kept outside the application's dependency lockfile.
+The current browser smoke is not a replacement for full
+capability-enabled browser acceptance or the previous axe audits.
 
 ## 10. Docker verification
 
@@ -351,3 +354,79 @@ integrity guards prevented execution until the checksum matched.
 Exact human effort duration and AI token consumption were not
 recorded. Test and build durations above are measured execution
 durations, not estimates of contributor effort.
+
+
+## 13. December 18 review corrections
+
+The frontend is synchronized with the corrected Discovery backend
+and the shared authentication implementation.
+
+Existing Discovery regressions now use AuthProvider and the
+browser-session client with synthetic session and AI-search HTTP
+responses. Main-search storage and authentication storage are
+distinguished from Discovery state.
+
+The shared request contract documents typed authorization errors,
+including browser_session_changed. Additive response fields are
+discarded, while required fields and canonical links retain strict
+validation. Turkish resources use readable UTF-8.
+
+Observed RED verification: all 55 migrated original tests passed.
+Six new positive controls passed and three new correction
+regressions failed as expected, giving 61 passed and 3 failed
+across 64 cases in 8.12 seconds.
+
+A PowerShell/npm argument-filter issue caused both groups to run
+together. The three failures were inspected and matched the
+intended RED findings.
+
+The synchronized npm ci reported zero vulnerabilities, unlike
+the historical December 11 dependency installation.
+
+The production capability remains absent. O12 and production
+activation gates remain open.
+
+Final local verification on December 18, 2026:
+
+| Verification | Observed result |
+| --- | --- |
+| GREEN review regressions | 9 passed, 3.54 s |
+| Complete Discovery regression | 64 passed, 4.22 s |
+| Main AI-search regression | 31 passed, 3.92 s |
+| Complete frontend regression | 257 passed, 19 files, 13.21 s |
+| Shared Chromium smoke tests | 3 passed, 5.6 s |
+| ESLint | Passed |
+| Fresh Next.js type generation | Passed |
+| TypeScript before and after build | Passed |
+| Production build | Passed |
+| npm production dependency audit | Zero reported vulnerabilities |
+| Linux Docker frontend test target | Passed |
+| Docker production image build | Passed |
+| Backend scope integrity | Unchanged |
+| Git whitespace verification | Passed |
+
+The integrated frontend suite and Chromium smoke suite contain
+260 distinct passing automated cases. Focused reruns and Docker
+tests are not counted again.
+
+The Docker frontend test step completed in 29.1 seconds.
+The Docker production build step completed in 16.7 seconds.
+
+The shared Chromium workflow emitted the inherited Next.js
+standalone-server configuration warning but passed all three tests.
+Git also emitted non-blocking CRLF/LF normalization warnings.
+
+The new browser cases exercise anonymous access and inactive
+Discovery behavior in English and Turkish at 375 and 1366 pixels.
+They do not constitute fresh capability-enabled browser acceptance,
+axe audits, Lighthouse scoring or real-data authorization testing.
+
+The backend remains unchanged relative to corrected PR #126.
+Production capability installation, O12 routing, consent,
+destination integration and activation remain outstanding.
+
+ChatGPT GPT-6.2 assisted review analysis, source corrections,
+authentication-test migration, regression design, verification
+commands and documentation. The contributor executed the local
+commands and inspected their results. Exact human effort minutes
+and AI development-token counts were not recorded.

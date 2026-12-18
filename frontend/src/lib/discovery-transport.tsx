@@ -19,8 +19,16 @@ export interface DiscoveryCapability {
   // on logout, identity replacement or loss of authorization.
   readonly sessionKey: string;
 
-  // The owner supplies the authorized, destination-bound transport.
-  // The section must validate the returned untrusted JSON.
+  /**
+   * The owner supplies an authorized, destination-bound JSON transport.
+   * Honor the supplied AbortSignal, no-store and redirect restrictions.
+   * Reject non-2xx responses with the shared ApiRequestError.
+   * HTTP 401/403 and HTTP 409 with code browser_session_changed
+   * retire this authorization context; never automatically replay them.
+   * Withdraw or replace the capability when authorization changes.
+   * Other failures produce a localized unavailable state.
+   * O12 owns actual routing and credential handling.
+   */
   readonly request: (
     path: DiscoveryPath,
     init: RequestInit,

@@ -65,16 +65,13 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function exactKeys(
+function requireKeys(
   value: Record<string, unknown>,
   keys: readonly string[],
 ): void {
-  const actual = Object.keys(value);
-
-  if (
-    actual.length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(value, key))
-  ) {
+  // Accept additive fields, but still require the current contract.
+  // The explicit projections below discard unrecognized values.
+  if (keys.some((key) => !Object.hasOwn(value, key))) {
     invalidResponse();
   }
 }
@@ -156,7 +153,7 @@ function deadline(value: unknown): string | null {
 function decodeItem(input: unknown): DiscoveryItem {
   const value = record(input);
 
-  exactKeys(value, [
+  requireKeys(value, [
     "opportunity_id",
     "title",
     "institution",
@@ -208,7 +205,7 @@ export function decodeDiscoveryResult(
 ): DiscoveryResult {
   const value = record(input);
 
-  exactKeys(value, [
+  requireKeys(value, [
     "outcome",
     "mode",
     "coverage_degraded",

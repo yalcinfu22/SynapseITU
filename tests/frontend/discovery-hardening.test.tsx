@@ -1,8 +1,6 @@
-import { decodeDiscoveryResult } from "@/lib/discovery";
+// @vitest-environment-options {"url":"https://synapse.example"}
 
-const identity = vi.hoisted(() => ({
-  userId: null as string | null,
-}));
+import { decodeDiscoveryResult } from "@/lib/discovery";
 
 import { StrictMode } from "react";
 import {
@@ -24,6 +22,7 @@ import {
 } from "vitest";
 
 import MostFittingPage from "@/app/most-fitting/page";
+import { AuthProvider } from "@/components/auth-provider";
 import {
   LanguageProvider,
   useLanguage,
@@ -34,9 +33,6 @@ import {
 } from "@/lib/discovery-transport";
 import { ApiRequestError } from "@/lib/api";
 
-vi.mock("@/lib/current-user", () => ({
-  getCurrentUserId: () => identity.userId,
-}));
 
 const ID = "00000000-0000-4000-8000-000000000001";
 const SECOND_ID = "00000000-0000-4000-8000-000000000002";
@@ -140,15 +136,17 @@ function application(
 ) {
   return (
     <LanguageProvider>
-      <DiscoveryTransportProvider capability={capability}>
-        <LanguageControl />
-        <MostFittingPage />
-      </DiscoveryTransportProvider>
+      <AuthProvider>
+        <DiscoveryTransportProvider capability={capability}>
+          <LanguageControl />
+          <MostFittingPage />
+        </DiscoveryTransportProvider>
+      </AuthProvider>
     </LanguageProvider>
   );
 }
 
-function setup(
+async function setup(
   capability: DiscoveryCapability | null,
   strict = false,
 ) {
@@ -159,6 +157,10 @@ function setup(
   );
 
   fireEvent.click(screen.getByRole("button", { name: "EN" }));
+
+  await waitFor(() => {
+    expect(mainFetch).toHaveBeenCalledTimes(1);
+  });
 
   return view;
 }
@@ -183,6 +185,17 @@ function interests() {
 
 let mainFetch: ReturnType<typeof vi.fn>;
 
+const authStorageKey = "synapseitu.browser-session.v1";
+const authSessionId = "a0000000-0000-4000-8000-000000000001";
+const student = {
+  id: "synthetic-student",
+  role: "student",
+  verified: true,
+  suspended: false,
+};
+
+let currentIdentity = { ...student };
+
 function transport(sessionKey = "synthetic-session-a") {
   const request = vi
     .fn<DiscoveryCapability["request"]>()
@@ -197,7 +210,7 @@ function transport(sessionKey = "synthetic-session-a") {
 function expectOneMainRun() {
   expect(mainFetch).toHaveBeenCalledTimes(1);
   expect(String(mainFetch.mock.calls[0][0])).toBe(
-    "http://api.test/ai-search/runs",
+    "https://synapse.example/ai-search/runs",
   );
 }
 
@@ -206,11 +219,57 @@ beforeEach(() => {
     async () => json(mainResult),
   );
 
-  vi.stubGlobal("fetch", mainFetch);
-  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
+  currentIdentity = { ...student };
+
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://synapse.example");
+  vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT", "false");
+  vi.stubEnv("NEXT_PUBLIC_AUTH_LOCAL_DEMO", "false");
+
+  Object.defineProperty(window, "isSecureContext", {
+    configurable: true,
+    value: true,
+  });
+
+  let last: Promise<unknown> = Promise.resolve();
+
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: {
+      request: (_name: string, work: () => Promise<unknown>) => {
+        const result = last.then(work);
+        last = result.catch(() => {});
+        return result;
+      },
+    },
+  });
 
   sessionStorage.clear();
   localStorage.clear();
+
+  sessionStorage.setItem(authStorageKey, authSessionId);
+  localStorage.setItem(authStorageKey, authSessionId + ":synthetic");
+
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+
+    if (path === "/auth/sessions/refresh") {
+      return json({
+        token_type: "Bearer",
+        access_token: "synthetic.header.signature",
+        session_id: authSessionId,
+      });
+    }
+
+    if (path === "/auth/sessions/me") {
+      return json(currentIdentity);
+    }
+
+    if (path === "/auth/sessions/current") {
+      return new Response(null, { status: 204 });
+    }
+
+    return mainFetch(url, init);
+  });
 });
 
 afterEach(() => {
@@ -222,10 +281,6 @@ afterEach(() => {
 });
 
 
-beforeEach(() => {
-  identity.userId = null;
-});
-
 describe("Discovery hardening: bounded waiting", () => {
   it.each(["success", "failure"])(
     "times out and ignores late %s after an explicit retry",
@@ -235,7 +290,7 @@ describe("Discovery hardening: bounded waiting", () => {
 
       request.mockReturnValueOnce(pending.promise);
 
-      setup(capability);
+      await setup(capability);
       await screen.findByText(MAIN);
 
       vi.useFakeTimers({
@@ -378,9 +433,9 @@ describe("Discovery hardening: exact response boundary", () => {
       }),
     },
     {
-      name: "unexpected personal response field",
+      name: "missing required coverage flag",
       input: result({
-        student_id: "synthetic-private-owner",
+        coverage_degraded: undefined,
       }),
     },
     {
@@ -434,7 +489,7 @@ describe("Discovery hardening: exact response boundary", () => {
 
       request.mockResolvedValue(result({ items }));
 
-      setup(capability);
+      await setup(capability);
       await screen.findByText(MAIN);
 
       if (action === "summary") search();
@@ -462,7 +517,7 @@ describe("Discovery hardening: session retirement", () => {
       const previous = transport("old-generation");
       const next = transport("new-generation");
 
-      const view = setup(previous.capability);
+      const view = await setup(previous.capability);
 
       search();
       await screen.findByText(DISCOVERY);
@@ -501,7 +556,7 @@ describe("Discovery hardening: session retirement", () => {
       inactive("switch_off"),
     );
 
-    const view = setup(previous.capability);
+    const view = await setup(previous.capability);
 
     await screen.findByText(MAIN);
 
@@ -543,7 +598,7 @@ describe("Discovery hardening: session retirement", () => {
 
     request.mockReturnValue(pending.promise);
 
-    const view = setup(capability);
+    const view = await setup(capability);
 
     await screen.findByText(MAIN);
 
@@ -575,7 +630,7 @@ describe("Discovery hardening: keyboard focus", () => {
 
       request.mockReturnValue(pending.promise);
 
-      setup(capability);
+      await setup(capability);
       await screen.findByText(MAIN);
 
       const button = region().getByRole("button", {
@@ -619,7 +674,7 @@ describe("Discovery hardening: keyboard focus", () => {
       const previous = transport("old-generation");
       const next = transport("new-generation");
 
-      const view = setup(previous.capability);
+      const view = await setup(previous.capability);
 
       search();
       await screen.findByText(DISCOVERY);
@@ -656,7 +711,7 @@ describe("Discovery hardening: keyboard focus", () => {
       inactive("switch_off"),
     );
 
-    setup(capability);
+    await setup(capability);
     await screen.findByText(MAIN);
 
     const outside = screen.getByRole("button", {
@@ -680,11 +735,10 @@ describe("Discovery hardening: keyboard focus", () => {
 
 describe("Discovery hardening: independent main-search lifecycle", () => {
   it("preserves the actual main-search session cache", async () => {
-    identity.userId = "synthetic-student";
 
     const { capability } = transport();
 
-    setup(capability);
+    await setup(capability);
     await screen.findByText(MAIN);
 
     const key = "synapseitu.most-fitting.synthetic-student";
@@ -692,15 +746,15 @@ describe("Discovery hardening: independent main-search lifecycle", () => {
     const original = sessionStorage.getItem(key);
 
     expect(original).not.toBeNull();
-    expect(sessionStorage.length).toBe(1);
+    expect(sessionStorage.length).toBe(2);
 
     search();
 
     await screen.findByText(DISCOVERY);
 
     expect(sessionStorage.getItem(key)).toBe(original);
-    expect(sessionStorage.length).toBe(1);
-    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(2);
+    expect(localStorage.length).toBe(1);
 
     expectOneMainRun();
   });
@@ -711,7 +765,7 @@ describe("Discovery hardening: independent main-search lifecycle", () => {
 
     request.mockReturnValue(pending.promise);
 
-    setup(capability);
+    await setup(capability);
 
     await screen.findByText(MAIN);
 
@@ -755,7 +809,7 @@ describe("Discovery hardening: independent main-search lifecycle", () => {
       new TypeError("private network failure marker"),
     );
 
-    setup(capability);
+    await setup(capability);
 
     await screen.findByText(MAIN);
 
@@ -781,5 +835,187 @@ describe("Discovery hardening: independent main-search lifecycle", () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expectOneMainRun();
+  });
+});
+
+
+
+describe("review136: forward-compatible response projection", () => {
+  it("review136 discards additive root and item fields", () => {
+    const decoded = decodeDiscoveryResult(result({
+      future_version: 2,
+      student_id: "synthetic-private-marker",
+      items: [{
+        ...opportunity(),
+        score: 0.95,
+        provider_metadata: {
+          debug: "synthetic-private-marker",
+        },
+      }],
+    }));
+
+    expect(decoded).toEqual(result());
+    expect(JSON.stringify(decoded)).not.toContain(
+      "synthetic-private-marker",
+    );
+    expect(Object.hasOwn(decoded.items[0], "score")).toBe(false);
+  });
+
+  it("review136 still requires all recognized response fields", () => {
+    const input = result();
+    Reflect.deleteProperty(input, "coverage_degraded");
+
+    expect(() => decodeDiscoveryResult(input)).toThrow(
+      "Invalid Discovery response.",
+    );
+  });
+
+  it("review136 renders only known fields without failing", async () => {
+    const { capability, request } = transport();
+
+    request.mockResolvedValue(result({
+      future_metadata: "synthetic-private-marker",
+      items: [{
+        ...opportunity(),
+        similarity_score: 0.98,
+      }],
+    }));
+
+    await setup(capability);
+    await screen.findByText(MAIN);
+
+    search();
+
+    await screen.findByText(DISCOVERY);
+
+    expect(region().queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("synthetic-private-marker")).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    expectOneMainRun();
+  });
+});
+
+
+describe("review136: shared authorization lifecycle", () => {
+  it("review136 retires Discovery after browser_session_changed", async () => {
+    const { capability, request } = transport();
+
+    await setup(capability);
+    await screen.findByText(MAIN);
+
+    search();
+    await screen.findByText(DISCOVERY);
+
+    request.mockRejectedValue(
+      new ApiRequestError(409, "browser_session_changed"),
+    );
+
+    const button = region().getByRole("button", {
+      name: INTERESTS,
+    });
+
+    button.focus();
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("region", { name: REGION }),
+      ).toBeNull();
+    });
+
+    expect(screen.queryByText(DISCOVERY)).toBeNull();
+    expect(screen.queryByText("Retry discovery")).toBeNull();
+
+    expect(document.activeElement).toBe(
+      document.getElementById("main-content"),
+    );
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expectOneMainRun();
+  });
+
+  it("review136 retires pending work on actual browser-session replacement", async () => {
+    const pending = deferred<unknown>();
+    const { capability, request } = transport();
+
+    request.mockReturnValue(pending.promise);
+
+    await setup(capability);
+    await screen.findByText(MAIN);
+
+    search();
+
+    const signal = request.mock.calls[0][1].signal;
+
+    await act(async () => {
+      localStorage.setItem(
+        authStorageKey,
+        "b0000000-0000-4000-8000-000000000002:replacement",
+      );
+      window.dispatchEvent(new Event("storage"));
+    });
+
+    await screen.findByText("Log in to see this page.");
+
+    expect(signal?.aborted).toBe(true);
+
+    await act(async () => {
+      pending.resolve(result());
+    });
+
+    expect(screen.queryByText(DISCOVERY)).toBeNull();
+    expect(screen.queryByRole("region", { name: REGION })).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    expectOneMainRun();
+  });
+
+  it.each([
+    {
+      name: "owner",
+      changes: { role: "owner" },
+      message: "This page is for students only.",
+    },
+    {
+      name: "unverified student",
+      changes: { verified: false },
+      message: "Verify your e-mail address to use the AI search.",
+    },
+    {
+      name: "suspended student",
+      changes: { suspended: true },
+      message: "This page is for students only.",
+    },
+  ])("review136 refuses $name even with a synthetic capability", async ({
+    changes,
+    message,
+  }) => {
+    currentIdentity = { ...student, ...changes };
+
+    const { capability, request } = transport();
+
+    render(application(capability));
+    fireEvent.click(screen.getByRole("button", { name: "EN" }));
+
+    await screen.findByText(message);
+
+    expect(screen.queryByRole("region", { name: REGION })).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(mainFetch).not.toHaveBeenCalled();
+  });
+
+  it("review136 refuses an anonymous visitor with a capability", async () => {
+    sessionStorage.clear();
+    localStorage.clear();
+
+    const { capability, request } = transport();
+
+    render(application(capability));
+    fireEvent.click(screen.getByRole("button", { name: "EN" }));
+
+    await screen.findByText("Log in to see this page.");
+
+    expect(screen.queryByRole("region", { name: REGION })).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(mainFetch).not.toHaveBeenCalled();
   });
 });
