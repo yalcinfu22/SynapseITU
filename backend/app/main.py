@@ -10,6 +10,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
+from app.applications.api import router as applications_router
+from app.applications.db_repository import SqlApplicationRepository
+from app.applications.service import ApplicationService
 from app.auth.runtime import AuthSettings, mount_sessions
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
@@ -29,6 +32,7 @@ from app.verification.api import router as verification_router
 def create_app(
     opportunity_service: OpportunityService | None = None,
     board_service: BoardService | None = None,
+    application_service: ApplicationService | None = None,
     *,
     database_url: str | None = None,
     auth: AuthSettings | None = None,
@@ -67,8 +71,16 @@ def create_app(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
+        # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
+        # student becomes a member through the boards module, in the same transaction.
+        application_service = ApplicationService(
+            SqlApplicationRepository(database),
+            opportunity_service,
+            memberships=board_service,
+        )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
+    app.state.application_service = application_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
@@ -79,6 +91,7 @@ def create_app(
         mount_sessions(app, engine, auth)
     app.include_router(opportunities_router)
     app.include_router(boards_router)
+    app.include_router(applications_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(verification_router)

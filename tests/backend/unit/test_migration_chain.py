@@ -22,4 +22,4 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
     versions = list((BACKEND / "migrations" / "versions").glob("*.py"))
     assert chain[-1] == "001" and len(chain) == len(versions)
     # The session tables of WBS-1.1 follow the boards of WBS-9.1.
-    assert chain[:2] == ["auth_sessions", "003"]
+    assert chain[:2] == ["auth_sessions", "005"]
