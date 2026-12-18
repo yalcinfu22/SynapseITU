@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.ai_search.api import router as ai_search_router
+from app.auth.runtime import AuthSettings, mount_sessions
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -30,11 +31,17 @@ def create_app(
     board_service: BoardService | None = None,
     *,
     database_url: str | None = None,
+    auth: AuthSettings | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
-    repositories."""
+    repositories.
+
+    ``auth`` mounts the session routes (login, refresh, logout). Without it, the application
+    has no login: a request with a bearer token gets 503 and one without gets 401."""
+    if auth is not None and not database_url:
+        raise ValueError("the session routes need a database")
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -68,6 +75,8 @@ def create_app(
         """Liveness endpoint for container health checks and the uptime monitor (MC-14)."""
         return {"status": "ok", "service": "backend"}
 
+    if auth is not None and engine is not None:
+        mount_sessions(app, engine, auth)
     app.include_router(opportunities_router)
     app.include_router(boards_router)
     app.include_router(eligibility_router)
@@ -78,4 +87,4 @@ def create_app(
     return app
 
 
-app = create_app(database_url=os.environ.get("DATABASE_URL"))
+app = create_app(database_url=os.environ.get("DATABASE_URL"), auth=AuthSettings.from_env())
