@@ -18,7 +18,7 @@ The review router requires a team-approved StageConfirmation adapter and has no 
 | Applications and interest requests in merged 005/006 | WBS-6.1. Private applicant/request rows and associated history are deletion candidates. The schema cascades departing students' applications and both parties' interest requests. Surviving application events can null the actor FK. | Decide active request cancellation, impact on the other party, and cross-recipient message/metadata scrub. Physical cascade alone cannot choose a business outcome. |
 | opportunities, embeddings, boards and posts in merged 001–004 and search revision 010 | WBS-5.1/9.1. Restrict erasure when any opportunity is still owned. Transfer, archive or deletion must be reviewed, especially with active opportunities and restricted application FKs. Retain eligible public posts only after anonymization and any required vector/index rebuild. | SET NULL on owner_id or author_id leaves identifying text and snapshots intact. Scrub retained post text, and remove stale embeddings once the knowledge-search owner agrees on reindexing and writer fencing. Approved transfer, redaction, regeneration and content retention are pending. |
 | reports, moderation, votes and memberships in merged 004 and #71 | WBS-9.1 / WBS-2.2. Cascades can remove votes/memberships. A retained report can null reporter/target IDs and scrub reason, evidence and post text only under approved policy. | Merged 004 permits a detached target. Keep report status and evidence intact unless the board and moderation owners approve a change. User-linked reason or evidence text needs a retention and scrub policy. |
-| Credit balances, ledger, boost and CV run/reservation records in #88 at 69eae48 | WBS-11.1. Preserve balanced ledger history under a reviewed anonymization mapping after settlement. Remove personal mapping and handle pending producer state through the owning adapter. | SET NULL does not remove personal references encoded in identifying account keys. credit_question_boosts, credit_cv_runs and credit_notification_outbox retain restrictive user references. Unsettled balances, escrow, allowances and payouts block deletion pending policy. |
+| Credit balances, ledger, boost and CV run/reservation records in #172 | WBS-11.1. Detach a settled user from the opaque credit account and keep the balanced entries, transaction keys, and zeroed escrows intact. Delete settled operational rows with restrictive user FKs. | Block while credit or escrow balances, quota, paid runs, boosts, or unsettled payouts remain. Block if retained account, transaction, or reward keys identify the user. |
 | AI usage, runs, tracing and provider data in schema-design.md, ADR-0001/0002 and NFR-06/07 | AI feature owners / WBS-15.3. Cancel/fence work, redact personal payloads, purge account-scoped summaries and traces, and retain only approved anonymized aggregate or operational data. | #88 allowance counters and reservations are concrete. A complete AI-run/trace/provider purge adapter and retention policy are pending. No provider is called by this unit. |
 | Notifications, preferences, receipts and pending outbox in the shared delivery revision 011 (#174) | WBS-12.1. Delete recipient preferences, receipts and inbox rows. Allow the reviewed FK trigger to scrub selected subject-bound pending payloads. Reject deletion if a subject-bound dispatch is already active. | Source-side notifications delivered to other recipients and subjectless reset intents are outside the FK. The owning adapter must fence dispatch and scrub/cancel any linked non-FK payload before enabling deletion. |
 | admin_audit_events in admin-settings-audit.up.sql | WBS-2.2. Keep the immutable audit history. Deny deletion of any account referenced as admin_id, including a former administrator. Current administrators are outside UC-20 and blocked, so the last active administrator cannot be removed by this path. | No change to ON DELETE RESTRICT or the audit trigger. A separate reviewed governance and retention path is required for former administrators, retained target references and administrators seeking erasure. |
@@ -41,6 +41,24 @@ The separate account-erasure up/down SQL draft requires shared delivery revision
 
 There is no approved persistent file-storage adapter, erasure dispatcher, manual reconciliation policy or N-05 workflow in this change. Do not expose the deletion router until those, schema placement, coverage of all private stores and authorized disposable database acceptance are reviewed. No mutation touched SMTP, production routing, teammate schemas or active migrations.
 
+## Credits erasure handoff
+
+Compose `prepare_credit_erasure` into the server-owned `PrepareErasure` adapter. It uses the
+same session as account deletion and does not commit. It locks the user, then tries the
+credit account lock without waiting. An in-flight posting rolls back the deletion attempt.
+The account link and settled operational rows are changed only after the blockers pass.
+Allowance records then cascade with user deletion. Append-only ledger entries are preserved.
+Profile reward keys and upvote keys can contain user UUIDs, including on another user's
+account. These cases stay blocked until the credits owner approves an immutable-history
+retention strategy.
+
+Before mounting, #172 must land its allowance and ledger migrations and credits writers must
+reject stale account keys. The current low-level transfer can use a resolved account key
+without checking that its user link is still active under lock. Amr should confirm the writer
+fence and coordinate #174's shared-outbox order. Pending credit payouts block deletion until
+the credit source records handoff. Pending shared notifications remain subject to the
+deletion outbox policy.
+
 ## Activation dependencies
 
 - **Auth, verification and notification owners (#133, #153, #174)** agree on erasure timing and
@@ -55,7 +73,7 @@ There is no approved persistent file-storage adapter, erasure dispatcher, manual
 - **Applications, opportunities, boards and search owners** agree on pending cases, opportunity
   transfer, post anonymization and reports, embeddings and other derived artifacts. PostgreSQL
   cascades delete private rows, but the planner must make the cross-module policy decisions.
-- **Credits, admin and database owners (#88 and #134)** confirm ledger and audit retention,
+- **Credits, admin and database owners (#172 and #134)** confirm ledger and audit retention,
   ownership restrictions, final migration order and one shared outbox schema. Preserve immutable
   audit records. An admin audit actor reference blocks self-service deletion even after demotion.
 
