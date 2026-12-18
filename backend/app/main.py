@@ -18,6 +18,7 @@ from app.applications.db_repository import (
 )
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
+from app.auth.user_directory import SqlUserDirectory
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -83,7 +84,9 @@ def create_app(
             memberships=board_service,
         )
         interest_request_service = InterestRequestService(
-            SqlInterestRequestRepository(database), opportunity_service
+            SqlInterestRequestRepository(database),
+            opportunity_service,
+            directory=SqlUserDirectory(database),
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
