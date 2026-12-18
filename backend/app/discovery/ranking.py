@@ -21,12 +21,21 @@ FEATURE = "discovery"
 EMBEDDING_TIMEOUT_S = 4.0
 MIN_SIMILARITY = 0.50
 MAX_CANDIDATES = 128
+MAX_RAW_CANDIDATES = 4096
 DOCUMENT_BATCH_SIZE = 16
 MAX_EMBEDDING_DIMENSIONS = 4096
 
 
 class DiscoveryCatalogueTooLarge(ValueError):
     """The standalone catalogue exceeds its processing budget."""
+
+
+class DiscoveryDispatchUnavailable(RuntimeError):
+    """Dispatch authorization could not be established."""
+
+
+class DiscoveryCatalogueInvalid(ValueError):
+    """The source catalogue violates the candidate contract."""
 
 
 DispatchAuthorization = Callable[[], Awaitable[bool]]
@@ -45,10 +54,10 @@ async def _dispatch_is_allowed(
     except (AIError, TimeoutError) as err:
         # A settings-read failure is not a provider failure and
         # must not authorize an additional request or AI fallback.
-        raise RuntimeError("Discovery dispatch authorization unavailable.") from err
+        raise DiscoveryDispatchUnavailable("Discovery dispatch authorization unavailable.") from err
 
     if type(allowed) is not bool:
-        raise ValueError("Invalid Discovery dispatch authorization.")
+        raise DiscoveryDispatchUnavailable("Discovery dispatch authorization unavailable.")
 
     return allowed
 
@@ -97,7 +106,7 @@ def _prepare_candidates(
     candidates: Sequence[OpportunityCandidate],
 ) -> tuple[tuple[_PreparedCandidate, ...], bool]:
     """Prepare safe public documents and report excluded visible coverage."""
-    if len(candidates) > MAX_CANDIDATES:
+    if len(candidates) > MAX_RAW_CANDIDATES:
         raise DiscoveryCatalogueTooLarge("Discovery catalogue exceeds capacity.")
 
     visible_candidates: list[_PreparedCandidate] = []
@@ -109,9 +118,11 @@ def _prepare_candidates(
             continue
 
         if candidate.opportunity_id in seen:
-            raise ValueError("Duplicate visible opportunity identifiers.")
+            raise DiscoveryCatalogueInvalid("Duplicate visible opportunity identifiers.")
 
         seen.add(candidate.opportunity_id)
+        if len(seen) > MAX_CANDIDATES:
+            raise DiscoveryCatalogueTooLarge("Discovery catalogue exceeds capacity.")
 
         try:
             document = prepare_document(candidate)
@@ -279,55 +290,45 @@ async def _similarity_result(
     """Perform semantic ranking within a shared embedding time budget."""
     query_text = "\n".join(terms)
 
-    checking_authorization = False
-    try:
-        async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
-            checking_authorization = True
-            allowed = await _dispatch_is_allowed(before_dispatch)
-            checking_authorization = False
-            if not allowed:
-                return DiscoveryOut(outcome="switch_off")
+    deadline = asyncio.get_running_loop().time() + EMBEDDING_TIMEOUT_S
 
-            query_vectors = await embedder.embed(
-                [query_text],
-                kind="query",
-                feature=FEATURE,
+    async def dispatch(texts: Sequence[str], *, kind: Kind) -> list[Vector] | None:
+        # Authorization has its own timeout. An embedding deadline
+        # must not cancel the switch or processing-policy read.
+        if not await _dispatch_is_allowed(before_dispatch):
+            return None
+
+        # The same wall-clock deadline still governs new dispatches.
+        # No further provider request may start after expiration.
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError("Discovery embedding budget expired.")
+
+        async with asyncio.timeout_at(deadline):
+            return await embedder.embed(texts, kind=kind, feature=FEATURE)
+
+    query_vectors = await dispatch([query_text], kind="query")
+    if query_vectors is None:
+        return DiscoveryOut(outcome="switch_off")
+
+    (query_vector,) = _validate_vectors(query_vectors, expected_count=1)
+
+    normalized_documents: list[tuple[float, ...]] = []
+    for start in range(0, len(candidates), DOCUMENT_BATCH_SIZE):
+        batch = candidates[start : start + DOCUMENT_BATCH_SIZE]
+        document_vectors = await dispatch(
+            [prepared.document for prepared in batch],
+            kind="document",
+        )
+        if document_vectors is None:
+            return DiscoveryOut(outcome="switch_off")
+
+        normalized_documents.extend(
+            _validate_vectors(
+                document_vectors,
+                expected_count=len(batch),
+                dimensions=len(query_vector),
             )
-
-            (query_vector,) = _validate_vectors(
-                query_vectors,
-                expected_count=1,
-            )
-
-            normalized_documents: list[tuple[float, ...]] = []
-            for start in range(0, len(candidates), DOCUMENT_BATCH_SIZE):
-                batch = candidates[start : start + DOCUMENT_BATCH_SIZE]
-                document_texts = [prepared.document for prepared in batch]
-
-                # Every batch shares the original deadline and requires
-                # fresh authorization. Never publish partial semantic results.
-                checking_authorization = True
-                allowed = await _dispatch_is_allowed(before_dispatch)
-                checking_authorization = False
-                if not allowed:
-                    return DiscoveryOut(outcome="switch_off")
-
-                document_vectors = await embedder.embed(
-                    document_texts,
-                    kind="document",
-                    feature=FEATURE,
-                )
-                normalized_documents.extend(
-                    _validate_vectors(
-                        document_vectors,
-                        expected_count=len(batch),
-                        dimensions=len(query_vector),
-                    )
-                )
-    except TimeoutError as err:
-        if checking_authorization:
-            raise RuntimeError("Discovery dispatch authorization unavailable.") from err
-        raise
+        )
 
     scored: list[tuple[float, OpportunityCandidate]] = []
 

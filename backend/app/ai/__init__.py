@@ -8,6 +8,8 @@ Features use only these two entry points; they never call a provider directly:
 Unit tests use ``app.ai.testing.FakeLLM`` and ``FakeEmbedder`` instead.
 """
 
+import httpx
+
 from app.ai.config import AISettings
 from app.ai.embeddings import EmbeddingClient, OpenAICompatibleEmbeddingBackend
 from app.ai.llm import LLMGateway, LLMResult, OpenAICompatibleChatBackend
@@ -29,10 +31,14 @@ def build_llm_gateway(settings: AISettings | None = None) -> LLMGateway:
     )
 
 
-def build_embedding_client(settings: AISettings | None = None) -> EmbeddingClient:
+def build_embedding_client(
+    settings: AISettings | None = None,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> EmbeddingClient:
     s = settings or AISettings.from_env()
     return EmbeddingClient(
-        OpenAICompatibleEmbeddingBackend(s),
+        OpenAICompatibleEmbeddingBackend(s, client=client),
         dimensions=s.embedding_dimensions,
         timeout_s=s.embedding_timeout_s,
     )

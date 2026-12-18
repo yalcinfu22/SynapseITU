@@ -743,3 +743,46 @@ def test_recipient_boundary_http_rejects_unapproved_adapter(path):
     )
     response = make_client(service).post(path)
     assert_error(response, 503, "discovery_processing_unavailable")
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+@pytest.mark.parametrize("enabled", [None, 1, "true"])
+def test_review126_invalid_switch_returns_503(path, enabled):
+    service = make_service(
+        enabled=enabled,
+        interests=("Python",),
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        candidates=[make_candidate()],
+    )
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_processing_unavailable")
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_review126_duplicate_catalogue_returns_503(path):
+    service = make_service(
+        interests=("Python",),
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        candidates=[make_candidate(), make_candidate()],
+    )
+    response = make_client(service).post(path)
+    assert_error(response, 503, "discovery_unavailable")
+
+
+@pytest.mark.parametrize("path", [SEARCH_URL, INTERESTS_URL])
+def test_review126_switch_read_timeout_returns_503(path):
+    class UnavailableSwitch:
+        async def is_on(self, feature):
+            raise TimeoutError("Synthetic private settings marker")
+
+    service = make_service(
+        interests=("Python",),
+        summary=DiscoverySummary(skills=("Python",), interests=()),
+        candidates=[make_candidate()],
+    )
+    service.switch = UnavailableSwitch()
+
+    response = make_client(service).post(path)
+
+    assert_error(response, 503, "discovery_processing_unavailable")
+    assert "Synthetic private settings marker" not in response.text
