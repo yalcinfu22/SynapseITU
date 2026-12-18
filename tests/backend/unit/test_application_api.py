@@ -6,7 +6,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.applications.repository import InMemoryApplicationRepository
+from app.applications.interest_service import InterestRequestService
+from app.applications.repository import (
+    InMemoryApplicationRepository,
+    InMemoryInterestRequestRepository,
+)
 from app.applications.service import ApplicationService
 from app.auth.current_user import CurrentUser, authenticate
 from app.eligibility.models import Profile
@@ -32,7 +36,12 @@ class Session:
             opportunities,
             profiles=Profiles() if profiles else None,
         )
-        self.app = create_app(opportunity_service=opportunities, application_service=applications)
+        interest = InterestRequestService(InMemoryInterestRequestRepository(), opportunities)
+        self.app = create_app(
+            opportunity_service=opportunities,
+            application_service=applications,
+            interest_request_service=interest,
+        )
         self.user = None
         self.app.dependency_overrides[authenticate] = lambda: self.user
         self.client = TestClient(self.app)
@@ -140,8 +149,53 @@ def test_without_storage_every_application_route_answers_503():
             "/applications/{application_id}/status",
             {"401", "403", "404", "409", "422", "503"},
         ),
+        (
+            "post",
+            "/opportunities/{opportunity_id}/interest-requests",
+            {"401", "403", "404", "409", "422", "503"},
+        ),
+        ("get", "/interest-requests/mine", {"401", "403", "503"}),
+        ("get", "/interest-requests/{request_id}", {"401", "403", "404", "422", "503"}),
+        (
+            "post",
+            "/interest-requests/{request_id}/decision",
+            {"401", "403", "404", "409", "422", "503"},
+        ),
     ],
 )
 def test_each_route_documents_only_the_errors_it_returns(s, method, path, errors):
     responses = s.client.get("/openapi.json").json()["paths"][path][method]["responses"]
     assert {code for code in responses if code[0] in "45"} == errors
+
+
+# --- Interest requests (FR-33) ---
+
+
+def test_interest_request_send_answer_and_list(s):
+    opportunity_id = opportunity(s)
+    sent = s.as_(STUDENT).post(
+        f"/opportunities/{opportunity_id}/interest-requests", json={"message": "Hello."}
+    )
+    assert sent.status_code == 201
+    assert (sent.json()["status"], sent.json()["initiator"]) == ("pending", "student")
+    again = s.as_(STUDENT).post(f"/opportunities/{opportunity_id}/interest-requests", json={})
+    assert again.status_code == 200 and again.json()["id"] == sent.json()["id"]
+    answered = s.as_(OWNER).post(
+        f"/interest-requests/{sent.json()['id']}/decision", json={"decision": "accepted"}
+    )
+    assert answered.status_code == 200 and answered.json()["status"] == "accepted"
+    mine = s.as_(OWNER).get("/interest-requests/mine").json()["items"]
+    assert [r["id"] for r in mine] == [sent.json()["id"]]
+
+
+def test_interest_request_errors(s):
+    opportunity_id = opportunity(s)
+    missing = s.as_(OWNER).post(f"/opportunities/{opportunity_id}/interest-requests", json={})
+    assert missing.status_code == 422
+    assert missing.json()["error"]["fields"][0]["field"] == "student_id"
+    sent = s.as_(STUDENT).post(f"/opportunities/{opportunity_id}/interest-requests", json={})
+    wrong_side = s.as_(STUDENT).post(
+        f"/interest-requests/{sent.json()['id']}/decision", json={"decision": "accepted"}
+    )
+    assert wrong_side.status_code == 403
+    assert wrong_side.json()["error"]["code"] == "not_receiver"

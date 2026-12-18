@@ -5,8 +5,8 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "auth_sessions"
-# The head of dev on the day of the merge: 005 (applications, WBS-6.1).
-down_revision = "005"
+# The head of dev on the day of the merge: 007 (university catalogue, WBS-13.2).
+down_revision = "007"
 branch_labels = None
 depends_on = None
 

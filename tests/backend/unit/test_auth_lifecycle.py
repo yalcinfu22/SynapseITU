@@ -382,7 +382,6 @@ async def test_university_import_runs_checks_live_admin_identity(setup):
 
     from httpx import ASGITransport, AsyncClient
 
-    from app.auth.current_user import get_current_user
     from app.auth.tokens import validate_access_token
 
     try:
@@ -407,7 +406,7 @@ async def test_university_import_runs_checks_live_admin_identity(setup):
 
     app = create_app()
     app.state.auth_service_factory = factory
-    app.include_router(create_admin_import_router(get_current_user, get_connection))
+    app.include_router(create_admin_import_router(get_connection))
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="https://test.example",
