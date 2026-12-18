@@ -53,6 +53,12 @@ function PostCard({
 
 export function ThreadPage() {
   const { id } = useParams<{ id: string }>();
+  // A new id in the URL (a link inside the app) starts fresh, so the previous thread is not
+  // shown, and a reply or vote cannot go to it, while the next one loads (review of #169).
+  return <ThreadView key={id} id={id} />;
+}
+
+function ThreadView({ id }: { id: string }) {
   const { user, ready, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
