@@ -85,7 +85,8 @@ export function OpportunityPage() {
   return (
     <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
       <PerUser>
-        <Details id={id} />
+        {/* A new id in the URL starts fresh: no content of the previous opportunity. */}
+        <Details key={id} id={id} />
       </PerUser>
     </main>
   );

@@ -345,3 +345,32 @@ describe("logging out or switching accounts (review of #166)", () => {
     expect(title.value).toBe("");
   });
 });
+
+describe("moving to another thread inside the app (review of #169)", () => {
+  it("neither shows nor replies to the previous thread while the next one loads", async () => {
+    state.user = READER;
+    let releaseSecond: (value: unknown) => void = () => {};
+    serve({}, {
+      "/posts/q1": () => ({ thread: post(), replies: [] }),
+      "/posts/q2": () => new Promise((resolve) => { releaseSecond = resolve; }),
+      "/replies": () => post({ id: "r9", kind: "reply" }),
+    });
+    const view = render(<ThreadPage />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Is the lab open to 2nd-years?" })).toBeTruthy();
+
+    state.params = { id: "q2" };
+    view.rerender(<ThreadPage />);
+    expect(screen.queryByRole("heading", { level: 1, name: "Is the lab open to 2nd-years?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: t.replyButton })).toBeNull();
+    expect(screen.getByText(t.loading)).toBeTruthy();
+
+    releaseSecond({ thread: post({ id: "q2", title: "Second thread" }), replies: [] });
+    expect(await screen.findByRole("heading", { level: 1, name: "Second thread" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(new RegExp(t.body)), { target: { value: "Hi" } });
+    fireEvent.click(screen.getByRole("button", { name: t.replyButton }));
+    await waitFor(() =>
+      expect(state.request).toHaveBeenCalledWith("/posts/q2/replies", { method: "POST", body: { body: "Hi" } }),
+    );
+    expect(state.request).not.toHaveBeenCalledWith("/posts/q1/replies", expect.anything());
+  });
+});

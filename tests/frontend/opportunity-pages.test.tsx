@@ -361,3 +361,33 @@ describe("logging out or switching accounts (review of #166)", () => {
     expect((screen.getByLabelText(new RegExp(t.fields.title)) as HTMLInputElement).value).toBe("Half-written");
   });
 });
+
+describe("moving to another opportunity inside the app (review of #169)", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("does not show the previous opportunity while the next one loads", async () => {
+    state.request.mockResolvedValue(opportunity());
+    const view = render(<OpportunityPage />);
+    expect(await screen.findByText("Segmentation models.")).toBeTruthy();
+
+    state.request.mockImplementation(never);
+    state.params = { id: "opp-2" };
+    view.rerender(<OpportunityPage />);
+    expect(screen.queryByText("Segmentation models.")).toBeNull();
+    expect(screen.getByText(t.loading)).toBeTruthy();
+  });
+
+  it("offers no status change for the previous opportunity while the next one loads", async () => {
+    state.request.mockImplementation(async (path: string) =>
+      path.endsWith("/applications") ? { items: [] } : opportunity(),
+    );
+    const view = render(<ManageOpportunityPage />);
+    expect(await screen.findByRole("button", { name: t.actions.publish })).toBeTruthy();
+
+    state.request.mockImplementation(never);
+    state.params = { id: "opp-2" };
+    view.rerender(<ManageOpportunityPage />);
+    expect(screen.queryByRole("button", { name: t.actions.publish })).toBeNull();
+    expect(screen.queryByLabelText(new RegExp(t.fields.title))).toBeNull();
+  });
+});
