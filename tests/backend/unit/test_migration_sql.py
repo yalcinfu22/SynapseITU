@@ -38,3 +38,23 @@ def test_offline_script_keeps_comments_and_strings(tmp_path):
         execute_script(path)
 
     assert output.getvalue().strip() == SQL.strip()
+
+
+def test_the_migrations_form_one_line_with_one_head():
+    """Two pull requests that each add a revision after the same parent give two heads, and
+    `alembic upgrade head` fails. The PostgreSQL tests would catch it, but CI skips them, so
+    this check reads the revision files only (found when #63 and #111 both followed 006)."""
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend = Path(__file__).resolve().parents[3] / "backend"
+    config = Config(str(backend / "alembic.ini"))
+    config.set_main_option("script_location", str(backend / "migrations"))
+    scripts = ScriptDirectory.from_config(config)
+    assert len(scripts.get_heads()) == 1, f"several heads: {scripts.get_heads()}"
+    revisions = list(scripts.walk_revisions())
+    assert all(r.down_revision is None or isinstance(r.down_revision, str) for r in revisions), (
+        "a merge revision: the chain must stay one line"
+    )

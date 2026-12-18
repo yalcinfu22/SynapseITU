@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, Request, status
 from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
 from app.errors import ApiError, error_responses
 from app.opportunities.schemas import (
+    InstitutionList,
+    InstitutionOut,
     OpportunityCreate,
     OpportunityList,
     OpportunityOut,
@@ -21,6 +23,7 @@ from app.opportunities.schemas import (
 from app.opportunities.service import OpportunityService
 
 router = APIRouter(prefix="/opportunities", tags=["opportunities"])
+institutions_router = APIRouter(prefix="/institutions", tags=["opportunities"])
 
 # The owner changes one of their opportunities: not logged in, not allowed (not the owner,
 # suspended), unknown or hidden, wrong status, invalid field or ID, no storage configured.
@@ -91,3 +94,10 @@ async def reopen_opportunity(opportunity_id: UUID, user: User, service: Service)
 async def archive_opportunity(opportunity_id: UUID, user: User, service: Service) -> OpportunityOut:
     """Draft, open or closed to archived. An archived opportunity cannot be edited (FR-26)."""
     return OpportunityOut.of(await service.archive(user, opportunity_id))
+
+
+@institutions_router.get("", responses=error_responses(503))
+async def list_institutions(service: Service) -> InstitutionList:
+    """The institutions an owner chooses from in the opportunity form (FR-25), by name.
+    Public: the names are shown on public opportunity pages too."""
+    return InstitutionList(items=[InstitutionOut.of(i) for i in await service.list_institutions()])

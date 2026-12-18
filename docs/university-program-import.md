@@ -1,0 +1,177 @@
+# WBS-13.2 Dummy University catalogue import
+
+The data agent fetches programs, labs and positions from an enabled Dummy
+University source. It validates the full snapshot before writing, then
+stores programs and labs before positions in one transaction. A position's
+required lab and optional program link resolve within that source. Each
+record retains its source URL and stable ID. An unchanged import leaves
+the records and links intact, and older snapshots cannot overwrite newer
+records.
+
+To import the full catalogue into an initialized database:
+
+```bash
+docker compose run --rm --entrypoint python migrate \
+  -m app.university_import dummy-university
+```
+
+Append a program ID to import just that program. See the smoke test for
+how to register a source in a disposable database.
+
+## Test locally
+
+From the repository root, run the HTTP and persistence unit tests:
+
+```bash
+(cd backend && python -m pytest -q ../tests/backend/unit/test_university_program_import.py)
+```
+
+Once this checkout includes the shared Dummy University service from PR #40,
+start the database and seed API from the repository root:
+
+```bash
+docker compose up -d --wait db
+DUMMY_UNIVERSITY_SCENARIO=baseline docker compose --profile university up -d --build dummy-university
+curl -fsS http://localhost:8001/programs/prog-cs-msc
+docker compose build migrate
+bash tests/backend/integration/smoke_university_catalogue_import.sh
+```
+
+The smoke test connects to `http://dummy-university:8000` on the Compose
+network. Pass a different URL as the first argument to test another source.
+For a host-run API reachable from Docker, use `http://host.docker.internal:8001`.
+
+The smoke test creates and drops a temporary database. It applies Alembic
+the baseline and catalogue SQL, imports the catalogue twice and
+checks that all six seeded records, their source URLs and all three position
+links are preserved. It also checks that the single-program command still works.
+
+## Run the background agent
+
+The agent runs once at startup and then waits one hour between runs by default.
+It imports all enabled sources in source-key order. A failed source gets up to
+three retries with backoff, and other sources still run. Only complete Dummy
+University snapshots can archive records missing from the source.
+
+Register your sources before starting the worker. The smoke test shows how to
+register a Dummy University API source. For the MIT Course Catalog's EECS
+page, use an existing MIT institution ID and register this source:
+
+```sql
+INSERT INTO import_sources (id, institution_id, source_key, source_type, base_url)
+SELECT gen_random_uuid(), id, 'mit-eecs-phd', 'public_page',
+       'https://catalog.mit.edu/schools/engineering/electrical-engineering-computer-science/'
+FROM institutions
+WHERE id = '<MIT institution UUID>'
+ON CONFLICT (source_key) DO UPDATE SET base_url = EXCLUDED.base_url
+WHERE import_sources.source_type = 'public_page'
+  AND import_sources.institution_id = EXCLUDED.institution_id;
+```
+
+Set the LLM provider settings in the root `.env` as for the main app. The
+public-page source uses the existing LLM gateway to select a numbered passage
+about doctoral study. The importer stores the selected source text and rejects
+out-of-range selections.
+The programme ID and provenance come from the configured source. This
+checkpoint supports the MIT EECS page only.
+
+### Verify the live public-page import
+
+Start the configured model provider first. From the repository root, run:
+
+```bash
+docker compose up -d --wait db
+docker compose build migrate university-agent
+bash tests/backend/integration/smoke_university_catalogue_import.sh --public-page-only
+```
+
+This mode imports the live MIT page into a temporary PostgreSQL database. It
+checks the stored programme, source URL and successful run status, then drops
+the temporary database. It does not need the Dummy University service.
+
+If the MIT page returns HTTP 200 and the agent reports `AIProviderError`,
+start the bundled Ollama service and pull the model before retrying:
+
+```bash
+OLLAMA_PORT=127.0.0.1:11434 docker compose --profile ollama up -d ollama
+docker compose --profile ollama exec ollama ollama pull qwen3.5:4b-q4_K_M
+LLM_BASE_URL=http://ollama:11434/v1 LLM_MODEL=qwen3.5:4b-q4_K_M LLM_TIMEOUT_SECONDS=180 \
+  bash tests/backend/integration/smoke_university_catalogue_import.sh --public-page-only
+```
+
+### Start the scheduler
+
+After applying the catalogue schema, start the scheduler:
+
+```bash
+docker compose up -d --build university-agent
+docker compose logs -f university-agent
+```
+
+For a one-off run, override the service's interval argument by invoking the
+module through the tools image:
+
+```bash
+docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
+```
+
+The Compose scheduler runs on startup and waits 24 hours (86,400 seconds) after
+each run, per FR-66. Set `UNIVERSITY_IMPORT_INTERVAL_SECONDS` to override that
+interval. On a CPU-only Ollama demo, set `LLM_TIMEOUT_SECONDS=180` in the Compose
+environment if extraction takes longer than the default 12 seconds, and record
+the configured timeout with the smoke-test result.
+
+A transaction rollback, unavailable row lock or integrity constraint violation
+during an import attempt rolls back its writes. After the bounded retries, the
+agent records the source failure and continues with the next source. Database
+connection failures and unexpected database errors still fail the run.
+Check `import_runs` and `import_source_runs` for outcomes, attempts, counts and
+errors. The source's `last_success_at` changes only after a successful import.
+
+The smoke test also runs the agent twice and checks updates, archival and
+persisted outcomes. Catalogue keyword search uses a PostgreSQL-generated
+document based on the record name and description. PostgreSQL refreshes the
+document on write and indexes only active records. The smoke test searches
+before and after the agent runs to verify that changed text becomes searchable
+and archived records disappear from results.
+The same test simulates an HTTP 503 at the last catalogue endpoint and checks
+that the agent logs four failed attempts while preserving the stored records,
+their links and the last successful sync time.
+
+The Alembic catalogue migration is revision `007` and follows `006`. With
+revisions `001` through `006` in the same checkout, rerun the catalogue smoke
+test with `SYNAPSEITU_CATALOGUE_ALEMBIC=1` to verify upgrade, downgrade to
+`006`, and re-upgrade before the import checks.
+
+## Admin dashboard API (FR-69)
+
+The router in `app.university_import.admin_api` provides these read-only routes:
+
+- `GET /admin/university-import/runs?limit=20` lists recent runs and their source counts.
+- `GET /admin/university-import/runs/{run_id}` includes each source's status,
+  failure reason, source link, last successful update and record counts.
+
+The router uses the shared current-user dependency and ADR-0004 error
+format. Mount it with `create_admin_import_router(get_connection)` when the
+request-scoped PostgreSQL dependency is available. Only active admins can
+read these routes.
+
+## Chatbot catalogue reads (WBS-10.3)
+
+When the chatbot tools are wired into the backend, pass the PostgreSQL catalogue
+adapter as their university records store. The adapter accepts the shared
+PostgreSQL pool and the validators from the chatbot port:
+
+```python
+from app.chatbot_tools.ports import RecordLink, UniversityRecord
+from app.university_import.chatbot_store import PostgresUniversityRecords
+
+records = PostgresUniversityRecords(
+    pool, UniversityRecord.model_validate, RecordLink.model_validate
+)
+```
+
+The adapter provides `active`, `get`, and `links`. It filters archived records
+and linked targets, returns source URLs, and exposes only the detail fields
+used by the chatbot. The catalogue smoke test checks these reads against
+PostgreSQL after an import and archive operation.

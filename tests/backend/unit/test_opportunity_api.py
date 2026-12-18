@@ -280,3 +280,22 @@ def test_the_openapi_document_shows_the_error_body(s):
     assert create_op["responses"]["422"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ErrorBody"
     }
+
+
+def test_anyone_lists_the_institutions_by_name():
+    """FR-25: the owner form chooses an institution by name, not by its id."""
+    itu, boun = uuid4(), uuid4()
+    repository = InMemoryOpportunityRepository(institutions={itu: "İTÜ", boun: "Boğaziçi"})
+    app = create_app(opportunity_service=OpportunityService(repository))
+    app.dependency_overrides[authenticate] = lambda: None  # no account needed
+    resp = TestClient(app).get("/institutions")
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "items": [{"id": str(boun), "name": "Boğaziçi"}, {"id": str(itu), "name": "İTÜ"}]
+    }
+
+
+def test_institutions_without_storage_is_503():
+    resp = TestClient(create_app()).get("/institutions")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "not_configured"
