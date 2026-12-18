@@ -7,12 +7,11 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
-from sqlalchemy import URL
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from app.admin.models import SettingsAuditEvent
 from app.admin.repository import SettingsWriteError
 from app.admin.storage import AdminStore
+from sqlalchemy import URL
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.skipif(
     os.getenv("SYNAPSEITU_TEST_POSTGRES") != "1",

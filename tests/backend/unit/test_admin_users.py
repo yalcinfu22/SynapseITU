@@ -3,7 +3,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-
 from app.admin.models import AdminAuditEvent
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_repository import UserChangeConflict, UserWriteError

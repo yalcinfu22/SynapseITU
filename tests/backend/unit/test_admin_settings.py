@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-
 from app.admin.models import SettingsAuditEvent, SettingValue
 from app.admin.repository import SettingsWriteError
 from app.admin.service import AdminSettingsService, SettingsReader

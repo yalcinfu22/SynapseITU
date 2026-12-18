@@ -1,12 +1,11 @@
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
 from app.admin.api import create_admin_router
 from app.auth.current_user import CurrentUser, authenticate
 from app.main import create_app
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
 @pytest.mark.parametrize(
