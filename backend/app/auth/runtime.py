@@ -4,10 +4,14 @@ Nothing here is on by default. The deployment gives five settings; with them and
 ``mount_sessions`` connects the session routes, the token check of every protected route and,
 for the local development origin only, the CORS policy.
 
-Registration and password reset are not mounted here: they need the mail outbox writers,
-which are not connected yet. No stand-in writer is used (Design Spec, Section 2, R3).
+Registration is mounted with the verification of WBS-1.2: the account and its first delivery
+job are written in one transaction, and a loop of the application sends the due mails with
+the shared mailer. Password reset is not mounted here: its mail delivery is not connected
+yet, and no stand-in writer is used (Design Spec, Section 2, R3).
 """
 
+import asyncio
+import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,12 +19,25 @@ from dataclasses import dataclass
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.auth.api import service_factory, session_router
+from app.auth.api import registration_router, service_factory, session_router
 from app.auth.browser import CookieTransport
 from app.auth.lifecycle import DEFAULT_SESSION_POLICY
 from app.auth.local_cors import configure_local_cors
 from app.auth.tokens import AccessTokenConfig
-from app.db import session_factory
+from app.db import Database, session_factory
+from app.mailer import Mailer, SmtpConfig, SmtpMailer
+from app.verification.api import get_verification_service
+from app.verification.db_store import (
+    SqlAccounts,
+    SqlInstitutionDomains,
+    SqlOutbox,
+    SqlVerificationTokens,
+    enqueue_verification,
+)
+from app.verification.service import VerificationService
+
+logger = logging.getLogger(__name__)
+DELIVERY_INTERVAL_S = 5
 
 
 @dataclass(frozen=True)
@@ -50,11 +67,58 @@ class AuthSettings:
         )
 
 
-def mount_sessions(app: FastAPI, engine: AsyncEngine, settings: AuthSettings) -> None:
-    """Login, refresh, logout and ``/auth/sessions/me``, with the settings of the deployment."""
+def mailer_from_env(env: Mapping[str, str] | None = None) -> Mailer | None:
+    """The shared SMTP mailer from ``SMTP_HOST``, ``SMTP_PORT``, ``SMTP_SECURITY`` and
+    ``SMTP_SENDER``; None with no ``SMTP_HOST``. Then registration is not mounted: an account
+    must not be made when its verification mail cannot be sent."""
+    env = os.environ if env is None else env
+    host = env.get("SMTP_HOST", "")
+    if not host:
+        return None
+    return SmtpMailer(
+        SmtpConfig(
+            host=host,
+            port=int(env.get("SMTP_PORT", "1025")),
+            sender=env.get("SMTP_SENDER", "no-reply@synapseitu.localhost"),
+            security=env.get("SMTP_SECURITY", "mailpit"),  # type: ignore[arg-type]
+        )
+    )
+
+
+def mount_sessions(
+    app: FastAPI, engine: AsyncEngine, settings: AuthSettings, mailer: Mailer | None = None
+) -> None:
+    """Login, refresh, logout and ``/auth/sessions/me``, with the settings of the deployment.
+    With a mailer also registration and the e-mail verification."""
+    sessions = session_factory(engine)
     app.state.auth_service_factory = service_factory(
-        session_factory(engine), settings.tokens, DEFAULT_SESSION_POLICY
+        sessions, settings.tokens, DEFAULT_SESSION_POLICY
     )
     app.include_router(session_router(settings.transport))
+    if mailer is not None:
+        database = Database(engine)
+        verification = VerificationService(
+            outbox=SqlOutbox(database),
+            accounts=SqlAccounts(database),
+            tokens=SqlVerificationTokens(database),
+            domains=SqlInstitutionDomains(database),
+            mailer=mailer,
+            link_base=settings.transport.origin,  # the page /verify of the frontend
+        )
+        app.state.verification_service = verification
+        app.dependency_overrides[get_verification_service] = lambda: verification
+        app.include_router(registration_router(sessions, enqueue_verification, settings.transport))
+        app.state.background_jobs.append(lambda: deliver_verification_mails(verification))
     # A no-op outside local development: HTTPS deployments are same-origin.
     configure_local_cors(app, settings.transport)
+
+
+async def deliver_verification_mails(verification: VerificationService) -> None:
+    """The delivery loop of the application: sends the due verification mails. A failure of
+    one round is logged by its type only and the loop goes on (NFR-18, NFR-19)."""
+    while True:
+        try:
+            await verification.deliver_due()
+        except Exception as error:  # noqa: BLE001 - the loop must not stop
+            logger.error("verification delivery failed: %s", type(error).__name__)
+        await asyncio.sleep(DELIVERY_INTERVAL_S)

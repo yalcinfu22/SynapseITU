@@ -3,6 +3,7 @@
 Feature modules add their routers here in their own pull requests. Conventions: ADR-0004.
 """
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from app.ai_search.api import router as ai_search_router
 from app.applications.api import router as applications_router
 from app.applications.db_repository import SqlApplicationRepository
 from app.applications.service import ApplicationService
-from app.auth.runtime import AuthSettings, mount_sessions
+from app.auth.runtime import AuthSettings, mailer_from_env, mount_sessions
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -22,6 +23,7 @@ from app.chatbot.api import router as chatbot_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
+from app.mailer import Mailer
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
@@ -36,6 +38,7 @@ def create_app(
     *,
     database_url: str | None = None,
     auth: AuthSettings | None = None,
+    mailer: Mailer | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -50,9 +53,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
         try:
             yield
         finally:  # also when startup or shutdown fails (review of #68)
+            for job in jobs:
+                job.cancel()
             if engine is not None:
                 await engine.dispose()
 
@@ -60,6 +66,7 @@ def create_app(
     app = FastAPI(title="SynapseITU API", version="0.1.0", docs_url=None, lifespan=lifespan)
     install_error_handlers(app)
     install_security_headers(app)
+    app.state.background_jobs = []  # loops that run while the application runs
 
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -88,7 +95,7 @@ def create_app(
         return {"status": "ok", "service": "backend"}
 
     if auth is not None and engine is not None:
-        mount_sessions(app, engine, auth)
+        mount_sessions(app, engine, auth, mailer)
     app.include_router(opportunities_router)
     app.include_router(boards_router)
     app.include_router(applications_router)
@@ -100,4 +107,8 @@ def create_app(
     return app
 
 
-app = create_app(database_url=os.environ.get("DATABASE_URL"), auth=AuthSettings.from_env())
+app = create_app(
+    database_url=os.environ.get("DATABASE_URL"),
+    auth=AuthSettings.from_env(),
+    mailer=mailer_from_env(),
+)
