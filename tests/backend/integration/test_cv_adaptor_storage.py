@@ -9,6 +9,17 @@ import asyncpg
 import pytest
 from postgres import drop_database, new_database, requires_postgres, url
 
+from app.cv_adaptor.evidence import build_evidence
+from app.cv_adaptor.execution import RequestIdentity, RunClaim
+from app.cv_adaptor.models import AdaptationDraft
+from app.cv_adaptor.repository import (
+    SuggestionDecision,
+    get_adaptation,
+    insert_adaptation,
+)
+from app.cv_adaptor.service import AdaptationResult
+from app.eligibility.models import Requirement
+
 pytestmark = requires_postgres
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -318,3 +329,165 @@ async def test_migration_round_trip(connection):
 
     finally:
         await transaction.rollback()
+
+
+@pytest.fixture
+async def repository_case(connection, records):
+    student, document, run, opportunity = records
+    key = uuid4()
+
+    await connection.execute(
+        """
+        UPDATE credit_cv_runs
+        SET state = 'reserved', request_key = $2
+        WHERE id = $1
+        """,
+        run,
+        str(key),
+    )
+
+    cv_text = "Name: Synthetic Private Person\nSkills: Python\n"
+
+    requirements = [
+        Requirement(
+            id="python",
+            rule_type="skill",
+            threshold={"skill": "Python"},
+        )
+    ]
+
+    evidence = build_evidence(cv_text, requirements)
+
+    draft = AdaptationDraft.model_validate(
+        {
+            "assessments": [
+                {
+                    "requirement_id": "python",
+                    "status": "met",
+                    "evidence_ids": ["ev-1"],
+                }
+            ],
+            "suggestions": [
+                {
+                    "kind": "highlight",
+                    "evidence_ids": ["ev-1"],
+                }
+            ],
+        }
+    )
+
+    claim = RunClaim(
+        identity=RequestIdentity(student, key, opportunity),
+        run_id=run,
+        cv_document_id=document,
+        consent_version=DIGEST,
+        requirements_digest=evidence.requirements_digest,
+    )
+
+    return claim, AdaptationResult(draft, evidence), cv_text, requirements
+
+
+async def complete_record(connection, claim, generated):
+    # Synthetic settlement for testing transaction composition only.
+    # This is not a production credit-settlement implementation.
+    async with connection.transaction():
+        adaptation_id = await insert_adaptation(connection, claim, generated)
+
+        assert adaptation_id is not None
+
+        assert await get_adaptation(connection, claim.identity.student_id, adaptation_id) is None
+
+        await connection.execute(
+            "UPDATE credit_cv_runs SET state = 'succeeded' WHERE id = $1",
+            claim.run_id,
+        )
+
+    return adaptation_id
+
+
+async def test_repository_round_trip(connection, repository_case):
+    claim, generated, cv_text, requirements = repository_case
+
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    record = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert record is not None
+    assert record.draft == generated.draft
+    assert record.decisions == (SuggestionDecision.PENDING,)
+    assert record.restore(cv_text, requirements) == generated
+
+    stored = await connection.fetchval(
+        "SELECT to_jsonb(a)::text FROM cv_adaptations AS a WHERE id = $1",
+        adaptation_id,
+    )
+
+    assert "Synthetic Private Person" not in stored
+    assert "Skills: Python" not in stored
+
+
+async def test_repository_rejects_foreign_reader(connection, repository_case):
+    claim, generated, _, _ = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    other_student, _, _ = await create_student(connection)
+
+    assert await get_adaptation(connection, other_student, adaptation_id) is None
+
+
+async def test_repository_requires_transaction(connection, repository_case):
+    claim, generated, _, _ = repository_case
+
+    with pytest.raises(RuntimeError, match="require a transaction"):
+        await insert_adaptation(connection, claim, generated)
+
+
+async def test_repository_rolls_back_with_settlement(connection, repository_case):
+    claim, generated, _, _ = repository_case
+
+    with pytest.raises(RuntimeError, match="synthetic settlement failure"):
+        async with connection.transaction():
+            assert await insert_adaptation(connection, claim, generated)
+            raise RuntimeError("synthetic settlement failure")
+
+    assert (
+        await connection.fetchval(
+            "SELECT count(*) FROM cv_adaptations WHERE credit_run_id = $1",
+            claim.run_id,
+        )
+        == 0
+    )
+
+    assert (
+        await connection.fetchval(
+            "SELECT state FROM credit_cv_runs WHERE id = $1",
+            claim.run_id,
+        )
+        == "reserved"
+    )
+
+
+async def test_repository_refuses_changed_consent(connection, repository_case):
+    claim, generated, _, _ = repository_case
+
+    await connection.execute(
+        "UPDATE cv_documents SET consent_version = $2 WHERE id = $1",
+        claim.cv_document_id,
+        "b" * 64,
+    )
+
+    async with connection.transaction():
+        assert await insert_adaptation(connection, claim, generated) is None
+
+
+async def test_repository_restore_rejects_changed_cv(connection, repository_case):
+    claim, generated, _, requirements = repository_case
+
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    record = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert record is not None
+
+    with pytest.raises(ValueError, match="context has changed"):
+        record.restore("Skills: Java", requirements)
