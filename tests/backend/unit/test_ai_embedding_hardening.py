@@ -247,16 +247,10 @@ async def test_invalid_provider_indices_are_rejected(indices):
     [
         "invalid",
         ["invalid"],
-        {"prompt_tokens": True},
-        {"prompt_tokens": -1},
-        {"prompt_tokens": "5"},
     ],
     ids=[
         "string-container",
         "list-container",
-        "boolean-count",
-        "negative-count",
-        "string-count",
     ],
 )
 async def test_invalid_provider_usage_metadata_is_rejected(metadata):
@@ -291,3 +285,48 @@ async def test_invalid_provider_usage_metadata_is_rejected(metadata):
 
         with pytest.raises(AIResponseError):
             await backend.embed(["Synthetic document"])
+
+
+@pytest.mark.parametrize(
+    "count, expected",
+    [
+        (None, 0),
+        (3.0, 0),
+        (True, 0),
+        (-1, 0),
+        ("5", 0),
+        (3, 3),
+    ],
+)
+async def test_review126_invalid_token_count_preserves_vectors(count, expected):
+    usage = []
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"index": 0, "embedding": [3.0, 4.0]}],
+                "usage": {"prompt_tokens": count},
+            },
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        trust_env=False,
+    ) as http_client:
+        backend = OpenAICompatibleEmbeddingBackend(AISettings(), client=http_client)
+        client = EmbeddingClient(
+            backend,
+            dimensions=2,
+            on_usage=usage.append,
+        )
+        [vector] = await client.embed(
+            ["Synthetic document"],
+            kind="document",
+            feature="discovery",
+        )
+
+    assert vector == pytest.approx([0.6, 0.8])
+    assert len(usage) == 1
+    assert usage[0].ok
+    assert usage[0].prompt_tokens == expected

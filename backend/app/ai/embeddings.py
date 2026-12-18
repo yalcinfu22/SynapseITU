@@ -233,7 +233,9 @@ class OpenAICompatibleEmbeddingBackend:
             or not isinstance(prompt_tokens, int)
             or prompt_tokens < 0
         ):
-            raise AIResponseError("the embedding provider returned an invalid token count")
+            # Token usage is optional accounting metadata. Do not
+            # discard valid vectors because the count is unavailable.
+            prompt_tokens = 0
 
         return EmbeddingBatch(
             vectors=vectors,

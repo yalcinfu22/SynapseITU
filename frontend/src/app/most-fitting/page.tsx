@@ -7,13 +7,14 @@
 import Link from "next/link";
 import { DiscoverySection } from "@/components/discovery/discovery-section";
 import { useEffect, useRef, useState } from "react";
-import { runAiSearch, type RunItem, type RunResult } from "@/lib/ai-search";
+import { AI_SEARCH_STORAGE_PREFIX, type RunItem, type RunResult } from "@/lib/ai-search";
 import { ApiRequestError } from "@/lib/api";
-import { getCurrentUserId } from "@/lib/current-user";
+import { useAuth } from "@/components/auth-provider";
 import { requirementDetail } from "@/lib/eligibility";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/most-fitting";
 import { commonTexts } from "@/i18n/resources/common";
+import { authTexts } from "@/i18n/resources/auth";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -23,11 +24,11 @@ import {
   ErrorState,
 } from "@/components/ui/states";
 
-const STORAGE_PREFIX = "synapseitu.most-fitting.";
 const MAX_AGE_MS = 15 * 60_000; // S1
 
 type ErrorKind =
   | "error"
+  | "requestAlreadyClaimed"
   | "loginRequired"
   | "notVerified"
   | "forbidden"
@@ -67,7 +68,7 @@ function cameBackToThisPage(): boolean {
 function readStored(userId: string): Stored | null {
   try {
     const stored = JSON.parse(
-      sessionStorage.getItem(STORAGE_PREFIX + userId) ?? "null",
+      sessionStorage.getItem(AI_SEARCH_STORAGE_PREFIX + userId) ?? "null",
     );
 
     if (
@@ -91,7 +92,7 @@ function readStored(userId: string): Stored | null {
 function writeStored(userId: string, value: Stored): void {
   try {
     sessionStorage.setItem(
-      STORAGE_PREFIX + userId,
+      AI_SEARCH_STORAGE_PREFIX + userId,
       JSON.stringify(value),
     );
   } catch {
@@ -101,7 +102,10 @@ function writeStored(userId: string, value: Stored): void {
 
 function errorKind(err: unknown): ErrorKind {
   if (!(err instanceof ApiRequestError)) return "error";
-  if (err.status === 401) return "loginRequired";
+  if (err.status === 409 && err.code === "ai_search_request_already_claimed") {
+    return "requestAlreadyClaimed";
+  }
+  if (err.status === 401 || err.code === "browser_session_changed") return "loginRequired";
   if (err.code === "not_verified") return "notVerified";
   if (err.code === "forbidden") return "forbidden";
   if (err.code === "profile_not_found") return "profileMissing";
@@ -195,6 +199,21 @@ function OutcomeMessage({ result }: { result: RunResult }) {
 }
 
 export default function MostFittingPage() {
+  const { user, ready } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+  const denial = !user ? t.loginRequired : user.suspended || user.role !== "student" ? t.forbidden : !user.verified ? t.notVerified : null;
+  if (!ready || denial) return <main id="main-content" tabIndex={-1} className="p-6">
+    {!ready ? <LoadingState message={t.loading} /> : <EmptyState message={denial!}>
+      <Link href="/account" className="underline">{authTexts[language].account}</Link>
+    </EmptyState>}
+  </main>;
+  if (!user) return null;
+  return <MostFittingSearch key={`${user.sessionGeneration}:${user.id}`} userId={user.id} />;
+}
+
+function MostFittingSearch({ userId }: { userId: string }) {
+  const { run: withSession } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const common = commonTexts[language];
@@ -205,21 +224,24 @@ export default function MostFittingPage() {
 
   const started = useRef(false); // one run also when React runs the effect twice
 
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
   async function run() {
     setState({ kind: "loading" });
 
-    const userId = getCurrentUserId();
-
     try {
-      const result = await runAiSearch(crypto.randomUUID());
-      const at = new Date().toISOString();
-
-      if (result.outcome === "ok" && userId) {
-        writeStored(userId, { at, result });
-      }
-
-      setState({ kind: "result", result, at });
+      await withSession((session) => session.runAiSearch(crypto.randomUUID(), (result) => {
+        if (!active.current) return;
+        const at = new Date().toISOString();
+        if (result.outcome === "ok") writeStored(userId, { at, result });
+        setState({ kind: "result", result, at });
+      }));
     } catch (err) {
+      if (!active.current) return;
       setState({
         kind: "failed",
         error: errorKind(err),
@@ -229,12 +251,7 @@ export default function MostFittingPage() {
 
   /** On open: show the stored result of this tab (S1, S2), or start a new run (FR-38). */
   function start() {
-    const userId = getCurrentUserId();
-
-    const stored =
-      userId && cameBackToThisPage()
-        ? readStored(userId)
-        : null;
+    const stored = cameBackToThisPage() ? readStored(userId) : null;
 
     if (stored) {
       setState({

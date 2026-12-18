@@ -557,7 +557,8 @@ Already-admitted provider work cannot be recalled by these checks.
 
 | Resource | Provisional limit |
 |---|---:|
-| Candidate records, including nonvisible records | 128 |
+| Visible candidate records | 128 |
+| Raw catalogue records (defensive scan bound) | 4096 |
 | Concurrent requests per service instance | 4 |
 | Documents per embedding batch | 16 |
 | Raw term length | 512 characters |
@@ -617,14 +618,17 @@ atomic distributed authorization or erasure fence.
 ### 12.5 Restricted embedding recipient
 
 Mounted Discovery services reject arbitrary embedding adapters.
-The restricted LocalDiscoveryEmbedder uses the shared embedding
-client with an exact configuration:
+The restricted LocalDiscoveryEmbedder uses AISettings.from_env()
+and the shared build_embedding_client factory.
 
-- Base URL: http://127.0.0.1:11434/v1.
-- Model: qwen3-embedding:0.6b.
-- API key: empty.
-- Dimensions: 1024.
-- Timeout: 4 seconds.
+- Base URL and model: shared AI environment configuration.
+- Exact URL/model pairs: DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS,
+  a JSON array of two-string arrays.
+- Default recipients: localhost and loopback with the shared default model.
+- API key: empty in the standalone adapter.
+- Dimensions: shared database-column size, currently 1024.
+- Per-call timeout: shared embedding environment configuration.
+- Semantic ranking deadline: four seconds.
 - Application-owned fresh HTTP client per dispatch.
 - Environment proxy configuration disabled.
 - Redirect following disabled.
@@ -636,11 +640,19 @@ Mock HTTP regressions verify actual serialized request payloads,
 denied recipients, redirect containment, configuration changes and
 the tested telemetry boundary.
 
-The exact loopback configuration is a conservative standalone
-engineering choice, not a team-approved production recipient policy.
-It does not prove model-server identity, provider retention,
-server-side forwarding or deployment log routing. It also does not
-authorize a host or container-network alias.
+The configured recipient allow-list is a deployment trust
+boundary, not consent or proof of provider identity. Host and
+container-network aliases require explicit allow-list approval.
+
+For example, a synthetic Docker development configuration may use:
+
+    EMBEDDING_BASE_URL=http://ollama:11434/v1
+    EMBEDDING_MODEL=qwen3-embedding:0.6b
+    DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS=[["http://ollama:11434/v1","qwen3-embedding:0.6b"]]
+
+This configuration does not authorize real student data processing.
+Provider retention, forwarding, log routing, trusted network
+identity and current source consent remain activation gates.
 
 No real student records were used. No production processing adapter
 or new database migration was introduced.
@@ -742,3 +754,54 @@ No new runtime model token consumption is claimed.
 Human effort and AI development-token totals have not been
 measured here. Production integration and reviewer approval
 remain outstanding. Issue #125 remains open.
+
+
+### 13. Shared configuration and deadline review correction
+
+The semantic deadline is no longer allowed to interrupt processing
+authorization. Policy and feature-switch reads have independent
+bounds. If authorization completes after the semantic deadline,
+no further embedding request is sent. Lexical fallback requires
+fresh authorization; denial or unavailable authorization fails closed.
+
+Visible candidates consume the ranking budget. Nonvisible records
+are excluded before that budget is applied, while a separate raw
+catalogue bound protects scanning. This is not production pagination.
+The opportunity owner must supply a bounded published-candidate
+reader or indexed retrieval before activation.
+
+Malformed individual token counts are recorded as zero without
+discarding valid embeddings. Malformed provider response containers,
+indices and vector values retain their existing validation.
+
+Invalid switch decisions, unavailable dispatch authorization and
+duplicate catalogue identities produce controlled HTTP 503 responses.
+
+Local verification on December 18, 2026:
+
+| Check | Observed result |
+|---|---|
+| RED review regression | 23 failed, 1 passed |
+| GREEN review regression | 24 passed in 1.46 s |
+| Discovery and shared embedding suite | 584 passed in 7.36 s |
+| Ruff lint | Passed |
+| Ruff formatting | 128 files correctly formatted |
+| Dependency lock | Passed |
+| Git whitespace check | Passed |
+
+The 24 GREEN cases are included in the focused suite.
+The RED failures include new configuration/interface expectations,
+not 23 independent production incidents.
+
+The Docker recipient tests use mock HTTP transport and synthetic
+data. They establish request configuration and policy behavior,
+not real network identity or production consent.
+
+ChatGPT GPT-6.2 assisted review analysis, correction implementation,
+regression design and documentation. The contributor executed
+the local checks and inspected their results. Exact human review
+minutes and AI development-token counts were not recorded.
+
+Renewed shared AI owner review and integrated verification remain
+required. Historical live-model
+metrics are not measurements of this revision.

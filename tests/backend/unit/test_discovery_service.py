@@ -744,7 +744,7 @@ async def test_fresh_switch_required_before_document_dispatch(
     else:
         with pytest.raises(
             RuntimeError,
-            match="Synthetic settings read failure",
+            match="Discovery dispatch authorization unavailable",
         ):
             await getattr(service, operation)(STUDENT_ID)
 
@@ -848,7 +848,7 @@ async def test_dispatch_settings_failure_is_not_provider_fallback(error):
     [(3, []), (4, ["query"])],
 )
 async def test_authorization_budget_timeout_fails_closed(monkeypatch, check_number, expected_calls):
-    monkeypatch.setattr("app.discovery.ranking.EMBEDDING_TIMEOUT_S", 0.05)
+    monkeypatch.setattr("app.discovery.service.POLICY_TIMEOUT_S", 0.05)
 
     class BlockingSwitch(FakeSwitch):
         async def is_on(self, feature):
@@ -1041,14 +1041,14 @@ async def test_resource_bound_catalogue_accepts_boundary(mode):
     assert result_ids(result) == [UUID(int=index) for index in range(1, 21)]
 
 
-async def test_resource_bound_counts_nonpublic_records_before_filtering():
+async def test_resource_bound_nonpublic_records_do_not_consume_visible_capacity():
     candidates = [
         make_candidate(index, status="draft", published_at=None) for index in range(1, 130)
     ]
-    embedder = FakeEmbedder()
-    with pytest.raises(ValueError, match="catalogue exceeds capacity"):
-        await rank_discovery(("Python",), candidates, embedder=embedder)
-    assert embedder.calls == []
+    candidates.append(make_candidate(200))
+    result = rank_full_text(("Python",), candidates)
+    assert result_ids(result) == [UUID(int=200)]
+    assert not result.coverage_degraded
 
 
 def test_resource_bound_raw_text_boundaries_remain_supported():
@@ -2014,11 +2014,11 @@ async def test_recipient_boundary_configuration_change_stops_next_dispatch(opera
     "changes",
     [
         {"embedding_base_url": "https://provider.invalid/v1"},
-        {"embedding_base_url": "http://localhost:11434/v1"},
         {"embedding_api_key": "synthetic-key"},
         {"embedding_model": "unapproved-model"},
         {"embedding_dimensions": 2},
-        {"embedding_timeout_s": 5},
+        {"embedding_timeout_s": 0},
+        {"embedding_timeout_s": float("nan")},
     ],
 )
 def test_recipient_boundary_constructor_rejects_configuration(changes):
@@ -2046,3 +2046,169 @@ async def test_recipient_boundary_duck_typed_adapter_is_not_trusted():
     with pytest.raises(DiscoveryRecipientDenied):
         await service.discover_interests(STUDENT_ID)
     assert calls == []
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_review126_deadline_during_authorization(monkeypatch, allowed):
+    from app.ai.testing import FakeEmbedder as SharedFakeEmbedder
+
+    monkeypatch.setattr("app.discovery.ranking.EMBEDDING_TIMEOUT_S", 0.02)
+
+    backend = SharedFakeEmbedder(dimensions=2)
+    embedder = EmbeddingClient(backend, dimensions=2)
+    checks = []
+    fallback_checks = []
+
+    async def authorize():
+        checks.append(True)
+        if len(checks) == 2:
+            await asyncio.sleep(0.06)
+            return allowed
+        return True
+
+    async def authorize_fallback():
+        fallback_checks.append(True)
+        return True
+
+    result = await rank_discovery(
+        ("Python",),
+        [make_candidate()],
+        embedder=embedder,
+        before_dispatch=authorize,
+        before_fallback=authorize_fallback,
+    )
+
+    assert len(backend.calls) == 1
+    assert len(checks) == 2
+
+    if allowed:
+        assert result.mode == "full_text"
+        assert result_ids(result) == [UUID(int=1)]
+        assert fallback_checks == [True]
+    else:
+        assert result.outcome == "switch_off"
+        assert fallback_checks == []
+
+
+async def test_review126_expired_budget_requires_fresh_fallback_permission(
+    monkeypatch,
+):
+    from app.ai.testing import FakeEmbedder as SharedFakeEmbedder
+
+    monkeypatch.setattr("app.discovery.ranking.EMBEDDING_TIMEOUT_S", 0.02)
+
+    backend = SharedFakeEmbedder(dimensions=2)
+    embedder = EmbeddingClient(backend, dimensions=2)
+    checks = []
+
+    async def authorize():
+        checks.append(True)
+        if len(checks) == 2:
+            await asyncio.sleep(0.06)
+        return True
+
+    async def deny_fallback():
+        return False
+
+    result = await rank_discovery(
+        ("Python",),
+        [make_candidate()],
+        embedder=embedder,
+        before_dispatch=authorize,
+        before_fallback=deny_fallback,
+    )
+
+    assert result.outcome == "switch_off"
+    assert result.items == []
+    assert len(backend.calls) == 1
+
+
+def test_review126_raw_catalogue_budget_is_retained(monkeypatch):
+    monkeypatch.setattr("app.discovery.ranking.MAX_RAW_CANDIDATES", 2)
+    candidates = [make_candidate(index, status="draft", published_at=None) for index in range(1, 4)]
+    with pytest.raises(ValueError, match="catalogue exceeds capacity"):
+        rank_full_text(("Python",), candidates)
+
+
+def test_review126_shared_default_recipient(monkeypatch):
+    from app.discovery.recipient import LocalDiscoveryEmbedder
+
+    monkeypatch.delenv(
+        "DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS",
+        raising=False,
+    )
+    settings = AISettings.from_env({})
+    embedder = LocalDiscoveryEmbedder(settings)
+    assert embedder.settings.embedding_base_url == settings.embedding_base_url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://ollama:11434/v1",
+        "http://host.docker.internal:11434/v1",
+    ],
+)
+async def test_review126_configured_docker_recipient(monkeypatch, url):
+    import json
+
+    from app.discovery.recipient import LocalDiscoveryEmbedder
+
+    model = "synthetic-approved-model"
+
+    monkeypatch.setenv("EMBEDDING_BASE_URL", url)
+    monkeypatch.setenv("EMBEDDING_MODEL", model)
+    monkeypatch.setenv("EMBEDDING_API_KEY", "")
+    monkeypatch.setenv("EMBEDDING_TIMEOUT_SECONDS", "8")
+    monkeypatch.setenv("EMBEDDING_DIMENSIONS", "1024")
+    monkeypatch.setenv(
+        "DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS",
+        json.dumps([[url, model]]),
+    )
+
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        assert str(request.url) == url + "/embeddings"
+        payload = json.loads(request.content)
+        assert payload["model"] == model
+        assert "authorization" not in request.headers
+        return valid_local_response(request)
+
+    clients = mock_local_recipient(monkeypatch, handler)
+    embedder = LocalDiscoveryEmbedder()
+
+    assert embedder.settings.embedding_timeout_s == 8
+
+    service, *_ = make_service(
+        interests=("Python",),
+        candidates=[make_candidate()],
+        embedder=embedder,
+    )
+
+    result = await service.discover_interests(STUDENT_ID)
+
+    assert result.mode == "similarity"
+    assert len(requests) == 2
+    assert all(client.is_closed for client in clients)
+
+
+def test_review126_environment_is_not_automatic_recipient_approval(
+    monkeypatch,
+):
+    from app.discovery.recipient import (
+        DiscoveryRecipientDenied,
+        LocalDiscoveryEmbedder,
+    )
+
+    monkeypatch.setenv(
+        "EMBEDDING_BASE_URL",
+        "https://unapproved.invalid/v1",
+    )
+    monkeypatch.delenv(
+        "DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS",
+        raising=False,
+    )
+    with pytest.raises(DiscoveryRecipientDenied):
+        LocalDiscoveryEmbedder()

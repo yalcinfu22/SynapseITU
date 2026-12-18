@@ -7,10 +7,15 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.auth.current_user import CurrentUser, get_current_user
 from app.discovery.models import DiscoveryIn, DiscoveryOut
 from app.discovery.privacy import UnsafeSearchText
-from app.discovery.ranking import DiscoveryCatalogueTooLarge
+from app.discovery.ranking import (
+    DiscoveryCatalogueInvalid,
+    DiscoveryCatalogueTooLarge,
+    DiscoveryDispatchUnavailable,
+)
 from app.discovery.recipient import DiscoveryRecipientDenied
 from app.discovery.service import (
     DiscoveryCapacityExceeded,
+    DiscoveryInvalidSwitch,
     DiscoveryProcessingDenied,
     DiscoveryService,
 )
@@ -105,7 +110,12 @@ async def search_with_cv_summary(
             str(student.id),
             limit=request.limit,
         )
-    except (DiscoveryProcessingDenied, DiscoveryRecipientDenied) as err:
+    except (
+        DiscoveryProcessingDenied,
+        DiscoveryRecipientDenied,
+        DiscoveryDispatchUnavailable,
+        DiscoveryInvalidSwitch,
+    ) as err:
         raise ApiError(
             503,
             "discovery_processing_unavailable",
@@ -116,6 +126,12 @@ async def search_with_cv_summary(
             503,
             "discovery_capacity",
             "Discovery is temporarily unable to process the search.",
+        ) from err
+    except DiscoveryCatalogueInvalid as err:
+        raise ApiError(
+            503,
+            "discovery_unavailable",
+            "Discovery is temporarily unavailable.",
         ) from err
     except UnsafeSearchText as err:
         raise ApiError(
@@ -152,7 +168,12 @@ async def discover_by_interests(
 
     try:
         return await service.discover_interests(str(student.id))
-    except (DiscoveryProcessingDenied, DiscoveryRecipientDenied) as err:
+    except (
+        DiscoveryProcessingDenied,
+        DiscoveryRecipientDenied,
+        DiscoveryDispatchUnavailable,
+        DiscoveryInvalidSwitch,
+    ) as err:
         raise ApiError(
             503,
             "discovery_processing_unavailable",
@@ -163,6 +184,12 @@ async def discover_by_interests(
             503,
             "discovery_capacity",
             "Discovery is temporarily unable to process the search.",
+        ) from err
+    except DiscoveryCatalogueInvalid as err:
+        raise ApiError(
+            503,
+            "discovery_unavailable",
+            "Discovery is temporarily unavailable.",
         ) from err
     except UnsafeSearchText as err:
         raise ApiError(

@@ -19,6 +19,7 @@ from app.discovery.ports import (
 from app.discovery.privacy import prepare_terms
 from app.discovery.ranking import (
     FEATURE,
+    DiscoveryDispatchUnavailable,
     DiscoveryEmbedder,
     rank_discovery,
 )
@@ -57,6 +58,10 @@ class DiscoveryProcessingPolicy(Protocol):
         terms: tuple[str, ...],
         embedder: DiscoveryEmbedder,
     ) -> bool: ...
+
+
+class DiscoveryInvalidSwitch(ValueError):
+    """The feature-switch adapter returned an invalid decision."""
 
 
 class DiscoveryCapacityExceeded(RuntimeError):
@@ -162,10 +167,16 @@ class DiscoveryService:
 
     async def _is_enabled(self) -> bool:
         """Read the current feature switch without caching its value."""
-        enabled = await self.switch.is_on(FEATURE)
+        try:
+            async with asyncio.timeout(POLICY_TIMEOUT_S):
+                enabled = await self.switch.is_on(FEATURE)
+        except Exception as err:
+            raise DiscoveryDispatchUnavailable(
+                "Discovery dispatch authorization unavailable."
+            ) from err
 
         if type(enabled) is not bool:
-            raise ValueError("Invalid Discovery feature-switch value.")
+            raise DiscoveryInvalidSwitch("Invalid Discovery feature-switch value.")
 
         return enabled
 
