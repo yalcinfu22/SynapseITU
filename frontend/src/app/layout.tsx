@@ -1,9 +1,15 @@
+
 import type { Metadata } from "next";
+import { NotificationProvider } from "@/components/notification-navigation";
+import { AuthProvider } from "@/components/auth-provider";
+import { LanguageProvider } from "@/i18n/language-provider";
+import { CurrentUserShell } from "@/components/layout/app-shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SynapseITU",
-  description: "Eligibility checks and AI search for ITU students.",
+  description:
+    "Connecting students with academic and research opportunities.",
 };
 
 export default function RootLayout({
@@ -12,8 +18,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="tr" className="h-full antialiased">
+      <body className="min-h-full">
+        <LanguageProvider>
+          <AuthProvider>
+            <NotificationProvider>
+              <CurrentUserShell>{children}</CurrentUserShell>
+            </NotificationProvider>
+          </AuthProvider>
+        </LanguageProvider>
+      </body>
     </html>
   );
 }
