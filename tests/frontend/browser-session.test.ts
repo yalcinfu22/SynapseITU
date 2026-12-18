@@ -457,3 +457,177 @@ it("does not rotate on a direct forbidden read and never retries a credential mu
   expect(backend.fetcher.mock.calls.length-before).toBe(1);
   client.dispose();
 });
+
+
+it("refreshes to the latest JTI before a mutation and sends it exactly once", async () => {
+  const backend=statefulBackend();
+  const {a,b}=await joinedTabs(backend);
+  const before=backend.rotations();
+  await a.patch("/admin/settings/monthly_limit",{value:10});
+  expect(backend.rotations()-before).toBe(1);
+  const writes=backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH");
+  expect(writes).toHaveLength(1);
+  expect(writes[0][1]).toMatchObject({body:'{"value":10}',credentials:"omit"});
+  await b.get("/auth/sessions/me");
+  a.dispose();b.dispose();
+});
+
+it.each([401,409,503])("does not replay a submitted mutation returning %s", async status => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  backend.fetcher.mockImplementation((url,init)=>init?.method==="PATCH"?
+    Promise.resolve(Response.json({error:{code:"mutation_failed"}},{status})):original(url,init));
+  await expect(client.patch("/admin/settings/monthly_limit",{value:10})).rejects.toMatchObject({status});
+  expect(backend.fetcher.mock.calls.filter(([,init])=>init?.method==="PATCH")).toHaveLength(1);
+  client.dispose();
+});
+
+it("bounds a stalled read and releases the lock for logout", async () => {
+  const backend=statefulBackend();
+  const client=createBrowserSession();
+  await client.login("first@example.edu","synthetic password");
+  const original=backend.fetcher.getMockImplementation()!;
+  let abort!:()=>void;
+  const timeout=vi.spyOn(AbortSignal,"timeout").mockImplementation(()=>{
+    const controller=new AbortController();
+    abort=()=>controller.abort(new DOMException("Timed out","TimeoutError"));
+    return controller.signal;
+  });
+  backend.fetcher.mockImplementation((url,init)=>String(url).endsWith("/current") ? Promise.resolve(new Response(null,{status:204})) : String(url).endsWith("/stalled")?
+    new Promise((_resolve,reject)=>init?.signal?.addEventListener("abort",()=>reject(init.signal!.reason))):original(url,init));
+  const stalled=client.get("/stalled");
+  await vi.waitFor(()=>expect(abort).toBeTypeOf("function"));
+  const rejected=expect(stalled).rejects.toMatchObject({name:"TimeoutError"});
+  const logout=client.logout();
+  abort();
+  await rejected;
+  await logout;
+  expect(timeout).toHaveBeenCalledWith(15_000);
+  timeout.mockRestore();client.dispose();
+});
+
+it("shares the one-retry GET transport with generic authorized requests", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.edu", "synthetic password");
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ items: [] }));
+  await expect(session.request<{ items: unknown[] }>("/eligibility/opportunities?q=math"))
+    .resolves.toEqual({ items: [] });
+  expect(fetcher.mock.calls.filter(([url]) => String(url).includes("/eligibility/opportunities"))).toHaveLength(2);
+  session.dispose();
+});
+
+it.each(["/chat/conversations", "/chat/messages", "/opportunities/example/candidate-ranking", "/auth/verification/resend"])(
+  "dispatches a single authorized POST to %s without cookies",
+  async path => {
+    const { fetcher } = browser();
+    const session = createBrowserSession();
+    fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    await session.login("student@example.edu", "synthetic password");
+    await expect(session.request(path, { method: "POST", body: { key: "synthetic" } })).resolves.toEqual({ ok: true });
+    expect(fetcher.mock.calls[2]).toEqual([origin + path, expect.objectContaining({
+      method: "POST", body: JSON.stringify({ key: "synthetic" }), credentials: "omit",
+      redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+      headers: { Accept: "application/json", "Content-Type": "application/json",
+        Authorization: "Bearer " + token, "X-Synapse-Request": "browser" },
+    })]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    session.dispose();
+  },
+);
+
+it.each([401, 403, 409, 503])("does not replay an authorized POST after HTTP %s", async status => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(new Response(null, { status }));
+  await session.login("student@example.edu", "synthetic password");
+  await expect(session.request("/chat/messages", { method: "POST" })).rejects.toMatchObject({ status });
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/chat/messages"))).toHaveLength(1);
+  session.dispose();
+});
+
+it("does not replay a POST when its response is lost or dispatch on a failed pre-submit refresh", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockRejectedValueOnce(new TypeError("lost response"));
+  await session.login("student@example.edu", "synthetic password");
+  await expect(session.request("/chat/messages", { method: "POST" })).rejects.toThrow("lost response");
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(session.request("/chat/messages", { method: "POST" })).rejects.toMatchObject({ status: 503 });
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/chat/messages"))).toHaveLength(1);
+  session.dispose();
+});
+
+it("lets logout complete during a generic POST and discards its late response", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  let finish!: (response: Response) => void;
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await session.login("student@example.edu", "synthetic password");
+  const pending = session.request("/chat/messages", { method: "POST", timeoutMs: 150_000 });
+  const rejected = expect(pending).rejects.toMatchObject({ code: "browser_session_changed" });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  await session.logout();
+  finish(Response.json({ private: "retired account" }));
+  await rejected;
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/chat/messages"))).toHaveLength(1);
+  session.dispose();
+});
+
+it("rejects external, malformed and cookie-changing paths before credential rotation", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.edu", "synthetic password");
+  for (const path of ["//other.example", "https://other.example", "/\\other.example",
+    "/chat/messages#fragment", "/auth/sessions/refresh", "/auth/password-resets/complete",
+    "/chat/../auth/sessions/current", "/auth%2fsessions/refresh"]) {
+    await expect(session.request(path, { method: "POST" })).rejects.toThrow();
+  }
+  await expect(session.request("/chat/messages", { method: "POST", timeoutMs: 150_001 })).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  session.dispose();
+});
+
+it("opts into a production-build loopback demo only at the agreed proxy prefix", async () => {
+  const demo = "http://localhost";
+  const { fetcher } = browser(demo, demo + "/backend");
+  vi.stubEnv("NODE_ENV", "production");
+  expect(() => createBrowserSession()).toThrow();
+  expect(() => createBrowserSession({ localDemo: true, localDevelopment: true })).toThrow();
+  const session = createBrowserSession({ localDemo: true });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: "student" }))
+    .mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ ok: true }));
+  await session.login("student@example.edu", "synthetic password");
+  await expect(session.request("/auth/sessions/me")).resolves.toEqual({ id: "student" });
+  await expect(session.request("/chat/conversations", { method: "POST" })).resolves.toEqual({ ok: true });
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    demo + "/backend/auth/sessions", demo + "/backend/auth/sessions/me",
+    demo + "/backend/auth/sessions/refresh", demo + "/backend/chat/conversations",
+  ]);
+  await expect(session.request("/../outside")).rejects.toThrow("Invalid API path");
+  await expect(session.request("/%2e%2e/outside", { method: "POST" })).rejects.toThrow("Invalid API path");
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  session.dispose();
+});
+
+it.each([
+  ["http://example.test", "http://example.test/backend"],
+  ["http://localhost:3000", "http://localhost:3000/backend"],
+  ["http://localhost", "http://localhost:8000"],
+  ["http://localhost", "http://localhost/api"],
+  ["http://localhost", "https://example.test/backend"],
+])("denies unapproved demo UI/API pair %s / %s", (ui, api) => {
+  browser(ui, api);
+  vi.stubEnv("NODE_ENV", "production");
+  expect(() => createBrowserSession({ localDemo: true })).toThrow();
+});
