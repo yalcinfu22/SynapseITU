@@ -5,8 +5,8 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "hidden_opportunities"
-# The head of dev on the day of the merge: 003 (boards and posts, WBS-9.1).
-down_revision = "003"
+# The head of dev on the day of the merge: 005 (applications, WBS-6.1).
+down_revision = "005"
 branch_labels = None
 depends_on = None
 

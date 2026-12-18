@@ -74,9 +74,13 @@ class OpportunityService:
 
     # Every public method runs in one repository transaction (repository.py).
 
-    async def get(self, user: CurrentUser | None, opportunity_id: UUID) -> Opportunity:
+    async def get(
+        self, user: CurrentUser | None, opportunity_id: UUID, *, for_update: bool = False
+    ) -> Opportunity:
+        """``for_update`` locks the opportunity until the caller's transaction ends: applying
+        (WBS-6.1) then runs one after the other with a close or an edit, which lock it too."""
         async with self.repository.transaction():
-            return await self._visible(user, opportunity_id)
+            return await self._visible(user, opportunity_id, for_update=for_update)
 
     async def list_mine(self, user: CurrentUser) -> list[Opportunity]:
         async with self.repository.transaction():

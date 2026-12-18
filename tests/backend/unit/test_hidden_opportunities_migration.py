@@ -41,4 +41,4 @@ def test_one_mark_for_each_pair_and_no_mark_outlives_the_student_or_the_opportun
     script = ScriptDirectory(str(MIGRATIONS))
     assert script.get_heads() == ["hidden_opportunities"]
     # It follows the head of dev on the merge day: 002 (opportunity requirements, WBS-5.1).
-    assert script.get_revision("hidden_opportunities").down_revision == "003"
+    assert script.get_revision("hidden_opportunities").down_revision == "005"
