@@ -46,7 +46,7 @@ async def run_ai_search(
     the alternative flows of UC-07, not errors.
     """
     try:
-        result = await service.run(str(student.id), str(body.key))
+        result = await service.run(str(student.id), str(body.key), language=body.language)
     except LookupError as err:
         # The service has already released the reservation.
         raise ApiError(404, "profile_not_found", "Complete your profile first.") from err
