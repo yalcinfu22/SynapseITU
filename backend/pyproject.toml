@@ -18,6 +18,7 @@ test = [
     "httpx2>=2.16.2",
     "pytest",
     "pytest-asyncio",
+    "pytest-bdd>=9.0.1",
 ]
 lint = [
     "ruff",
