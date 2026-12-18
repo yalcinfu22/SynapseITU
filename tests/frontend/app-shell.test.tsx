@@ -191,10 +191,10 @@ describe("role-aware navigation (WBS-14.4)", () => {
 
     expect(screen.getByText(t.profile)).toBeTruthy();
 
-    // The planned profile route is not a broken link.
+    // The integrated profile route is now implemented.
     expect(
-      screen.queryByRole("link", { name: t.profile }),
-    ).toBeNull();
+      screen.getByRole("link", { name: t.profile }).getAttribute("href"),
+    ).toBe("/profile");
 
     expect(
       screen.queryByText(t.admin),

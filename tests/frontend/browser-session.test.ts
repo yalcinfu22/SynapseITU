@@ -706,12 +706,38 @@ it("keeps every field name of a feature request's validation error (FR-25.2)", a
 it("refuses other methods on the authorized request helper", async () => {
   browser();
   const session = createBrowserSession();
-  await expect(session.request("/opportunities/opp", { method: "DELETE" } as never)).rejects.toThrow(
+  await expect(session.request("/opportunities/opp", { method: "PUT" } as never)).rejects.toThrow(
     "Unsupported authenticated request method.",
+  );
+
+  await expect(session.request("/opportunities/opp", { method: "DELETE" })).rejects.toThrow(
+    "Unsupported authenticated deletion.",
   );
   session.dispose();
 });
 
+it("sends CV multipart and delete with bearer auth and no replay or cookie", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.edu", "synthetic password");
+  const form = new FormData();
+  form.append("file", new Blob(["%PDF-1.7"], { type: "application/pdf" }), "synthetic.pdf");
+  form.append("accepted", "true");
+  form.append("consent_version", "a".repeat(64));
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: "cv" }));
+  await expect(session.request("/profiles/me/cv", { method: "POST", body: form })).resolves.toEqual({ id: "cv" });
+  const [, upload] = fetcher.mock.calls.at(-1)!;
+  expect(upload?.body).toBe(form);
+  expect(upload?.credentials).toBe("omit");
+  expect(new Headers(upload?.headers).get("Authorization")).toBe("Bearer " + token);
+  expect(new Headers(upload?.headers).has("Content-Type")).toBe(false);
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await expect(session.request("/profiles/me/cv", { method: "DELETE" })).resolves.toBeUndefined();
+  expect(fetcher.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+  await expect(session.request("/auth/sessions/current", { method: "DELETE" })).rejects.toThrow();
+  await expect(session.request("/other", { method: "POST", body: form })).rejects.toThrow();
+});
 
 it.each([
   ["application/pdf", "original-cv.pdf"],

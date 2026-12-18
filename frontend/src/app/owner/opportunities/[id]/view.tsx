@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ApplicantList } from "@/components/applicant-list";
 import { useAuth } from "@/components/auth-provider";
 import { OpportunityForm } from "@/components/opportunity-form";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
@@ -16,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useLanguage } from "@/i18n/language-provider";
+import { texts as applicationTexts } from "@/i18n/resources/applications";
 import { texts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
 import {
@@ -130,6 +132,15 @@ function Manage({ id }: { id: string }) {
           </Link>
         )}
       </Card>
+
+      {opportunity.status !== "draft" && (
+        <section aria-labelledby="applicants-heading">
+          <h2 id="applicants-heading" className="mb-3 text-lg font-semibold">
+            {applicationTexts[language].applicantsTitle}
+          </h2>
+          <ApplicantList opportunityId={opportunity.id} />
+        </section>
+      )}
 
       <section aria-labelledby="edit-heading">
         <h2 id="edit-heading" className="mb-3 text-lg font-semibold">{t.editTitle}</h2>

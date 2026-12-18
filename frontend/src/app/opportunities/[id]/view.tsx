@@ -1,13 +1,14 @@
 "use client";
 
 // A published opportunity as anyone reads it (WBS-5.1, FR-25, FR-26; UI-05). A signed-in owner
-// also sees their own draft. Applying (WBS-6.1) and the board (WBS-9.1) are added to this page
-// by their own pull requests.
+// also sees their own draft. A student applies here (WBS-6.1); its Questions & Discussions
+// board (WBS-9.1, FR-27) is linked once it is published.
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { ApplyPanel } from "@/components/apply-panel";
 import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
+import { useAuth } from "@/components/auth-provider";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
 import { PerUser } from "@/components/per-user";
 import { useInstitutions } from "@/components/use-institutions";
@@ -63,6 +64,13 @@ function Details({ id }: { id: string }) {
         <h2 id="requirements-heading" className="mb-3 font-semibold">{t.requirementsTitle}</h2>
         <RequirementList requirements={opportunity.requirements} />
       </Card>
+      {opportunity.status !== "draft" && (
+        <Link href={`/boards?opportunity=${opportunity.id}`}
+          className="self-start text-sm font-medium text-[var(--primary)] underline">
+          {t.boardLink}
+        </Link>
+      )}
+      <ApplyPanel opportunity={opportunity} />
       <CvAdaptorPanel opportunity={opportunity} />
       {own && (
         <Link href={`/owner/opportunities/${opportunity.id}`}
