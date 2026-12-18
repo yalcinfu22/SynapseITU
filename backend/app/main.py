@@ -6,6 +6,7 @@ Feature modules add their routers here in their own pull requests. Conventions: 
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
@@ -69,7 +70,11 @@ def create_app(
         board_service.opportunities = opportunity_service
         # The eligibility search reads the opportunities through the service above and the
         # profile from the same database (WBS-7.1). Without a database it answers 503.
-        eligibility_service = EligibilityService(SqlEligibilityStore(database, opportunity_service))
+        # Deadlines are UTC calendar days (db_store), so today is the UTC date too (ADR-0004).
+        eligibility_service = EligibilityService(
+            SqlEligibilityStore(database, opportunity_service),
+            today=lambda: datetime.now(UTC).date(),
+        )
         # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
         # student becomes a member through the boards module, in the same transaction.
         application_service = ApplicationService(
