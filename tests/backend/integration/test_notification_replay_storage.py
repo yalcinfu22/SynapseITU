@@ -69,16 +69,20 @@ async def test_producer_event_replay_counts_once():
                     assert first.notification.id != replay.notification.id
                     assert await repo.count_unread(uid) == 0
                     assert (
-                        await repo.deliver_once(first, default_enabled=True) == DeliveryOutcome.CREATED
+                        await repo.deliver_once(first, default_enabled=True)
+                        == DeliveryOutcome.CREATED
                     )
                     assert await repo.count_unread(uid) == 1
                     assert (
-                        await repo.deliver_once(replay, default_enabled=True) == DeliveryOutcome.DUPLICATE
+                        await repo.deliver_once(replay, default_enabled=True)
+                        == DeliveryOutcome.DUPLICATE
                     )
                     assert await repo.count_unread(uid) == 1
                     async with sessions() as db:
                         assert await db.scalar(text("SELECT count(*) FROM notifications")) == 1
-                        assert await db.scalar(text("SELECT count(*) FROM notification_receipts")) == 1
+                        assert (
+                            await db.scalar(text("SELECT count(*) FROM notification_receipts")) == 1
+                        )
                     assert (
                         await conn.fetchval("SELECT id FROM notifications") == first.notification.id
                     )
