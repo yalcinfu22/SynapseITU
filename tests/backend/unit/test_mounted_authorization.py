@@ -31,6 +31,7 @@ PUBLIC = {
     ("GET", "/opportunities/{opportunity_id}"),
     ("POST", "/auth/verify"),
 }
+PUBLIC_DOCUMENTATION = {("GET", "/docs"), ("GET", "/docs/oauth2-redirect")}
 STUDENT_ONLY = [("GET", "/eligibility/opportunities"), ("POST", "/ai-search/runs")]
 
 
@@ -75,15 +76,17 @@ def call(client, method, path, **kwargs):
 
 
 APP = create_app()
-PROTECTED = [(m, p) for m, p, _ in routes(APP) if (m, p) not in PUBLIC]
+PROTECTED = [(m, p) for m, p, _ in routes(APP) if (m, p) not in PUBLIC | PUBLIC_DOCUMENTATION]
 
 
 def test_the_route_list_equals_what_the_application_mounts():
     listed = [(m, p) for m, p, _ in routes(APP)]
     assert len(listed) == len(set(listed)), "a route was listed twice"
     mounted = {(m.upper(), p) for p, item in APP.openapi()["paths"].items() for m in item}
-    assert set(listed) == mounted
-    assert len(PROTECTED) == len(listed) - len(PUBLIC)
+    hidden = {(m, p) for m, p, r in routes(APP) if not r.include_in_schema}
+    assert hidden <= PUBLIC_DOCUMENTATION
+    assert set(listed) - hidden == mounted
+    assert len(PROTECTED) == len(listed) - len(set(listed) & (PUBLIC | PUBLIC_DOCUMENTATION))
 
 
 def test_every_mounted_route_names_its_authentication_rule():
@@ -92,8 +95,17 @@ def test_every_mounted_route_names_its_authentication_rule():
     assert set(found) >= PUBLIC
     assert "get_optional_user" in found[("GET", "/opportunities/{opportunity_id}")]
     for key, names in found.items():
-        if key not in PUBLIC:
+        if key not in PUBLIC | PUBLIC_DOCUMENTATION:
             assert "get_current_user" in names, f"{key} has no authentication dependency"
+
+
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect"])
+def test_public_documentation_is_accessible_without_authentication(path):
+    app = create_app()
+    with TestClient(app) as client:
+        assert client.get(path).status_code == 200
+        app.dependency_overrides[authenticate] = lambda: SUSPENDED
+        assert client.get(path).status_code == 200
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)

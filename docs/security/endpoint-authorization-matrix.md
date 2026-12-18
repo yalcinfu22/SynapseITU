@@ -47,6 +47,10 @@ The current dev additionally mounts the following routes. These classifications 
 
 #146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. When the #111 stack lands, classify its six public GET routes (boards/general, boards/institutions/{institution_id}, boards/opportunities/{opportunity_id}, boards/{board_id}/threads, posts/{post_id}, knowledge-search) as public reads, as agreed with Yavuz.
 
+### Review update — December 18
+
+After #129, Swagger UI and its OAuth2 redirect are explicit public GET routes (`/docs` and `/docs/oauth2-redirect`) excluded from OpenAPI. The authorization inventory classifies these exact method/path pairs separately, checks that no other APIRoute is hidden from OpenAPI, and verifies both pages remain accessible anonymously and to suspended users. Protected API checks remain unchanged. Current-dev CI validation is pending.
+
 ## 2. Historically not mounted on dev (source review and the PR's own tests only)
 
 | Area (PR) | Routes | Rules found in source | Status |
