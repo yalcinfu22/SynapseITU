@@ -2,6 +2,7 @@
 
 import { ApiRequestError, getApiBaseUrl, isTransientSessionError, parseErrorBody } from "@/lib/api";
 
+import { categories, type NotificationWrite } from "@/lib/notifications";
 import type { RunResult } from "@/lib/ai-search";
 
 // Embedding and ranking run in sequence. The checked-in local AI configuration
@@ -241,6 +242,31 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     }
   }
 
+  async function mutate<T>(url: URL, method: "PATCH" | "PUT", body?: object): Promise<T> {
+    const marker = reconcile();
+    const expected = bound();
+    return locked(async () => {
+      if (reconcile() !== marker || bound() !== expected) throw changed();
+      // Refresh before sending exactly one mutation under the same lock.
+      await issueLocked(undefined, expected);
+      if (reconcile() !== marker || bound() !== expected) throw changed();
+      const response = await fetch(url.href, {
+        method,
+        headers: { Accept: "application/json", ...(body && { "Content-Type": "application/json" }),
+          Authorization: `Bearer ${access}`, "X-Synapse-Request": "browser" },
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: "omit", redirect: "error", cache: "no-store",
+        referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 401) publish();
+      if (response.status === 403) invalidate();
+      await check(response);
+      const result = await response.json() as T;
+      if (reconcile() !== marker || !access) throw changed();
+      return result;
+    });
+  }
+
   const client = {
     login(email: string, password: string) {
       return issue({ email, password });
@@ -314,6 +340,23 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         if (reconcile() !== marker || !access) throw changed();
         return result;
       });
+    },
+    async patch<T>(path: string, body: object): Promise<T> {
+      const url = resolveApiPath(path);
+      if (!path.startsWith("/admin/") || !url.pathname.startsWith(apiPrefix + "/admin/") ||
+          url.search) {
+        throw new Error("Invalid administration path.");
+      }
+      return mutate<T>(url, "PATCH", body);
+    },
+    updateNotification<T>(change: NotificationWrite): Promise<T> {
+      if (change.kind === "read" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(change.id)) {
+        return mutate<T>(resolveApiPath(`/notifications/${change.id}/read`), "PUT");
+      }
+      if (change.kind === "preference" && categories.includes(change.category) && typeof change.enabled === "boolean") {
+        return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}`), "PUT", { enabled: change.enabled });
+      }
+      return Promise.reject(new Error("Invalid notification update."));
     },
     dispose() {
       disposed = true;
