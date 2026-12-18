@@ -14,6 +14,7 @@ from app.cv_adaptor.execution import RequestIdentity, RunClaim
 from app.cv_adaptor.models import AdaptationDraft
 from app.cv_adaptor.repository import (
     SuggestionDecision,
+    decide_suggestion,
     get_adaptation,
     insert_adaptation,
 )
@@ -491,3 +492,225 @@ async def test_repository_restore_rejects_changed_cv(connection, repository_case
 
     with pytest.raises(ValueError, match="context has changed"):
         record.restore("Skills: Java", requirements)
+
+
+async def choose(
+    connection,
+    claim,
+    adaptation_id,
+    cv_text,
+    requirements,
+    *,
+    ordinal=0,
+    decision=SuggestionDecision.ACCEPTED,
+    student_id=None,
+):
+    async with connection.transaction():
+        return await decide_suggestion(
+            connection,
+            student_id or claim.identity.student_id,
+            adaptation_id,
+            ordinal,
+            decision,
+            cv_document_id=claim.cv_document_id,
+            current_consent_version=claim.consent_version,
+            cv_text=cv_text,
+            requirements=requirements,
+        )
+
+
+async def test_decision_accept_and_reject(connection, repository_case):
+    claim, generated, cv_text, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    accepted = await choose(connection, claim, adaptation_id, cv_text, requirements)
+
+    assert accepted.decisions == (SuggestionDecision.ACCEPTED,)
+
+    rejected = await choose(
+        connection,
+        claim,
+        adaptation_id,
+        cv_text,
+        requirements,
+        decision=SuggestionDecision.REJECTED,
+    )
+
+    assert rejected.decisions == (SuggestionDecision.REJECTED,)
+
+    stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert stored.decisions == (SuggestionDecision.REJECTED,)
+
+
+async def test_decision_refuses_foreign_student(connection, repository_case):
+    claim, generated, cv_text, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    other_student, _, _ = await create_student(connection)
+
+    assert (
+        await choose(
+            connection,
+            claim,
+            adaptation_id,
+            cv_text,
+            requirements,
+            student_id=other_student,
+        )
+        is None
+    )
+
+    stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert stored.decisions == (SuggestionDecision.PENDING,)
+
+
+@pytest.mark.parametrize("ordinal", [-1, 1, True])
+async def test_decision_rejects_invalid_ordinal(connection, repository_case, ordinal):
+    claim, generated, cv_text, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    with pytest.raises(ValueError, match="Invalid suggestion index"):
+        await choose(
+            connection,
+            claim,
+            adaptation_id,
+            cv_text,
+            requirements,
+            ordinal=ordinal,
+        )
+
+
+async def test_decision_refuses_changed_source(connection, repository_case):
+    claim, generated, _, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    with pytest.raises(ValueError, match="context has changed"):
+        await choose(
+            connection,
+            claim,
+            adaptation_id,
+            "Skills: Java",
+            requirements,
+        )
+
+    stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert stored.decisions == (SuggestionDecision.PENDING,)
+
+
+async def test_decision_refuses_pending_reset(connection, repository_case):
+    claim, generated, cv_text, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    with pytest.raises(ValueError, match="Invalid suggestion decision"):
+        await choose(
+            connection,
+            claim,
+            adaptation_id,
+            cv_text,
+            requirements,
+            decision=SuggestionDecision.PENDING,
+        )
+
+
+async def test_decision_rollback(connection, repository_case):
+    claim, generated, cv_text, requirements = repository_case
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    with pytest.raises(RuntimeError, match="synthetic rollback"):
+        async with connection.transaction():
+            await choose(connection, claim, adaptation_id, cv_text, requirements)
+
+            raise RuntimeError("synthetic rollback")
+
+    stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert stored.decisions == (SuggestionDecision.PENDING,)
+
+
+async def test_decision_conflicting_reorders(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    cv_text = (
+        "Name: Synthetic Student\n\n"
+        "Education\nDegree: bachelor\n\n"
+        "Skills\nSkills: Python\n\n"
+        "Languages\nLanguage: en B2"
+    )
+
+    requirements = [
+        Requirement(
+            id="req-python",
+            rule_type="skill",
+            threshold={"skill": "Python"},
+        ),
+        Requirement(
+            id="req-english",
+            rule_type="language",
+            threshold={"code": "en", "min": "B2"},
+            must_have=False,
+        ),
+    ]
+
+    evidence = build_evidence(cv_text, requirements)
+
+    generated = AdaptationResult(
+        AdaptationDraft.model_validate(
+            {
+                "assessments": [
+                    {
+                        "requirement_id": "req-python",
+                        "status": "met",
+                        "evidence_ids": ["ev-2"],
+                    },
+                    {
+                        "requirement_id": "req-english",
+                        "status": "met",
+                        "evidence_ids": ["ev-3"],
+                    },
+                ],
+                "suggestions": [
+                    {
+                        "kind": "reorder_section",
+                        "evidence_ids": ["ev-2"],
+                    },
+                    {
+                        "kind": "reorder_section",
+                        "evidence_ids": ["ev-3"],
+                    },
+                ],
+            }
+        ),
+        evidence,
+    )
+
+    claim = RunClaim(
+        identity=claim.identity,
+        run_id=claim.run_id,
+        cv_document_id=claim.cv_document_id,
+        consent_version=claim.consent_version,
+        requirements_digest=evidence.requirements_digest,
+    )
+
+    adaptation_id = await complete_record(connection, claim, generated)
+
+    await choose(connection, claim, adaptation_id, cv_text, requirements)
+
+    with pytest.raises(ValueError, match="Conflicting section"):
+        await choose(
+            connection,
+            claim,
+            adaptation_id,
+            cv_text,
+            requirements,
+            ordinal=1,
+        )
+
+    stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+
+    assert stored.decisions == (
+        SuggestionDecision.ACCEPTED,
+        SuggestionDecision.PENDING,
+    )

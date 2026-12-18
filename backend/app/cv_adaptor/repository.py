@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -11,6 +11,7 @@ from asyncpg import Connection
 from app.cv_adaptor.evidence import build_evidence
 from app.cv_adaptor.execution import RunClaim
 from app.cv_adaptor.models import AdaptationDraft
+from app.cv_adaptor.preview import build_adaptation_preview
 from app.cv_adaptor.service import AdaptationResult
 from app.cv_adaptor.validation import validate_draft
 from app.eligibility.models import Requirement
@@ -219,3 +220,114 @@ async def get_adaptation(
         draft=draft,
         decisions=tuple(SuggestionDecision(item["decision"]) for item in suggestions),
     )
+
+
+async def decide_suggestion(
+    connection: Connection,
+    student_id: UUID,
+    adaptation_id: UUID,
+    ordinal: int,
+    decision: SuggestionDecision,
+    *,
+    cv_document_id: UUID,
+    current_consent_version: str,
+    cv_text: str,
+    requirements: Sequence[Requirement],
+) -> StoredAdaptation | None:
+    """Update one decision under a caller-owned transaction.
+
+    The caller supplies freshly authorized context and checks
+    current feature and consent policy before invoking this method.
+    """
+
+    if not connection.is_in_transaction():
+        raise RuntimeError("Suggestion decisions require a transaction.")
+
+    if type(ordinal) is not int or ordinal < 0:
+        raise ValueError("Invalid suggestion index.")
+
+    if not isinstance(decision, SuggestionDecision) or decision not in {
+        SuggestionDecision.ACCEPTED,
+        SuggestionDecision.REJECTED,
+    }:
+        raise ValueError("Invalid suggestion decision.")
+
+    # Serialize student mutations with completion and account erasure.
+    actor = await connection.fetchval(
+        """
+        SELECT id FROM users
+        WHERE id = $1
+          AND role = 'student'
+          AND verified_at IS NOT NULL
+          AND suspended_at IS NULL
+        FOR UPDATE
+        """,
+        student_id,
+    )
+
+    if actor is None:
+        return None
+
+    # Lock the parent before reading decisions, so concurrent decisions
+    # cannot validate against the same outdated set of accepted edits.
+    locked = await connection.fetchval(
+        """
+        SELECT a.id
+        FROM cv_adaptations AS a
+        JOIN cv_documents AS d ON d.id = a.cv_document_id
+        JOIN credit_cv_runs AS r ON r.id = a.credit_run_id
+        JOIN opportunities AS o ON o.id = a.opportunity_id
+        WHERE a.id = $1 AND a.student_id = $2
+        FOR UPDATE OF a, d, r, o
+        """,
+        adaptation_id,
+        student_id,
+    )
+
+    if locked is None:
+        return None
+
+    record = await get_adaptation(connection, student_id, adaptation_id)
+
+    if record is None:
+        return None
+
+    if record.cv_document_id != cv_document_id or record.consent_version != current_consent_version:
+        raise ValueError("The adaptation context has changed.")
+
+    if ordinal >= len(record.decisions):
+        raise ValueError("Invalid suggestion index.")
+
+    generated = record.restore(cv_text, requirements)
+
+    decisions = list(record.decisions)
+    decisions[ordinal] = decision
+
+    accepted = {
+        index for index, value in enumerate(decisions) if value == SuggestionDecision.ACCEPTED
+    }
+
+    # Validate the resulting set, including interactions between edits.
+    build_adaptation_preview(
+        cv_text,
+        requirements,
+        generated,
+        accepted_indices=accepted,
+    )
+
+    updated = await connection.fetchval(
+        """
+        UPDATE cv_suggestions
+        SET decision = $3
+        WHERE adaptation_id = $1 AND ordinal = $2
+        RETURNING ordinal
+        """,
+        adaptation_id,
+        ordinal,
+        decision.value,
+    )
+
+    if updated is None:
+        raise ValueError("Stored suggestion is missing.")
+
+    return replace(record, decisions=tuple(decisions))
