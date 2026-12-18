@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.service import SettingsReader
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -34,7 +35,8 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
-from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.profile_runtime import SettingsSnapshots, bind_profile_reward, credit_options
+from app.cv_summary.local_runtime import local_cv_summary_from_env
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore
@@ -93,6 +95,9 @@ def create_app(
     ):
         raise ValueError("profile and application runtime must use the same database")
     engine = create_engine(database_url) if database_url else None
+    if cv_generator is not None and cv_switches is None and engine is not None:
+        # The stored switch decides (``ai_feature.cv_summary``, WBS-2.2); it is off by default.
+        cv_switches = SettingsReader(SettingsSnapshots(session_factory(engine)))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -218,4 +223,5 @@ app = create_app(
     mailer=mailer_from_env(),
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
+    cv_generator=local_cv_summary_from_env(),
 )
