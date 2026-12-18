@@ -5,7 +5,7 @@ from postgres import add_user, drop_database, new_database, query, requires_post
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app.auth.user_directory import UserDirectory, UserStatus
+from app.auth.user_directory import DirectoryUser, SqlUserDirectory
 from app.db import Database, create_engine
 
 pytestmark = requires_postgres
@@ -40,23 +40,23 @@ async def test_lookup_reads_user_status(database, db, role, verified, suspended)
         verified,
         suspended,
     )
-    directory = UserDirectory(db)
+    directory = SqlUserDirectory(db)
     async with db.transaction():
-        assert await directory.lookup(user_id) == UserStatus(role, verified, suspended)
-        assert await directory.lookup(uuid4(), lock=True) is None
+        assert await directory.get(user_id) == DirectoryUser(user_id, role, verified, suspended)
+        assert await directory.get(uuid4()) is None
 
 
 async def test_recipient_lock_blocks_status_writes_but_allows_foreign_key_inserts(database, db):
     user_id = uuid4()
     add_user(database, user_id, "student")
-    directory = UserDirectory(db)
+    directory = SqlUserDirectory(db)
     suspend = text("UPDATE users SET suspended_at = now() WHERE id = :user_id")
     params = {"user_id": user_id}
 
     async with db.transaction():
-        assert await directory.lookup(user_id, lock=True) == UserStatus("student", False, False)
+        assert await directory.get(user_id) == DirectoryUser(user_id, "student", False, False)
         # A downstream writer can acquire the same lock again in this transaction.
-        assert await directory.lookup(user_id, lock=True) is not None
+        assert await directory.get(user_id) is not None
 
         with pytest.raises(DBAPIError) as error:
             async with db.independent_transaction():
@@ -73,4 +73,4 @@ async def test_recipient_lock_blocks_status_writes_but_allows_foreign_key_insert
     async with db.transaction():
         await db.session().execute(text("SET LOCAL lock_timeout = '250ms'"))
         await db.session().execute(suspend, params)
-        assert await directory.lookup(user_id) == UserStatus("student", False, True)
+        assert await directory.get(user_id) == DirectoryUser(user_id, "student", False, True)
