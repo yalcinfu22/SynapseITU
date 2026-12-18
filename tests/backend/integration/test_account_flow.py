@@ -85,7 +85,11 @@ def test_a_student_registers_verifies_by_the_mailed_link_and_logs_in():
             registered = client.post("/auth/registrations", json=account, headers=BROWSER)
             assert registered.status_code == 201, registered.text
             # One delivery job is written with the account, and no mail is sent in the request.
-            assert query(name, "SELECT count(*) FROM outbox_events WHERE topic = 'auth.verification_requested'")[0][0] == 1
+            jobs = query(
+                name,
+                "SELECT count(*) FROM outbox_events WHERE topic = 'auth.verification_requested'",
+            )
+            assert jobs[0][0] == 1
             assert mailer.messages == []
             again = client.post("/auth/registrations", json=account, headers=BROWSER)
             assert again.status_code in (201, 409)  # the answer must not make a second account
@@ -187,7 +191,9 @@ async def test_shared_queue_retries_then_exhausts_and_accepts_resend():
                 await outbox.failed(job.id, attempt + 1, retry)
                 assert await outbox.due(now, 20) == []
                 if retry is not None:
-                    query(name, "UPDATE outbox_events SET available_at=now() WHERE event_key=$1", key)
+                    query(
+                        name, "UPDATE outbox_events SET available_at=now() WHERE event_key=$1", key
+                    )
             row = query(name, "SELECT outcome,payload,claim_id FROM outbox_events")[0]
             assert row["outcome"] == "exhausted" and row["payload"] is None
             assert row["claim_id"] is None
@@ -242,7 +248,11 @@ async def test_concurrent_distinct_verification_tokens_serialize_by_user():
         user, institution = uuid4(), uuid4()
         add_user(name, user, "student")
         query(name, "INSERT INTO institutions (id,name) VALUES ($1,'Demo')", institution)
-        query(name, "INSERT INTO institution_domains (domain,institution_id) VALUES ('demo.edu',$1)", institution)
+        query(
+            name,
+            "INSERT INTO institution_domains (domain,institution_id) VALUES ('demo.edu',$1)",
+            institution,
+        )
         engine = create_engine(url(name))
         try:
             first = SqlVerificationTokens(Database(engine))
@@ -259,8 +269,10 @@ async def test_concurrent_distinct_verification_tokens_serialize_by_user():
             )
             assert set(results) == {TokenCheck.VERIFIED, TokenCheck.ALREADY_VERIFIED}
             assert not await first.save(user, "c" * 64, now, now + timedelta(days=1))
-            assert query(name, "SELECT count(*) FROM auth_tokens WHERE consumed_at IS NULL")[0][0] == 0
-            assert query(name, "SELECT institution_id FROM users WHERE id=$1", user)[0][0] == institution
+            unconsumed = query(name, "SELECT count(*) FROM auth_tokens WHERE consumed_at IS NULL")
+            assert unconsumed[0][0] == 0
+            assigned = query(name, "SELECT institution_id FROM users WHERE id=$1", user)
+            assert assigned[0][0] == institution
         finally:
             await engine.dispose()
     finally:
