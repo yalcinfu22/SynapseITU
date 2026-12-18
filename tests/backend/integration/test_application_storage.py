@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from postgres import add_user, alembic, drop_database, new_database, query, requires_postgres, url
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.exc import IntegrityError
 
 from app.applications.db_repository import SqlApplicationRepository
@@ -17,12 +17,15 @@ from app.applications.service import ApplicationService
 from app.auth.current_user import CurrentUser, authenticate
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
-from app.db import Database, create_engine
+from app.credits.profile_runtime import bind_profile_reward
+from app.db import Database, async_database_url, create_engine
 from app.eligibility.models import Profile
 from app.main import create_app
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.schemas import OpportunityCreate
 from app.opportunities.service import OpportunityService
+from app.profiles.cv_consent import CvConsentPolicy
+from app.profiles.runtime_config import ProfileRuntimeConfig
 
 pytestmark = requires_postgres
 
@@ -216,10 +219,26 @@ async def test_a_failure_after_accepting_undoes_status_history_and_membership(
     assert labels == {}
 
 
-def test_the_running_app_answers_503_for_applying_until_profiles_exist(database, institution):
-    """Design Spec, Section 2, R3: app/main.py has no StudentProfiles adapter yet (WBS-3.1)."""
+def test_the_running_app_saves_profile_rewards_once_and_applies(database, institution, tmp_path):
+    """The public profile API writes the evidence read by the real application service."""
     owner, student = person(database, "owner"), person(database, "student")
-    app = create_app(database_url=url(database))
+    query(database, "UPDATE users SET verified_at = now() WHERE id = $1", student.id)
+    storage = tmp_path / "private-cv"
+    storage.mkdir(mode=0o700)
+    storage_id = uuid4()
+    (storage / ".cv-storage-id").write_text(str(storage_id), encoding="ascii")
+    config = ProfileRuntimeConfig(
+        database_url=make_url(async_database_url(url(database))),
+        storage_root=storage,
+        storage_id=storage_id,
+        consent_policy=CvConsentPolicy(revision="integration-test", external_services=()),
+    )
+    app = create_app(
+        database_url=url(database),
+        profile_config=config,
+        profile_reward_factory=bind_profile_reward,
+        run_profile_workers=False,
+    )
     current = {"user": owner}
     app.dependency_overrides[authenticate] = lambda: current["user"]
     with TestClient(app) as client:
@@ -235,9 +254,29 @@ def test_the_running_app_answers_503_for_applying_until_profiles_exist(database,
         ).json()
         current["user"] = student
         resp = client.post(f"/opportunities/{created['id']}/applications")
-        assert resp.status_code == 503
-        assert resp.json()["error"]["code"] == "not_configured"
+        assert resp.status_code == 409
+        assert resp.json()["error"]["code"] == "not_eligible"
         assert client.get("/applications/mine").json() == {"items": []}
+        profile = {
+            "education": [{
+                "institution": "ITU", "degree_level": "bachelor_student",
+                "field": "Computer Engineering", "start_date": "2023-09-01",
+            }],
+            "skills": ["Python"],
+            "projects": [{"title": "Project", "description": "Synthetic project"}],
+            "interests": ["Research"],
+        }
+        for _ in range(2):
+            saved = client.patch("/profiles/me", json=profile)
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["completeness"]["qualifies_for_reward"]
+        assert client.get("/credits/ai-allowance").json()["credit_balance"] == 10
+        applied = client.post(f"/opportunities/{created['id']}/applications")
+        assert applied.status_code == 201, applied.text
+        assert len(client.get("/applications/mine").json()["items"]) == 1
+    assert query(
+        database, "SELECT balance FROM credit_accounts WHERE user_id = $1", student.id
+    )[0]["balance"] == 10
 
 
 async def test_applying_waits_for_a_close_at_the_same_moment_and_is_refused(
