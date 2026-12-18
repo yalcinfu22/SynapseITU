@@ -29,6 +29,7 @@ from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
+from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
@@ -100,6 +101,7 @@ def create_app(
         return {"status": "ok", "service": "backend"}
 
     app.include_router(opportunities_router)
+    app.include_router(institutions_router)
     app.include_router(boards_router)
     app.include_router(applications_router)
     app.include_router(eligibility_router)
