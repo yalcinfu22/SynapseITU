@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 from app.auth.current_user import CurrentUser
 from app.errors import ApiError, FieldError, validation_error
-from app.opportunities.models import Opportunity, Requirement, Status
+from app.opportunities.models import Institution, Opportunity, Requirement, Status
 from app.opportunities.repository import OpportunityRepository
 from app.opportunities.schemas import OpportunityCreate, OpportunityUpdate, RequirementIn
 
@@ -74,9 +74,13 @@ class OpportunityService:
 
     # Every public method runs in one repository transaction (repository.py).
 
-    async def get(self, user: CurrentUser | None, opportunity_id: UUID) -> Opportunity:
+    async def get(
+        self, user: CurrentUser | None, opportunity_id: UUID, *, for_update: bool = False
+    ) -> Opportunity:
+        """``for_update`` locks the opportunity until the caller's transaction ends: applying
+        (WBS-6.1) then runs one after the other with a close or an edit, which lock it too."""
         async with self.repository.transaction():
-            return await self._visible(user, opportunity_id)
+            return await self._visible(user, opportunity_id, for_update=for_update)
 
     async def list_mine(self, user: CurrentUser) -> list[Opportunity]:
         async with self.repository.transaction():
@@ -87,6 +91,11 @@ class OpportunityService:
         (WBS-7.1), AI search (8.2) and the chatbot tools (10.3) search in."""
         async with self.repository.transaction():
             return await self.repository.list_open()
+
+    async def list_institutions(self) -> list[Institution]:
+        """The institutions an owner can choose in the opportunity form (FR-25)."""
+        async with self.repository.transaction():
+            return await self.repository.list_institutions()
 
     # --- Creating and editing ---
 

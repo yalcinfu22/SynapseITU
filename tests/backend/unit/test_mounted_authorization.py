@@ -25,9 +25,11 @@ STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
 ADMIN = CurrentUser(id=uuid4(), role="admin", verified=True)
 SUSPENDED = CurrentUser(id=uuid4(), role="owner", verified=True, suspended=True)
 
-# Routes public by design: liveness, published opportunities, board reads and verification.
+# Routes public by design: liveness, opportunity and board reads, search and verification.
 PUBLIC = {
     ("GET", "/health"),
+    ("GET", "/institutions"),
+    ("GET", "/knowledge-search"),
     ("GET", "/opportunities/{opportunity_id}"),
     ("POST", "/auth/verify"),
     ("GET", "/boards/general"),
@@ -72,7 +74,11 @@ def dependency_names(dependant):
 
 
 def url(path):
-    return path.replace("{opportunity_id}", str(uuid4()))
+    return (
+        path.replace("{opportunity_id}", str(uuid4()))
+        .replace("{application_id}", str(uuid4()))
+        .replace("{request_id}", str(uuid4()))
+    )
 
 
 def call(client, method, path, **kwargs):

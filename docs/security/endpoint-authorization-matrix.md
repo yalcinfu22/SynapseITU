@@ -45,11 +45,15 @@ The current dev additionally mounts the following routes. These classifications 
 | GET /chat/conversations/{conversation_id} | required | Verified student; own conversation |
 | POST /opportunities/{opportunity_id}/candidate-ranking | required | Verified owner; own opportunity |
 
-#146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. The five board GET routes are now mounted after #70/#71 and classified as public reads (FR-46), as agreed with Yavuz. Thread lists and post details retain optional-user checks. All board mutations remain protected. Classify GET /knowledge-search and GET /institutions only when their respective routes land.
+#146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. The five board GET routes are now mounted after #70/#71 and classified as public reads (FR-46), as agreed with Yavuz. Thread lists and post details retain optional-user checks. All board mutations remain protected. GET /knowledge-search (#111) and GET /institutions (#166) are now mounted and explicitly public.
 
 ### Review update — December 18
 
 After #129, Swagger UI and its OAuth2 redirect are explicit public GET routes (`/docs` and `/docs/oauth2-redirect`) excluded from OpenAPI. The authorization inventory classifies these exact method/path pairs separately, checks that no other APIRoute is hidden from OpenAPI, and verifies both pages remain accessible anonymously and to suspended users. Protected API checks remain unchanged. Current-dev CI validation is pending. The first synchronized run (50357860008) reported 950 passed, 86 skipped and 11 failures caused by the five newly mounted public board reads. The explicit inventory correction is pending fresh CI.
+
+### Review update — December 18 (after #166)
+
+Synced with dev `969c68b`. GET /knowledge-search is public (FR-52); GET /institutions is public and returns institution IDs and names. Both are explicitly classified in the mounted-route test. Applications and interest-request routes are protected by `get_current_user`; existing anonymous and suspended-user checks extend to them automatically. These are source classifications; fresh CI is required, not a claim of end-to-end authorization.
 
 ## 2. Historically not mounted on dev (source review and the PR's own tests only)
 
