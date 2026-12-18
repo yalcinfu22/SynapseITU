@@ -45,11 +45,11 @@ The current dev additionally mounts the following routes. These classifications 
 | GET /chat/conversations/{conversation_id} | required | Verified student; own conversation |
 | POST /opportunities/{opportunity_id}/candidate-ranking | required | Verified owner; own opportunity |
 
-#146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. When the #111 stack lands, classify its six public GET routes (boards/general, boards/institutions/{institution_id}, boards/opportunities/{opportunity_id}, boards/{board_id}/threads, posts/{post_id}, knowledge-search) as public reads, as agreed with Yavuz.
+#146 resolved #119; the seven historical strict xfails are now normal regression tests. #94 also merged. The five board GET routes are now mounted after #70/#71 and classified as public reads (FR-46), as agreed with Yavuz. Thread lists and post details retain optional-user checks. All board mutations remain protected. Classify GET /knowledge-search and GET /institutions only when their respective routes land.
 
 ### Review update — December 18
 
-After #129, Swagger UI and its OAuth2 redirect are explicit public GET routes (`/docs` and `/docs/oauth2-redirect`) excluded from OpenAPI. The authorization inventory classifies these exact method/path pairs separately, checks that no other APIRoute is hidden from OpenAPI, and verifies both pages remain accessible anonymously and to suspended users. Protected API checks remain unchanged. Current-dev CI validation is pending.
+After #129, Swagger UI and its OAuth2 redirect are explicit public GET routes (`/docs` and `/docs/oauth2-redirect`) excluded from OpenAPI. The authorization inventory classifies these exact method/path pairs separately, checks that no other APIRoute is hidden from OpenAPI, and verifies both pages remain accessible anonymously and to suspended users. Protected API checks remain unchanged. Current-dev CI validation is pending. The first synchronized run (50357860008) reported 950 passed, 86 skipped and 11 failures caused by the five newly mounted public board reads. The explicit inventory correction is pending fresh CI.
 
 ## 2. Historically not mounted on dev (source review and the PR's own tests only)
 

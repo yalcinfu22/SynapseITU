@@ -25,11 +25,16 @@ STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
 ADMIN = CurrentUser(id=uuid4(), role="admin", verified=True)
 SUSPENDED = CurrentUser(id=uuid4(), role="owner", verified=True, suspended=True)
 
-# Routes that are public by design: liveness, published opportunities and email verification.
+# Routes public by design: liveness, published opportunities, board reads and verification.
 PUBLIC = {
     ("GET", "/health"),
     ("GET", "/opportunities/{opportunity_id}"),
     ("POST", "/auth/verify"),
+    ("GET", "/boards/general"),
+    ("GET", "/boards/institutions/{institution_id}"),
+    ("GET", "/boards/opportunities/{opportunity_id}"),
+    ("GET", "/boards/{board_id}/threads"),
+    ("GET", "/posts/{post_id}"),
 }
 PUBLIC_DOCUMENTATION = {("GET", "/docs"), ("GET", "/docs/oauth2-redirect")}
 STUDENT_ONLY = [("GET", "/eligibility/opportunities"), ("POST", "/ai-search/runs")]
@@ -93,7 +98,12 @@ def test_every_mounted_route_names_its_authentication_rule():
     """A new route fails here until it is public by decision or depends on the current user."""
     found = {(m, p): dependency_names(r.dependant) for m, p, r in routes(APP)}
     assert set(found) >= PUBLIC
-    assert "get_optional_user" in found[("GET", "/opportunities/{opportunity_id}")]
+    for path in (
+        "/opportunities/{opportunity_id}",
+        "/boards/{board_id}/threads",
+        "/posts/{post_id}",
+    ):
+        assert "get_optional_user" in found[("GET", path)]
     for key, names in found.items():
         if key not in PUBLIC | PUBLIC_DOCUMENTATION:
             assert "get_current_user" in names, f"{key} has no authentication dependency"
