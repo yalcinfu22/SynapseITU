@@ -6,6 +6,7 @@ import { authTexts, type AuthTextKey } from "@/i18n/resources/auth";
 import { navigateTo } from "@/lib/auth-navigation";
 import { Fragment, useState } from "react";
 import { authMessage, useAuth } from "./auth-provider";
+import { DataExport } from "./data-export";
 
 export function AccountView() {
   const t = authTexts[useLanguage().language];
@@ -36,6 +37,7 @@ export function AccountView() {
         <Link href="/search">{t.browse}</Link>
         {user.role === "student" && user.verified && <Link href="/most-fitting">{t.mostFitting}</Link>}
       </nav>
+      <DataExport key={user.id} />
       <button disabled={pending} onClick={() => void act(true)} className="rounded border px-4 py-3">{pending ? t.wait : t.logout}</button>
       <Link href="/login" className="ml-6 underline">{t.switch}</Link>
     </>}
