@@ -1,8 +1,4 @@
-"""Acceptance scenarios of the Requirements Specification (Appendix A) for WBS-5.1.
-
-The Gherkin runner (WBS-15.1) is not in the repository yet, so each scenario is a plain test
-with its Given / When / Then steps.
-"""
+"""Plain pytest acceptance checks for WBS-5.1 (Requirements Specification, Appendix A)."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
