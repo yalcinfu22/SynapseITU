@@ -6,9 +6,10 @@ it exist with this command; the application has no page for it.
     python -m app.verification.allow_list "Istanbul Technical University" itu.edu.tr \\
         --website https://www.itu.edu.tr
 
-In Compose: ``docker compose run --rm --entrypoint python migrate -m app.verification.allow_list
-"Istanbul Technical University" itu.edu.tr``. The command reads ``DATABASE_URL``. A second run
-with the same values changes nothing.
+In Compose the backend image has the module (the migrate image does not):
+``docker compose run --rm --no-deps --entrypoint /app/backend/.venv/bin/python backend
+-m app.verification.allow_list "Istanbul Technical University" itu.edu.tr``.
+The command reads ``DATABASE_URL``. A second run with the same values changes nothing.
 """
 
 import argparse
