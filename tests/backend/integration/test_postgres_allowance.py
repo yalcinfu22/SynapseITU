@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from conftest import TODAY, FakeSummaries, FakeSwitch, student_world
+from ai_search_fakes import TODAY, FakeSummaries, FakeSwitch, student_world
 
 from app.ai_search.ports import ReservationAlreadyClaimed
 from app.ai_search.postgres import PostgresAISearch
