@@ -201,3 +201,17 @@ def test_with_a_database_url_the_route_gets_the_store_and_without_one_it_answers
     response = client.get("/eligibility/opportunities")
     assert response.status_code == 200, response.text
     assert [i["opportunity"]["title"] for i in response.json()["items"]] == ["Vision assistant"]
+
+
+def test_the_service_of_the_application_compares_deadlines_with_the_utc_date(monkeypatch):
+    # The store gives each deadline as its calendar day in UTC, so "today" must be the UTC
+    # date too. At 22:00 UTC on 1 January the local date east of UTC is already 2 January.
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2030, 1, 1, 22, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr("app.main.datetime", Clock, raising=False)
+    app = create_app(database_url="postgresql://user:password@127.0.0.1:1/none")
+
+    assert app.state.eligibility_service._today() == date(2030, 1, 1)
