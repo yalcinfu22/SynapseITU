@@ -178,7 +178,8 @@ export function ManageOpportunityPage() {
       </Link>
       <h1 className="mb-6 mt-3 text-2xl font-semibold sm:text-3xl">{t.manageTitle}</h1>
       <OwnerGate>
-        <Manage id={id} />
+        {/* A new id in the URL starts fresh: no action can reach the previous opportunity. */}
+        <Manage key={id} id={id} />
       </OwnerGate>
     </main>
   );
