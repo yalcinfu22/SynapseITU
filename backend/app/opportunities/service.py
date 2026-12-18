@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 from app.auth.current_user import CurrentUser
 from app.errors import ApiError, FieldError, validation_error
-from app.opportunities.models import Opportunity, Requirement, Status
+from app.opportunities.models import Institution, Opportunity, Requirement, Status
 from app.opportunities.repository import OpportunityRepository
 from app.opportunities.schemas import OpportunityCreate, OpportunityUpdate, RequirementIn
 
@@ -91,6 +91,11 @@ class OpportunityService:
         (WBS-7.1), AI search (8.2) and the chatbot tools (10.3) search in."""
         async with self.repository.transaction():
             return await self.repository.list_open()
+
+    async def list_institutions(self) -> list[Institution]:
+        """The institutions an owner can choose in the opportunity form (FR-25)."""
+        async with self.repository.transaction():
+            return await self.repository.list_institutions()
 
     # --- Creating and editing ---
 

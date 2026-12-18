@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.postgres import PostgresAISearch
 from app.applications.api import router as applications_router
@@ -18,6 +19,7 @@ from app.applications.db_repository import (
 )
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
+from app.auth.user_directory import SqlUserDirectory
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
@@ -28,6 +30,10 @@ from app.credits.api import router as credits_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
+from app.knowledge_search.api import router as knowledge_search_router
+from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
+from app.knowledge_search.service import KnowledgeSearchService
+from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
@@ -40,6 +46,7 @@ def create_app(
     board_service: BoardService | None = None,
     application_service: ApplicationService | None = None,
     interest_request_service: InterestRequestService | None = None,
+    knowledge_search_service: KnowledgeSearchService | None = None,
     *,
     database_url: str | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
@@ -88,12 +95,19 @@ def create_app(
             memberships=board_service,
         )
         interest_request_service = InterestRequestService(
-            SqlInterestRequestRepository(database), opportunity_service
+            SqlInterestRequestRepository(database),
+            opportunity_service,
+            directory=SqlUserDirectory(database),
+        )
+        # Without an embedding service the search answers from full text alone (FR-52).
+        knowledge_search_service = KnowledgeSearchService(
+            SqlKnowledgeSearchRepository(database), build_embedding_client()
         )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
     app.state.application_service = application_service
     app.state.interest_request_service = interest_request_service
+    app.state.knowledge_search_service = knowledge_search_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
@@ -101,11 +115,13 @@ def create_app(
         return {"status": "ok", "service": "backend"}
 
     app.include_router(opportunities_router)
+    app.include_router(institutions_router)
     app.include_router(boards_router)
     app.include_router(applications_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)
+    app.include_router(knowledge_search_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
