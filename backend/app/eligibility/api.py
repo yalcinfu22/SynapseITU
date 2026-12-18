@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import SearchItemOut, SearchOut
@@ -23,10 +23,15 @@ async def require_student(
 
 
 async def get_eligibility_service(
+    request: Request,
     _: Annotated[CurrentUser, Depends(require_student)],
 ) -> EligibilityService:
-    """Replaced when the stores exist (WBS-14.3, WBS-3.1). Login is checked first."""
-    raise ApiError(503, "not_configured", "The eligibility search is not available yet.")
+    """The service of the application (``create_app``). Without a database it answers 503
+    ``not_configured`` (R3). Login is checked first."""
+    service = getattr(request.app.state, "eligibility_service", None)
+    if service is None:
+        raise ApiError(503, "not_configured", "The eligibility search is not available yet.")
+    return service
 
 
 @router.get(

@@ -17,6 +17,8 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
+from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -50,6 +52,7 @@ def create_app(
     install_error_handlers(app)
     install_security_headers(app)
 
+    eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
         # transaction (WBS-14.7). The board service is the opportunity service's
@@ -60,8 +63,12 @@ def create_app(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
+        # The eligibility search reads the opportunities through the service above and the
+        # profile from the same database (WBS-7.1). Without a database it answers 503.
+        eligibility_service = EligibilityService(SqlEligibilityStore(database, opportunity_service))
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
+    app.state.eligibility_service = eligibility_service
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
