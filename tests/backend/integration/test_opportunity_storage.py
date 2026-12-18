@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -186,7 +187,8 @@ def test_migration_002_upgrades_downgrades_and_upgrades_again():
         assert not query(name, column)
 
         alembic(name, "upgrade", "head")
-        assert query(name, "SELECT version_num FROM alembic_version")[0][0] == "002"
+        head = ScriptDirectory(str(BACKEND / "migrations")).get_current_head()
+        assert query(name, "SELECT version_num FROM alembic_version")[0][0] == head
     finally:
         drop_database(name)
 
