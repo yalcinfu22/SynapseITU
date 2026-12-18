@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
 import { PerUser } from "@/components/per-user";
 import { useInstitutions } from "@/components/use-institutions";
@@ -62,6 +63,7 @@ function Details({ id }: { id: string }) {
         <h2 id="requirements-heading" className="mb-3 font-semibold">{t.requirementsTitle}</h2>
         <RequirementList requirements={opportunity.requirements} />
       </Card>
+      <CvAdaptorPanel opportunity={opportunity} />
       {own && (
         <Link href={`/owner/opportunities/${opportunity.id}`}
           className="self-start text-sm font-medium text-[var(--primary)] underline">
