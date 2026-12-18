@@ -109,7 +109,7 @@ class Database:
     - **One task, one session.** A transaction belongs to the task that opened it. A task
       started inside it (``asyncio.create_task``) cannot join it or use its session; it opens
       ``independent_transaction()``, which commits on its own. A session cannot be used after
-      its transaction has ended.
+      its transaction has ended, and such a task cannot open an implicit new transaction either.
     """
 
     def __init__(self, engine: AsyncEngine) -> None:
@@ -119,10 +119,21 @@ class Database:
         )
 
     def _owned(self) -> _Unit | None:
-        """The open transaction of this task, if any."""
+        """The open transaction of this task, or None when the task is outside any.
+
+        A task started inside a transaction inherits it. Once that transaction has ended, the
+        task must not silently start a new one that commits on its own: that work belonged to
+        the transaction that ended (second review of #70). The task that opened a transaction
+        never sees it ended: leaving the transaction resets its own context.
+        """
         unit = self._current.get()
-        if unit is None or not unit.active:
-            return None  # none, or one that ended (a context copied before it closed)
+        if unit is None:
+            return None
+        if not unit.active:
+            raise RuntimeError(
+                "used outside its transaction: the transaction this task was started in has "
+                "ended; use independent_transaction() for work that commits on its own"
+            )
         if unit.owner is not asyncio.current_task():
             raise RuntimeError(
                 "this transaction belongs to another task; use independent_transaction()"
