@@ -197,7 +197,7 @@ def test_the_endpoint_answers_from_postgresql(database, thread):
 def test_migration_010_goes_down_and_up():
     name = new_database("010")
     try:
-        alembic(name, "downgrade", "006")
+        alembic(name, "downgrade", "007")  # 010 follows 007 (#63)
         columns = query(
             name,
             "SELECT column_name FROM information_schema.columns "
