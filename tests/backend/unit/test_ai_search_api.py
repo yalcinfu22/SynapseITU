@@ -250,3 +250,27 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert str(NO_PROFILE.id) not in response.text
     assert s.allowance.settled == [] and len(s.allowance.released) == 1
     assert s.no_ai_call
+
+
+# --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "word"), [(None, "English"), ("en", "English"), ("tr", "Turkish")]
+)
+def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word):
+    s = session()
+    body = {"key": str(uuid4())} | ({"language": language} if language else {})
+
+    assert s.run(body=body).json()["outcome"] == "ok"
+    system = s.parts.llm.calls[-1]["messages"][0]
+    assert system["role"] == "system"
+    assert system["content"].endswith(f"Write each reason in {word}.")
+
+
+def test_a_language_that_the_platform_does_not_have_is_refused(session):
+    s = session()
+    response = s.run(body={"key": str(uuid4()), "language": "de"})
+
+    assert response.status_code == 422 and error_code(response) == "validation_failed"
+    assert s.allowance.reserve_calls == [] and s.no_ai_call
