@@ -2,6 +2,7 @@
 
 import asyncio
 import subprocess
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,9 @@ import asyncpg
 import pytest
 from postgres import drop_database, new_database, requires_postgres, url
 
+from app.ai.llm import LLMGateway
+from app.ai.testing import FakeLLM
+from app.auth.current_user import CurrentUser
 from app.credits.cv_runs import CVRunCredits
 from app.credits.ledger import CreditError, InsufficientCredits
 from app.credits.service import CreditSettings, PostgresCredits
@@ -23,15 +27,23 @@ from app.cv_adaptor.claims import (
     save_claim,
 )
 from app.cv_adaptor.evidence import build_evidence
-from app.cv_adaptor.execution import RequestIdentity, RunClaim
+from app.cv_adaptor.execution import (
+    AdmissionReply,
+    CvAdaptorExecution,
+    ExecutionOutcome,
+    RequestIdentity,
+    RunClaim,
+)
 from app.cv_adaptor.models import AdaptationDraft
+from app.cv_adaptor.postgres import PostgresRunStore, RunContext
 from app.cv_adaptor.repository import (
     SuggestionDecision,
     decide_suggestion,
     get_adaptation,
     insert_adaptation,
 )
-from app.cv_adaptor.service import AdaptationResult
+from app.cv_adaptor.service import AdaptationResult, CvAdaptorService
+from app.cv_adaptor.workflow import AdaptationRequest, PreflightOutcome
 from app.eligibility.models import Requirement
 
 pytestmark = requires_postgres
@@ -1064,3 +1076,165 @@ async def test_claim_writes_require_transaction(connection, repository_case):
 
     with pytest.raises(RuntimeError, match="require a transaction"):
         await save_claim(connection, claim)
+
+
+@pytest.fixture
+async def execution_store(connection, repository_case):
+    original, generated, cv_text, requirements = repository_case
+    policy = CreditSettings(monthly_limit=0)
+
+    credits = PostgresCredits(
+        connection,
+        SimpleNamespace(credit_parameters=AsyncMock(return_value=policy)),
+    )
+
+    async with connection.transaction():
+        await credits.reward_profile(
+            connection, policy=policy, user_id=original.identity.student_id
+        )
+
+    @asynccontextmanager
+    async def transaction():
+        async with connection.transaction():
+            yield connection
+
+    context = RunContext(
+        original.cv_document_id,
+        original.consent_version,
+        tuple(requirements),
+    )
+
+    contexts = SimpleNamespace(
+        policy=AsyncMock(return_value=policy),
+        current=AsyncMock(return_value=context),
+        read_text=AsyncMock(return_value=cv_text),
+    )
+
+    store = PostgresRunStore(transaction, contexts, CVRunCredits(credits))
+
+    return (
+        store,
+        contexts,
+        credits,
+        replace(original.identity, key=uuid4()),
+        generated,
+    )
+
+
+async def test_transactional_execution_and_replay(execution_store):
+    store, _, credits, identity, generated = execution_store
+
+    provider = FakeLLM([generated.draft.model_dump_json()])
+    service = CvAdaptorExecution(
+        store=store,
+        generator=CvAdaptorService(LLMGateway(provider, max_retries=0)),
+    )
+    student = CurrentUser(id=identity.student_id, role="student", verified=True)
+    request = AdaptationRequest(
+        opportunity_id=identity.opportunity_id,
+        key=identity.key,
+        confirmed_cost=10,
+    )
+
+    first = await service.run(student, request)
+    assert first.outcome == ExecutionOutcome.COMPLETED
+    assert first.adaptation_id is not None
+    assert await credits.balance(str(identity.student_id)) == 0
+
+    assert await service.run(student, request) == first
+    assert len(provider.calls) == 1
+    assert await credits.balance(str(identity.student_id)) == 0
+
+
+async def test_execution_store_requires_exact_paid_confirmation(execution_store):
+    store, _, credits, identity, _ = execution_store
+
+    admission = await store.admit(identity, confirmed_cost=9)
+
+    assert isinstance(admission, AdmissionReply)
+    assert admission.result.preflight.outcome == PreflightOutcome.CONFIRMATION_REQUIRED
+    assert admission.result.preflight.extra_run_cost == 10
+    assert await credits.balance(str(identity.student_id)) == 10
+
+
+async def test_execution_store_rejects_insufficient_balance(execution_store):
+    store, contexts, credits, identity, _ = execution_store
+
+    contexts.policy.return_value = CreditSettings(monthly_limit=0, extra_cv_adaptor_run_cost=20)
+
+    admission = await store.admit(identity, confirmed_cost=20)
+
+    assert isinstance(admission, AdmissionReply)
+    assert admission.result.preflight.outcome == PreflightOutcome.INSUFFICIENT_CREDITS
+    assert await credits.balance(str(identity.student_id)) == 10
+
+
+async def test_execution_store_claims_only_once(execution_store):
+    store, _, credits, identity, _ = execution_store
+
+    claim = await store.admit(identity, confirmed_cost=10)
+    assert isinstance(claim, RunClaim)
+
+    replay = await store.admit(identity, confirmed_cost=10)
+    assert replay.result.outcome == ExecutionOutcome.IN_PROGRESS
+
+    assert await store.authorize_dispatch(claim)
+    assert not await store.authorize_dispatch(claim)
+    assert await credits.balance(str(identity.student_id)) == 0
+
+
+async def test_execution_store_refunds_before_dispatch(execution_store):
+    store, contexts, credits, identity, _ = execution_store
+
+    claim = await store.admit(identity, confirmed_cost=10)
+    assert isinstance(claim, RunClaim)
+
+    contexts.current.return_value = PreflightOutcome.CONSENT_REQUIRED
+    assert not await store.authorize_dispatch(claim)
+
+    await store.abort(claim)
+    await store.abort(claim)
+
+    assert await credits.balance(str(identity.student_id)) == 10
+
+
+async def test_execution_store_refuses_stale_completion(execution_store):
+    store, contexts, credits, identity, generated = execution_store
+
+    claim = await store.admit(identity, confirmed_cost=10)
+    assert isinstance(claim, RunClaim)
+    assert await store.authorize_dispatch(claim)
+
+    contexts.current.return_value = PreflightOutcome.NO_CV
+
+    assert await store.complete(claim, generated) is None
+    assert await credits.balance(str(identity.student_id)) == 10
+
+
+async def test_execution_store_recovers_expired_dispatch(connection, execution_store):
+    store, _, credits, identity, _ = execution_store
+
+    claim = await store.admit(identity, confirmed_cost=10)
+    assert isinstance(claim, RunClaim)
+    assert await store.authorize_dispatch(claim)
+
+    await store.abort(claim)
+
+    assert await credits.balance(str(identity.student_id)) == 0
+
+    await connection.execute(
+        """
+        UPDATE cv_adaptor_claims
+        SET admitted_at = clock_timestamp() - interval '10 minutes',
+            dispatched_at = clock_timestamp() - interval '9 minutes',
+            lease_until = clock_timestamp() - interval '4 minutes'
+        WHERE run_id = $1
+        """,
+        claim.run_id,
+    )
+
+    assert await store.recover_expired() >= 1
+    assert await read_claim(connection, claim.run_id) is None
+    assert await credits.balance(str(identity.student_id)) == 10
+    await store.recover_expired()
+    assert await credits.balance(str(identity.student_id)) == 10
