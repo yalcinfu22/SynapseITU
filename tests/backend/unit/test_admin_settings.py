@@ -23,7 +23,15 @@ DEFAULTS = {
     "minimum_question_boost": 5,
     "extra_cv_adaptor_run_cost": 10,
 }
-FEATURES = ("ai_search", "cv_adaptor", "cv_summary", "discovery", "candidate_ranking", "chatbot")
+FEATURES = (
+    "ai_search",
+    "cv_adaptor",
+    "cv_summary",
+    "discovery",
+    "candidate_ranking",
+    "chatbot",
+    "knowledge_search",
+)
 
 
 class SettingsStore:
