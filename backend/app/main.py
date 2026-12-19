@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.applications.api import router as applications_router
@@ -26,7 +27,7 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
-from app.db import Database, create_engine
+from app.db import Database, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -119,6 +120,10 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
+    if engine is not None:
+        # The administration of WBS-2.2: users, settings (the AI switches, the credit
+        # parameters) and the audit log. Every route asks for an active administrator.
+        app.include_router(create_admin_router(session_factory(engine)))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
