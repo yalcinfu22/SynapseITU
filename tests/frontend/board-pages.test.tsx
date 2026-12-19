@@ -14,13 +14,14 @@ const t = texts[DEFAULT_LANGUAGE];
 const state = vi.hoisted(() => ({
   user: null as null | { id: string; role: string; verified: boolean; suspended: boolean },
   request: vi.fn(),
+  isCurrentIdentity: () => true,
   params: { id: "q1" } as Record<string, string>,
   search: new URLSearchParams(),
 }));
 
 vi.mock("@/components/auth-provider", async (original) => ({
   ...(await original<object>()),
-  useAuth: () => ({ user: state.user, ready: true, request: state.request }),
+  useAuth: () => ({ user: state.user, ready: true, request: state.request, isCurrentIdentity: state.isCurrentIdentity }),
 }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
