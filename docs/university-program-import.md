@@ -48,10 +48,24 @@ links are preserved. It also checks that the single-program command still works.
 
 ## Run the background agent
 
-The agent runs once at startup and then waits one hour between runs by default.
+The Compose agent runs once at startup and then waits 24 hours between runs. A direct invocation without an interval runs once.
 It imports all enabled sources in source-key order. A failed source gets up to
 three retries with backoff, and other sources still run. Only complete Dummy
 University snapshots can archive records missing from the source.
+
+For a fresh local demo, register the fictional source explicitly after migrations:
+
+```bash
+docker compose run --rm --build migrate upgrade head
+docker compose --profile university up -d --build dummy-university
+docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
+docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
+```
+
+The registration command can be repeated without creating duplicates. It refuses to overwrite
+an existing source with different settings or one that an operator disabled. To also register
+the supported MIT public page, append `--include-public-page` to the registration command;
+start the configured LLM provider before running the agent with that source enabled.
 
 Register your sources before starting the worker. The smoke test shows how to
 register a Dummy University API source. For the MIT Course Catalog's EECS
@@ -117,7 +131,10 @@ docker compose run --rm --entrypoint python university-agent -m app.university_i
 
 The Compose scheduler runs on startup and waits 24 hours (86,400 seconds) after
 each run, per FR-66. Set `UNIVERSITY_IMPORT_INTERVAL_SECONDS` to override that
-interval. On a CPU-only Ollama demo, set `LLM_TIMEOUT_SECONDS=180` in the Compose
+interval. Set `UNIVERSITY_IMPORT_RETRY_DELAY_SECONDS` to a positive finite number
+(default 1); the three retry waits are that value, twice that value and four times that value.
+For one-off runs, `--retry-delay-seconds` overrides the environment value.
+On a CPU-only Ollama demo, set `LLM_TIMEOUT_SECONDS=180` in the Compose
 environment if extraction takes longer than the default 12 seconds, and record
 the configured timeout with the smoke-test result.
 
@@ -142,6 +159,19 @@ The Alembic catalogue migration is revision `007` and follows `006`. With
 revisions `001` through `006` in the same checkout, rerun the catalogue smoke
 test with `SYNAPSEITU_CATALOGUE_ALEMBIC=1` to verify upgrade, downgrade to
 `006`, and re-upgrade before the import checks.
+
+## UC-18 regression test
+
+With the local database running, from `backend/`:
+
+```bash
+SYNAPSEITU_TEST_POSTGRES=1 uv run --locked python -m pytest ../tests/backend/integration/test_university_scheduled_demo.py
+```
+
+The test uses a disposable migrated database, the actual dummy API via an in-process HTTP
+transport, a synthetic MIT response and scripted LLM output. It checks repeat imports,
+updated/archived records, retry timing, continued processing of the second source and retained
+last-good records. It is not evidence of live MIT/Ollama connectivity.
 
 ## Admin dashboard API (FR-69)
 

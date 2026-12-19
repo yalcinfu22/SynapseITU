@@ -175,6 +175,16 @@ docker compose down -v        # stop and delete the data
 | Mailpit (caught e-mails) | http://localhost:8025 |
 | PostgreSQL | `localhost:5432`, user and password from `.env` |
 
+**University data demo (UC-18).** After migrations, start the independent Dummy University API and explicitly register its import source:
+
+```bash
+docker compose --profile university up -d --build dummy-university
+docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
+docker compose up -d --build university-agent
+```
+
+See [university data import](docs/university-program-import.md) for optional public-page setup, one-off runs and retry settings. The dummy source needs no AI model.
+
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
 
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
