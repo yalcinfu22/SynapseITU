@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 from ai_search_fakes import ScoringLLM, ScriptedEmbedder
@@ -9,7 +10,16 @@ from ai_search_fakes import ScoringLLM, ScriptedEmbedder
 from app.ai.errors import AIProviderError
 from app.ai_search.ranking import Mode, Ranking
 from evaluation.baselines import Doc
-from evaluation.latency import Sample, main, measure, percentile, summarize, to_markdown
+from evaluation.latency import (
+    Sample,
+    main,
+    measure,
+    measure_sets,
+    model_settings,
+    percentile,
+    summarize,
+    to_markdown,
+)
 
 DOCS = {
     "d1": Doc("d1", "Economics survey assistant"),
@@ -48,7 +58,7 @@ def test_no_percentile_of_nothing():
 async def test_each_request_has_its_seconds_and_its_mode(make_ranker):
     parts = make_ranker(scores={"d1": 10, "d2": 90})
     samples = await measure(DOCS, QUERIES, parts.ranker, clock=clock(10.0, 12.5, 20.0, 20.25))
-    # q1 ranks both documents for the first time; q2 ranks one that q1 has ranked.
+    # q1 embeds both documents; q2 ranks one whose vector the Ranker has kept.
     assert samples == [Sample("q1", 2.5, "llm", 2), Sample("q2", 0.25, "llm", 0)]
     # The real ranker ran, and each request ranked only its candidates (the eligible pool).
     assert [sorted(batch) for batch in parts.llm.batches] == [["d1", "d2"], ["d1"]]
@@ -71,14 +81,20 @@ def test_all_sets_run_in_one_event_loop(tmp_path, monkeypatch):
 
     class LoopRecordingRanker:
         def __init__(self, embedder, llm):
-            pass
+            self.embedder = embedder
 
         async def rank(self, cv_summary, pool):
             loops.append(asyncio.get_running_loop())
             return Ranking(Mode.LLM, [])
 
     monkeypatch.setattr("evaluation.latency.Ranker", LoopRecordingRanker)
-    monkeypatch.setattr("evaluation.latency.build_embedding_client", lambda settings: None)
+    monkeypatch.setattr(
+        "evaluation.latency.build_embedding_client", lambda settings: SimpleNamespace(embed=None)
+    )
+    # The report names only the host of a server: an address can carry a key.
+    monkeypatch.setenv("LLM_BASE_URL", "http://user:address-secret@127.0.0.1:11434/v1")
+    monkeypatch.delenv("EMBEDDING_BASE_URL", raising=False)
+    monkeypatch.delenv("AI_SEARCH_LLM_BASE_URL", raising=False)
     monkeypatch.setattr("evaluation.latency.build_llm_gateway", lambda settings: None)
     labelled = {"documents": [{"id": d.id, "text": d.text} for d in DOCS.values()]}
     paths = [tmp_path / "set_a.json", tmp_path / "set_b.json"]
@@ -90,10 +106,15 @@ def test_all_sets_run_in_one_event_loop(tmp_path, monkeypatch):
 
     assert len(loops) == 4
     assert len(set(loops)) == 1
-    samples = json.loads(out.read_text(encoding="utf-8"))["samples"]
+    report = json.loads(out.read_text(encoding="utf-8"))
+    samples = report["samples"]
     assert [s["query_id"] for s in samples] == ["set_a:q1", "set_a:q2", "set_b:q1", "set_b:q2"]
-    # One ranker for all sets: a document text that set_a has ranked is not new in set_b.
-    assert [s["new_documents"] for s in samples] == [2, 0, 0, 0]
+    assert [s["embedded_documents"] for s in samples] == [0, 0, 0, 0]  # this ranker embeds nothing
+    assert (report["settings"]["llm_host"], report["settings"]["embedding_host"]) == (
+        "127.0.0.1",
+        "127.0.0.1",
+    )
+    assert "address-secret" not in out.read_text(encoding="utf-8")
 
 
 def test_the_summary_gives_the_p95_with_the_share_of_llm_answers():
@@ -111,40 +132,103 @@ def test_the_summary_gives_the_p95_with_the_share_of_llm_answers():
     assert summarize(samples[:29])["enough_requests"] is False
 
 
-async def test_a_document_is_new_only_once_in_a_run(make_ranker):
+async def test_the_number_is_of_the_documents_that_the_request_sends_to_the_embedding_server(
+    make_ranker,
+):
     parts = make_ranker(scores={"d1": 10, "d2": 90})
-    seen: set[str] = set()
+    embed_of_the_ranker = parts.ranker.embedder.embed
     one = [{"id": "q1", "text": "Skills: statistics.", "candidates": ["d1"], "relevant": ["d1"]}]
     both = [{"id": "q2", "text": "Skills: Python.", "relevant": ["d2"]}]
-    samples = await measure(DOCS, one, parts.ranker, clock=clock(0, 1), seen=seen)
-    samples += await measure(DOCS, both + one, parts.ranker, clock=clock(0, 1, 2, 3), seen=seen)
-    # Not only the first request: each request that ranks a document for the first time.
-    assert [s.new_documents for s in samples] == [1, 1, 0]
-    # The ranker keeps the vectors by the text: the same id with another text is new.
+    samples = await measure(DOCS, one, parts.ranker, clock=clock(0, 1))
+    assert parts.ranker.embedder.embed == embed_of_the_ranker  # the counter is gone after a run
+    samples += await measure(DOCS, both + one, parts.ranker, clock=clock(0, 1, 2, 3))
+    # Not only the first request, and one Ranker over two calls (two sets) keeps its vectors.
+    assert [s.embedded_documents for s in samples] == [1, 1, 0]
+    # The Ranker keeps the vectors by the text: the same id with another text is embedded.
     other_set = {"d1": Doc("d1", "Robotics lab assistant")}
-    samples = await measure(other_set, one, parts.ranker, clock=clock(0, 1), seen=seen)
-    assert samples[0].new_documents == 1
+    samples = await measure(other_set, one, parts.ranker, clock=clock(0, 1))
+    assert samples[0].embedded_documents == 1
+    # The summary of the student is a query, not a document: it is not in the number.
+    documents = [t for call in parts.embedder.calls for t in call if "Skills:" not in t]
+    assert len(documents) == 3
 
 
-def test_the_summary_separates_the_requests_with_new_documents():
-    # Four requests embed documents and are slow; twenty use the vectors that the ranker keeps.
+async def test_the_sets_of_one_run_share_the_vectors_of_the_ranker(make_ranker, tmp_path):
+    labelled = {"documents": [{"id": d.id, "text": d.text} for d in DOCS.values()]}
+    paths = [tmp_path / "set_a.json", tmp_path / "set_b.json"]
+    for path in paths:
+        path.write_text(json.dumps(labelled | {"queries": QUERIES}), encoding="utf-8")
+    parts = make_ranker(scores={"d1": 10, "d2": 90})
+
+    samples = await measure_sets(paths, parts.ranker)
+
+    assert [s.query_id for s in samples] == ["set_a:q1", "set_a:q2", "set_b:q1", "set_b:q2"]
+    # A text that set_a embedded is not sent again for set_b.
+    assert [s.embedded_documents for s in samples] == [2, 0, 0, 0]
+
+
+async def test_a_request_after_an_embedding_failure_embeds_again_and_the_report_says_so(
+    make_ranker,
+):
+    """The Ranker keeps only the vectors of a chunk that succeeded. So the same pool after a
+    failure is embedded again; a count of "texts seen before" would say 0 here."""
+    embedder = ScriptedEmbedder(fail_on="Economics")
+    parts = make_ranker(embedder=embedder, scores={"d1": 10, "d2": 90})
+
+    [failed] = await measure(DOCS, QUERIES[:1], parts.ranker, clock=clock(0, 1))
+    embedder.fail_on = None
+    [again, kept] = await measure(DOCS, QUERIES[:1] * 2, parts.ranker, clock=clock(0, 1, 2, 3))
+
+    assert (failed.mode, failed.embedded_documents) == ("full_text", 2)  # sent, with no result
+    assert (again.mode, again.embedded_documents) == ("llm", 2)
+    assert (kept.mode, kept.embedded_documents) == ("llm", 0)
+
+
+async def test_a_document_that_left_the_cache_of_the_ranker_is_counted_again(make_ranker):
+    docs = DOCS | {"d3": Doc("d3", "Soil chemistry field work")}
+    parts = make_ranker(scores={"d1": 10, "d2": 90, "d3": 50}, cache_size=2)
+    queries = [
+        {"id": "a", "text": "Skills: Python.", "candidates": ["d1", "d2"], "relevant": []},
+        {"id": "b", "text": "Skills: Python.", "candidates": ["d3"], "relevant": []},  # d1 goes
+        {"id": "c", "text": "Skills: Python.", "candidates": ["d1"], "relevant": []},
+    ]
+    samples = await measure(docs, queries, parts.ranker, clock=clock(0, 1, 2, 3, 4, 5))
+    assert [s.embedded_documents for s in samples] == [2, 1, 1]
+
+
+def test_the_run_uses_the_model_settings_of_the_ranker_of_the_application():
+    shared = {"LLM_BASE_URL": "http://127.0.0.1:11434/v1", "LLM_MODEL": "shared-model"}
+    assert model_settings(shared).llm_model == "shared-model"
+    runtime = pytest.importorskip("app.ai_search.runtime")
+    if not hasattr(runtime, "ranker_settings"):
+        pytest.skip("this tree has no AI_SEARCH_LLM_* settings")
+    own = {"AI_SEARCH_LLM_BASE_URL": "http://10.0.0.5:8000/v1", "AI_SEARCH_LLM_MODEL": "own"}
+    settings = model_settings(shared | own)
+    assert (settings.llm_model, settings.llm_base_url) == ("own", "http://10.0.0.5:8000/v1")
+
+
+def test_the_summary_separates_the_requests_that_embed_documents():
+    # Four requests embed documents and are slow; twenty send no document to the embedder.
     samples = [Sample(f"new{n}", 30.0 + n, "llm", 3) for n in range(1, 5)]
     samples += [Sample(f"old{n}", float(n), "llm", 0) for n in range(1, 21)]
     report = summarize(samples)
     slow = {"requests": 4, "p50_s": 32.0, "p95_s": 34.0, "max_s": 34.0}
     fast = {"requests": 20, "p50_s": 10.0, "p95_s": 19.0, "max_s": 20.0}
-    assert (report["with_new_documents"], report["without_new_documents"]) == (slow, fast)
+    assert (report["with_document_embedding"], report["without_document_embedding"]) == (
+        slow,
+        fast,
+    )
     assert report["p95_s"] == 33.0  # the percentile of all requests does not change
     text = to_markdown(report)
-    assert "| with new documents (4) | 32.00 | 34.00 | 34.00 |" in text
-    assert "| no new documents (20) | 10.00 | 19.00 | 20.00 |" in text
+    assert "| with document embedding (4) | 32.00 | 34.00 | 34.00 |" in text
+    assert "| no document embedding (20) | 10.00 | 19.00 | 20.00 |" in text
 
 
 def test_a_run_with_no_request_of_one_kind_has_no_row_for_it():
     report = summarize([Sample("q1", 3.0, "llm", 2)])
-    assert report["without_new_documents"] is None
-    assert "no new documents" not in to_markdown(report)
-    assert "| with new documents (1) | 3.00 | 3.00 | 3.00 |" in to_markdown(report)
+    assert report["without_document_embedding"] is None
+    assert "no document embedding" not in to_markdown(report)
+    assert "| with document embedding (1) | 3.00 | 3.00 | 3.00 |" in to_markdown(report)
 
 
 def test_the_table_names_the_settings_of_the_run():
