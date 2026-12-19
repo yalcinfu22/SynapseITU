@@ -1,4 +1,4 @@
-"""Settings values and the write-side audit record for WBS-2.2."""
+"""Settings values and shared audit records for WBS-2.2."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,9 +21,17 @@ class CreditParameters:
 
 
 @dataclass(frozen=True)
-class SettingsAuditEvent:
+class AdminAuditEvent:
+    """Data needed to record a completed admin action (FR-12)."""
+
     admin_id: UUID
     target_ref: str
     occurred_at: datetime
+    action: str
+    target_type: str
+
+
+@dataclass(frozen=True)
+class SettingsAuditEvent(AdminAuditEvent):
     action: Literal["settings.update"] = "settings.update"
     target_type: Literal["app_setting"] = "app_setting"

@@ -48,7 +48,7 @@ const STUDENT_ITEMS: NavigationItem[] = [
   {
     label: "profile",
     href: "/profile",
-    available: false,
+    available: true,
   },
   {
     label: "applications",

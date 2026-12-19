@@ -1,12 +1,13 @@
 """Response bodies of the eligibility search (WBS-7.1, D-EP-1, D-EP-2; ADR-0004)."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.eligibility.models import Opportunity, Requirement
 from app.eligibility.rules import Evaluation, RuleResult
+from app.eligibility.service import HiddenItem
 
 
 class OpportunityBrief(BaseModel):
@@ -53,9 +54,13 @@ class SearchItemOut(BaseModel):
     blockers: list[str]
     unmet: list[RequirementResult]  # must-have requirements only
     cannot_check: list[RequirementResult]
+    hidden: bool = Field(
+        default=False,
+        description='The student marked this opportunity as "not interested" (issue #139).',
+    )
 
     @classmethod
-    def of(cls, e: Evaluation) -> "SearchItemOut":
+    def of(cls, e: Evaluation, hidden: bool = False) -> "SearchItemOut":
         requirements = {r.id: r for r in e.opportunity.requirements}
         return cls(
             opportunity=OpportunityBrief.of(e.opportunity),
@@ -65,9 +70,23 @@ class SearchItemOut(BaseModel):
             cannot_check=[
                 RequirementResult.of(r, requirements[r.requirement_id]) for r in e.cannot_check
             ],
+            hidden=hidden,
         )
 
 
 class SearchOut(BaseModel):
     items: list[SearchItemOut]
     hint: str | None  # "relax_filters" when there is no result (FR-35)
+
+
+class HiddenItemOut(BaseModel):
+    opportunity: OpportunityBrief
+    hidden_at: datetime = Field(description="The time of the mark.")
+
+    @classmethod
+    def of(cls, item: HiddenItem) -> "HiddenItemOut":
+        return cls(opportunity=OpportunityBrief.of(item.opportunity), hidden_at=item.hidden_at)
+
+
+class HiddenListOut(BaseModel):
+    items: list[HiddenItemOut] = Field(description="The marked opportunities, newest first.")

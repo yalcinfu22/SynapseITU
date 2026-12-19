@@ -22,4 +22,13 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
     versions = list((BACKEND / "migrations" / "versions").glob("*.py"))
     assert chain[-1] == "001" and len(chain) == len(versions)
     # The AI allowance and the credit ledger (WBS-11.1) follow the session tables of WBS-1.1.
-    assert chain[:4] == ["009", "008", "verification_jobs", "auth_sessions"]
+    start = chain.index("009")
+    assert chain[start : start + 4] == ["009", "008", "verification_jobs", "auth_sessions"]
+    assert chain[:start] == [
+        "cv_summary_jobs",
+        "cv_profiles",
+        "admin_settings",
+        "012",
+        "011",
+        "hidden_opportunities",
+    ]

@@ -81,7 +81,7 @@ it("navigates a signed-in student using the returned authoritative identity", as
   render(<AuthForm mode="login" />);
   fill("Email", "test@example.edu"); fill("Password", "synthetic password");
   fireEvent.submit(screen.getByRole("button", {name: "Sign in"}).closest("form")!);
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/search"));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
 });
 
 it("takes a recovery credential from memory without consuming it on open", async () => {

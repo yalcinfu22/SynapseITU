@@ -149,14 +149,17 @@ export function PostForm({
   withTitle,
   submitLabel,
   onSubmit,
+  initialTitle = "",
 }: {
   withTitle: boolean;
   submitLabel: string;
   onSubmit: (data: { title: string; body: string }) => Promise<void>;
+  /** A title to start from, e.g. the question a knowledge search found no answer for. */
+  initialTitle?: string;
 }) {
   const { language } = useLanguage();
   const t = texts[language];
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
