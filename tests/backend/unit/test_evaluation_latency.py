@@ -48,7 +48,8 @@ def test_no_percentile_of_nothing():
 async def test_each_request_has_its_seconds_and_its_mode(make_ranker):
     parts = make_ranker(scores={"d1": 10, "d2": 90})
     samples = await measure(DOCS, QUERIES, parts.ranker, clock=clock(10.0, 12.5, 20.0, 20.25))
-    assert samples == [Sample("q1", 2.5, "llm"), Sample("q2", 0.25, "llm")]
+    # q1 ranks both documents for the first time; q2 ranks one that q1 has ranked.
+    assert samples == [Sample("q1", 2.5, "llm", 2), Sample("q2", 0.25, "llm", 0)]
     # The real ranker ran, and each request ranked only its candidates (the eligible pool).
     assert [sorted(batch) for batch in parts.llm.batches] == [["d1", "d2"], ["d1"]]
 
@@ -91,6 +92,8 @@ def test_all_sets_run_in_one_event_loop(tmp_path, monkeypatch):
     assert len(set(loops)) == 1
     samples = json.loads(out.read_text(encoding="utf-8"))["samples"]
     assert [s["query_id"] for s in samples] == ["set_a:q1", "set_a:q2", "set_b:q1", "set_b:q2"]
+    # One ranker for all sets: a document text that set_a has ranked is not new in set_b.
+    assert [s["new_documents"] for s in samples] == [2, 0, 0, 0]
 
 
 def test_the_summary_gives_the_p95_with_the_share_of_llm_answers():
@@ -106,6 +109,42 @@ def test_the_summary_gives_the_p95_with_the_share_of_llm_answers():
     # A fast fallback must not hide a slow LLM: the LLM answers also have their own p95.
     assert report["llm_p95_s"] == 27.0
     assert summarize(samples[:29])["enough_requests"] is False
+
+
+async def test_a_document_is_new_only_once_in_a_run(make_ranker):
+    parts = make_ranker(scores={"d1": 10, "d2": 90})
+    seen: set[str] = set()
+    one = [{"id": "q1", "text": "Skills: statistics.", "candidates": ["d1"], "relevant": ["d1"]}]
+    both = [{"id": "q2", "text": "Skills: Python.", "relevant": ["d2"]}]
+    samples = await measure(DOCS, one, parts.ranker, clock=clock(0, 1), seen=seen)
+    samples += await measure(DOCS, both + one, parts.ranker, clock=clock(0, 1, 2, 3), seen=seen)
+    # Not only the first request: each request that ranks a document for the first time.
+    assert [s.new_documents for s in samples] == [1, 1, 0]
+    # The ranker keeps the vectors by the text: the same id with another text is new.
+    other_set = {"d1": Doc("d1", "Robotics lab assistant")}
+    samples = await measure(other_set, one, parts.ranker, clock=clock(0, 1), seen=seen)
+    assert samples[0].new_documents == 1
+
+
+def test_the_summary_separates_the_requests_with_new_documents():
+    # Four requests embed documents and are slow; twenty use the vectors that the ranker keeps.
+    samples = [Sample(f"new{n}", 30.0 + n, "llm", 3) for n in range(1, 5)]
+    samples += [Sample(f"old{n}", float(n), "llm", 0) for n in range(1, 21)]
+    report = summarize(samples)
+    slow = {"requests": 4, "p50_s": 32.0, "p95_s": 34.0, "max_s": 34.0}
+    fast = {"requests": 20, "p50_s": 10.0, "p95_s": 19.0, "max_s": 20.0}
+    assert (report["with_new_documents"], report["without_new_documents"]) == (slow, fast)
+    assert report["p95_s"] == 33.0  # the percentile of all requests does not change
+    text = to_markdown(report)
+    assert "| with new documents (4) | 32.00 | 34.00 | 34.00 |" in text
+    assert "| no new documents (20) | 10.00 | 19.00 | 20.00 |" in text
+
+
+def test_a_run_with_no_request_of_one_kind_has_no_row_for_it():
+    report = summarize([Sample("q1", 3.0, "llm", 2)])
+    assert report["without_new_documents"] is None
+    assert "no new documents" not in to_markdown(report)
+    assert "| with new documents (1) | 3.00 | 3.00 | 3.00 |" in to_markdown(report)
 
 
 def test_the_table_names_the_settings_of_the_run():
