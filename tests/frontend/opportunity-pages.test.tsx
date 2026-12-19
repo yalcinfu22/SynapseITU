@@ -95,6 +95,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/** The dialog that is open (each page section has its own ConfirmDialog). */
+async function openDialog(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const open = screen.getAllByRole("dialog", { hidden: true }).find((d) => d.hasAttribute("open"));
+    if (!open) throw new Error("no open dialog");
+    return open;
+  });
+}
+
 describe("requirement rows and dates", () => {
   it("builds the threshold each rule type expects", () => {
     const row = emptyRow("skill");
@@ -213,9 +222,10 @@ describe("creating an opportunity (FR-25)", () => {
 
 describe("managing an opportunity (FR-26, FR-73)", () => {
   it("offers only the changes of the status and publishes a draft", async () => {
-    state.request.mockImplementation(async (path: string) =>
-      path.endsWith("/publish") ? opportunity({ status: "open" }) : opportunity(),
-    );
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return path.endsWith("/publish") ? opportunity({ status: "open" }) : opportunity();
+    });
     render(<ManageOpportunityPage />);
     const publish = await screen.findByRole("button", { name: t.actions.publish });
     expect(screen.getByRole("button", { name: t.actions.archive })).toBeTruthy();
@@ -229,14 +239,15 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
   });
 
   it("asks before archiving and archives only after confirmation", async () => {
-    state.request.mockImplementation(async (path: string) =>
-      path.endsWith("/archive") ? opportunity({ status: "archived" }) : opportunity({ status: "open" }),
-    );
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return path.endsWith("/archive") ? opportunity({ status: "archived" }) : opportunity({ status: "open" });
+    });
     render(<ManageOpportunityPage />);
     fireEvent.click(await screen.findByRole("button", { name: t.actions.archive }));
-    const dialog = await screen.findByRole("dialog", { hidden: true });
+    const dialog = await openDialog();
     expect(within(dialog).getByText(t.archiveMessage)).toBeTruthy();
-    expect(state.request).toHaveBeenCalledTimes(1); // only the load
+    expect(state.request.mock.calls.some(([path]) => String(path).endsWith("/archive"))).toBe(false);
 
     fireEvent.click(within(dialog).getByRole("button", { name: t.actions.archive, hidden: true }));
     expect(await screen.findByText(t.actionDone.archive)).toBeTruthy();
@@ -245,6 +256,7 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
 
   it("explains a refused reopening", async () => {
     state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
       if (path.endsWith("/reopen")) throw new ApiRequestError(422, "deadline_in_past");
       return opportunity({ status: "closed" });
     });
@@ -254,9 +266,10 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
   });
 
   it("edits with PATCH and the whole requirement list", async () => {
-    state.request.mockImplementation(async (_path: string, options?: { method?: string }) =>
-      options?.method === "PATCH" ? opportunity({ title: "New title" }) : opportunity(),
-    );
+    state.request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return options?.method === "PATCH" ? opportunity({ title: "New title" }) : opportunity();
+    });
     render(<ManageOpportunityPage />);
     const title = await screen.findByLabelText(new RegExp(t.fields.title));
     fireEvent.change(title, { target: { value: "New title" } });

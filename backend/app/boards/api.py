@@ -73,7 +73,7 @@ async def list_threads(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ThreadList:
-    """The visible threads of one tab, newest first."""
+    """The visible threads of one tab, active boosts first, then newest."""
     summaries = await service.list_threads(board_id, kind, limit=limit, offset=offset, viewer=user)
     return ThreadList(items=[ThreadSummaryOut.of(s) for s in summaries])
 

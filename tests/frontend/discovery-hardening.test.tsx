@@ -184,6 +184,7 @@ function interests() {
 }
 
 let mainFetch: ReturnType<typeof vi.fn>;
+let allowanceFetch: ReturnType<typeof vi.fn>;
 
 const authStorageKey = "synapseitu.browser-session.v1";
 const authSessionId = "a0000000-0000-4000-8000-000000000001";
@@ -217,6 +218,13 @@ function expectOneMainRun() {
 beforeEach(() => {
   mainFetch = vi.fn().mockImplementation(
     async () => json(mainResult),
+  );
+  allowanceFetch = vi.fn().mockImplementation(
+    async () => json({
+      remaining_runs: 2,
+      credit_balance: 10,
+      extra_cv_adaptor_run_cost: 5,
+    }),
   );
 
   currentIdentity = { ...student };
@@ -268,7 +276,17 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
 
-    return mainFetch(url, init);
+    if (path === "/credits/ai-allowance") {
+      expect(init?.method ?? "GET").toBe("GET");
+      return allowanceFetch(url, init);
+    }
+
+    if (path === "/ai-search/runs") {
+      expect(init?.method).toBe("POST");
+      return mainFetch(url, init);
+    }
+
+    throw new Error(`Unexpected API request: ${url}`);
   });
 });
 
