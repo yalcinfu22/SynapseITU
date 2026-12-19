@@ -77,7 +77,10 @@ function Result({ item, marking }: { item: SearchItem; marking: Marking | null }
     <Card as="li">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="min-w-0 font-semibold">
-          {o.title}
+          {/* The opportunity's page is where the student applies (FR-30). */}
+          <Link href={`/opportunities/${o.id}`} className="text-[var(--primary)] underline">
+            {o.title}
+          </Link>
         </h2>
 
         <span className="flex flex-wrap items-center gap-2">

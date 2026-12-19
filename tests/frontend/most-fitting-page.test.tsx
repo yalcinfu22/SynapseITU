@@ -265,6 +265,13 @@ describe("ranked results", () => {
     expect(within(second).queryByText(t.missingPlus)).toBeNull();
   });
 
+  it("links each title to the opportunity's page, where the student applies (FR-30)", async () => {
+    answer(() => json(200, ranked()));
+    render(<MostFittingPage />);
+    const link = within(await result(NLP)).getByRole("link", { name: NLP });
+    expect(link.getAttribute("href")).toBe("/opportunities/o1");
+  });
+
   it.each(["similarity", "full_text"] as const)(
     "shows the %s note on every fallback result and one notice at the top (C2)",
     async (mode) => {

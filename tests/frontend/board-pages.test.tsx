@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BoardsPage from "@/app/boards/page";
 import ThreadPage from "@/app/posts/[id]/page";
 import { DEFAULT_LANGUAGE, LanguageProvider } from "@/i18n/language-provider";
+import { boostTexts } from "@/i18n/resources/question-boosts";
 import { texts } from "@/i18n/resources/boards";
 import { ApiRequestError } from "@/lib/api";
 
@@ -14,13 +15,14 @@ const t = texts[DEFAULT_LANGUAGE];
 const state = vi.hoisted(() => ({
   user: null as null | { id: string; role: string; verified: boolean; suspended: boolean },
   request: vi.fn(),
+  isCurrentIdentity: () => true,
   params: { id: "q1" } as Record<string, string>,
   search: new URLSearchParams(),
 }));
 
 vi.mock("@/components/auth-provider", async (original) => ({
   ...(await original<object>()),
-  useAuth: () => ({ user: state.user, ready: true, request: state.request }),
+  useAuth: () => ({ user: state.user, ready: true, request: state.request, isCurrentIdentity: state.isCurrentIdentity }),
 }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -119,6 +121,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("reading a board (FR-46)", () => {
+  it("shows active question boosts to a visitor without exposing private balances", async () => {
+    serve({ "/boards/general": GENERAL, "/boards/b1/threads": { items: [
+      { thread: post(), reply_count: 0, boost_credits: 7 },
+      { thread: post({ id: "q2", title: "Closed", question_state: "closed" }), reply_count: 0, boost_credits: 8 },
+    ] }, "/institutions": { items: [] } });
+    render(<BoardsPage />);
+    expect(await screen.findByText(boostTexts[DEFAULT_LANGUAGE].publicBoost(7))).toBeTruthy();
+    expect(screen.queryByText(boostTexts[DEFAULT_LANGUAGE].publicBoost(8))).toBeNull();
+  });
+
   it("shows the general board's questions to a visitor, without an account", async () => {
     serve({ "/boards/general": GENERAL, "/boards/b1/threads": { items: [{ thread: post(), reply_count: 3 }] }, "/institutions": { items: [] } });
     render(<BoardsPage />);
