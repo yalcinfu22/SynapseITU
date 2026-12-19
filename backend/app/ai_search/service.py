@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.ai_search.ports import Allowance, CvSummaries, FeatureSwitch
-from app.ai_search.ranking import FEATURE, Mode, Ranker
+from app.ai_search.ranking import FEATURE, Language, Mode, Ranker
 from app.eligibility.models import Opportunity
 from app.eligibility.rules import RuleResult
 from app.eligibility.service import EligibilityService
@@ -48,8 +48,9 @@ class AISearchService:
         self.allowance = allowance
         self.ranker = ranker
 
-    async def run(self, student_id: str, key: str) -> Result:
-        """``key`` makes the reservation idempotent (one run for one request)."""
+    async def run(self, student_id: str, key: str, *, language: Language = "en") -> Result:
+        """``key`` makes the reservation idempotent (one run for one request). The reasons of
+        the LLM ranking are in ``language``."""
         if not await self.switch.is_on(FEATURE):
             return Result(Outcome.SWITCH_OFF)
         summary = await self.summaries.text(student_id)
@@ -66,7 +67,9 @@ class AISearchService:
             if not pool:
                 return Result(Outcome.EMPTY_POOL)
 
-            ranking = await self.ranker.rank(summary, [e.opportunity for e in pool])
+            ranking = await self.ranker.rank(
+                summary, [e.opportunity for e in pool], language=language
+            )
             if ranking.mode is Mode.LLM:
                 # Only a successful AI ranking counts as a run (data-contract.md, line 86).
                 await self.allowance.settle(reservation)

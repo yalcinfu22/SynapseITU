@@ -309,8 +309,13 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         publish();
       });
     },
-    async runAiSearch(key: string, accept: (result: RunResult) => void): Promise<void> {
-      await postJson<RunResult>("/ai-search/runs", { key }, AI_SEARCH_TIMEOUT_MS, accept);
+    async runAiSearch(
+      key: string,
+      accept: (result: RunResult) => void,
+      language: "tr" | "en" = "en",
+    ): Promise<void> {
+      // The reasons of the ranking come in the language of the page.
+      await postJson<RunResult>("/ai-search/runs", { key, language }, AI_SEARCH_TIMEOUT_MS, accept);
     },
     async get<T>(path: string): Promise<T> {
       const url = resolveApiPath(path);
