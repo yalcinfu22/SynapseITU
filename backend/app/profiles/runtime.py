@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.ai_search.ports import FeatureSwitch
 from app.cv_adaptor.runtime import CvAdaptorConfig, RunningCvAdaptor, build_cv_adaptor
+from app.cv_summary.runtime import CvSummaryConfig, open_cv_summary_runtime
 from app.errors import ApiError
 from app.profiles.cv_cleanup import CvCleanupWorker
 from app.profiles.cv_db_repository import create_cv_transactions
@@ -260,6 +261,7 @@ async def open_profile_runtime(
     extractor: PdfTextExtractor | None = None,
     run_workers: bool = True,
     cv_adaptor_config: CvAdaptorConfig | None = None,
+    cv_summary_config: CvSummaryConfig | None = None,
 ) -> AsyncIterator[RunningProfileRuntime]:
     """Construct and safely dispose the configured profile runtime.
 
@@ -274,6 +276,13 @@ async def open_profile_runtime(
         raise ProfileRuntimeConfigError(
             "Summary processing requires both switch and generator adapters."
         )
+
+    if cv_summary_config is not None:
+        if switches is not None or generator is not None:
+            raise ProfileRuntimeConfigError(
+                "Choose configured CV summary or injected adapters, not both."
+            )
+        cv_summary_config.validate_profile(config)
 
     engine = create_async_engine(
         config.database_url,
@@ -292,6 +301,7 @@ async def open_profile_runtime(
 
     tasks: list[asyncio.Task[None]] = []
     cv_adaptor = None
+    summary_stack = AsyncExitStack()
 
     try:
         sessions = async_sessionmaker(
@@ -362,6 +372,11 @@ async def open_profile_runtime(
             )
 
         summary_worker = None
+
+        if cv_summary_config is not None:
+            switches, generator = await summary_stack.enter_async_context(
+                open_cv_summary_runtime(cv_summary_config, config, sessions)
+            )
 
         if switches is not None and generator is not None:
             summary_worker = CvSummaryWorker(
@@ -448,4 +463,7 @@ async def open_profile_runtime(
                 if cv_adaptor is not None:
                     await cv_adaptor.close()
             finally:
-                await engine.dispose()
+                try:
+                    await summary_stack.aclose()
+                finally:
+                    await engine.dispose()

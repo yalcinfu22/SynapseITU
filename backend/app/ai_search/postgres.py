@@ -17,16 +17,21 @@ class PostgresAISearch:
     settings: Callable[[], Awaitable[AllowancePolicy]]
     credit_balance: Callable[[str], Awaitable[int]]
     eligibility: EligibilityService
-    summaries: CvSummaries
+    summaries: CvSummaries | None  # None selects the configured profile runtime port.
     switch: FeatureSwitch
     ranker: Ranker
 
-    def build(self) -> tuple[AISearchService, PostgresAllowance]:
+    def build(
+        self, *, runtime_summaries: CvSummaries | None = None
+    ) -> tuple[AISearchService, PostgresAllowance]:
+        summaries = self.summaries if self.summaries is not None else runtime_summaries
+        if summaries is None:
+            raise ValueError("AI search requires a CV summary reader")
         allowance = PostgresAllowance(self.pool, self.settings, self.credit_balance)
         return (
             AISearchService(
                 eligibility=self.eligibility,
-                summaries=self.summaries,
+                summaries=summaries,
                 switch=self.switch,
                 allowance=allowance,
                 ranker=self.ranker,
