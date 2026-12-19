@@ -363,6 +363,8 @@ function SearchForm() {
     busy: false,
     failed: false,
   });
+  // Counts the hides and shows in the results, so that the open hidden panel reads its list again.
+  const [marks, setMarks] = useState(0);
 
   // After a hide or show the pressed button is gone, so the focus moves to the title of the
   // same place in the list, or to the page heading when the list is empty.
@@ -389,6 +391,7 @@ function SearchForm() {
     try {
       await (hide ? hideOpportunity(request, id) : showOpportunity(request, id));
       pendingFocus.current = Math.max(index, 0);
+      setMarks((n) => n + 1);
 
       // With "Show hidden" the card stays and changes its label; without it, it leaves.
       setState((s) =>
@@ -405,6 +408,18 @@ function SearchForm() {
     } catch {
       setMarking({ busy: false, failed: true });
     }
+  }
+
+  /** A "Show again" in the hidden panel: the entry in the results is no longer hidden. */
+  function shownInPanel(id: string) {
+    setState((s) =>
+      s.kind !== "done"
+        ? s
+        : {
+            kind: "done",
+            items: s.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
+          },
+    );
   }
 
   /** The two switches. The server applies them; after a search, ask it again. */
@@ -546,7 +561,7 @@ function SearchForm() {
           </section>
         </div>
 
-        <HiddenSection />
+        <HiddenSection marks={marks} onShown={shownInPanel} />
       </div>
     </main>
   );
@@ -556,8 +571,11 @@ type HiddenState =
   | { kind: "closed" | "loading" | "error" }
   | { kind: "done"; items: HiddenItem[] };
 
-/** The student's hidden opportunities (#139). The list is read when the section opens. */
-function HiddenSection() {
+/**
+ * The student's hidden opportunities (#139). The list is read when the section opens, and
+ * again after each hide or show in the results while it is open (`marks` counts them).
+ */
+function HiddenSection({ marks, onShown }: { marks: number; onShown: (id: string) => void }) {
   const { user, run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -576,10 +594,20 @@ function HiddenSection() {
       items = await listHiddenOpportunities(session);
     }).then(
       // An answer that comes after the student closed the section changes nothing.
-      () => setState((s) => (s.kind === "loading" ? { kind: "done", items } : s)),
-      () => setState((s) => (s.kind === "loading" ? { kind: "error" } : s)),
+      () => setState((s) => (s.kind === "closed" ? s : { kind: "done", items })),
+      () => setState((s) => (s.kind === "closed" ? s : { kind: "error" })),
     );
   }
+
+  // A hide or show in the results: the open list is read again. The current list stays on
+  // screen until the answer replaces it.
+  const seenMarks = useRef(marks);
+  useEffect(() => {
+    if (marks === seenMarks.current) return;
+    seenMarks.current = marks;
+    if (open) read();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marks]);
 
   useEffect(() => {
     if (open) read();
@@ -625,6 +653,7 @@ function HiddenSection() {
     try {
       await showOpportunity(request, id);
       pendingFocus.current = Math.max(index, 0);
+      onShown(id);
       setState((s) =>
         s.kind === "done"
           ? { kind: "done", items: s.items.filter((i) => i.opportunity.id !== id) }

@@ -391,18 +391,25 @@ function MostFittingSearch({ userId }: { userId: string }) {
     return () => { active.current = false; };
   }, []);
 
+  // "Run again" keeps the current result on screen while the new run works, so the page
+  // does not empty and fill again.
+  const [rerunning, setRerunning] = useState(false);
+
   async function run() {
-    setState({ kind: "loading" });
+    if (state.kind === "result") setRerunning(true);
+    else setState({ kind: "loading" });
 
     try {
       await withSession((session) => session.runAiSearch(crypto.randomUUID(), (result) => {
         if (!active.current) return;
         const at = new Date().toISOString();
         if (result.outcome === "ok") writeStored(userId, { at, result });
+        setRerunning(false);
         setState({ kind: "result", result, at });
       }, language));
     } catch (err) {
       if (!active.current) return;
+      setRerunning(false);
       setState({
         kind: "failed",
         error: errorKind(err),
@@ -570,12 +577,15 @@ function MostFittingSearch({ userId }: { userId: string }) {
 
                 <Button
                   variant="secondary"
+                  disabled={rerunning}
                   onClick={() => {
                     setGlint((value) => value + 1);
                     void run();
                   }}
                 >
-                  <Icon key={glint} name="spark" className={glint ? "spark-pop" : ""} />
+                  {rerunning
+                    ? <Icon name="spark" className="turning-stars" />
+                    : <Icon key={glint} name="spark" className={glint ? "spark-pop" : ""} />}
                   {t.runAgain}
                 </Button>
               </div>
@@ -616,8 +626,13 @@ function MostFittingSearch({ userId }: { userId: string }) {
             </>
           )}
 
+          {rerunning && <RankingLoader message={t.loading} />}
+
           {state.kind === "result" && (
-            <>
+            <div
+              aria-busy={rerunning}
+              className={`flex flex-col gap-4 transition-opacity motion-reduce:transition-none ${rerunning ? "opacity-50" : ""}`}
+            >
               {fallback && (
                 <p
                   role="status"
@@ -657,7 +672,7 @@ function MostFittingSearch({ userId }: { userId: string }) {
                   </ol>
                 </div>
               )}
-            </>
+            </div>
           )}
         </div>
 
