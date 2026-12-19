@@ -35,14 +35,16 @@ def get_data_export_service(request: Request) -> DataExportService:
     return service
 
 
-@router.post("", responses=error_responses(401, 403, 422, 503))
+@router.post("", responses=error_responses(401, 403, 422, 429, 503))
 async def export_my_data(
     body: ExportIn,
     response: Response,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[DataExportService, Depends(get_data_export_service)],
 ) -> ExportOut:
-    """Every logged-in role exports its own data. A wrong password is 422 ``invalid_password``."""
+    """Every logged-in role exports its own data. A wrong password is 422 ``invalid_password``;
+    a second export within a minute is 429 ``export_rate_limited``; files over the size limit
+    are 503 ``export_too_large``."""
     archive = await service.export(user, body.password.get_secret_value())
     response.headers["Cache-Control"] = "no-store"
     return ExportOut(

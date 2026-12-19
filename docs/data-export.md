@@ -21,10 +21,20 @@ when its dependencies exist (see the end of this page).
 | 401 `not_authenticated` | No login, or the account no longer exists. |
 | 403 `account_suspended` | A suspended account (the shared rule of every route). |
 | 422 `invalid_password` | Wrong password; field `password`. A missing password is `validation_failed`. |
+| 429 `export_rate_limited` | An export of the same user is running, or the last one finished less than a minute ago. Checked before the password. |
 | 503 `export_unavailable` | An exporter failed. Never a partial zip; details stay in the log. |
+| 503 `export_too_large` | The files are over 20 MiB together. No zip. |
 | 503 `not_configured` | No database. |
 
 No AI provider is called and no AI allowance is used.
+
+**Limits of one request** (review of #183). The zip is built in memory and sent as base64, so
+the service bounds it: one export at a time for each user, a one-minute pause after each
+successful export (a wrong password does not start it), and at most 20 MiB of file content
+(`MAX_CONTENT_BYTES`; the JSON answer is then about 27 MiB at most). The text rows of a large
+account stay far below this. The running state lives in the memory of the backend process: with
+several backend processes, each one has its own. The second phase replaces the size limit with
+the background job and the 24-hour rule.
 
 ## Content of the zip
 
@@ -32,6 +42,11 @@ No AI provider is called and no AI allowance is used.
 yet and what is never in the file. Lists come as JSON (every detail, nested values such as the
 status history) and CSV (a table with a byte order mark, so spreadsheets read Turkish letters).
 Field names are words, dates are ISO 8601, titles replace internal ids.
+
+**CSV and spreadsheets** (review of #183). A text cell that starts with `=`, `+`, `-`, `@`, a
+tab or a line break (also after leading spaces) gets an apostrophe in front, so a spreadsheet
+shows it as text and never runs it as a formula (CSV injection, OWASP). Numbers stay unchanged.
+JSON keeps every text as it is stored. The README says this in both languages.
 
 | File | Exporter (module) | Content |
 |---|---|---|

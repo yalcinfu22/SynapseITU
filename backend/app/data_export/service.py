@@ -4,8 +4,11 @@ The user confirms the password again, as for account deletion (FR-09). Every exp
 one transaction, so the files agree with each other. When an exporter fails, the user gets an
 error and no zip: never a partial export. No AI provider is called and no allowance is used.
 
-The first phase answers at once. The background job, the notification when the file is ready
-and the 24-hour private storage follow when the shared outbox (#174) and file storage exist.
+The first phase answers at once, so the service bounds the work of one request (review of
+#183): one export at a time for each user, a pause after each export, and a size limit for the
+files. The limits live in the memory of one backend process. The background job, the
+notification when the file is ready and the 24-hour private storage follow when the shared
+outbox (#174) and file storage exist; that job will replace the size limit.
 """
 
 import asyncio
@@ -13,7 +16,7 @@ import logging
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -37,6 +40,12 @@ class Credentials(Protocol):
         ...
 
 
+# The files of a large account stay far below this (README, JSON and CSV of text rows). The
+# answer holds the zip as base64, so the limit also bounds the memory of one request.
+MAX_CONTENT_BYTES = 20 * 1024 * 1024
+COOLDOWN = timedelta(minutes=1)
+
+
 @dataclass(frozen=True)
 class Archive:
     filename: str
@@ -51,13 +60,35 @@ class DataExportService:
         *,
         transaction: Callable[[], AbstractAsyncContextManager[object]] = nullcontext,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        max_content_bytes: int = MAX_CONTENT_BYTES,
+        cooldown: timedelta = COOLDOWN,
     ) -> None:
         self._credentials = credentials
         self._exporters = list(exporters)
         self._transaction = transaction
         self._clock = clock
+        self._max_content_bytes = max_content_bytes
+        self._cooldown = cooldown
+        self._running: set[UUID] = set()
+        self._last_export: dict[UUID, datetime] = {}
 
     async def export(self, user: CurrentUser, password: str) -> Archive:
+        """429 ``export_rate_limited`` while an export of the user runs or within the pause
+        after the last one. The check comes before the password: Argon2id is the costly part."""
+        last = self._last_export.get(user.id)
+        if user.id in self._running or (last is not None and self._clock() < last + self._cooldown):
+            raise ApiError(
+                429, "export_rate_limited", "You exported your data a moment ago. Try again soon."
+            )
+        self._running.add(user.id)
+        try:
+            archive = await self._export(user, password)
+        finally:
+            self._running.discard(user.id)
+        self._last_export[user.id] = self._clock()
+        return archive
+
+    async def _export(self, user: CurrentUser, password: str) -> Archive:
         stored = await self._credentials.password_hash(user.id)
         if stored is None:
             raise ApiError(401, "not_authenticated", "Log in to continue.")
@@ -84,6 +115,12 @@ class DataExportService:
                 503, "export_unavailable", "Your data could not be exported. Try again later."
             ) from None
 
+        if sum(len(f.content) for f in files) > self._max_content_bytes:
+            raise ApiError(
+                503,
+                "export_too_large",
+                "Your data is too large for an immediate export. Contact the support team.",
+            )
         names = [f.name for f in files]
         if len(names) != len(set(names)):
             raise RuntimeError("Two exporters wrote a file with the same name.")

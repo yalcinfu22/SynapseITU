@@ -17,6 +17,8 @@ function errorKey(err: unknown): ErrorKey {
   if (!(err instanceof ApiRequestError)) return "general";
   if (err.code === "invalid_password") return "invalid_password";
   if (err.status === 401) return "not_authenticated";
+  if (err.code === "export_rate_limited") return "rate_limited";
+  if (err.code === "export_too_large") return "too_large";
   if (err.status === 503) return "unavailable";
   return "general";
 }

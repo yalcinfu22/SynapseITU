@@ -1,11 +1,12 @@
 """The data export service, its zip file and its route (#140, first phase)."""
 
+import asyncio
 import base64
 import csv
 import io
 import json
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -222,3 +223,102 @@ async def test_a_user_without_data_still_gets_the_readme():
     files = unzip((await service(Exporter()).export(USER, PASSWORD)).content)
     assert set(files) == {"README.txt"}
     assert "Files:\n-\n" in files["README.txt"].decode()
+
+
+# --- Review of #183: formula cells, one export at a time, size limit ---
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '=HYPERLINK("http://evil.example","Click")',
+        "+1+1",
+        "-2+3",
+        "@SUM(A1:A2)",
+        "\t=1+1",
+        "\r=1+1",
+        "  =1+1",  # some programs trim the spaces first
+    ],
+)
+def test_a_csv_cell_never_starts_a_formula_and_json_keeps_the_text(text):
+    json_part, csv_part = list_files("board_posts", [{"body": text}], DESC)
+
+    table = list(csv.DictReader(io.StringIO(csv_part.content.decode("utf-8-sig"))))
+    assert table[0]["body"] == "'" + text
+    assert json.loads(json_part.content) == [{"body": text}]
+
+
+def test_ordinary_text_and_numbers_stay_unchanged_in_csv():
+    rows = [{"title": "a = b", "score": -3, "note": "Selam @herkes", "share": -0.5}]
+    _, csv_part = list_files("x", rows, DESC)
+
+    table = list(csv.DictReader(io.StringIO(csv_part.content.decode("utf-8-sig"))))
+    assert table[0] == {"title": "a = b", "score": "-3", "note": "Selam @herkes", "share": "-0.5"}
+
+
+class Clock:
+    def __init__(self):
+        self.now = NOW
+
+    def __call__(self):
+        return self.now
+
+
+async def test_a_second_export_within_the_pause_is_refused_before_the_password_check():
+    clock = Clock()
+    credentials = Credentials()
+    export = DataExportService(credentials, [Exporter()], clock=clock)
+    await export.export(USER, PASSWORD)
+
+    credentials.stored = None  # a password check would now answer 401
+    with pytest.raises(ApiError) as err:
+        await export.export(USER, PASSWORD)
+    assert (err.value.status, err.value.code) == (429, "export_rate_limited")
+
+    other = CurrentUser(id=uuid4(), role="owner", verified=True)
+    credentials.stored = HASH
+    await export.export(other, PASSWORD)  # the pause is for each user
+
+    clock.now = NOW + timedelta(minutes=1)
+    await export.export(USER, PASSWORD)
+
+
+async def test_a_wrong_password_does_not_start_the_pause():
+    export = DataExportService(Credentials(), [Exporter()], clock=Clock())
+    with pytest.raises(ApiError):
+        await export.export(USER, "wrong password!")
+    await export.export(USER, PASSWORD)
+
+
+async def test_one_export_at_a_time_for_each_user():
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class Slow:
+        async def export(self, user):
+            started.set()
+            await release.wait()
+            return []
+
+    export = DataExportService(Credentials(), [Slow()], clock=Clock())
+    first = asyncio.create_task(export.export(USER, PASSWORD))
+    await started.wait()
+    with pytest.raises(ApiError) as err:
+        await export.export(USER, PASSWORD)
+    assert err.value.code == "export_rate_limited"
+    release.set()
+    await first
+
+
+async def test_files_over_the_size_limit_give_no_zip():
+    big = json_file("board_posts.json", ["x" * 600], DESC)
+    export = DataExportService(Credentials(), [Exporter(big)], clock=Clock(), max_content_bytes=500)
+    with pytest.raises(ApiError) as err:
+        await export.export(USER, PASSWORD)
+    assert (err.value.status, err.value.code) == (503, "export_too_large")
+
+
+def test_the_route_answers_429_for_a_second_export():
+    route = Route(service(Exporter()))
+    assert route.post({"password": PASSWORD}).status_code == 200
+    resp = route.post({"password": PASSWORD})
+    assert (resp.status_code, resp.json()["error"]["code"]) == (429, "export_rate_limited")

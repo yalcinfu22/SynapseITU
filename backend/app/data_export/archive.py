@@ -99,13 +99,28 @@ def csv_file(name: str, rows: Sequence[Mapping[str, Any]], description: Descript
     return ExportFile(name, out.getvalue().encode("utf-8-sig"), description)
 
 
+# A spreadsheet reads a cell that starts with one of these as a formula (CSV injection, OWASP).
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
 def _cell(value: Any) -> str:
     value = readable(value)
     if value is None:
         return ""
     if isinstance(value, dict | list):
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, str):
+        return _as_text(value)
     return str(value)
+
+
+def _as_text(text: str) -> str:
+    """A text that a spreadsheet shows as text, never runs as a formula.
+
+    A leading apostrophe makes the cell text. Leading spaces are skipped first, because some
+    programs trim them before they read the cell. Only CSV changes: JSON keeps the original.
+    """
+    return "'" + text if text.lstrip(" ").startswith(_FORMULA_START) else text
 
 
 def list_files(
@@ -139,7 +154,9 @@ def readme(files: Iterable[ExportFile], created_at: datetime) -> str:
         "TÜRKÇE",
         "Bu dosya, SynapseITU'nun sizin hakkınızda tuttuğu verilerin bir kopyasıdır. "
         "JSON dosyaları tüm ayrıntıları, CSV dosyaları aynı listeleri tablo olarak içerir. "
-        "Tarihler ISO 8601 biçimindedir (UTC).",
+        "Tarihler ISO 8601 biçimindedir (UTC). CSV dosyalarında =, +, -, @ veya bir sekme ile "
+        "başlayan metinlerin önünde bir kesme işareti (') vardır: tablo programı bunları formül "
+        "olarak çalıştırmaz. JSON dosyalarında metinler değişmeden yer alır.",
         "Dosyalar:",
         "Henüz dışa aktarılmayan alanlar:",
         "Bu dosyada asla yer almayanlar:",
@@ -148,7 +165,10 @@ def readme(files: Iterable[ExportFile], created_at: datetime) -> str:
     lines += section(
         "ENGLISH",
         "This file is a copy of the data that SynapseITU holds about you. The JSON files have "
-        "every detail; the CSV files have the same lists as tables. Dates are in ISO 8601 (UTC).",
+        "every detail; the CSV files have the same lists as tables. Dates are in ISO 8601 (UTC). "
+        "In the CSV files, a text that starts with =, +, -, @ or a tab has an apostrophe (') in "
+        "front, so a spreadsheet does not run it as a formula. The JSON files keep the texts "
+        "unchanged.",
         "Files:",
         "Not exported yet:",
         "Never in this file:",

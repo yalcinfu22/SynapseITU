@@ -89,6 +89,8 @@ it("marks a wrong password at the field and saves nothing", async () => {
 
 it.each([
   [new ApiRequestError(503, "export_unavailable"), t.errors.unavailable],
+  [new ApiRequestError(429, "export_rate_limited"), t.errors.rate_limited],
+  [new ApiRequestError(503, "export_too_large"), t.errors.too_large],
   [new ApiRequestError(401, "not_authenticated"), t.errors.not_authenticated],
   [new TypeError("Failed to fetch"), t.errors.general],
 ])("tells the user when the export fails (%s)", async (failure, message) => {
