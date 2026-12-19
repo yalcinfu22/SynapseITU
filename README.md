@@ -198,23 +198,23 @@ From `backend/`, `uv run --locked uvicorn app.main:app` starts the API on http:/
 
 ### What works today
 
-State of `dev` on 16 December 2026 (commit `e3ef67f`), from a run of the backend with no Docker and no login. Change this table in the pull request that connects a route.
+State of `dev` after #193, #194 and #186 (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
 
 | Part | State |
 | --- | --- |
 | `GET /health` | Answers 200. |
-| `/docs` and `/openapi.json` | Generated from the six routers that `backend/app/main.py` includes: opportunities, eligibility, AI search, verification, candidate ranking and chatbot. |
-| Login | `main.py` includes no session or registration router: `/auth/sessions`, `/auth/sessions/refresh`, `/auth/sessions/me` and `/auth/registrations` answer 404. No request can log in, so each route that needs a login answers 401 `not_authenticated`. |
-| `/opportunities/...` | No storage is connected. `GET /opportunities/{id}` answers 503 `not_configured`; the other routes need a login. |
-| `GET /eligibility/opportunities` (WBS-7.1) | Needs a login as a student. Behind the login, no store is connected and the route answers 503 `not_configured`. |
-| `POST /ai-search/runs` (WBS-8.2) | Needs a login as a verified student. Behind the login, the service is not connected and the route answers 503 `not_configured`. |
-| `POST /auth/verify` and `POST /auth/verification/resend` | `/auth/verify` needs no login and answers 503 `not_configured`. The resend route needs a login. |
-| `POST /opportunities/{id}/candidate-ranking` | Needs a login. |
-| `POST /chat/conversations`, `POST /chat/messages`, `GET /chat/conversations/{id}` | Need a login. |
-| Chatbot tools (WBS-10.3) | No HTTP route of their own: the chat flow calls them in the backend (see the layout table). |
-| Pages | `/`, `/search` (WBS-7.1), `/most-fitting` (WBS-8.2), `/chat`, `/verify`, `/login`, `/register`, `/forgot-password`, `/reset-password` and `/account` are in the frontend. The login, registration and reset pages call `/auth/...` routes that answer 404 today, so no page can log in. |
+| `/docs` and `/openapi.json` | Generated from the routers that `backend/app/main.py` includes. |
+| Login and registration (WBS-1.1, 1.2) | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/auth/sessions`, `/auth/sessions/refresh` and `/auth/sessions/me` are mounted. `/auth/registrations` is mounted when a mailer is set (`SMTP_HOST`); a loop of the application sends the verification mail. Password reset is not mounted. |
+| Institutions and domains | `python -m app.verification.allow_list "<institution>" <domain>` adds a domain to the allow-list (in Compose: in the backend image, see the module). Without a row, a verified student stays read-only. |
+| `GET /eligibility/opportunities` (WBS-7.1) | Reads PostgreSQL: the open opportunities and the student profile. Needs a login as a student. |
+| Hide and show (`POST /eligibility/opportunities/{id}/hide`, `.../show`) | Stored in PostgreSQL. Need a login as a verified student. |
+| `POST /ai-search/runs` (WBS-8.2) | The running application does not build the AI search yet (`create_app` gets it as an argument), so the route answers 503 `not_configured`. It needs the profile and settings work of other PRs. |
+| `GET /credits/ai-allowance` | No credit options reader in the running application: answers 503 `not_configured`. |
+| `/opportunities/...`, boards, applications, interest requests, knowledge search | Connected to PostgreSQL when `DATABASE_URL` is set; they need a login. |
+| Candidate ranking, chat | Need a login. |
+| Pages | `/login`, `/register`, `/verify`, `/search`, `/most-fitting`, `/chat`, `/account`, the owner and application pages and the others under `frontend/src/app`. |
 
-The other packages under `backend/app/` have no router in `main.py`. The tests do not depend on this state: they give each route an in-memory store.
+The tests do not depend on this state: they give each route an in-memory store or a test database.
 
 ## Local Docker check: verify the shared test environment
 
