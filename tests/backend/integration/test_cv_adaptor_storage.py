@@ -2,13 +2,19 @@
 
 import asyncio
 import subprocess
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import asyncpg
 import pytest
 from postgres import drop_database, new_database, requires_postgres, url
 
+from app.credits.cv_runs import CVRunCredits
+from app.credits.ledger import CreditError, InsufficientCredits
+from app.credits.service import CreditSettings, PostgresCredits
 from app.cv_adaptor.evidence import build_evidence
 from app.cv_adaptor.execution import RequestIdentity, RunClaim
 from app.cv_adaptor.models import AdaptationDraft
@@ -714,3 +720,236 @@ async def test_decision_conflicting_reorders(connection, repository_case):
         SuggestionDecision.ACCEPTED,
         SuggestionDecision.PENDING,
     )
+
+
+async def real_credit_claim(connection, repository_case, *, monthly_limit=0):
+    claim, generated, _, _ = repository_case
+
+    policy = CreditSettings(monthly_limit=monthly_limit)
+
+    credits = PostgresCredits(
+        connection,
+        SimpleNamespace(credit_parameters=AsyncMock(return_value=policy)),
+    )
+
+    runs = CVRunCredits(credits)
+    identity = replace(claim.identity, key=uuid4())
+
+    async with connection.transaction():
+        await credits.reward_profile(
+            connection,
+            policy=policy,
+            user_id=identity.student_id,
+        )
+
+        run_id = await runs.reserve_in_transaction(
+            connection,
+            identity.student_id,
+            str(identity.key),
+            settings=policy,
+            confirmed_cost=10,
+        )
+
+    return (
+        runs,
+        credits,
+        replace(claim, identity=identity, run_id=run_id),
+        generated,
+    )
+
+
+async def test_real_paid_adaptation_settles_atomically(connection, repository_case):
+    runs, credits, claim, generated = await real_credit_claim(connection, repository_case)
+
+    assert await credits.balance(str(claim.identity.student_id)) == 0
+
+    async with connection.transaction():
+        adaptation_id = await insert_adaptation(connection, claim, generated)
+
+        assert adaptation_id is not None
+
+        assert (
+            await runs.finish_in_transaction(connection, claim.run_id, succeeded=True)
+            == "succeeded"
+        )
+
+    assert await get_adaptation(connection, claim.identity.student_id, adaptation_id) is not None
+
+    assert (
+        await connection.fetchval(
+            "SELECT state FROM credit_cv_runs WHERE id = $1",
+            claim.run_id,
+        )
+        == "succeeded"
+    )
+
+    assert (
+        await connection.fetchval(
+            """
+        SELECT count(*) FROM credit_transactions
+        WHERE event_key = $1 AND kind = 'cv_charge'
+        """,
+            f"cv-finish:{claim.run_id}",
+        )
+        == 1
+    )
+
+
+async def test_real_paid_settlement_rolls_back_with_adaptation(connection, repository_case):
+    runs, credits, claim, generated = await real_credit_claim(connection, repository_case)
+
+    with pytest.raises(RuntimeError, match="synthetic completion failure"):
+        async with connection.transaction():
+            assert await insert_adaptation(connection, claim, generated)
+
+            assert (
+                await runs.finish_in_transaction(connection, claim.run_id, succeeded=True)
+                == "succeeded"
+            )
+
+            raise RuntimeError("synthetic completion failure")
+
+    assert (
+        await connection.fetchval(
+            "SELECT state FROM credit_cv_runs WHERE id = $1",
+            claim.run_id,
+        )
+        == "reserved"
+    )
+
+    assert (
+        await connection.fetchval(
+            "SELECT count(*) FROM cv_adaptations WHERE credit_run_id = $1",
+            claim.run_id,
+        )
+        == 0
+    )
+
+    assert (
+        await connection.fetchval(
+            "SELECT count(*) FROM credit_transactions WHERE event_key = $1",
+            f"cv-finish:{claim.run_id}",
+        )
+        == 0
+    )
+
+    async with connection.transaction():
+        for _ in range(2):
+            assert (
+                await runs.finish_in_transaction(connection, claim.run_id, succeeded=False)
+                == "failed"
+            )
+
+    assert await credits.balance(str(claim.identity.student_id)) == 10
+
+    assert (
+        await connection.fetchval(
+            """
+        SELECT count(*) FROM credit_transactions
+        WHERE event_key = $1 AND kind = 'cv_refund'
+        """,
+            f"cv-finish:{claim.run_id}",
+        )
+        == 1
+    )
+
+
+async def test_real_ordinary_adaptation_settles_quota(connection, repository_case):
+    runs, credits, claim, generated = await real_credit_claim(
+        connection, repository_case, monthly_limit=1
+    )
+
+    assert await credits.balance(str(claim.identity.student_id)) == 10
+
+    async with connection.transaction():
+        assert await insert_adaptation(connection, claim, generated)
+
+        assert (
+            await runs.finish_in_transaction(connection, claim.run_id, succeeded=True)
+            == "succeeded"
+        )
+
+    assert (
+        await connection.fetchval(
+            "SELECT used_count FROM ai_monthly_usage WHERE user_id = $1",
+            claim.identity.student_id,
+        )
+        == 1
+    )
+
+    assert (
+        await connection.fetchval(
+            "SELECT reserved_count FROM ai_monthly_usage WHERE user_id = $1",
+            claim.identity.student_id,
+        )
+        == 0
+    )
+
+    assert await credits.balance(str(claim.identity.student_id)) == 10
+
+
+async def test_real_reservation_failure_leaves_no_partial_writes(connection, repository_case):
+    claim, _, _, _ = repository_case
+    policy = CreditSettings(monthly_limit=0)
+    key = str(uuid4())
+
+    credits = PostgresCredits(
+        connection,
+        SimpleNamespace(credit_parameters=AsyncMock(return_value=policy)),
+    )
+
+    runs = CVRunCredits(credits)
+
+    async with connection.transaction():
+        with pytest.raises(InsufficientCredits):
+            await runs.reserve_in_transaction(
+                connection,
+                claim.identity.student_id,
+                key,
+                settings=policy,
+                confirmed_cost=10,
+            )
+
+        assert (
+            await connection.fetchval(
+                "SELECT count(*) FROM credit_cv_runs WHERE request_key = $1",
+                key,
+            )
+            == 0
+        )
+
+        assert (
+            await connection.fetchval(
+                "SELECT count(*) FROM credit_accounts WHERE user_id = $1",
+                claim.identity.student_id,
+            )
+            == 0
+        )
+
+
+async def test_real_credit_writes_require_transaction(connection, repository_case):
+    claim, _, _, _ = repository_case
+    policy = CreditSettings()
+
+    credits = PostgresCredits(
+        connection,
+        SimpleNamespace(credit_parameters=AsyncMock(return_value=policy)),
+    )
+
+    runs = CVRunCredits(credits)
+
+    with pytest.raises(CreditError, match="requires a transaction"):
+        await runs.reserve_in_transaction(
+            connection,
+            claim.identity.student_id,
+            str(uuid4()),
+            settings=policy,
+            confirmed_cost=None,
+        )
+
+    with pytest.raises(CreditError, match="requires a transaction"):
+        await runs.finish_in_transaction(
+            connection,
+            claim.run_id,
+            succeeded=True,
+        )
