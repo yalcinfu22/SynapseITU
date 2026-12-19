@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/states";
 
 import { useLanguage } from "@/i18n/language-provider";
+import { formatDateTime } from "@/lib/format-date";
 
 import {
   profileErrorKey,
@@ -383,9 +384,7 @@ export function CvPanel({
 
                       <dd>
                         <time dateTime={document.uploaded_at}>
-                          {new Date(
-                            document.uploaded_at,
-                          ).toLocaleString(locale)}
+                          {formatDateTime(document.uploaded_at, language)}
                         </time>
                       </dd>
                     </div>

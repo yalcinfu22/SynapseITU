@@ -19,34 +19,38 @@ export function AccountView() {
     catch (e) { setError(authMessage(e)); }
     finally { setPending(false); }
   }
-  return <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 space-y-6 px-6 py-16">
-    <h1 className="text-3xl font-semibold">{t.account}</h1>
+  return <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 space-y-4 px-4 py-6 sm:px-6">
+    <h1 className="text-2xl font-semibold">{t.account}</h1>
+    <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-5">
     {!ready ? <p role="status">{t.checking}</p> : unavailable ? <p role="alert">{t.unavailable}</p> : !user || user.suspended ? <>
       <p>{t.continueHint}</p>
-      <Link href="/login" className="underline">{t.signIn}</Link>
-      <button disabled={pending} onClick={() => void act(false)} className="block rounded border p-3">{t.continueSelected}</button>
+      <Link href="/login" className="text-action">{t.signIn}</Link>
+      <button disabled={pending} onClick={() => void act(false)} className="block min-h-11 rounded-full border border-[var(--input-border)] px-5 py-2 font-semibold hover:bg-[var(--surface-hover)] disabled:opacity-50">{t.continueSelected}</button>
     </> : <>
       <p>{t.signedInAs} {user.role === "owner" ? t.owner : user.role === "admin" ? t.administrator : t.student}.</p>
-      {!user.verified && <section aria-labelledby="verification-title" className="space-y-3 border-l-2 pl-4">
-        <h2 id="verification-title" className="text-xl font-semibold">{t.verificationPending}</h2>
+      {!user.verified && <section aria-labelledby="verification-title" className="space-y-2 rounded-md border-l-4 border-[var(--warning-foreground)] bg-[var(--warning-background)] p-4">
+        <h2 id="verification-title" className="text-lg font-semibold">{t.verificationPending}</h2>
         <p>{t.verificationLimit}</p>
         <p>{t.verificationHint}</p>
       </section>}
-      <nav aria-label={t.destinations} className="flex flex-wrap gap-6 underline">
-        <Link href="/search">{t.browse}</Link>
-        {user.role === "student" && user.verified && <Link href="/most-fitting">{t.mostFitting}</Link>}
+      <nav aria-label={t.destinations} className="flex flex-wrap gap-x-6">
+        <Link href="/search" className="text-action">{t.browse}</Link>
+        {user.role === "student" && user.verified && <Link href="/most-fitting" className="text-action">{t.mostFitting}</Link>}
       </nav>
-      <button disabled={pending} onClick={() => void act(true)} className="rounded border px-4 py-3">{pending ? t.wait : t.logout}</button>
-      <Link href="/login" className="ml-6 underline">{t.switch}</Link>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--border)] pt-5">
+        <button disabled={pending} onClick={() => void act(true)} className="min-h-11 rounded-full border border-[var(--input-border)] px-5 py-2 font-semibold hover:bg-[var(--surface-hover)] disabled:opacity-50">{pending ? t.wait : t.logout}</button>
+        <Link href="/login" className="text-action">{t.switch}</Link>
+      </div>
     </>}
-    {error && <p role="alert">{t[error]}</p>}
+    {error && <p role="alert" className="font-semibold text-[var(--error-foreground)]">{t[error]}</p>}
+    </div>
   </main>;
 }
 
 export function VerifiedStudent({ children }: { children: React.ReactNode }) {
   const t = authTexts[useLanguage().language];
   const { user, ready } = useAuth();
-  if (!ready) return <main id="main-content" tabIndex={-1} className="p-6"><p role="status">{t.checking}</p></main>;
-  if (!user || user.suspended || !user.verified || user.role !== "student") return <main id="main-content" tabIndex={-1} className="p-6"><p>{t.verifiedStudent}</p><Link href="/account" className="underline">{t.verificationGuidance}</Link></main>;
+  if (!ready) return <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6"><p role="status" className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">{t.checking}</p></main>;
+  if (!user || user.suspended || !user.verified || user.role !== "student") return <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6"><div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-2"><p>{t.verifiedStudent}</p><Link href="/account" className="text-action">{t.verificationGuidance}</Link></div></main>;
   return <Fragment key={user.id}>{children}</Fragment>;
 }
