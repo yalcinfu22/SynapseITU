@@ -56,6 +56,20 @@ def test_question_boost_flow(database, mode):
             assert result.json()["held_credits"] == 5
             assert result.json()["balance"] == 5
 
+        newer = client.post(
+            f"/boards/{board}/threads",
+            json={"kind": "question", "title": "Newer question", "body": "Another question"},
+        ).json()["id"]
+        listing = f"/boards/{board}/threads?kind=question&limit=1"
+        current["user"] = None  # public read without an authenticated account
+        first = client.get(listing).json()["items"][0]
+        assert first["thread"]["id"] == question and first["boost_credits"] == 5
+        second = client.get(f"{listing}&offset=1").json()["items"][0]
+        assert second["thread"]["id"] == newer and second["boost_credits"] == 0
+        current["user"] = asker
+        # The newer post earns another reward, which does not change the question escrow.
+        assert client.get(path).json()["balance"] == 15
+
         if mode != "refund":
             current["user"] = answerer
             assert client.get(path).status_code == 403
@@ -74,9 +88,13 @@ def test_question_boost_flow(database, mode):
             result = client.post(f"{path}/close")
             assert result.status_code == 200, result.text
             assert result.json()["closed"] and result.json()["held_credits"] == 0
-            assert result.json()["balance"] == (10 if mode == "refund" else 5)
+            assert result.json()["balance"] == (20 if mode == "refund" else 15)
         assert client.post(f"{path}/boost", json=body).status_code == 409
         assert client.get(f"/posts/{question}").json()["thread"]["question_state"] == "closed"
+        first = client.get(listing).json()["items"][0]
+        assert first["thread"]["id"] == newer and first["boost_credits"] == 0
+        second = client.get(f"{listing}&offset=1").json()["items"][0]
+        assert second["thread"]["id"] == question and second["boost_credits"] == 0
         current["user"] = answerer
         if mode != "refund":
             assert client.get("/credits/ai-allowance").json()["credit_balance"] == (

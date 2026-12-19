@@ -1,5 +1,6 @@
 export const boostTexts = {
   en: {
+    publicBoost: (n: number) => `Boosted · ${n} credits`,
     title: "Question boost", balance: "Available credits", held: "Credits held",
     minimum: "Minimum boost", amount: "Credits to boost", boost: "Boost question",
     close: "Close question", closed: "Closed question", loading: "Loading boost options…",
@@ -13,6 +14,7 @@ export const boostTexts = {
     rejected: "The request was rejected. Refresh the question and check your credits.",
   },
   tr: {
+    publicBoost: (n: number) => `Destekli · ${n} kredi`,
     title: "Soru desteği", balance: "Kullanılabilir kredi", held: "Ayrılan kredi",
     minimum: "En az destek", amount: "Destek kredisi", boost: "Soruyu destekle",
     close: "Soruyu kapat", closed: "Kapalı soru", loading: "Destek seçenekleri yükleniyor…",

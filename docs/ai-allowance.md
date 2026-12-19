@@ -171,3 +171,6 @@ other users. No migrations are added. Public boost discovery and live
 notification delivery remain separate follow-up work. Run
 `tests/backend/integration/test_question_boosts_runtime.py` on the disposable
 migrated PostgreSQL database before merging.
+
+Active question boosts are visible on the public board as reserved-credit totals.
+Question listing orders by active escrow descending, then creation timestamp and stable ID, before pagination; closed or accepted questions no longer receive promotion. No personal wallet balance is exposed.

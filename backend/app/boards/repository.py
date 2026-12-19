@@ -54,7 +54,7 @@ class BoardRepository(Protocol):
     async def list_threads(
         self, board_id: UUID, kind: ThreadKind, *, limit: int, offset: int
     ) -> list[ThreadSummary]:
-        """Visible threads of one tab, newest first, with their visible reply counts."""
+        """Visible threads, active boosts first by amount, then newest; with reply counts."""
         ...
 
     async def list_replies(self, thread_id: UUID) -> list[Post]:

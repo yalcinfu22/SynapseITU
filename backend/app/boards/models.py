@@ -53,6 +53,7 @@ class ThreadSummary:
     score: int = 0  # upvotes minus downvotes (FR-48)
     my_vote: int | None = None  # the reader's own vote on the thread, if logged in
     member_label: MemberLabel | None = None  # of the thread's author (FR-50)
+    boost_credits: int = 0  # public active escrow, never the asker's balance
 
 
 @dataclass
