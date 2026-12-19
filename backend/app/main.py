@@ -7,6 +7,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
@@ -31,6 +32,8 @@ from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
+from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
@@ -91,6 +94,7 @@ def create_app(
         app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
     app.state.credit_options_reader = credit_options_reader
 
+    eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
         # transaction (WBS-14.7). The board service is the opportunity service's
@@ -101,6 +105,13 @@ def create_app(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
+        # The eligibility search reads the opportunities through the service above and the
+        # profile from the same database (WBS-7.1). Without a database it answers 503.
+        # Deadlines are UTC calendar days (db_store), so today is the UTC date too (ADR-0004).
+        eligibility_service = EligibilityService(
+            SqlEligibilityStore(database, opportunity_service),
+            today=lambda: datetime.now(UTC).date(),
+        )
         # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
         # student becomes a member through the boards module, in the same transaction.
         application_service = ApplicationService(
@@ -119,6 +130,7 @@ def create_app(
         )
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
+    app.state.eligibility_service = eligibility_service
     app.state.application_service = application_service
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
