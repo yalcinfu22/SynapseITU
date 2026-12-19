@@ -4,6 +4,10 @@
 export const texts = {
   tr: {
     title: "Bana en uygunlar",
+    intro: "Uygun olduğunuz açık fırsatlar, CV özetinize göre sıralanır.",
+    why: "Neden önerildi",
+    howTitle: "Nasıl sıralıyoruz?",
+    howText: "Yalnızca uygun olduğunuz açık fırsatlar sıralanır. Sıralama CV özetinize dayanır ve bir öneridir; karar sizindir.",
     loading: "Fırsatlarınız sıralanıyor…",
     error: "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
     requestAlreadyClaimed: "Bu arama zaten başlatıldı.",
@@ -18,6 +22,7 @@ export const texts = {
     openSearch: "Filtreli aramaya git",
     allHidden: "Uygun olduğunuz açık fırsatların hepsini gizlediniz. Gizlenen uygun fırsat sayısı:",
     openHidden: "Gizlenen fırsatları göster",
+    allHiddenHere: "Bu listedeki fırsatların hepsini gizlediniz.",
     notInterested: "İlgilenmiyorum",
     hideError: "Değişiklik kaydedilemedi. Lütfen tekrar deneyin.",
     missingPlus: "Eksik ek nitelikler",
@@ -45,6 +50,10 @@ export const texts = {
   },
   en: {
     title: "Most fitting for me",
+    intro: "Open opportunities you are eligible for, ranked by your CV summary.",
+    why: "Why it is suggested",
+    howTitle: "How the ranking works",
+    howText: "Only open opportunities you are eligible for are ranked. The ranking uses your CV summary and is a suggestion; the decision is yours.",
     loading: "Ranking your opportunities…",
     error: "Something went wrong. Please try again.",
     requestAlreadyClaimed: "This search request has already started.",
@@ -59,6 +68,7 @@ export const texts = {
     openSearch: "Go to the filtered search",
     allHidden: "You have hidden all open opportunities that you are eligible for. Hidden eligible opportunities:",
     openHidden: "Show the hidden opportunities",
+    allHiddenHere: "You have hidden every opportunity in this list.",
     notInterested: "Not interested",
     hideError: "The change was not saved. Please try again.",
     missingPlus: "Missing plus qualifications",

@@ -6,9 +6,9 @@ import type { Items } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
 
-export const inputStyle = "mt-1 block w-full rounded border bg-transparent p-2";
-export const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background)] disabled:opacity-50";
-export const secondary = "rounded border px-4 py-2 disabled:opacity-50";
+export const inputStyle = "mt-1 block w-full rounded-md border border-[var(--input-border)] bg-[var(--surface)] p-2 hover:border-[var(--foreground)]";
+export const primary = "min-h-11 rounded-full bg-[var(--primary)] px-5 py-2 font-semibold text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-50";
+export const secondary = "min-h-11 rounded-full border border-[var(--input-border)] bg-[var(--surface)] px-5 py-2 font-semibold hover:bg-[var(--surface-hover)] disabled:opacity-50";
 
 export type FeedbackKey = "saved" | "invalidDates" | "invalidNumber" | "forbidden" | "conflict" | "uncertain" | "loadError" | "reportClosed" | "targetUnavailable" | "reportMissing";
 
@@ -57,10 +57,10 @@ export function Confirmation({name,action,confirm,cancel,pending,title,text}:{na
   const {t}=useAdminLanguage();
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{dialog.current?.showModal();},[]);
-  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!pending)cancel();}} aria-labelledby="admin-confirm-title" className="m-auto w-full max-w-lg space-y-4 rounded border bg-[var(--background)] p-6 text-[var(--foreground)]">
-    <h3 id="admin-confirm-title" className="text-xl font-semibold">{title??t.confirmTitle}</h3>
-    <p>{name} — {action}</p><p>{text??t.confirmText}</p>
-    <div className="flex gap-3"><button className={secondary} disabled={pending} onClick={cancel}>{t.cancel}</button>
+  return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!pending)cancel();}} aria-labelledby="admin-confirm-title" className="dialog-panel">
+    <h3 id="admin-confirm-title" className="dialog-head">{title??t.confirmTitle}</h3>
+    <div className="dialog-body space-y-2"><p className="font-semibold">{name} — {action}</p><p className="text-[var(--muted)]">{text??t.confirmText}</p></div>
+    <div className="dialog-actions"><button className={secondary} disabled={pending} onClick={cancel}>{t.cancel}</button>
       <button autoFocus className={primary} disabled={pending} onClick={confirm}>{t.confirm}</button></div>
   </dialog>;
 }

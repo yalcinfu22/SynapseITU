@@ -1,9 +1,8 @@
-
 "use client";
 
 // Search eligible opportunities (WBS-7.1, UC-06, UI-03; decisions D-EP-3, EP-2).
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import {
@@ -17,6 +16,7 @@ import {
   type SearchItem,
   type SearchQuery,
 } from "@/lib/eligibility";
+import { formatDate } from "@/lib/format-date";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
 import { commonTexts } from "@/i18n/resources/common";
@@ -24,7 +24,8 @@ import { authTexts } from "@/i18n/resources/auth";
 
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
-import { Card } from "@/components/ui/card";
+import { Icon, type IconName } from "@/components/ui/icons";
+import { InstitutionTile } from "@/components/ui/institution-tile";
 import {
   StatusBadge,
   type StatusTone,
@@ -41,23 +42,97 @@ type State =
   | { kind: "done"; items: SearchItem[] }
   | { kind: "error" | "login" | "profile" };
 
+type Texts = (typeof texts)[keyof typeof texts];
+
 const BADGE: Record<SearchItem["verdict"], StatusTone> = {
   eligible: "success",
   not_eligible: "error",
   cannot_check: "warning",
 };
 
-function reasonText(
+/** The verdict is shown by its text, an icon and a colour, never by colour alone. */
+const BADGE_ICON: Record<SearchItem["verdict"], IconName> = {
+  eligible: "check",
+  not_eligible: "cross",
+  cannot_check: "question",
+};
+
+const MAIN = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6";
+const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)]";
+
+function reasonParts(
   r: RequirementOut,
-  t: (typeof texts)[keyof typeof texts],
-): string {
+  t: Texts,
+): { label: string; detail: string } {
   const label =
     t.reasons[r.reason as keyof typeof t.reasons] ??
     r.reason ??
     "";
 
-  const detail = requirementDetail(r);
-  return detail ? `${label}: ${detail}` : label;
+  return { label, detail: requirementDetail(r) };
+}
+
+/** One reason of the verdict: an icon, the reason and the value of the requirement. */
+function ReasonLine({
+  icon,
+  tone,
+  label,
+  detail,
+}: {
+  icon: IconName;
+  tone: "error" | "warning";
+  label: string;
+  detail: string;
+}) {
+  return (
+    <li className="flex items-start gap-2">
+      <Icon
+        name={icon}
+        className={`mt-0.5 ${
+          tone === "error"
+            ? "text-[var(--error-foreground)]"
+            : "text-[var(--warning-foreground)]"
+        }`}
+      />
+
+      <span className="min-w-0">
+        {label}
+        {detail && (
+          <>
+            {": "}
+            <span className="font-semibold">{detail}</span>
+          </>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** A switch of the search, drawn as a chip. It stays a real checkbox for the keyboard. */
+function FilterChip({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--input-border)] bg-[var(--surface)] px-4 text-sm font-semibold text-[#2b3645] transition-colors hover:bg-[var(--surface-hover)] has-[:checked]:border-[var(--success-foreground)] has-[:checked]:bg-[var(--success-foreground)] has-[:checked]:text-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--focus)]">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer sr-only"
+      />
+      <Icon name="check" className="hidden peer-checked:block" />
+      {label}
+    </label>
+  );
 }
 
 /** The mark of one result (#139). `busy` is true while a hide or show request runs. */
@@ -67,96 +142,130 @@ interface Marking {
   onShow: (id: string) => void;
 }
 
-function Result({ item, marking }: { item: SearchItem; marking: Marking | null }) {
+function Result({
+  item,
+  marking,
+  index,
+}: {
+  item: SearchItem;
+  marking: Marking | null;
+  index: number;
+}) {
   const { language } = useLanguage();
   const t = texts[language];
 
   const { opportunity: o } = item;
 
+  // Only missing profile data can be fixed on the profile page.
+  const needsProfile = item.cannot_check.some(
+    (r) => r.reason === "missing_profile_data",
+  );
+  const hasReasons =
+    item.blockers.length > 0 ||
+    item.unmet.length > 0 ||
+    item.cannot_check.length > 0;
+
   return (
-    <Card as="li">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="min-w-0 font-semibold">
+    <li
+      className="rise relative flex gap-3 border-b border-hairline px-4 py-4 last:border-b-0 sm:px-5"
+      style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
+    >
+      <InstitutionTile name={o.institution || o.title} />
+
+      <div className="min-w-0 flex-1 pr-10">
+        <h2 className="text-base leading-snug font-semibold">
           {/* The opportunity's page is where the student applies (FR-30). */}
-          <Link href={`/opportunities/${o.id}`} className="text-[var(--primary)] underline">
+          <Link
+            href={`/opportunities/${o.id}`}
+            className="text-[var(--primary)] underline-offset-2 hover:underline"
+          >
             {o.title}
           </Link>
         </h2>
 
-        <span className="flex flex-wrap items-center gap-2">
-          {item.hidden && <StatusBadge>{t.hidden}</StatusBadge>}
+        {o.institution && <p className="text-sm">{o.institution}</p>}
 
-          <StatusBadge tone={BADGE[item.verdict]}>
+        {o.deadline && (
+          <p className="text-[0.8125rem] text-[var(--muted)]">
+            {t.deadline}:{" "}
+            <time dateTime={o.deadline}>{formatDate(o.deadline, language)}</time>
+          </p>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <StatusBadge tone={BADGE[item.verdict]} icon={BADGE_ICON[item.verdict]}>
             {t.verdict[item.verdict]}
           </StatusBadge>
-        </span>
+
+          {item.hidden && <StatusBadge>{t.hidden}</StatusBadge>}
+        </div>
+
+        {hasReasons && (
+          <ul className="mt-3 flex flex-col gap-1.5 text-sm">
+            {item.blockers.map((b) => (
+              <ReasonLine
+                key={`blocker-${b}`}
+                icon="cross"
+                tone="error"
+                label={t.blockers[b as keyof typeof t.blockers] ?? b}
+                detail=""
+              />
+            ))}
+
+            {item.unmet.map((r) => (
+              <ReasonLine
+                key={`unmet-${r.requirement_id}`}
+                icon="cross"
+                tone="error"
+                {...reasonParts(r, t)}
+              />
+            ))}
+
+            {item.cannot_check.map((r) => (
+              <ReasonLine
+                key={`unchecked-${r.requirement_id}`}
+                icon="question"
+                tone="warning"
+                {...reasonParts(r, t)}
+              />
+            ))}
+          </ul>
+        )}
+
+        {(needsProfile || (marking && item.hidden)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+            {needsProfile && (
+              <Link href="/profile" className="text-action text-sm">
+                {t.completeProfile}
+              </Link>
+            )}
+
+            {marking && item.hidden && (
+              <Button
+                variant="secondary"
+                disabled={marking.busy}
+                onClick={() => marking.onShow(o.id)}
+              >
+                {t.showAgain}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
-      <p className="mt-2 text-sm text-[var(--muted)]">
-        {[
-          o.institution,
-          o.deadline && `${t.deadline}: ${o.deadline}`,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
-
-      {(item.blockers.length > 0 ||
-        item.unmet.length > 0 ||
-        item.cannot_check.length > 0) && (
-        <ul className="mt-2 list-disc pl-5 text-sm">
-          {item.blockers.map((b) => (
-            <li key={b}>
-              {t.blockers[b as keyof typeof t.blockers] ?? b}
-            </li>
-          ))}
-
-          {item.unmet.map((r) => (
-            <li
-              key={r.requirement_id}
-              className="text-[var(--error-foreground)]"
-            >
-              {reasonText(r, t)}
-            </li>
-          ))}
-
-          {item.cannot_check.map((r) => (
-            <li
-              key={r.requirement_id}
-              className="text-[var(--warning-foreground)]"
-            >
-              {reasonText(r, t)}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {/* Only missing profile data can be fixed on the profile page. */}
-      {item.cannot_check.some(
-        (r) => r.reason === "missing_profile_data",
-      ) && (
-        <Link
-          href="/profile"
-          className="mt-3 inline-block text-sm font-medium text-[var(--primary)] underline"
+      {marking && !item.hidden && (
+        <button
+          type="button"
+          aria-label={t.notInterested}
+          title={t.notInterested}
+          disabled={marking.busy}
+          onClick={() => marking.onHide(o.id)}
+          className="absolute top-2.5 right-2.5 flex size-11 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
         >
-          {t.completeProfile}
-        </Link>
+          <Icon name="cross" className="size-5" />
+        </button>
       )}
-
-      {marking && (
-        <div className="mt-3">
-          <Button
-            variant="secondary"
-            disabled={marking.busy}
-            onClick={() =>
-              item.hidden ? marking.onShow(o.id) : marking.onHide(o.id)
-            }
-          >
-            {item.hidden ? t.showAgain : t.notInterested}
-          </Button>
-        </div>
-      )}
-    </Card>
+    </li>
   );
 }
 
@@ -180,9 +289,9 @@ export default function SearchPage() {
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6"
+      className={MAIN}
     >
-      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
+      <h1 className="mb-4 text-xl font-semibold sm:text-2xl">
         {t.title}
       </h1>
 
@@ -190,10 +299,7 @@ export default function SearchPage() {
         <LoadingState message={commonTexts[language].loading} />
       ) : (
         <EmptyState message={denial!}>
-          <Link
-            href="/account"
-            className="font-medium text-[var(--primary)] underline"
-          >
+          <Link href="/account" className="text-action">
             {authTexts[language].account}
           </Link>
         </EmptyState>
@@ -257,12 +363,35 @@ function SearchForm() {
     busy: false,
     failed: false,
   });
+  // Counts the hides and shows in the results, so that the open hidden panel reads its list again.
+  const [marks, setMarks] = useState(0);
+
+  // After a hide or show the pressed button is gone, so the focus moves to the title of the
+  // same place in the list, or to the page heading when the list is empty.
+  const listRef = useRef<HTMLUListElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current === null) return;
+    const links = listRef.current?.querySelectorAll<HTMLAnchorElement>("h2 a");
+    const target = links && links.length > 0
+      ? links[Math.min(pendingFocus.current, links.length - 1)]
+      : headingRef.current;
+    pendingFocus.current = null;
+    target?.focus();
+  });
 
   async function mark(id: string, hide: boolean) {
     setMarking({ busy: true, failed: false });
+    const index = state.kind === "done"
+      ? state.items.findIndex((i) => i.opportunity.id === id)
+      : -1;
 
     try {
       await (hide ? hideOpportunity(request, id) : showOpportunity(request, id));
+      pendingFocus.current = Math.max(index, 0);
+      setMarks((n) => n + 1);
 
       // With "Show hidden" the card stays and changes its label; without it, it leaves.
       setState((s) =>
@@ -281,6 +410,18 @@ function SearchForm() {
     }
   }
 
+  /** A "Show again" in the hidden panel: the entry in the results is no longer hidden. */
+  function shownInPanel(id: string) {
+    setState((s) =>
+      s.kind !== "done"
+        ? s
+        : {
+            kind: "done",
+            items: s.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
+          },
+    );
+  }
+
   /** The two switches. The server applies them; after a search, ask it again. */
   function refine(next: { eligibleOnly: boolean; includeHidden: boolean }) {
     if (state.kind === "loading") return;
@@ -293,137 +434,135 @@ function SearchForm() {
     }
   }
 
+  const count = state.kind === "done" ? state.items.length : 0;
+
   return (
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6"
+      className={MAIN}
     >
-      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
-        {t.title}
-      </h1>
-
-      <div className="flex flex-col items-start gap-6 md:flex-row">
-        <Card className="w-full md:w-64 md:shrink-0">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+        <div className="flex min-w-0 flex-col gap-4">
           <form
+            role="search"
             onSubmit={onSubmit}
-            className="flex flex-col gap-4"
+            className={`${PANEL} p-4 sm:p-5`}
           >
-            <FormField
-              id="search-keywords"
-              label={t.keywords}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
+            <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold sm:text-2xl">
+              {t.title}
+            </h1>
 
-            <FormField
-              id="search-institution"
-              label={t.institution}
-              value={institution}
-              onChange={(e) =>
-                setInstitution(e.target.value)
-              }
-            />
+            <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+              <FormField
+                id="search-keywords"
+                label={t.keywords}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
 
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <FormField
+                id="search-institution"
+                label={t.institution}
+                value={institution}
+                onChange={(e) =>
+                  setInstitution(e.target.value)
+                }
+              />
+
+              <Button
+                type="submit"
+                busy={state.kind === "loading"}
+              >
+                <Icon name="search" />
+                {t.search}
+              </Button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-hairline pt-4">
+              <FilterChip
+                label={t.eligibleOnly}
                 checked={eligibleOnly}
                 disabled={state.kind === "loading"}
-                onChange={(e) =>
-                  refine({ eligibleOnly: e.target.checked, includeHidden })
-                }
-                className="size-4 shrink-0 accent-[var(--primary)]"
+                onChange={(checked) => refine({ eligibleOnly: checked, includeHidden })}
               />
 
-              {t.eligibleOnly}
-            </label>
-
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <FilterChip
+                label={t.showHidden}
                 checked={includeHidden}
                 disabled={state.kind === "loading"}
-                onChange={(e) =>
-                  refine({ eligibleOnly, includeHidden: e.target.checked })
-                }
-                className="size-4 shrink-0 accent-[var(--primary)]"
+                onChange={(checked) => refine({ eligibleOnly, includeHidden: checked })}
               />
-
-              {t.showHidden}
-            </label>
-
-            <Button
-              type="submit"
-              busy={state.kind === "loading"}
-            >
-              {t.search}
-            </Button>
+            </div>
           </form>
-        </Card>
 
-        <section className="w-full min-w-0 flex-1">
-          <p role="status" className="sr-only">
+          <section className="flex min-w-0 flex-col gap-4">
+            <p role="status" className="sr-only">
+              {state.kind === "done" &&
+              state.items.length > 0
+                ? `${common.resultsCount} ${state.items.length}`
+                : ""}
+            </p>
+
+            {state.kind === "loading" && (
+              <LoadingState message={t.loading} />
+            )}
+
+            {state.kind === "error" && (
+              <ErrorState message={t.error} />
+            )}
+
+            {state.kind === "login" && (
+              <EmptyState message={t.loginRequired} />
+            )}
+
+            {state.kind === "profile" && (
+              <EmptyState message={t.profileMissing}>
+                <Link href="/profile" className="text-action">
+                  {t.completeProfile}
+                </Link>
+              </EmptyState>
+            )}
+
             {state.kind === "done" &&
-            state.items.length > 0
-              ? `${common.resultsCount} ${state.items.length}`
-              : ""}
-          </p>
+              state.items.length === 0 && (
+                <EmptyState message={t.empty} />
+              )}
 
-          {state.kind === "loading" && (
-            <LoadingState message={t.loading} />
-          )}
+            {marking.failed && <ErrorState message={t.hideError} />}
 
-          {state.kind === "error" && (
-            <ErrorState message={t.error} />
-          )}
+            {state.kind === "done" &&
+              state.items.length > 0 && (
+                <div className={`${PANEL} overflow-hidden`}>
+                  <p className="border-b border-hairline px-4 py-3 text-sm text-[var(--muted)] sm:px-5">
+                    {count} {count === 1 ? t.resultOne : t.resultMany}
+                  </p>
 
-          {state.kind === "login" && (
-            <EmptyState message={t.loginRequired} />
-          )}
+                  <ul ref={listRef}>
+                    {state.items.map((item, index) => (
+                      <Result
+                        key={item.opportunity.id}
+                        item={item}
+                        index={index}
+                        marking={
+                          user?.verified
+                            ? {
+                                busy: marking.busy,
+                                onHide: (id) => void mark(id, true),
+                                onShow: (id) => void mark(id, false),
+                              }
+                            : null
+                        }
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+          </section>
+        </div>
 
-          {state.kind === "profile" && (
-            <EmptyState message={t.profileMissing}>
-              <Link
-                href="/profile"
-                className="font-medium text-[var(--primary)] underline"
-              >
-                {t.completeProfile}
-              </Link>
-            </EmptyState>
-          )}
-
-          {state.kind === "done" &&
-            state.items.length === 0 && (
-              <EmptyState message={t.empty} />
-            )}
-
-          {marking.failed && <ErrorState message={t.hideError} />}
-
-          {state.kind === "done" &&
-            state.items.length > 0 && (
-              <ul className="flex flex-col gap-3">
-                {state.items.map((item) => (
-                  <Result
-                    key={item.opportunity.id}
-                    item={item}
-                    marking={
-                      user?.verified
-                        ? {
-                            busy: marking.busy,
-                            onHide: (id) => void mark(id, true),
-                            onShow: (id) => void mark(id, false),
-                          }
-                        : null
-                    }
-                  />
-                ))}
-              </ul>
-            )}
-        </section>
+        <HiddenSection marks={marks} onShown={shownInPanel} />
       </div>
-
-      <HiddenSection />
     </main>
   );
 }
@@ -432,8 +571,11 @@ type HiddenState =
   | { kind: "closed" | "loading" | "error" }
   | { kind: "done"; items: HiddenItem[] };
 
-/** The student's hidden opportunities (#139). The list is read when the section opens. */
-function HiddenSection() {
+/**
+ * The student's hidden opportunities (#139). The list is read when the section opens, and
+ * again after each hide or show in the results while it is open (`marks` counts them).
+ */
+function HiddenSection({ marks, onShown }: { marks: number; onShown: (id: string) => void }) {
   const { user, run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -452,10 +594,20 @@ function HiddenSection() {
       items = await listHiddenOpportunities(session);
     }).then(
       // An answer that comes after the student closed the section changes nothing.
-      () => setState((s) => (s.kind === "loading" ? { kind: "done", items } : s)),
-      () => setState((s) => (s.kind === "loading" ? { kind: "error" } : s)),
+      () => setState((s) => (s.kind === "closed" ? s : { kind: "done", items })),
+      () => setState((s) => (s.kind === "closed" ? s : { kind: "error" })),
     );
   }
+
+  // A hide or show in the results: the open list is read again. The current list stays on
+  // screen until the answer replaces it.
+  const seenMarks = useRef(marks);
+  useEffect(() => {
+    if (marks === seenMarks.current) return;
+    seenMarks.current = marks;
+    if (open) read();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marks]);
 
   useEffect(() => {
     if (open) read();
@@ -475,12 +627,33 @@ function HiddenSection() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  // After "Show again" the entry leaves: the focus moves to the next entry's button, or to
+  // the section's own button when the list is empty.
+  const listRef = useRef<HTMLUListElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current === null) return;
+    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("button");
+    const target = buttons && buttons.length > 0
+      ? buttons[Math.min(pendingFocus.current, buttons.length - 1)]
+      : toggleRef.current;
+    pendingFocus.current = null;
+    target?.focus();
+  });
+
   async function showAgain(id: string) {
     setBusy(true);
     setFailed(false);
+    const index = state.kind === "done"
+      ? state.items.findIndex((i) => i.opportunity.id === id)
+      : -1;
 
     try {
       await showOpportunity(request, id);
+      pendingFocus.current = Math.max(index, 0);
+      onShown(id);
       setState((s) =>
         s.kind === "done"
           ? { kind: "done", items: s.items.filter((i) => i.opportunity.id !== id) }
@@ -494,15 +667,27 @@ function HiddenSection() {
   }
 
   return (
-    <section id="hidden" className="mt-8">
-      <h2 className="text-lg font-semibold">
+    <section
+      id="hidden"
+      aria-labelledby="hidden-title"
+      className={`${PANEL} flex min-w-0 scroll-mt-6 flex-col gap-3 p-4 lg:sticky lg:top-6`}
+    >
+      <h2 id="hidden-title" className="text-base font-semibold">
         <button
+          ref={toggleRef}
           type="button"
           aria-expanded={open}
           onClick={toggle}
-          className="min-h-11 underline"
+          className="flex min-h-11 w-full items-center justify-between gap-3 text-left hover:text-[var(--primary)]"
         >
           {t.hiddenTitle}
+
+          <Icon
+            name="chevron"
+            className={`size-5 text-[var(--muted)] transition-transform motion-reduce:transition-none ${
+              open ? "rotate-180" : ""
+            }`}
+          />
         </button>
       </h2>
 
@@ -517,34 +702,40 @@ function HiddenSection() {
       )}
 
       {state.kind === "done" && state.items.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-3">
+        <ul ref={listRef} className="flex flex-col">
           {state.items.map(({ opportunity: o, hidden_at }) => (
-            <Card as="li" key={o.id}>
-              <h3 className="font-semibold">{o.title}</h3>
+            <li
+              key={o.id}
+              className="flex flex-col gap-2 border-t border-hairline py-3"
+            >
+              <div className="flex gap-3">
+                <InstitutionTile name={o.institution || o.title} size="sm" />
 
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                {[
-                  o.institution,
-                  `${t.hiddenAt}: ${new Date(hidden_at).toLocaleDateString(
-                    language === "tr" ? "tr-TR" : "en-GB",
-                  )}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
+                <div className="min-w-0">
+                  <h3 className="text-sm leading-snug font-semibold">{o.title}</h3>
+
+                  <p className="mt-0.5 text-xs text-[var(--muted)]">
+                    {[
+                      o.institution,
+                      `${t.hiddenAt}: ${formatDate(hidden_at, language)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              </div>
 
               {user?.verified && (
-                <div className="mt-3">
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void showAgain(o.id)}
-                  >
-                    {t.showAgain}
-                  </Button>
-                </div>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void showAgain(o.id)}
+                  className="self-start"
+                >
+                  {t.showAgain}
+                </Button>
               )}
-            </Card>
+            </li>
           ))}
         </ul>
       )}

@@ -15,6 +15,7 @@ import { dashboardTexts } from "@/i18n/resources/dashboard";
 import { texts as applicationTexts } from "@/i18n/resources/applications";
 import type { Application } from "@/lib/applications";
 import type { ProfileOut } from "@/lib/profile";
+import { formatDate } from "@/lib/format-date";
 
 type Identity = { id: string; sessionGeneration: number };
 type Resource<T> =
@@ -132,7 +133,7 @@ function RecentList({ items }: { items: Application[] }) {
             </Link>
             <p className="text-xs text-[var(--muted)]">
               {t.updated}: <time dateTime={item.updated_at}>
-                {new Date(item.updated_at).toLocaleDateString(language)}
+                {formatDate(item.updated_at, language)}
               </time>
             </p>
           </div>
