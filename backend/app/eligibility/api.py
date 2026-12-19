@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import HiddenItemOut, HiddenListOut, SearchItemOut, SearchOut
-from app.eligibility.service import EligibilityService, MarksNotConfigured, OpportunityNotFound
+from app.eligibility.service import (
+    EligibilityService,
+    MarksNotConfigured,
+    OpportunityNotFound,
+    ProfileNotFound,
+)
 from app.errors import ApiError, error_responses
 
 router = APIRouter(prefix="/eligibility", tags=["eligibility"])
@@ -68,7 +73,7 @@ async def search_opportunities(
             eligible_only=eligible_only,
             include_hidden=include_hidden,
         )
-    except LookupError as err:
+    except ProfileNotFound as err:
         raise ApiError(404, "profile_not_found", "Complete your profile to search.") from err
     return SearchOut(
         items=[SearchItemOut.of(e, e.opportunity.id in result.hidden_ids) for e in result.items],

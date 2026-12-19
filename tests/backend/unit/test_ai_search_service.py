@@ -166,10 +166,10 @@ async def test_only_the_reservation_owner_ranks(make_search, monkeypatch, fallba
     finish = asyncio.Event()
     rank = parts.ranker.rank
 
-    async def wait_to_rank(summary, opportunities):
+    async def wait_to_rank(summary, opportunities, **options):
         started.set()
         await finish.wait()
-        return await rank(summary, opportunities)
+        return await rank(summary, opportunities, **options)
 
     ranking = AsyncMock(side_effect=wait_to_rank)
     monkeypatch.setattr(parts.ranker, "rank", ranking)

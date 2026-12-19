@@ -1,5 +1,6 @@
 """Request and response bodies of the AI search (WBS-8.2, D-EP-4; ADR-0004)."""
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -9,6 +10,8 @@ from app.eligibility.schemas import OpportunityBrief, RequirementResult
 
 
 class RunIn(BaseModel):
+    # The language of the page (NFR-16: Turkish and English). The reasons are in it.
+    language: Literal["tr", "en"] = "en"
     key: UUID  # one key for one run: the reservation is unique on (user, feature, key)
 
 

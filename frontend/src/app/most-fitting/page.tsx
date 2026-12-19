@@ -281,7 +281,7 @@ function MostFittingSearch({ userId }: { userId: string }) {
         const at = new Date().toISOString();
         if (result.outcome === "ok") writeStored(userId, { at, result });
         setState({ kind: "result", result, at });
-      }));
+      }, language));
     } catch (err) {
       if (!active.current) return;
       setState({
