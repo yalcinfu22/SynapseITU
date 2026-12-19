@@ -307,3 +307,106 @@ def test_cutover_refuses_open_legacy_jobs():
         alembic(name, "upgrade", "012")
     finally:
         drop_database(name)
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_exhausted_delivery_creates_audited_manual_verification_request(approved):
+    from app.auth.passwords import hash_password
+    from app.mailer import MailNotSubmittedError
+
+    class OfflineMailer:
+        async def send(self, to, subject, text):
+            raise MailNotSubmittedError("synthetic mail outage")
+
+    name = new_database()
+    try:
+        institution = uuid4()
+        query(name, "INSERT INTO institutions (id,name) VALUES ($1,'ITU')", institution)
+        query(
+            name,
+            "INSERT INTO institution_domains (domain,institution_id) VALUES ('itu.edu.tr',$1)",
+            institution,
+        )
+        admin_id = uuid4()
+        query(
+            name,
+            "INSERT INTO users (id,email,name,password_hash,role,verified_at) VALUES ($1,'admin@itu.edu.tr','Admin',$2,'admin',now())",
+            admin_id,
+            hash_password(PASSWORD),
+        )
+        app = create_app(database_url=url(name), auth=SETTINGS, mailer=OfflineMailer())
+        with TestClient(app, base_url="http://localhost:8000") as client:
+            assert (
+                client.post(
+                    "/auth/registrations",
+                    headers=BROWSER,
+                    json={
+                        "email": "manual@itu.edu.tr",
+                        "name": "Manual student",
+                        "password": PASSWORD,
+                        "role": "student",
+                    },
+                ).status_code
+                == 201
+            )
+            student_id = query(name, "SELECT id FROM users WHERE email='manual@itu.edu.tr'")[0][0]
+
+            def login(email):
+                client.cookies.clear()
+                response = client.post(
+                    "/auth/sessions", headers=BROWSER, json={"email": email, "password": PASSWORD}
+                )
+                assert response.status_code == 201, response.text
+                return bearer(response.json()["access_token"])
+
+            student = login("manual@itu.edu.tr")
+            admin = login("admin@itu.edu.tr")
+            path = "/admin/verification-requests"
+            assert client.get(path, headers=student).status_code == 403
+            for attempt in range(4):
+                query(name, "UPDATE outbox_events SET available_at=now() WHERE outcome IS NULL")
+                assert client.portal.call(app.state.verification_service.deliver_due) == 0
+                items = client.get(path, headers=admin).json()["items"]
+                assert len(items) == (1 if attempt == 3 else 0)
+            request = items[0]
+            assert request["user_id"] == str(student_id)
+            row = query(name, "SELECT subject_id,payload,outcome FROM outbox_events")[0]
+            assert (
+                row["subject_id"] == student_id
+                and row["payload"] is None
+                and row["outcome"] == "exhausted"
+            )
+            decision_path = path + "/" + request["request_id"]
+            body = {"approved": approved, "confirmed": True, "identity_checked": approved}
+            assert client.patch(decision_path, headers=student, json=body).status_code == 403
+            assert client.get("/auth/sessions/me", headers=student).json()["verified"] is False
+            result = client.patch(decision_path, headers=admin, json=body)
+            assert result.status_code == 200, result.text
+            assert client.get("/auth/sessions/me", headers=student).json()["verified"] is approved
+            assert client.get(path, headers=admin).json() == {"items": []}
+            assert client.patch(decision_path, headers=admin, json=body).status_code == 409
+            audit = query(
+                name,
+                "SELECT admin_id,target_ref,action FROM admin_audit_events WHERE target_ref=$1",
+                str(student_id),
+            )
+            assert len(audit) == 1
+            assert audit[0]["admin_id"] == admin_id and audit[0]["action"] == (
+                "verification.approve" if approved else "verification.deny"
+            )
+            assert query(name, "SELECT subject_id FROM outbox_events")[0][0] is None
+            if approved:
+                assert (
+                    query(name, "SELECT institution_id FROM users WHERE id=$1", student_id)[0][0]
+                    == institution
+                )
+                assert (
+                    query(
+                        name,
+                        "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND purpose='verify' AND consumed_at IS NULL",
+                        student_id,
+                    )[0][0]
+                    == 0
+                )
+    finally:
+        drop_database(name)

@@ -1,6 +1,7 @@
 import { act, cleanup,fireEvent,render as renderBase,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import { AdminShell,Dashboard } from "@/components/admin-shell";
+import { AdminVerification } from "@/components/admin-verification";
 import { AdminUsers } from "@/components/admin-users";
 import { AdminSettings } from "@/components/admin-settings";
 import { AdminAudit } from "@/components/admin-audit";
@@ -201,4 +202,18 @@ it("provides exactly one focusable main landmark", () => {
   expect(main.id).toBe("main-content");
   main.focus();
   expect(document.activeElement).toBe(main);
+});
+
+it.each([true, false])("confirms an audited manual verification decision (%s)", async approved => {
+  const request = {request_id:"a".repeat(64),user_id:target.id,name:target.name,email:target.email,failed_at:"2026-12-19T10:00:00Z"};
+  state.get.mockResolvedValue({items:[request]});
+  renderAdmin(<AdminVerification/>);
+  await screen.findByText(target.email);
+  fireEvent.click(screen.getByRole("button",{name:approved?"Approve verification":"Deny verification"}));
+  expect(state.patch).not.toHaveBeenCalled();
+  const dialog = screen.getByRole("dialog");
+  if(approved) expect(within(dialog).getByText(/independently checked/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button",{name:"Confirm change"}));
+  await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/verification-requests/"+request.request_id,{approved,confirmed:true,identity_checked:approved}));
+  await screen.findByText("Update saved.");
 });
