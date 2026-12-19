@@ -199,3 +199,14 @@ def test_the_api_document_names_the_error_codes_and_describes_the_new_fields(s):
         ("RunOut", "hidden_eligible"),
     ):
         assert schemas[schema]["properties"][field]["description"], (schema, field)
+
+
+def test_a_service_with_no_marks_store_answers_503_not_500(s):
+    # An application that is connected only in part must say "not configured" (R3).
+    service = EligibilityService(
+        s.app.dependency_overrides[get_eligibility_service]()._store, today=lambda: TODAY
+    )
+    s.app.dependency_overrides[get_eligibility_service] = lambda: service
+    for path in (hide("vision"), show("vision")):
+        response = s.call("POST", path)
+        assert response.status_code == 503 and error_code(response) == "not_configured"
