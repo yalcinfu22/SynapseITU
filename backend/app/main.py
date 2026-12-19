@@ -34,6 +34,7 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
+from app.credits.board_events import BoardCreditEvents
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
@@ -137,7 +138,10 @@ def create_app(
         # transaction (WBS-14.7). The board service is the opportunity service's
         # OpportunityEvents, and reads opportunities back for the owner's answers.
         database = Database(engine)
-        board_service = BoardService(SqlBoardRepository(database))
+        board_repository = SqlBoardRepository(database)
+        board_service = BoardService(
+            board_repository, events=BoardCreditEvents(database, board_repository)
+        )
         opportunity_service = OpportunityService(
             SqlOpportunityRepository(database), events=board_service
         )
