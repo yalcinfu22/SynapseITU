@@ -9,10 +9,18 @@ MC-04 result. Each query of a labelled set (see ``harness.py``) is one request.
 A request that falls back (NFR-17) is fast. Thus the report gives the share of LLM answers
 and the percentile of the LLM answers next to the percentile of all requests.
 
-The Ranker keeps the vector of each document text that it embedded. So a request that ranks
-a document for the first time in the run also embeds it, and it is slower than a request
-with no new document. Each sample has its number of new documents, and the report gives the
-times of the two kinds of requests apart.
+The Ranker keeps the vector of each document text that it embedded with success. A request
+sends to the embedding server only the document texts that the Ranker does not have: the
+texts of a first request, of a request after an embedding failure, and the texts that left
+the Ranker's cache. Each sample has ``embedded_documents``: the number of document texts that
+the request sent to the embedding server, also when that call then failed. The script counts
+them at the embedding client of the Ranker, so the number is what the Ranker did, not a
+guess. The report gives the times of the requests with and without such texts apart.
+
+The run uses the model settings of the Most Fitting ranker of the application
+(``AI_SEARCH_LLM_*`` when the application has them, else ``LLM_*``), and the report names the
+model, the host and the timeout of each server. The script does not start the keep-warm loop
+of the application: with a cold embedding model, the first request also has the load time.
 
 Usage (settings as in backend/.env.example; the report names the timeouts of the run)::
 
@@ -27,10 +35,13 @@ import math
 import platform
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+
+import httpx
 
 from app.ai import AISettings, build_embedding_client, build_llm_gateway
 from app.ai_search.ranking import Ranker
@@ -47,7 +58,7 @@ class Sample:
     query_id: str
     seconds: float
     mode: str  # "llm", or the fallback "similarity" or "full_text"
-    new_documents: int = 0  # documents that no earlier request of the run ranked
+    embedded_documents: int = 0  # document texts that the request sent to the embedder
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -58,40 +69,57 @@ def percentile(values: list[float], p: float) -> float:
     return ordered[max(1, math.ceil(p / 100 * len(ordered))) - 1]
 
 
+@contextmanager
+def document_count(ranker: Ranker) -> Iterator[list[int]]:
+    """Counts the document texts that the Ranker sends to its embedding client.
+
+    The Ranker asks for the vectors of only the texts that are not in its cache, so the
+    number is the number of its cache misses, with the texts of a call that failed.
+    """
+    embed = ranker.embedder.embed
+    sent = [0]
+
+    async def counted(texts, *, kind, **options):
+        if kind == "document":
+            sent[0] += len(texts)
+        return await embed(texts, kind=kind, **options)
+
+    ranker.embedder.embed = counted
+    try:
+        yield sent
+    finally:
+        ranker.embedder.embed = embed
+
+
 async def measure(
     docs: dict[str, Doc],
     queries: list[dict],
     ranker: Ranker,
     *,
     clock: Callable[[], float] = time.perf_counter,
-    seen: set[str] | None = None,
 ) -> list[Sample]:
-    """One request after the other, as one student sends them.
-
-    ``seen`` has the document texts that the earlier requests of the run ranked; a caller
-    that measures more than one set with one ranker gives the same set to each call.
-    """
-    seen = set() if seen is None else seen
+    """One request after the other, as one student sends them."""
     samples = []
-    for q in queries:
-        candidates = [docs[i] for i in q.get("candidates") or list(docs)]
-        pool = [Opportunity(id=d.id, title="", description=d.text) for d in candidates]
-        new = {d.text for d in candidates} - seen
-        seen |= new
-        start = clock()
-        ranking = await ranker.rank(q["text"], pool)
-        samples.append(Sample(q["id"], clock() - start, ranking.mode.value, len(new)))
+    with document_count(ranker) as sent:
+        for q in queries:
+            candidates = [docs[i] for i in q.get("candidates") or list(docs)]
+            pool = [Opportunity(id=d.id, title="", description=d.text) for d in candidates]
+            before = sent[0]
+            start = clock()
+            ranking = await ranker.rank(q["text"], pool)
+            seconds = clock() - start
+            samples.append(Sample(q["id"], seconds, ranking.mode.value, sent[0] - before))
     return samples
 
 
 async def measure_sets(paths: list[Path], ranker: Ranker) -> list[Sample]:
     """All sets in one event loop: the HTTP clients of the models keep their connections, and
-    a connection of a closed loop cannot be used again."""
+    a connection of a closed loop cannot be used again. One Ranker for all sets, so a text of
+    an earlier set is not embedded again."""
     samples = []
-    seen: set[str] = set()  # one ranker, thus one cache of document vectors for all sets
     for path in paths:
         docs, queries = load(path)
-        for sample in await measure(docs, queries, ranker, seen=seen):
+        for sample in await measure(docs, queries, ranker):
             samples.append(replace(sample, query_id=f"{path.stem}:{sample.query_id}"))
     return samples
 
@@ -122,9 +150,10 @@ def summarize(samples: list[Sample]) -> dict:
         "p95_s": percentile(seconds, 95),
         "max_s": max(seconds),
         "llm_p95_s": percentile(llm, 95) if llm else None,
-        # A request with a new document also embeds it; the other requests use kept vectors.
-        "with_new_documents": times([s for s in samples if s.new_documents]),
-        "without_new_documents": times([s for s in samples if not s.new_documents]),
+        # By what the Ranker sent: a request with no document text for the embedding server
+        # used only vectors that the Ranker had.
+        "with_document_embedding": times([s for s in samples if s.embedded_documents]),
+        "without_document_embedding": times([s for s in samples if not s.embedded_documents]),
         "samples": [vars(s) for s in samples],
     }
 
@@ -134,15 +163,17 @@ def to_markdown(report: dict) -> str:
     modes = ", ".join(f"{mode} {count}" for mode, count in report["modes"].items())
     llm_p95 = report["llm_p95_s"]
     kinds = [
-        ("with new documents", report.get("with_new_documents")),
-        ("no new documents", report.get("without_new_documents")),
+        ("with document embedding", report.get("with_document_embedding")),
+        ("no document embedding", report.get("without_document_embedding")),
     ]
     return "\n".join(
         [
             f"### Ranking time of the AI search — {report['requests']} requests"
             " (component evidence, not MC-04)",
-            f"LLM `{s.get('llm_model')}`, timeout {s.get('llm_timeout_s')} s; "
-            f"embedding `{s.get('embedding_model')}`, timeout {s.get('embedding_timeout_s')} s",
+            f"LLM `{s.get('llm_model')}` at `{s.get('llm_host')}`, "
+            f"timeout {s.get('llm_timeout_s')} s; "
+            f"embedding `{s.get('embedding_model')}` at `{s.get('embedding_host')}`, "
+            f"timeout {s.get('embedding_timeout_s')} s",
             f"Modes: {modes}",
             "",
             "| Requests | p50 (s) | p95 (s) | max (s) | p95 of the LLM answers (s) | first (s) |",
@@ -160,6 +191,24 @@ def to_markdown(report: dict) -> str:
     )
 
 
+def model_settings(env: Mapping[str, str] | None = None) -> AISettings:
+    """The model settings of the Most Fitting ranker of the application: its own settings
+    (``AI_SEARCH_LLM_*``) when the application has them, else the ``LLM_*`` settings."""
+    try:
+        from app.ai_search.runtime import ranker_settings
+    except ImportError:
+        return AISettings.from_env(env)
+    return ranker_settings(env)
+
+
+def host_of(base_url: str) -> str:
+    """The host only: an address can carry a key."""
+    try:
+        return httpx.URL(base_url).host
+    except httpx.InvalidURL:
+        return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Time the ranking part of the AI search.")
     parser.add_argument("--data", type=Path, nargs="+", required=True, help="labelled sets")
@@ -168,15 +217,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--machine", default="", help="CPU, RAM and GPU, for the report")
     args = parser.parse_args(argv)
 
-    settings = AISettings.from_env()
+    settings = model_settings()
     ranker = Ranker(build_embedding_client(settings), build_llm_gateway(settings))
     samples = asyncio.run(measure_sets(args.data, ranker))
     report = summarize(samples)
     report["settings"] = {
         "llm_model": settings.llm_model,
+        "llm_host": host_of(settings.llm_base_url),
         "llm_timeout_s": settings.llm_timeout_s,
         "llm_max_retries": settings.llm_max_retries,
         "embedding_model": settings.embedding_model,
+        "embedding_host": host_of(settings.embedding_base_url),
         "embedding_timeout_s": settings.embedding_timeout_s,
     }
     report["target_s"] = TARGET_S
