@@ -32,7 +32,7 @@ from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
-from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -111,6 +111,7 @@ def create_app(
         eligibility_service = EligibilityService(
             SqlEligibilityStore(database, opportunity_service),
             today=lambda: datetime.now(UTC).date(),
+            hidden=SqlHiddenOpportunities(database),
         )
         # Profiles come with WBS-3.1: until then, applying answers 503 (R3). An accepted
         # student becomes a member through the boards module, in the same transaction.

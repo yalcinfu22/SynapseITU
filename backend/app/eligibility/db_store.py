@@ -12,6 +12,7 @@ The profile contract of WBS-14.7 has no language section yet, so ``Profile.langu
 empty and a language requirement gives "cannot be checked" with ``missing_profile_data``.
 """
 
+from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -19,16 +20,30 @@ from sqlalchemy import text
 
 from app.db import Database
 from app.eligibility.models import Education, Opportunity, Profile, Requirement
+from app.errors import ApiError
 from app.opportunities import models as stored
 
 INSTITUTION_NAMES = text("SELECT id, name FROM institutions WHERE id = ANY(:ids)")
 PROFILE = text("SELECT education, skills FROM student_profiles WHERE user_id = :user_id")
+MARKS = text(
+    "SELECT opportunity_id, created_at FROM hidden_opportunities WHERE student_id = :student_id"
+)
+HIDE = text(
+    "INSERT INTO hidden_opportunities (student_id, opportunity_id) "
+    "VALUES (:student_id, :opportunity_id) ON CONFLICT DO NOTHING"
+)
+SHOW = text(
+    "DELETE FROM hidden_opportunities "
+    "WHERE student_id = :student_id AND opportunity_id = :opportunity_id"
+)
 
 
 class OpenOpportunities(Protocol):
     """The part of ``OpportunityService`` (WBS-5.1) that this store uses."""
 
     async def list_open(self) -> list[stored.Opportunity]: ...
+
+    async def get(self, user: None, opportunity_id: UUID) -> stored.Opportunity: ...
 
 
 def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) -> Opportunity:
@@ -104,6 +119,20 @@ class SqlEligibilityStore:
         names = await self._institution_names({r.institution_id for r in records})
         return [eligibility_opportunity(r, names) for r in records]
 
+    async def opportunity(self, opportunity_id: str) -> Opportunity | None:
+        """A published opportunity of any status; never a draft (a visitor's view of WBS-5.1)."""
+        record_id = _uuid(opportunity_id)
+        if record_id is None:
+            return None
+        try:
+            record = await self._opportunities.get(None, record_id)
+        except ApiError as err:
+            if err.status == 404:
+                return None
+            raise
+        names = await self._institution_names({record.institution_id})
+        return eligibility_opportunity(record, names)
+
     async def profile(self, student_id: str | UUID) -> Profile | None:
         user_id = _uuid(student_id)
         if user_id is None:
@@ -124,3 +153,37 @@ class SqlEligibilityStore:
             session = self._database.session()
             row = (await session.execute(PROFILE, {"user_id": user_id})).first()
             return None if row is None else (row.education, row.skills)
+
+
+class SqlHiddenOpportunities:
+    """The "not interested" marks of the students in ``hidden_opportunities`` (#139).
+
+    The port ``HiddenOpportunities`` of the eligibility service. An id that is not a UUID has
+    no mark: a read gives nothing and a write changes nothing.
+    """
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    async def marks(self, student_id: str) -> dict[str, datetime]:
+        student = _uuid(student_id)
+        if student is None:
+            return {}
+        async with self._database.transaction():
+            rows = await self._database.session().execute(MARKS, {"student_id": student})
+            return {str(row.opportunity_id): row.created_at for row in rows}
+
+    async def hide(self, student_id: str, opportunity_id: str) -> None:
+        await self._write(HIDE, student_id, opportunity_id)
+
+    async def show(self, student_id: str, opportunity_id: str) -> None:
+        await self._write(SHOW, student_id, opportunity_id)
+
+    async def _write(self, statement: Any, student_id: str, opportunity_id: str) -> None:
+        student, opportunity = _uuid(student_id), _uuid(opportunity_id)
+        if student is None or opportunity is None:
+            return
+        async with self._database.transaction():
+            await self._database.session().execute(
+                statement, {"student_id": student, "opportunity_id": opportunity}
+            )

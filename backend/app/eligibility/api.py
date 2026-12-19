@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import HiddenItemOut, HiddenListOut, SearchItemOut, SearchOut
-from app.eligibility.service import EligibilityService, OpportunityNotFound
+from app.eligibility.service import EligibilityService, MarksNotConfigured, OpportunityNotFound
 from app.errors import ApiError, error_responses
 
 router = APIRouter(prefix="/eligibility", tags=["eligibility"])
@@ -80,6 +80,8 @@ async def search_opportunities(
 # No route here starts an AI run, reads the AI allowance or calls a provider. Hide and show
 # are actions under the resource (ADR-0004, section 1): POST, idempotent, 204.
 
+NOT_CONFIGURED = ApiError(503, "not_configured", "Hiding opportunities is not available yet.")
+
 OpportunityId = Annotated[
     str,
     Path(min_length=1, max_length=64, description="The id of a published opportunity."),
@@ -122,6 +124,8 @@ async def hide_opportunity(
     """
     try:
         await service.hide(str(student.id), opportunity_id)
+    except MarksNotConfigured as err:
+        raise NOT_CONFIGURED from err
     except OpportunityNotFound as err:
         raise ApiError(404, "opportunity_not_found", "This opportunity does not exist.") from err
 
@@ -141,4 +145,7 @@ async def show_opportunity(
     Error codes: 401 `not_authenticated`; 403 `forbidden` (the user is not a student),
     `not_verified` or `account_suspended`; 422 `validation_failed`; 503 `not_configured`.
     """
-    await service.show(str(student.id), opportunity_id)
+    try:
+        await service.show(str(student.id), opportunity_id)
+    except MarksNotConfigured as err:
+        raise NOT_CONFIGURED from err

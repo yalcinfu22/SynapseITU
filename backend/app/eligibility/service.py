@@ -10,6 +10,10 @@ from app.eligibility.rules import Evaluation, Verdict, evaluate
 from app.text import best_matches, tokenize
 
 
+class MarksNotConfigured(RuntimeError):
+    """The service has no store for the "not interested" marks (no database)."""
+
+
 class OpportunityNotFound(LookupError):
     """No opportunity with this id that a student can see."""
 
@@ -170,14 +174,14 @@ class EligibilityService:
 
     async def hide(self, student_id: str, opportunity_id: str) -> None:
         if self._hidden is None:
-            raise RuntimeError("no store for the hidden opportunities")
+            raise MarksNotConfigured("no store for the hidden opportunities")
         if await self._store.opportunity(opportunity_id) is None:
             raise OpportunityNotFound(opportunity_id)
         await self._hidden.hide(student_id, opportunity_id)
 
     async def show(self, student_id: str, opportunity_id: str) -> None:
         if self._hidden is None:
-            raise RuntimeError("no store for the hidden opportunities")
+            raise MarksNotConfigured("no store for the hidden opportunities")
         await self._hidden.show(student_id, opportunity_id)
 
     async def hidden_list(self, student_id: str) -> list[HiddenItem]:
