@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplyPanel } from "@/components/apply-panel";
+import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
 import { useAuth } from "@/components/auth-provider";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
 import { PerUser } from "@/components/per-user";
@@ -70,6 +71,7 @@ function Details({ id }: { id: string }) {
         </Link>
       )}
       <ApplyPanel opportunity={opportunity} />
+      <CvAdaptorPanel opportunity={opportunity} />
       {own && (
         <Link href={`/owner/opportunities/${opportunity.id}`}
           className="self-start text-sm font-medium text-[var(--primary)] underline">
