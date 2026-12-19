@@ -119,7 +119,8 @@ function sentKeys(): string[] {
     expect(init.credentials).toBe("omit");
     expect(new Headers(init.headers).get("Content-Type")).toContain("application/json");
     const body = JSON.parse(init.body);
-    expect(Object.keys(body)).toEqual(["key"]);
+    expect(Object.keys(body)).toEqual(["key", "language"]);
+    expect(body.language).toBe("tr"); // the language of the page in these tests
     return body.key;
   });
 }

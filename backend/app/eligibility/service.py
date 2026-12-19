@@ -10,6 +10,11 @@ from app.eligibility.rules import Evaluation, Verdict, evaluate
 from app.text import best_matches, tokenize
 
 
+class ProfileNotFound(LookupError):
+    """The student has no profile. The routes answer 404 ``profile_not_found`` for this error
+    only: any other lookup error (for example a ``KeyError`` of an adapter) is a fault."""
+
+
 class Store(Protocol):
     """Data access. The database version comes with WBS-14.3."""
 
@@ -47,7 +52,7 @@ class EligibilityService:
     async def _profile(self, student_id: str) -> Profile:
         profile = await self._store.profile(student_id)
         if profile is None:
-            raise LookupError(f"no profile for student {student_id}")
+            raise ProfileNotFound(f"no profile for student {student_id}")
         return profile
 
     async def search(
