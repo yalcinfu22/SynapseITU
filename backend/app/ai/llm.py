@@ -15,6 +15,7 @@ It repeats the original messages and adds safe feedback (``safe_errors``).
 """
 
 import asyncio
+import copy
 import json
 import re
 import time
@@ -323,6 +324,49 @@ def _field_names(node: Any) -> set[str]:
     return names
 
 
+# Measured on a strict server: it refuses these and accepts minLength, maxLength and minItems.
+REFUSED_KEYWORDS = ("minimum", "maximum", "maxItems")
+
+
+def request_schema(schema: type[BaseModel]) -> dict[str, Any]:
+    """The JSON schema that ``complete`` sends with ``strict: true``.
+
+    A strict server refuses an object schema without ``"additionalProperties": false``.
+    It also refuses the keywords in ``REFUSED_KEYWORDS``. This function adds the first and
+    removes the others in a deep copy. The schema of the model does not change. The sent schema
+    only helps the model: the gateway validates every answer with the Pydantic model, so the
+    bounds stay checked.
+    """
+    sent = copy.deepcopy(schema.model_json_schema())
+    _adapt(sent)
+    return sent
+
+
+def _adapt(node: Any) -> None:
+    """Close the object nodes and remove the bounds, in place, in one schema node and below it."""
+    if not isinstance(node, dict):
+        return
+    for keyword in REFUSED_KEYWORDS:
+        node.pop(keyword, None)
+    is_object = node.get("type") == "object" or isinstance(node.get("properties"), dict)
+    if is_object and "additionalProperties" not in node:
+        node["additionalProperties"] = False
+    # The keys of these maps are names, not keywords. Only their values are schema nodes.
+    for key in ("properties", "$defs"):
+        names = node.get(key)
+        if isinstance(names, dict):
+            for child in names.values():
+                _adapt(child)
+    for key in ("anyOf", "oneOf", "allOf", "prefixItems"):
+        children = node.get(key)
+        if isinstance(children, list):
+            for child in children:
+                _adapt(child)
+    # _adapt ignores a value that is not a dict, for example "additionalProperties": false.
+    _adapt(node.get("items"))
+    _adapt(node.get("additionalProperties"))
+
+
 class OpenAICompatibleChatBackend:
     """``POST {base_url}/chat/completions`` with a JSON-schema response format or with tools."""
 
@@ -337,7 +381,11 @@ class OpenAICompatibleChatBackend:
                 "messages": messages,
                 "response_format": {
                     "type": "json_schema",
-                    "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()},
+                    "json_schema": {
+                        "name": schema.__name__,
+                        "strict": True,
+                        "schema": request_schema(schema),
+                    },
                 },
             }
         )
@@ -359,7 +407,10 @@ class OpenAICompatibleChatBackend:
 
     async def _post(self, fields: dict[str, Any]) -> ChatReply:
         s = self.settings
-        body: dict[str, Any] = {"model": s.llm_model, "temperature": 0, **fields}
+        body: dict[str, Any] = {"model": s.llm_model}
+        if s.llm_temperature is not None:  # None leaves the field out (LLM_TEMPERATURE)
+            body["temperature"] = s.llm_temperature
+        body |= fields
         if s.llm_reasoning_effort:
             body["reasoning_effort"] = s.llm_reasoning_effort
         url = s.llm_base_url.rstrip("/") + "/chat/completions"

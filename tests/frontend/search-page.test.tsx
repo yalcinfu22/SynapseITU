@@ -173,6 +173,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.location.hash = "";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -228,6 +229,12 @@ describe("results", () => {
     expect(within(vision).getByText(t.verdict.eligible)).toBeTruthy();
     expect(within(await result(MSC.opportunity.title)).getByText(t.verdict.not_eligible)).toBeTruthy();
     expect(within(await result(NLP.opportunity.title)).getByText(t.verdict.cannot_check)).toBeTruthy();
+  });
+
+  it("links each title to the opportunity's page, where the student applies (FR-30)", async () => {
+    const vision = await result(VISION.opportunity.title);
+    const link = within(vision).getByRole("link", { name: VISION.opportunity.title });
+    expect(link.getAttribute("href")).toBe("/opportunities/vision");
   });
 
   it("shows one reason for each unmet requirement", async () => {
@@ -474,5 +481,155 @@ describe("the browser session (WBS-1.1, #46)", () => {
     fireEvent.click(screen.getByText("Sign out"));
     expect(await screen.findByText(t.loginRequired)).toBeTruthy();
     expect(screen.queryByText(VISION.opportunity.title)).toBeNull();
+  });
+});
+
+describe("hidden opportunities, read side (#139)", () => {
+  const HIDDEN_LIST = "/eligibility/hidden-opportunities";
+  const hiddenVision = { ...VISION, hidden: true };
+  const mark = (entry: typeof VISION, at: string) => ({ opportunity: entry.opportunity, hidden_at: at });
+
+  /** The search answers without hidden items, or with them when the request asks. */
+  function backend(marks: Json[] = []) {
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname === HIDDEN_LIST) return json(200, { items: marks });
+      const all = url.searchParams.get("include_hidden") === "true";
+      return json(200, { items: all ? [hiddenVision, MSC] : [MSC], hint: null });
+    });
+  }
+
+  it("shows a hidden opportunity only with Show hidden, with a Hidden label", async () => {
+    backend();
+    await open();
+    search();
+    await result(MSC.opportunity.title);
+    expect(screen.queryByText(VISION.opportunity.title)).toBeNull();
+    expect(requests()[0].searchParams.get("include_hidden") ?? "false").toBe("false");
+
+    fireEvent.click(screen.getByLabelText(t.showHidden));
+    const vision = await result(VISION.opportunity.title);
+    expect(requests()).toHaveLength(2);
+    expect(requests()[1].searchParams.get("include_hidden")).toBe("true");
+    expect(within(vision).getByText(t.hidden)).toBeTruthy();
+    expect(within(await result(MSC.opportunity.title)).queryByText(t.hidden)).toBeNull();
+  });
+
+  it("reads the hidden list only when the student opens the section", async () => {
+    backend([mark(NLP, "2026-12-11T09:00:00Z"), mark(VISION, "2026-12-10T09:00:00Z")]);
+    await open();
+    expect(requests()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const section = (await screen.findByText(NLP.opportunity.title)).closest("section")!;
+    expect(requests().map((url) => url.pathname)).toEqual([HIDDEN_LIST]);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    // The order is the order of the server: newest first.
+    const titles = within(section).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(titles[0]).toContain(NLP.opportunity.title);
+    expect(titles[1]).toContain(VISION.opportunity.title);
+  });
+
+  it("opens the section by itself for a link to #hidden and says when nothing is hidden", async () => {
+    backend([]);
+    window.location.hash = "#hidden";
+    await open();
+    expect(await screen.findByText(t.hiddenEmpty)).toBeTruthy();
+    expect(requests().map((url) => url.pathname)).toEqual([HIDDEN_LIST]);
+  });
+});
+
+describe("hide and show again (#139)", () => {
+  const HIDDEN_LIST = "/eligibility/hidden-opportunities";
+  let marks: Set<string>;
+  let writeFails: boolean;
+
+  /** A small server: the search and the list follow the marks; hide and show change them. */
+  function backend(initial: string[] = []) {
+    marks = new Set(initial);
+    writeFails = false;
+    const all = [VISION, MSC];
+    fetchMock.mockImplementation(async (input: string, init: RequestInit = {}) => {
+      const url = new URL(input);
+      const action = /^\/eligibility\/opportunities\/([^/]+)\/(hide|show)$/.exec(url.pathname);
+      if (action) {
+        expect(init.method).toBe("POST");
+        expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+        expect(init.credentials).toBe("omit");
+        if (writeFails) return apiError(503, "not_configured");
+        if (action[2] === "hide") marks.add(action[1]);
+        else marks.delete(action[1]);
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === HIDDEN_LIST) {
+        const items = all
+          .filter((entry) => marks.has(entry.opportunity.id))
+          .map((entry) => ({ opportunity: entry.opportunity, hidden_at: "2026-12-10T09:00:00Z" }));
+        return json(200, { items });
+      }
+      const withHidden = url.searchParams.get("include_hidden") === "true";
+      const items = all
+        .filter((entry) => withHidden || !marks.has(entry.opportunity.id))
+        .map((entry) => ({ ...entry, hidden: marks.has(entry.opportunity.id) }));
+      return json(200, { items, hint: null });
+    });
+  }
+
+  const paths = () => requests().map((url) => url.pathname);
+
+  it("hides a result with Not interested and brings it back with Show again", async () => {
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION.opportunity.title)).toBeNull());
+    expect(screen.getByText(MSC.opportunity.title)).toBeTruthy();
+    expect(paths()).toEqual(["/eligibility/opportunities", "/eligibility/opportunities/vision/hide"]);
+
+    fireEvent.click(screen.getByLabelText(t.showHidden));
+    const hidden = await result(VISION.opportunity.title);
+    expect(within(hidden).getByText(t.hidden)).toBeTruthy();
+    fireEvent.click(within(hidden).getByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(within(hidden).queryByText(t.hidden)).toBeNull());
+    expect(within(hidden).getByRole("button", { name: t.notInterested })).toBeTruthy();
+    expect(paths().at(-1)).toBe("/eligibility/opportunities/vision/show");
+    expect(marks.size).toBe(0);
+  });
+
+  it("keeps the result and shows an error when the hide request fails", async () => {
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+    writeFails = true;
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.hideError)).toBeTruthy();
+    expect(screen.getByText(VISION.opportunity.title)).toBeTruthy();
+    expect(screen.getByLabelText(t.keywords)).toBeTruthy(); // still logged in
+  });
+
+  it("gives no hide button to a student who is not verified", async () => {
+    identity = { ...student, verified: false };
+    backend();
+    await open();
+    search();
+    const vision = await result(VISION.opportunity.title);
+    expect(within(vision).queryByRole("button", { name: t.notInterested })).toBeNull();
+  });
+
+  it("removes an entry from the hidden list with Show again", async () => {
+    backend(["vision", "msc"]);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const entry = (await screen.findByText(VISION.opportunity.title)).closest("li")!;
+
+    fireEvent.click(within(entry).getByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(screen.queryByText(VISION.opportunity.title)).toBeNull());
+    expect(screen.getByText(MSC.opportunity.title)).toBeTruthy();
+    expect(paths()).toEqual([HIDDEN_LIST, "/eligibility/opportunities/vision/show"]);
   });
 });

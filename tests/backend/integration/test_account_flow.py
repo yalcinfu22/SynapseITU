@@ -280,15 +280,30 @@ async def test_concurrent_distinct_verification_tokens_serialize_by_user():
 
 
 def test_agreed_delivery_and_auth_migrations_upgrade_downgrade_reupgrade():
-    name = new_database("010")
+    name = new_database("009")
     try:
         for _ in range(2):
             alembic(name, "upgrade", "012")
             assert query(name, "SELECT version_num FROM alembic_version")[0][0] == "012"
             for table in ("credit_accounts", "outbox_events", "auth_tokens"):
                 assert query(name, "SELECT to_regclass($1)::text", table)[0][0] == table
-            alembic(name, "downgrade", "010")
-            for table in ("credit_accounts", "outbox_events", "auth_tokens"):
-                assert query(name, "SELECT to_regclass($1)::text", table)[0][0] is None
+            alembic(name, "downgrade", "009")
+            assert query(name, "SELECT to_regclass('outbox_events')")[0][0] is None
+            for table in ("credit_accounts", "auth_tokens", "verification_jobs"):
+                assert query(name, "SELECT to_regclass($1)::text", table)[0][0] == table
+    finally:
+        drop_database(name)
+
+
+def test_cutover_refuses_open_legacy_jobs():
+    name = new_database("009")
+    try:
+        user = uuid4()
+        add_user(name, user, "student")
+        query(name, "INSERT INTO verification_jobs (id, user_id) VALUES ($1,$2)", uuid4(), user)
+        with pytest.raises(AssertionError, match="Drain legacy verification jobs"):
+            alembic(name, "upgrade", "012")
+        query(name, "UPDATE verification_jobs SET state='done'")
+        alembic(name, "upgrade", "012")
     finally:
         drop_database(name)

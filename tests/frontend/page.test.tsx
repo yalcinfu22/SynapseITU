@@ -5,11 +5,13 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { commonTexts } from "@/i18n/resources/common";
+
+vi.mock("@/components/auth-provider", () => ({ useAuth: () => ({ ready: true, user: null }) }));
 
 afterEach(cleanup);
 

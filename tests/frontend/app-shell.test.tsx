@@ -189,9 +189,7 @@ describe("role-aware navigation (WBS-14.4)", () => {
       }).getAttribute("href"),
     ).toBe("/most-fitting");
 
-    expect(screen.getByText(t.profile)).toBeTruthy();
-
-    // The integrated profile route is now implemented.
+    // The integrated profile page is now a navigable student destination.
     expect(
       screen.getByRole("link", { name: t.profile }).getAttribute("href"),
     ).toBe("/profile");

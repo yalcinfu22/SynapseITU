@@ -16,6 +16,8 @@ from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
+from app.ai_search.ranking import Ranker
+from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
@@ -32,12 +34,15 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
+from app.credits.board_events import BoardCreditEvents
+from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.question_boosts import QuestionBoosts
 from app.cv_adaptor.api import create_cv_adaptor_router
 from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
-from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -79,6 +84,7 @@ def create_app(
     cv_adaptor_config: CvAdaptorConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
+    ai_ranker: Ranker | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -133,29 +139,28 @@ def create_app(
     app.state.profile_runtime = None
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
-    app.state.ai_search_service = None
-    if postgres_ai_search is not None:
-        if credit_options_reader is not None:
-            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
-        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
-    if credit_options_reader is None and engine is not None:
-        credit_options_reader = credit_options(session_factory(engine))
-    app.state.credit_options_reader = credit_options_reader
-    eligibility_service = None
 
+    app.state.question_boosts = None
+    eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
         # transaction (WBS-14.7). The board service is the opportunity service's
         # OpportunityEvents, and reads opportunities back for the owner's answers.
         database = Database(engine)
-        board_service = BoardService(SqlBoardRepository(database))
+        board_repository = SqlBoardRepository(database)
+        app.state.question_boosts = QuestionBoosts(database, board_repository)
+        board_service = BoardService(
+            board_repository, events=BoardCreditEvents(database, board_repository)
+        )
         opportunity_service = OpportunityService(
             SqlOpportunityRepository(database), events=board_service
         )
         board_service.opportunities = opportunity_service
         eligibility_store = SqlEligibilityStore(database, opportunity_service)
         eligibility_service = EligibilityService(
-            eligibility_store, today=lambda: datetime.now(UTC).date()
+            eligibility_store,
+            today=lambda: datetime.now(UTC).date(),
+            hidden=SqlHiddenOpportunities(database),
         )
         # Use the same profile read for applications and search.
         application_service = ApplicationService(
@@ -173,6 +178,25 @@ def create_app(
         knowledge_search_service = KnowledgeSearchService(
             SqlKnowledgeSearchRepository(database), build_embedding_client()
         )
+    # The AI search and the credit options share one allowance (WBS-11.1). With a database
+    # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
+    if (
+        postgres_ai_search is None
+        and credit_options_reader is None
+        and engine is not None
+        and eligibility_service is not None
+    ):
+        postgres_ai_search = build_ai_search(
+            app.state, session_factory(engine), eligibility_service, ranker=ai_ranker
+        )
+    app.state.ai_search_service = None
+    if postgres_ai_search is not None:
+        if credit_options_reader is not None:
+            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
+    if credit_options_reader is None and engine is not None:
+        credit_options_reader = credit_options(session_factory(engine))
+    app.state.credit_options_reader = credit_options_reader
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
     app.state.eligibility_service = eligibility_service
@@ -194,6 +218,7 @@ def create_app(
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)
+    app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
     cv_adaptor = RuntimeRoutes(lambda: getattr(app.state.profile_runtime, "cv_adaptor", None))

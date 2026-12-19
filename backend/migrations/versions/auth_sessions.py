@@ -4,9 +4,9 @@ from pathlib import Path
 
 from migrations.sql import execute_script
 
-revision = "012"
-# Shared notification delivery precedes authentication (agreed sequence).
-down_revision = "011"
+revision = "auth_sessions"
+# The head of dev on the day of the merge: 010 (post search, WBS-10.1).
+down_revision = "010"
 branch_labels = None
 depends_on = None
 

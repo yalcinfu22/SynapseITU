@@ -703,16 +703,16 @@ it("keeps every field name of a feature request's validation error (FR-25.2)", a
   session.dispose();
 });
 
-it("refuses other methods on the authorized request helper", async () => {
-  browser();
+it("refuses unsupported methods and deletion outside the CV endpoint", async () => {
+  const { fetcher } = browser();
   const session = createBrowserSession();
   await expect(session.request("/opportunities/opp", { method: "PUT" } as never)).rejects.toThrow(
     "Unsupported authenticated request method.",
   );
-
   await expect(session.request("/opportunities/opp", { method: "DELETE" })).rejects.toThrow(
     "Unsupported authenticated deletion.",
   );
+  expect(fetcher).not.toHaveBeenCalled();
   session.dispose();
 });
 
