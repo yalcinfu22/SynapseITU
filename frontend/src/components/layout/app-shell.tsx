@@ -42,7 +42,6 @@ export function AppShell({
 
       <header className="relative isolate z-30 bg-navy text-white">
         <FrostCanvas />
-        <StarChart />
 
         <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6 md:min-h-16">
           <Link
@@ -58,7 +57,12 @@ export function AppShell({
             {t.brand}
           </Link>
 
-          <div className="ml-auto flex items-center gap-2 md:gap-4">
+          {/* The star chart fills the empty space between the name and the menu. */}
+          <div aria-hidden="true" className="relative min-w-0 flex-1 self-stretch">
+            <StarChart />
+          </div>
+
+          <div className="flex items-center gap-2 md:gap-4">
             <RoleNavigation
               role={role}
               pathname={pathname}
