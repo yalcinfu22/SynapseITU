@@ -295,6 +295,16 @@ describe("outcomes without a result (UC-07 A1, A2)", () => {
     expect(screen.getByRole("link", { name: t.addCv }).getAttribute("href")).toBe("/profile");
   });
 
+  it("does not tell a student with a pending summary to upload the CV first", () => {
+    // A CV can be uploaded while its summary is still pending: the text covers both cases.
+    expect(texts.tr.outcomes.no_cv_summary).toBe(
+      "Yapay zekâ araması CV özetinizi kullanır. CV'niz yoksa yükleyin; yüklediyseniz özet hazır olunca tekrar deneyin.",
+    );
+    expect(texts.en.outcomes.no_cv_summary).toBe(
+      "The AI search uses your CV summary. If you have no CV, upload one; if you have, try again when its summary is ready.",
+    );
+  });
+
   it("links to the filtered search when the eligible pool is empty", async () => {
     answer(() => json(200, outcome("empty_pool")));
     render(<MostFittingPage />);
