@@ -6,6 +6,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatPage from "@/app/chat/page";
 import { DEFAULT_LANGUAGE, LanguageProvider, useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/chat";
+import { apiFetch } from "@/lib/api";
+import type { AuthenticatedRequestOptions } from "@/lib/browser-session";
+
+const session = vi.hoisted(() => ({
+  user: { id: "student", role: "student", verified: true, suspended: false, sessionGeneration: 1 } as
+    null | { id: string; role: string; verified: boolean; suspended: boolean; sessionGeneration: number },
+}));
+vi.mock("@/components/auth-provider", () => ({
+  useAuth: () => ({
+    user: session.user, ready: true,
+    isCurrentIdentity: (id: string, generation: number) =>
+      session.user?.id === id && session.user.sessionGeneration === generation,
+    request: (path: string, options: AuthenticatedRequestOptions) => apiFetch(path, {
+      method: options.method,
+      headers: { Authorization: "Bearer test-session", "Content-Type": "application/json" },
+      body: "body" in options ? JSON.stringify(options.body) : undefined,
+    }),
+  }),
+}));
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -62,6 +81,7 @@ function ask(text: string) {
 }
 
 beforeEach(() => {
+  session.user = { id: "student", role: "student", verified: true, suspended: false, sessionGeneration: 1 };
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
@@ -74,6 +94,24 @@ afterEach(() => {
 });
 
 describe("questions and answers", () => {
+  it("does not send requests for anonymous visitors", () => {
+    session.user = null;
+    render(<ChatPage />);
+    expect(screen.getByText(t.errors.loginRequired)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("clears private conversation content when the account changes", async () => {
+    answers(started(), () => json(200, reply("Private answer")));
+    const view = render(<ChatPage />);
+    ask("Private question");
+    await screen.findByText("Private answer");
+    session.user = { ...session.user!, id: "another", sessionGeneration: 2 };
+    view.rerender(<ChatPage />);
+    expect(screen.queryByText("Private answer")).toBeNull();
+    expect(screen.queryByText("Private question")).toBeNull();
+  });
+
   it("sends the question and shows the answer with a link to its record", async () => {
     answers(started(), () => json(200, reply("Robotics Lab works on robots.")));
     render(<ChatPage />);
@@ -89,6 +127,7 @@ describe("questions and answers", () => {
     expect((start as RequestInit).method).toBe("POST");
     expect(String(url)).toBe("http://api.test/chat/messages");
     expect((init as RequestInit).method).toBe("POST");
+    expect(new Headers((init as RequestInit).headers).get("Authorization")).toBe("Bearer test-session");
     const [sent] = sentBodies();
     expect(sent.conversation_id).toBe("c1");
     expect(sent.text).toBe("Which labs work on robotics?");
@@ -216,6 +255,7 @@ describe("failures keep the conversation (FR-54, UC-15 E1)", () => {
     fireEvent.click(screen.getByRole("button", { name: t.tryAgain }));
     await screen.findByText("Robotics Lab works on robots.");
     expect(sentBodies()[1].text).toBe("Which labs work on robotics?");
+    expect(sentBodies()[1].key).toBe(sentBodies()[0].key);
     // A failed first question keeps its conversation: no second conversation (#95 review).
     expect(sentBodies()[1].conversation_id).toBe("c1");
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -282,4 +322,14 @@ describe("runtime language switching (NFR-16, WBS-14.4)", () => {
     expect(screen.getByRole("heading", { name: texts.en.title })).toBeTruthy();
     expect(screen.getByLabelText(texts.en.question)).toBeTruthy();
   });
+});
+
+it("reuses the request key when retrying an uncertain transport error", async () => {
+  answers(started(), () => { throw new TypeError("network failed"); }, () => json(200, reply("Recovered")));
+  render(<ChatPage />);
+  ask("Where can I research?");
+  await screen.findByText(t.errors.general);
+  fireEvent.click(screen.getByRole("button", { name: t.tryAgain }));
+  await screen.findByText("Recovered");
+  expect(sentBodies()[0]).toEqual(sentBodies()[1]);
 });

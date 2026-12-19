@@ -1,5 +1,6 @@
 // Types and requests of the chatbot (WBS-10.3; Design Spec 4.5.4).
-import { apiFetch } from "@/lib/api";
+import type { AuthenticatedRequestOptions } from "@/lib/browser-session";
+type Request = <T>(path: string, options?: AuthenticatedRequestOptions) => Promise<T>;
 
 export type ChatOutcome = "ok" | "switch_off" | "limit_reached" | "conversation_full";
 export type ChatKind = "answer" | "clarify" | "not_in_data";
@@ -33,24 +34,31 @@ export interface Question {
 
 /** An empty conversation (no AI run). The page starts one before its first question, so a
  *  failed first question keeps its conversation (FR-54). */
-export function startConversation(): Promise<{ conversation_id: string }> {
-  return apiFetch<{ conversation_id: string }>("/chat/conversations", { method: "POST" });
+export function startConversation(request: Request): Promise<{ conversation_id: string }> {
+  return request<{ conversation_id: string }>("/chat/conversations", { method: "POST" });
 }
 
-export function sendMessage(question: Question): Promise<SendResult> {
-  return apiFetch<SendResult>("/chat/messages", {
+export function sendMessage(request: Request, question: Question): Promise<SendResult> {
+  return request<SendResult>("/chat/messages", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+    timeoutMs: 60_000,
+    body: {
       conversation_id: question.conversationId,
       text: question.text,
       key: question.key,
-    }),
+    },
   });
 }
 
 /** Opportunities have a page on the platform; university records link to their source page. */
 export function sourceHref(source: ChatSource): string | null {
   if (source.type === "opportunity") return `/opportunities/${encodeURIComponent(source.id)}`;
-  return source.source_url;
+  if (!source.source_url) return null;
+  try {
+    const url = new URL(source.source_url);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
+      ? source.source_url : null;
+  } catch {
+    return null;
+  }
 }
