@@ -9,13 +9,13 @@ the team's way.
 from uuid import uuid4
 
 import pytest
-from app.credits.profile_runtime import SettingsSnapshots
 from fastapi.testclient import TestClient
 from postgres import add_user, drop_database, new_database, query, requires_postgres, url
 
 from app.admin.grant import grant_admin
 from app.admin.service import SettingsReader
 from app.auth.current_user import CurrentUser, authenticate
+from app.credits.profile_runtime import SettingsSnapshots
 from app.db import Database, create_engine, session_factory
 from app.main import create_app
 
