@@ -35,7 +35,9 @@ from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
+from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.question_boosts import QuestionBoosts
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
@@ -132,6 +134,7 @@ def create_app(
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
+    app.state.question_boosts = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -139,6 +142,7 @@ def create_app(
         # OpportunityEvents, and reads opportunities back for the owner's answers.
         database = Database(engine)
         board_repository = SqlBoardRepository(database)
+        app.state.question_boosts = QuestionBoosts(database, board_repository)
         board_service = BoardService(
             board_repository, events=BoardCreditEvents(database, board_repository)
         )
@@ -208,6 +212,7 @@ def create_app(
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)
+    app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
     app.include_router(cv_summary_router)
