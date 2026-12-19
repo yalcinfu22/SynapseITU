@@ -281,6 +281,11 @@ beforeEach(() => {
       return allowanceFetch(url, init);
     }
 
+    if (path === "/profiles/me") {
+      expect(init?.method ?? "GET").toBe("GET");
+      return json({ completeness: { percentage: 50, completed_sections: 2, total_sections: 4 } });
+    }
+
     if (path === "/ai-search/runs") {
       expect(init?.method).toBe("POST");
       return mainFetch(url, init);

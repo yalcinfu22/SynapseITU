@@ -9,6 +9,7 @@ import {
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
 import { Confirmation, Feedback, Pagination, errorKey, type FeedbackKey, inputStyle, primary, secondary, useAdminList, useAdminOperationFence } from "./admin-common";
+import { formatDateTime } from "@/lib/format-date";
 
 type DetailState = { loading: boolean; data: ReportDetails | null; error: unknown };
 const statuses: ReportStatus[] = ["open", "resolved", "dismissed"];
@@ -37,7 +38,7 @@ export function AdminModeration() {
   const busy = useRef(false);
   const isCurrent = useAdminOperationFence();
 
-  const when = (value: string) => new Date(value).toLocaleString(language === "tr" ? "tr-TR" : "en-GB");
+  const when = (value: string) => formatDateTime(value, language);
   const statusText = { open: t.statusOpen, resolved: t.statusResolved, dismissed: t.statusDismissed };
   const visibilityText = { visible: t.visible, hidden: t.hidden, removed: t.removed };
   const actionText: Record<ModerationAction, string> = {
