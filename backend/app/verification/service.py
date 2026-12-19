@@ -1,7 +1,7 @@
 """E-mail verification (WBS-1.2; US-04, US-05, SC-FR-04; FR-02, FR-04, NFR-18).
 
     registration (#103) → outbox job → deliver_due(): new link (only its digest is stored,
-    valid 24 h) → mail; a failed mail is retried at most 3 times, then an Admin approves
+    valid 24 h) → mail; a confirmed pre-submission failure is retried at most 3 times, then an Admin approves
     the account manually → POST /auth/verify: one transaction checks the token and the
     domain and marks the account verified (``VerificationTokens.verify``)
 
@@ -19,7 +19,7 @@ from app.auth.tokens import (
     generate_opaque_token,
     opaque_token_expires_at,
 )
-from app.mailer import MailDeliveryError, Mailer
+from app.mailer import MailDeliveryError, Mailer, MailNotSubmittedError
 from app.verification.ports import (
     Accounts,
     DeliveryJob,
@@ -106,14 +106,25 @@ class VerificationService:
         token = generate_opaque_token()
         expires_at = opaque_token_expires_at("verify", issued_at=now)
         # Stored before the mail goes out, so a link that arrives always works.
-        await self.tokens.save(job.user_id, digest_opaque_token(token), now, expires_at)
+        if not await self.tokens.save(job.user_id, digest_opaque_token(token), now, expires_at):
+            await self.outbox.done(job.id)
+            return 0
         link = f"{self.link_base}/verify?token={token}"
+        # A lease may have elapsed while earlier jobs in the batch were processed.
+        # Never submit SMTP until the current claim has durably recorded admission.
+        if not await self.outbox.begin_dispatch(job.id):
+            return 0
         try:
             await self.mailer.send(email, SUBJECT, BODY.format(link=link))
-        except MailDeliveryError:
+        except MailNotSubmittedError:
             attempts = job.attempts + 1
             retry_at = now + RETRY_DELAYS[attempts - 1] if attempts <= MAX_RETRIES else None
             await self.outbox.failed(job.id, attempts, retry_at)
+            return 0
+        except MailDeliveryError:
+            # DATA might already have reached the recipient. Preserve the token,
+            # record uncertainty, and let the user explicitly request another link.
+            await self.outbox.uncertain(job.id)
             return 0
         await self.outbox.done(job.id)
         return 1

@@ -198,6 +198,7 @@ def test_an_eligible_result_has_the_opportunity_fields_and_no_reasons(s):
         "blockers": [],
         "unmet": [],
         "cannot_check": [],
+        "hidden": False,
     }
 
 
@@ -258,6 +259,20 @@ def test_a_failing_store_gives_the_unified_500_without_details():
     response = Session(store=BrokenStore(opportunities(), profiles())).get()
     assert response.status_code == 500 and error_code(response) == "internal_error"
     assert "database" not in response.text and "student data" not in response.text
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found():
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    response = Session(store=KeyErrorStore(opportunities(), profiles())).get()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
 
 
 # --- Keywords, filters and "eligible only" in one test (FR-35, FR-36) ------------------------
