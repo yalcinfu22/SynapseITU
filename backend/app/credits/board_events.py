@@ -12,6 +12,18 @@ from app.credits.service import Answer, PostgresCredits
 from app.db import Database
 
 
+async def bound_credits(database: Database):
+    """Use current settings and ledger connection without opening another transaction."""
+    session = database.session()
+    reader = SettingsReader(BoundSettings(session))
+    # The settings read also starts SQLAlchemy's lazy driver transaction.
+    connection = await session.connection()
+    raw = await connection.get_raw_connection()
+    driver = raw.driver_connection
+    credits = PostgresCredits(driver, reader)
+    return driver, credits, await credits.settings()
+
+
 class BoardCreditEvents:
     """Wrap other board events without opening a separate transaction.
 
@@ -32,14 +44,7 @@ class BoardCreditEvents:
         self.downstream = downstream if downstream is not None else NoBoardEvents()
 
     async def _bound(self):
-        session = self.database.session()
-        reader = SettingsReader(BoundSettings(session))
-        # The settings read also starts SQLAlchemy's lazy driver transaction.
-        connection = await session.connection()
-        raw = await connection.get_raw_connection()
-        driver = raw.driver_connection
-        credits = PostgresCredits(driver, reader)
-        return driver, credits, await credits.settings()
+        return await bound_credits(self.database)
 
     async def post_created(self, post: Post) -> None:
         if post.author_id is not None:

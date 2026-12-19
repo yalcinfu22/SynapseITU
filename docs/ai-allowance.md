@@ -145,3 +145,32 @@ paid boost notification.
 rewards, observable student balance, duplicate-vote protection, balanced ledger
 entries and rollback on downstream failure against the migrated PostgreSQL database.
 Run with the existing disposable-database test configuration.
+
+### Question boost and closure
+
+The asker of a visible question, when signed in and verified, can read their
+private balance and boost options at `GET /credits/questions/{question_id}`.
+`POST /credits/questions/{question_id}/boost` accepts a positive integer
+`amount` and UUID `request_id`. An identical retry on an open question reuses
+the ledger event key; a different amount under that key cannot debit again.
+Closed or already-accepted questions reject further boosts.
+
+`POST /credits/questions/{question_id}/close` explicitly closes the question.
+Without an accepted answer, the existing settlement service selects a visible,
+non-deleted reply by another user by positive upvote count (not net score),
+then creation time and stable ID; when none is eligible, it refunds the hold.
+Closing again is a no-op. Accepting a best answer also closes the question in
+the same board/ledger transaction; closed questions cannot receive new replies
+or a new accepted answer. The existing notification handoff handles positive
+payouts separately.
+
+The question page offers owner-only boost/close controls with explicit
+confirmation, current balance and minimum, and the same request key for an
+uncertain purchase retry. The balance and private controls are not exposed to
+other users. No migrations are added. Public boost discovery and live
+notification delivery remain separate follow-up work. Run
+`tests/backend/integration/test_question_boosts_runtime.py` on the disposable
+migrated PostgreSQL database before merging.
+
+Active question boosts are visible on the public board as reserved-credit totals.
+Question listing orders by active escrow descending, then creation timestamp and stable ID, before pagination; closed or accepted questions no longer receive promotion. No personal wallet balance is exposed.

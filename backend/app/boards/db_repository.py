@@ -7,6 +7,8 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -22,6 +24,7 @@ from sqlalchemy import (
     insert,
     or_,
     select,
+    update,
 )
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -107,6 +110,21 @@ reports = Table(
     Column("status", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("resolved_at", DateTime(timezone=True)),
+)
+
+# Read-only views of the existing ledger tables (migration 009).
+credit_accounts = Table(
+    "credit_accounts",
+    metadata,
+    Column("key", Text, primary_key=True),
+    Column("balance", BigInteger, nullable=False),
+)
+credit_question_boosts = Table(
+    "credit_question_boosts",
+    metadata,
+    Column("question_id", PgUUID(as_uuid=True), primary_key=True),
+    Column("escrow_key", Text, nullable=False),
+    Column("closed", Boolean, nullable=False),
 )
 
 _POST_FIELDS = (
@@ -198,6 +216,26 @@ class SqlBoardRepository:
         row = (await self._database.session().execute(query)).mappings().first()
         return Post(**row) if row else None
 
+    async def close_question(self, question_id: UUID, at: datetime) -> None:
+        await self._database.session().execute(
+            update(posts)
+            .where(posts.c.id == question_id, posts.c.kind == "question")
+            .values(question_state="closed", updated_at=at)
+        )
+
+    async def upvotes(self, post_ids: Sequence[UUID]) -> dict[UUID, int]:
+        result = dict.fromkeys(post_ids, 0)
+        if not post_ids:
+            return result
+        query = (
+            select(post_votes.c.post_id, func.count())
+            .where(post_votes.c.post_id.in_(post_ids), post_votes.c.value == 1)
+            .group_by(post_votes.c.post_id)
+        )
+        for post_id, count in await self._database.session().execute(query):
+            result[post_id] = int(count)
+        return result
+
     async def list_threads(
         self, board_id: UUID, kind: ThreadKind, *, limit: int, offset: int
     ) -> list[ThreadSummary]:
@@ -207,22 +245,48 @@ class SqlBoardRepository:
             .where(replies.c.parent_id == posts.c.id, replies.c.visibility == "visible")
             .scalar_subquery()
         )
+        # Include active escrow in the SQL ordering before pagination. Closed or
+        # accepted questions cannot be promoted; no private account balance is exposed.
+        boost_amount = (
+            select(credit_accounts.c.balance)
+            .select_from(
+                credit_question_boosts.join(
+                    credit_accounts, credit_accounts.c.key == credit_question_boosts.c.escrow_key
+                )
+            )
+            .where(
+                credit_question_boosts.c.question_id == posts.c.id,
+                credit_question_boosts.c.closed.is_(False),
+                posts.c.kind == "question",
+                posts.c.question_state == "open",
+                ~exists(
+                    select(accepted_answers.c.question_id)
+                    .where(accepted_answers.c.question_id == posts.c.id)
+                    .correlate(posts)
+                ),
+            )
+            .correlate(posts)
+            .scalar_subquery()
+        )
+        boost_credits = func.coalesce(boost_amount, 0).label("boost_credits")
         query = (
-            select(posts, reply_count.label("reply_count"))
+            select(posts, reply_count.label("reply_count"), boost_credits)
             .where(
                 posts.c.board_id == board_id,
                 posts.c.parent_id.is_(None),
                 posts.c.kind == kind,
                 posts.c.visibility == "visible",
             )
-            .order_by(posts.c.created_at.desc(), posts.c.id.desc())
+            .order_by(boost_credits.desc(), posts.c.created_at.desc(), posts.c.id.desc())
             .limit(limit)
             .offset(offset)
         )
         rows = (await self._database.session().execute(query)).mappings().all()
         return [
             ThreadSummary(
-                Post(**{k: v for k, v in row.items() if k != "reply_count"}), row["reply_count"]
+                Post(**{k: v for k, v in row.items() if k not in ("reply_count", "boost_credits")}),
+                row["reply_count"],
+                boost_credits=row["boost_credits"],
             )
             for row in rows
         ]
