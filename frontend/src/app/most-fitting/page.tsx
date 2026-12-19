@@ -10,13 +10,17 @@ import { AI_SEARCH_STORAGE_PREFIX, type RunItem, type RunResult } from "@/lib/ai
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { hideOpportunity, requirementDetail } from "@/lib/eligibility";
+import type { ProfileOut } from "@/lib/profile";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/most-fitting";
 import { commonTexts } from "@/i18n/resources/common";
 import { authTexts } from "@/i18n/resources/auth";
+import { dashboardTexts } from "@/i18n/resources/dashboard";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Icon } from "@/components/ui/icons";
+import { StarChart } from "@/components/layout/star-chart";
+import { InstitutionTile } from "@/components/ui/institution-tile";
 import {
   LoadingState,
   EmptyState,
@@ -128,13 +132,18 @@ function errorKind(err: unknown): ErrorKind {
   return "error";
 }
 
+const MAIN = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6";
+const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)]";
+
 function Result({
   item,
+  rank,
   mode,
   hideDisabled,
   onHide,
 }: {
   item: RunItem;
+  rank: number;
   mode: RunResult["mode"];
   hideDisabled: boolean;
   onHide: () => void;
@@ -145,57 +154,164 @@ function Result({
   const o = item.opportunity;
 
   return (
-    <Card as="li">
-      <h2 className="font-semibold">
-        {/* The opportunity's page is where the student applies (FR-30). */}
-        <Link href={`/opportunities/${o.id}`} className="text-[var(--primary)] underline">
-          {o.title}
-        </Link>
-      </h2>
+    <li
+      className="rise relative flex gap-3 border-b border-hairline px-4 py-4 last:border-b-0 sm:px-5"
+      style={{ animationDelay: `${Math.min(rank, 6) * 40}ms` }}
+    >
+      {/* The order of the list gives the rank to assistive technology. */}
+      <span aria-hidden="true" className="w-5 shrink-0 pt-3 text-center font-bold text-[var(--primary)] tabular-nums">
+        {rank}
+      </span>
 
-      {o.institution && (
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          {o.institution}
-        </p>
-      )}
+      <InstitutionTile name={o.institution || o.title} />
 
-      {item.reason && (
-        <p className="mt-3">
-          {item.reason}
-        </p>
-      )}
+      <div className="min-w-0 flex-1 pr-10">
+        <h2 className="text-base leading-snug font-semibold">
+          {/* The opportunity's page is where the student applies (FR-30). */}
+          <Link
+            href={`/opportunities/${o.id}`}
+            className="text-[var(--primary)] underline-offset-2 hover:underline"
+          >
+            {o.title}
+          </Link>
+        </h2>
 
-      {(mode === "similarity" || mode === "full_text") && (
-        <p className="mt-3 text-sm text-[var(--muted)]">
-          {t.modeNote[mode]}
-        </p>
-      )}
-
-      {item.missing_plus.length > 0 && (
-        <div className="mt-3 text-sm">
-          <p className="font-medium">
-            {t.missingPlus}
+        {o.institution && (
+          <p className="text-sm">
+            {o.institution}
           </p>
+        )}
 
-          <ul className="mt-1 list-disc pl-5">
-            {item.missing_plus.map((r) => (
-              <li key={r.requirement_id}>
-                {requirementDetail(r)} (
-                {t.status[r.status as keyof typeof t.status] ??
-                  r.status}
-                )
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+        {item.reason && (
+          <div className="mt-2.5 flex gap-2.5 rounded-lg bg-[#f3f6fa] px-3 py-2.5">
+            <Icon name="bulb" className="mt-0.5 size-[1.1rem] text-[#7d5f2a]" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#4a5a6e]">{t.why}</p>
+              <p className="mt-0.5 text-sm leading-relaxed">
+                {item.reason}
+              </p>
+            </div>
+          </div>
+        )}
 
-      <div className="mt-3">
-        <Button variant="secondary" disabled={hideDisabled} onClick={onHide}>
-          {t.notInterested}
-        </Button>
+        {(mode === "similarity" || mode === "full_text") && (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {t.modeNote[mode]}
+          </p>
+        )}
+
+        {item.missing_plus.length > 0 && (
+          <div className="mt-3 text-sm">
+            <p className="font-semibold">
+              {t.missingPlus}
+            </p>
+
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {item.missing_plus.map((r) => (
+                <li
+                  key={r.requirement_id}
+                  className="rounded-full border border-[#c3cbd5] px-2.5 py-0.5 text-[0.8125rem]"
+                >
+                  {requirementDetail(r)}{" "}
+                  <span className="text-[var(--muted)]">
+                    ({t.status[r.status as keyof typeof t.status] ??
+                      r.status})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
-    </Card>
+
+      <button
+        type="button"
+        aria-label={t.notInterested}
+        title={t.notInterested}
+        disabled={hideDisabled}
+        onClick={onHide}
+        className="absolute top-2.5 right-2.5 flex size-11 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] disabled:opacity-50"
+      >
+        <Icon name="cross" className="size-5" />
+      </button>
+    </li>
+  );
+}
+
+/** While the ranking runs: a small star chart whose stars light up in turn. */
+const LOADER_STARS: [number, number][] = [[10, 26], [34, 10], [58, 22], [82, 8], [106, 24]];
+
+function RankingLoader({ message }: { message: string }) {
+  return (
+    <div role="status" className={`${PANEL} flex items-center gap-4 px-5 py-4`}>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 116 34" className="constellation h-8 w-28 shrink-0 text-[var(--primary)]">
+        {LOADER_STARS.slice(1).map(([x, y], i) => (
+          <line key={x} className="edge" x1={LOADER_STARS[i][0]} y1={LOADER_STARS[i][1]} x2={x} y2={y}
+            stroke="currentColor" strokeWidth="1" style={{ animationDelay: `${i * 0.3}s` }} />
+        ))}
+        {LOADER_STARS.map(([x, y], i) => (
+          <path key={x} className="star" fill={i % 2 ? "#c9a96e" : "currentColor"} style={{ animationDelay: `${i * 0.3}s` }}
+            d={`M${x} ${y - 5}L${x + 1.2} ${y - 1.2}L${x + 5} ${y}L${x + 1.2} ${y + 1.2}L${x} ${y + 5}L${x - 1.2} ${y + 1.2}L${x - 5} ${y}L${x - 1.2} ${y - 1.2}Z`} />
+        ))}
+      </svg>
+      <p>{message}</p>
+    </div>
+  );
+}
+
+/** Profile progress beside the ranking: it decides what the ranking can use. */
+function ProfileCard({ profile }: { profile: ProfileOut | null }) {
+  const { language } = useLanguage();
+  const t = dashboardTexts[language];
+  const completeness = profile?.completeness;
+
+  return (
+    <aside aria-labelledby="profile-card-title" className={`${PANEL} overflow-hidden`}>
+      <div aria-hidden="true" className="relative isolate h-12 bg-navy">
+        <StarChart />
+      </div>
+
+      <div className="flex flex-col gap-3 px-4 pb-4">
+        <span
+          aria-hidden="true"
+          className="relative -mt-8 flex size-16 items-center justify-center rounded-full border-4 border-[var(--surface)] bg-gold text-navy"
+        >
+          <Icon name="user" className="size-8" />
+        </span>
+        <h2 id="profile-card-title" className="font-semibold">{t.profile}</h2>
+
+        {completeness && (
+          <>
+            <p className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="text-2xl font-semibold tabular-nums">{completeness.percentage}%</span>
+              <span className="text-[var(--muted)] tabular-nums">
+                {completeness.completed_sections}/{completeness.total_sections}
+              </span>
+            </p>
+            <progress
+              className="h-2 w-full accent-[var(--primary)]"
+              aria-label={t.profile}
+              value={completeness.percentage}
+              max={100}
+            />
+            <p className="text-sm text-[var(--muted)]">
+              {completeness.percentage === 100 ? t.profileComplete : t.profileIncomplete}
+            </p>
+          </>
+        )}
+
+        <Link href="/profile" className="text-action text-sm">{t.editProfile}</Link>
+      </div>
+    </aside>
+  );
+}
+
+function isProfile(value: unknown): value is ProfileOut {
+  const c = (value as Partial<ProfileOut> | null)?.completeness;
+  return (
+    typeof c?.percentage === "number" &&
+    typeof c.completed_sections === "number" &&
+    typeof c.total_sections === "number"
   );
 }
 
@@ -214,7 +330,7 @@ function OutcomeMessage({ result }: { result: RunResult }) {
       <EmptyState message={`${t.allHidden} ${hiddenEligible}`}>
         <Link
           href="/search#hidden"
-          className="font-medium text-[var(--primary)] underline"
+          className="text-action"
         >
           {t.openHidden}
         </Link>
@@ -227,7 +343,7 @@ function OutcomeMessage({ result }: { result: RunResult }) {
       {result.outcome === "no_cv_summary" && (
         <Link
           href="/profile"
-          className="font-medium text-[var(--primary)] underline"
+          className="text-action"
         >
           {t.addCv}
         </Link>
@@ -236,7 +352,7 @@ function OutcomeMessage({ result }: { result: RunResult }) {
       {result.outcome === "empty_pool" && (
         <Link
           href="/search"
-          className="font-medium text-[var(--primary)] underline"
+          className="text-action"
         >
           {t.openSearch}
         </Link>
@@ -250,9 +366,9 @@ export default function MostFittingPage() {
   const { language } = useLanguage();
   const t = texts[language];
   const denial = !user ? t.loginRequired : user.suspended || user.role !== "student" ? t.forbidden : !user.verified ? t.notVerified : null;
-  if (!ready || denial) return <main id="main-content" tabIndex={-1} className="p-6">
+  if (!ready || denial) return <main id="main-content" tabIndex={-1} className={MAIN}>
     {!ready ? <LoadingState message={t.loading} /> : <EmptyState message={denial!}>
-      <Link href="/account" className="underline">{authTexts[language].account}</Link>
+      <Link href="/account" className="text-action">{authTexts[language].account}</Link>
     </EmptyState>}
   </main>;
   if (!user) return null;
@@ -303,12 +419,32 @@ function MostFittingSearch({ userId }: { userId: string }) {
     failed: false,
   });
 
+  // After a hide the pressed button is gone, so the focus moves to the title at the same
+  // place in the list, or to the page heading when the list is empty.
+  const listRef = useRef<HTMLOListElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current === null) return;
+    const links = listRef.current?.querySelectorAll<HTMLAnchorElement>("h2 a");
+    const target = links && links.length > 0
+      ? links[Math.min(pendingFocus.current, links.length - 1)]
+      : headingRef.current;
+    pendingFocus.current = null;
+    target?.focus();
+  });
+
   async function hide(id: string) {
     setHiding({ busy: true, failed: false });
+    const index = state.kind === "result"
+      ? state.result.items.findIndex((i) => i.opportunity.id === id)
+      : -1;
 
     try {
       await hideOpportunity(request, id);
       if (!active.current) return;
+      pendingFocus.current = Math.max(index, 0);
 
       setState((s) => {
         if (s.kind !== "result") return s;
@@ -373,6 +509,24 @@ function MostFittingSearch({ userId }: { userId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answeredAt]);
 
+  // After the first answer: the profile progress beside the ranking. Like the allowance
+  // line it is extra information, so a failed read only leaves out the numbers.
+  const [profile, setProfile] = useState<ProfileOut | null>(null);
+  const [glint, setGlint] = useState(0);
+  const profileRead = useRef(false);
+  useEffect(() => {
+    if (answeredAt === null || profileRead.current) return;
+    profileRead.current = true;
+    request<unknown>("/profiles/me")
+      .then((body) => {
+        if (active.current) setProfile(isProfile(body) ? body : null);
+      })
+      .catch(() => {
+        if (active.current) setProfile(null);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answeredAt]);
+
   const fallback =
     state.kind === "result" &&
     (state.result.mode === "similarity" ||
@@ -382,110 +536,142 @@ function MostFittingSearch({ userId }: { userId: string }) {
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6"
+      className={MAIN}
     >
-      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
-        {t.title}
-      </h1>
+      {/* The ranking comes first for reading order; wide screens show the profile at the left. */}
+      <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)_17.5rem]">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-start-1">
+          <section className={`${PANEL} p-4 sm:p-5`}>
+            <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold sm:text-2xl">
+              {t.title}
+            </h1>
 
-      {state.kind === "result" && allowance && (
-        <p data-testid="ai-allowance" className="mb-4 text-sm text-[var(--muted-foreground)]">
-          {t.allowance.runsLeft} {allowance.remaining_runs} · {t.allowance.credits}{" "}
-          {allowance.credit_balance}
-          {state.result.outcome === "limit_reached" &&
-            ` · ${t.allowance.extraRunCost} ${allowance.extra_cv_adaptor_run_cost}`}
-        </p>
-      )}
+            <p className="mt-1 text-sm text-[var(--muted)]">{t.intro}</p>
 
-      <p role="status" className="sr-only">
-        {state.kind === "result" &&
-        state.result.outcome === "ok" &&
-        state.result.items.length > 0
-          ? `${common.resultsCount} ${state.result.items.length}`
-          : ""}
-      </p>
+            {state.kind === "result" && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+                <div className="flex flex-col gap-0.5 text-sm text-[var(--muted)]">
+                  <span>
+                    {t.ranAt}:{" "}
+                    <time dateTime={state.at}>
+                      {new Date(state.at).toLocaleTimeString(
+                        language === "tr" ? "tr-TR" : "en-GB",
+                      )}
+                    </time>
+                  </span>
 
-      {state.kind === "loading" && (
-        <LoadingState message={t.loading} />
-      )}
-
-      {state.kind === "failed" && (
-        <>
-          {state.error === "error" ? (
-            <ErrorState message={t.error}>
-              <Button
-                variant="secondary"
-                className="self-start"
-                onClick={() => void run()}
-              >
-                {t.runAgain}
-              </Button>
-            </ErrorState>
-          ) : (
-            <EmptyState message={t[state.error]}>
-              {state.error === "profileMissing" && (
-                <Link
-                  href="/profile"
-                  className="font-medium text-[var(--primary)] underline"
-                >
-                  {t.completeProfile}
-                </Link>
-              )}
-            </EmptyState>
-          )}
-        </>
-      )}
-
-      {state.kind === "result" && (
-        <>
-          <Card className="mb-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-[var(--muted)]">
-                {t.ranAt}:{" "}
-                <time dateTime={state.at}>
-                  {new Date(state.at).toLocaleTimeString(
-                    language === "tr" ? "tr-TR" : "en-GB",
+                  {allowance && (
+                    <p data-testid="ai-allowance">
+                      {t.allowance.runsLeft} {allowance.remaining_runs} · {t.allowance.credits}{" "}
+                      {allowance.credit_balance}
+                      {state.result.outcome === "limit_reached" &&
+                        ` · ${t.allowance.extraRunCost} ${allowance.extra_cv_adaptor_run_cost}`}
+                    </p>
                   )}
-                </time>
-              </span>
+                </div>
 
-              <Button
-                variant="secondary"
-                onClick={() => void run()}
-              >
-                {t.runAgain}
-              </Button>
-            </div>
-          </Card>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setGlint((value) => value + 1);
+                    void run();
+                  }}
+                >
+                  <Icon key={glint} name="spark" className={glint ? "spark-pop" : ""} />
+                  {t.runAgain}
+                </Button>
+              </div>
+            )}
+          </section>
 
-          {fallback && (
-            <p
-              role="status"
-              className="mb-4 rounded-lg bg-[var(--warning-background)] p-3 text-sm text-[var(--warning-foreground)]"
-            >
-              {t.fallbackNotice}
-            </p>
+          <p role="status" className="sr-only">
+            {state.kind === "result" &&
+            state.result.outcome === "ok" &&
+            state.result.items.length > 0
+              ? `${common.resultsCount} ${state.result.items.length}`
+              : ""}
+          </p>
+
+          {state.kind === "loading" && <RankingLoader message={t.loading} />}
+
+          {state.kind === "failed" && (
+            <>
+              {state.error === "error" ? (
+                <ErrorState message={t.error}>
+                  <Button
+                    variant="secondary"
+                    className="self-start"
+                    onClick={() => void run()}
+                  >
+                    {t.runAgain}
+                  </Button>
+                </ErrorState>
+              ) : (
+                <EmptyState message={t[state.error]}>
+                  {state.error === "profileMissing" && (
+                    <Link href="/profile" className="text-action">
+                      {t.completeProfile}
+                    </Link>
+                  )}
+                </EmptyState>
+              )}
+            </>
           )}
 
-          <OutcomeMessage result={state.result} />
+          {state.kind === "result" && (
+            <>
+              {fallback && (
+                <p
+                  role="status"
+                  className="flex items-start gap-2.5 rounded-[10px] border border-[#e9d9b0] bg-[var(--warning-background)] px-4 py-3 text-sm text-[var(--warning-foreground)]"
+                >
+                  <Icon name="info" className="mt-0.5 size-5" />
+                  <span>{t.fallbackNotice}</span>
+                </p>
+              )}
 
-          {hiding.failed && <ErrorState message={t.hideError} />}
+              <OutcomeMessage result={state.result} />
 
-          {state.result.outcome === "ok" && (
-            <ol className="flex flex-col gap-3">
-              {state.result.items.map((item) => (
-                <Result
-                  key={item.opportunity.id}
-                  item={item}
-                  mode={state.result.mode}
-                  hideDisabled={hiding.busy}
-                  onHide={() => void hide(item.opportunity.id)}
-                />
-              ))}
-            </ol>
+              {hiding.failed && <ErrorState message={t.hideError} />}
+
+              {/* The student hid every card of this run. */}
+              {state.result.outcome === "ok" && state.result.items.length === 0 && (
+                <EmptyState message={t.allHiddenHere}>
+                  <Link href="/search#hidden" className="text-action">
+                    {t.openHidden}
+                  </Link>
+                </EmptyState>
+              )}
+
+              {state.result.outcome === "ok" && state.result.items.length > 0 && (
+                <div className={`${PANEL} overflow-hidden`}>
+                  <ol ref={listRef}>
+                    {state.result.items.map((item, index) => (
+                      <Result
+                        key={item.opportunity.id}
+                        item={item}
+                        rank={index + 1}
+                        mode={state.result.mode}
+                        hideDisabled={hiding.busy}
+                        onHide={() => void hide(item.opportunity.id)}
+                      />
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
+        </div>
+
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+          <ProfileCard profile={profile} />
+        </div>
+
+        <aside aria-labelledby="how-title" className={`${PANEL} p-4 lg:col-start-3 lg:row-start-1`}>
+          <h2 id="how-title" className="font-semibold">{t.howTitle}</h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#4a5a6e]">{t.howText}</p>
+        </aside>
+      </div>
     </main>
   );
 }

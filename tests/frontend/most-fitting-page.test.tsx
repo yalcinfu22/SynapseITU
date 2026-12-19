@@ -110,9 +110,10 @@ function answer(response: () => Response | Promise<Response>) {
   fetchMock.mockImplementation(async () => response());
 }
 
-/** The requests of the page without the read of the allowance line (FR-59). */
+/** The requests of the page without the reads of the allowance line (FR-59) and the profile card. */
 function runCalls() {
-  return fetchMock.mock.calls.filter(([input]) => !String(input).endsWith("/credits/ai-allowance"));
+  return fetchMock.mock.calls.filter(([input]) =>
+    !String(input).endsWith("/credits/ai-allowance") && !String(input).endsWith("/profiles/me"));
 }
 
 /** The key of each run request that the page sent, after a check of the request itself. */
@@ -592,6 +593,22 @@ describe("Not interested (#139)", () => {
 
   const sent = () => runCalls().map(([input, init]) => `${init.method} ${new URL(input).pathname}`);
   const stored = () => JSON.parse(sessionStorage.getItem(storagePrefix + student.id) ?? "null");
+
+  it("moves the focus to the next card after Not interested, and says when every card is hidden", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: NLP })));
+
+    fireEvent.click(within(await result(NLP)).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.allHiddenHere)).toBeTruthy();
+    expect(screen.getByRole("link", { name: t.openHidden }).getAttribute("href")).toBe("/search#hidden");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: t.title })));
+  });
 
   it("removes the card with one hide request and no new run, also from the stored result", async () => {
     backend();
