@@ -2,15 +2,21 @@
 
 import json
 import logging
+from typing import Annotated
 
 import httpx
 import pytest
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
-from app.ai.llm import MAX_CHAT_RESPONSE_BYTES, LLMGateway, OpenAICompatibleChatBackend
+from app.ai.llm import (
+    MAX_CHAT_RESPONSE_BYTES,
+    LLMGateway,
+    OpenAICompatibleChatBackend,
+    request_schema,
+)
 from app.ai.testing import FakeLLM
 
 
@@ -366,3 +372,127 @@ def test_settings_read_overrides_from_the_environment():
 
 def test_settings_repr_hides_the_api_keys():
     assert "secret-key" not in repr(AISettings.from_env({"LLM_API_KEY": "secret-key"}))
+
+
+# ---- request form for strict servers -----------------------------------------------------
+
+
+class StrictInner(BaseModel):
+    level: int = Field(ge=1, le=5)
+
+
+class StrictOuter(BaseModel):
+    count: int = Field(ge=0, le=10)
+    inner: StrictInner
+    others: list[StrictInner] = Field(min_length=1, max_length=3)
+
+
+class NamedBounds(BaseModel):
+    minimum: int = Field(ge=0)
+    maximum: int
+
+
+class Scores(BaseModel):
+    scores: dict[str, Annotated[int, Field(ge=0)]]
+
+
+def recording_backend(**env) -> tuple[OpenAICompatibleChatBackend, list[dict]]:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(VALID))
+
+    return backend_with(handler, **env), bodies
+
+
+async def test_http_backend_sends_a_strict_schema_with_closed_objects():
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], StrictOuter)
+
+    json_schema = bodies[0]["response_format"]["json_schema"]
+    assert json_schema["strict"] is True
+    assert json_schema["schema"]["additionalProperties"] is False
+    assert json_schema["schema"]["$defs"]["StrictInner"]["additionalProperties"] is False
+
+
+async def test_http_backend_removes_bounds_but_keeps_the_model_schema(monkeypatch):
+    own = StrictOuter.model_json_schema()
+    # The same dict on every call, so a change to it shows here.
+    monkeypatch.setattr(StrictOuter, "model_json_schema", lambda *args, **kwargs: own)
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], StrictOuter)
+
+    sent = bodies[0]["response_format"]["json_schema"]["schema"]
+    count = sent["properties"]["count"]
+    level = sent["$defs"]["StrictInner"]["properties"]["level"]
+    assert "minimum" not in count and "maximum" not in count
+    assert "minimum" not in level and "maximum" not in level
+    assert "maxItems" not in sent["properties"]["others"]
+    assert sent["properties"]["others"]["minItems"] == 1  # an accepted keyword stays
+    assert (own["properties"]["count"]["minimum"], own["properties"]["count"]["maximum"]) == (0, 10)
+    assert own["$defs"]["StrictInner"]["properties"]["level"]["maximum"] == 5
+    assert own["properties"]["others"]["maxItems"] == 3
+    assert "additionalProperties" not in own
+
+
+def test_request_schema_keeps_fields_named_minimum_and_maximum():
+    sent = request_schema(NamedBounds)
+
+    assert set(sent["properties"]) == {"minimum", "maximum"}
+    assert sent["required"] == ["minimum", "maximum"]
+    assert "minimum" not in sent["properties"]["minimum"]  # its own schema is walked
+    assert sent["properties"]["minimum"]["type"] == "integer"
+
+
+def test_request_schema_keeps_the_value_schema_of_a_dict_field():
+    sent = request_schema(Scores)
+
+    assert sent["additionalProperties"] is False
+    assert sent["properties"]["scores"]["additionalProperties"] == {"type": "integer"}
+
+
+async def test_http_backend_sends_temperature_zero_by_default():
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+
+    assert AISettings.from_env({}).llm_temperature == 0
+    assert bodies[0]["temperature"] == 0
+
+
+async def test_http_backend_leaves_out_an_empty_temperature_on_both_paths():
+    backend, bodies = recording_backend(LLM_TEMPERATURE="")
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+    await backend.complete_with_tools([{"role": "user", "content": "hi"}], [], CvSummary)
+
+    assert backend.settings.llm_temperature is None
+    assert len(bodies) == 2
+    assert all("temperature" not in body for body in bodies)
+
+
+class Walked(BaseModel):
+    maybe: Annotated[int, Field(ge=0)] | None  # anyOf
+    pair: tuple[Annotated[int, Field(le=9)], str]  # prefixItems
+    rows: list[Annotated[int, Field(ge=1)]]  # items
+
+
+def test_request_schema_removes_bounds_inside_unions_tuples_and_lists():
+    own = json.dumps(Walked.model_json_schema())
+    sent = json.dumps(request_schema(Walked))
+
+    assert '"minimum"' in own and '"maximum"' in own
+    assert '"minimum"' not in sent and '"maximum"' not in sent
+
+
+async def test_http_backend_sends_a_temperature_from_the_setting():
+    backend, bodies = recording_backend(LLM_TEMPERATURE="0.3")
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+
+    assert bodies[0]["temperature"] == 0.3
+    assert settings(LLM_TEMPERATURE="  ").llm_temperature is None
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_settings_refuse_a_temperature_that_is_not_finite(value):
+    with pytest.raises(ValueError, match="LLM_TEMPERATURE"):
+        settings(LLM_TEMPERATURE=value)

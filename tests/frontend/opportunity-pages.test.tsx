@@ -222,9 +222,10 @@ describe("creating an opportunity (FR-25)", () => {
 
 describe("managing an opportunity (FR-26, FR-73)", () => {
   it("offers only the changes of the status and publishes a draft", async () => {
-    state.request.mockImplementation(async (path: string) =>
-      path.endsWith("/publish") ? opportunity({ status: "open" }) : opportunity(),
-    );
+    state.request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return path.endsWith("/publish") ? opportunity({ status: "open" }) : opportunity();
+    });
     render(<ManageOpportunityPage />);
     const publish = await screen.findByRole("button", { name: t.actions.publish });
     expect(screen.getByRole("button", { name: t.actions.archive })).toBeTruthy();
@@ -265,9 +266,10 @@ describe("managing an opportunity (FR-26, FR-73)", () => {
   });
 
   it("edits with PATCH and the whole requirement list", async () => {
-    state.request.mockImplementation(async (_path: string, options?: { method?: string }) =>
-      options?.method === "PATCH" ? opportunity({ title: "New title" }) : opportunity(),
-    );
+    state.request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path.endsWith("/applications")) return { items: [] };
+      return options?.method === "PATCH" ? opportunity({ title: "New title" }) : opportunity();
+    });
     render(<ManageOpportunityPage />);
     const title = await screen.findByLabelText(new RegExp(t.fields.title));
     fireEvent.change(title, { target: { value: "New title" } });
