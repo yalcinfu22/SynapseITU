@@ -19,7 +19,6 @@ import { dashboardTexts } from "@/i18n/resources/dashboard";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
-import { StarChart } from "@/components/layout/star-chart";
 import { InstitutionTile } from "@/components/ui/institution-tile";
 import {
   LoadingState,
@@ -267,9 +266,7 @@ function ProfileCard({ profile }: { profile: ProfileOut | null }) {
 
   return (
     <aside aria-labelledby="profile-card-title" className={`${PANEL} overflow-hidden`}>
-      <div aria-hidden="true" className="relative isolate h-12 bg-navy">
-        <StarChart />
-      </div>
+      <div aria-hidden="true" className="h-12 bg-navy" />
 
       <div className="flex flex-col gap-3 px-4 pb-4">
         <span

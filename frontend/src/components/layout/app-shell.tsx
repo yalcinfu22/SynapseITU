@@ -8,7 +8,6 @@ import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
 import { FrostCanvas } from "./frost-canvas";
-import { StarChart } from "./star-chart";
 import { LanguageSwitcher } from "./language-switcher";
 import { RoleNavigation } from "./role-navigation";
 
@@ -57,12 +56,7 @@ export function AppShell({
             {t.brand}
           </Link>
 
-          {/* The star chart fills the empty space between the name and the menu. */}
-          <div aria-hidden="true" className="relative min-w-0 flex-1 self-stretch">
-            <StarChart />
-          </div>
-
-          <div className="flex items-center gap-2 md:gap-4">
+          <div className="ml-auto flex items-center gap-2 md:gap-4">
             <RoleNavigation
               role={role}
               pathname={pathname}
