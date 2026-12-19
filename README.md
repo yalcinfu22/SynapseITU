@@ -179,6 +179,8 @@ docker compose down -v        # stop and delete the data
 
 The Most Fitting ranker can use its own model server, apart from `LLM_*`: set `AI_SEARCH_LLM_BASE_URL`, `AI_SEARCH_LLM_MODEL` and, if the server needs it, `AI_SEARCH_LLM_API_KEY` (see `backend/.env.example`). The ranker sends the skills and interests of the student's CV summary and the texts of the opportunities to that model; it never sends the CV, the name or the contact data of the student. The CV summary and the other AI features stay on `LLM_*`.
 
+A local model server unloads a model that nobody uses (Ollama: after 5 minutes). The first Most Fitting run after that waits for the load, and when the embedding limit (`EMBEDDING_TIMEOUT_SECONDS`) ends first, the result comes in the full-text order with a notice. Set `AI_SEARCH_KEEP_WARM_SECONDS=240` (see `backend/.env.example`): the backend then sends one small embedding request at its start and each 240 seconds. It sends no request to the chat model.
+
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
 
 If a port is already in use, change it in `.env` (for example `BACKEND_PORT=8001`).
