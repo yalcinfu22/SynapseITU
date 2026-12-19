@@ -36,6 +36,11 @@ export const texts = {
       limit_reached: "Bu ayki yapay zekâ çalıştırma hakkınız bitti.",
       empty_pool: "Henüz uygun olduğunuz açık bir fırsat yok.",
     },
+    allowance: {
+      runsLeft: "Bu ay kalan yapay zekâ çalıştırması:",
+      credits: "Kredi bakiyeniz:",
+      extraRunCost: "Ek CV Adaptor çalıştırmasının bedeli (kredi):",
+    },
   },
   en: {
     title: "Most fitting for me",
@@ -70,6 +75,11 @@ export const texts = {
       no_cv_summary: "The AI search uses your CV summary. Upload your CV first.",
       limit_reached: "You used all AI runs of this month.",
       empty_pool: "You are not eligible for any open opportunity yet.",
+    },
+    allowance: {
+      runsLeft: "AI runs left this month:",
+      credits: "Your credit balance:",
+      extraRunCost: "Cost of an extra CV Adaptor run (credits):",
     },
   },
 } as const;

@@ -33,6 +33,22 @@ type ErrorKind =
   | "forbidden"
   | "profileMissing";
 
+/** `GET /credits/ai-allowance` (WBS-11.1): the runs left and the credit options (FR-59). */
+interface Allowance {
+  remaining_runs: number;
+  credit_balance: number;
+  extra_cv_adaptor_run_cost: number;
+}
+
+function isAllowance(value: unknown): value is Allowance {
+  const v = value as Partial<Allowance> | null;
+  return (
+    typeof v?.remaining_runs === "number" &&
+    typeof v.credit_balance === "number" &&
+    typeof v.extra_cv_adaptor_run_cost === "number"
+  );
+}
+
 type State =
   | { kind: "loading" }
   | { kind: "result"; result: RunResult; at: string }
@@ -332,6 +348,26 @@ function MostFittingSearch({ userId }: { userId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // After each answer: the runs left and the credits (FR-59). The line is extra information,
+  // so a failed read shows nothing and is not an error of the page.
+  const [allowance, setAllowance] = useState<Allowance | null>(null);
+  const answeredAt = state.kind === "result" ? state.at : null;
+  useEffect(() => {
+    if (answeredAt === null) return;
+    let current = true;
+    request<unknown>("/credits/ai-allowance")
+      .then((body) => {
+        if (current) setAllowance(isAllowance(body) ? body : null);
+      })
+      .catch(() => {
+        if (current) setAllowance(null);
+      });
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answeredAt]);
+
   const fallback =
     state.kind === "result" &&
     (state.result.mode === "similarity" ||
@@ -346,6 +382,15 @@ function MostFittingSearch({ userId }: { userId: string }) {
       <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
         {t.title}
       </h1>
+
+      {state.kind === "result" && allowance && (
+        <p data-testid="ai-allowance" className="mb-4 text-sm text-[var(--muted-foreground)]">
+          {t.allowance.runsLeft} {allowance.remaining_runs} · {t.allowance.credits}{" "}
+          {allowance.credit_balance}
+          {state.result.outcome === "limit_reached" &&
+            ` · ${t.allowance.extraRunCost} ${allowance.extra_cv_adaptor_run_cost}`}
+        </p>
+      )}
 
       <p role="status" className="sr-only">
         {state.kind === "result" &&
