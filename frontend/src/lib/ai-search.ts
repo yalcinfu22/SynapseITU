@@ -14,6 +14,8 @@ export interface RunResult {
   outcome: Outcome;
   mode: Mode | null;
   items: RunItem[];
+  /** More than 0 only with "empty_pool": all eligible opportunities are hidden (#139). */
+  hidden_eligible?: number;
 }
 
 export const AI_SEARCH_STORAGE_PREFIX = "synapseitu.most-fitting.";
