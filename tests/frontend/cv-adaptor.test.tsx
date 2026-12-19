@@ -70,9 +70,9 @@ const record = {
   evidence: { "ev-1": "Skills: Python" },
 };
 
-function page() {
+function page(language: "en" | "tr" = "en") {
   return (
-    <LanguageProvider initialLanguage="en">
+    <LanguageProvider initialLanguage={language}>
       <CvAdaptorPanel opportunity={opportunity} />
     </LanguageProvider>
   );
@@ -144,14 +144,60 @@ it("requires explicit confirmation of the exact paid price", async () => {
     name: "Confirm 10 credits and generate",
   });
 
+  expect(screen.getByText("This extra run costs 10 credits.")).toBeTruthy();
+  expect(screen.getByText("Current balance: 20 credits.")).toBeTruthy();
   expect(auth.request).toHaveBeenCalledTimes(1);
 
   auth.request.mockResolvedValueOnce(record);
+  // The authoritative balance can differ from the old quote minus the cost.
+  auth.request.mockResolvedValueOnce({ credit_balance: 7 });
   fireEvent.click(confirm);
 
-  await screen.findByText("Requirement assessments");
-
+  await screen.findByText("Balance after the run: 7 credits.");
+  expect(screen.getByText("Requirement assessments")).toBeTruthy();
   expect(auth.request.mock.calls[1][1].body.confirmed_cost).toBe(10);
+  expect(auth.request.mock.calls[2]).toEqual(["/credits/ai-allowance"]);
+  expect(auth.request).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  ["en", "Check availability", "This extra run costs 10 credits.", "Current balance: 4 credits.", "Confirm 10 credits and generate"],
+  ["tr", "Uygunluğu kontrol et", "Bu ek kullanım 10 kredi tutar.", "Mevcut bakiye: 4 kredi.", "10 krediyi onayla ve oluştur"],
+] as const)("shows cost and balance with insufficient credits in %s without a generation action", async (language, check, cost, balance, confirm) => {
+  auth.request.mockResolvedValueOnce({
+    outcome: "insufficient_credits",
+    remaining_runs: 0,
+    credit_balance: 4,
+    extra_run_cost: 10,
+  });
+
+  render(page(language));
+  fireEvent.click(screen.getByRole("button", { name: check }));
+  await screen.findByText(cost);
+  expect(screen.getByText(balance)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: confirm })).toBeNull();
+  expect(auth.request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a successful adaptation if the balance refresh fails without replaying the paid run", async () => {
+  auth.request.mockResolvedValueOnce({
+    outcome: "confirmation_required",
+    remaining_runs: 0,
+    credit_balance: 20,
+    extra_run_cost: 10,
+  });
+  render(page());
+  fireEvent.click(screen.getByRole("button", { name: "Check availability" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm 10 credits and generate" });
+  auth.request.mockResolvedValueOnce(record);
+  auth.request.mockRejectedValueOnce(new TypeError("Network connection lost"));
+  fireEvent.click(confirm);
+
+  await screen.findByText("The adaptation is ready, but the balance could not be refreshed. Check availability again for the current balance.");
+  expect(screen.getByText("Requirement assessments")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry the same request" })).toBeNull();
+  expect(auth.request.mock.calls[2]).toEqual(["/credits/ai-allowance"]);
+  expect(auth.request).toHaveBeenCalledTimes(3);
 });
 
 it("does not generate when the student has no CV", async () => {

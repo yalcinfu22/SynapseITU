@@ -25,6 +25,18 @@ type State =
   | { kind: "uncertain"; intent: AdaptationRequest }
   | { kind: "result"; record: Adaptation; needsReload: boolean };
 
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readBalance(value: unknown): number | null {
+  if (typeof value !== "object" || value === null || !("credit_balance" in value)) {
+    return null;
+  }
+
+  return isNonNegativeInteger(value.credit_balance) ? value.credit_balance : null;
+}
+
 export function CvAdaptorPanel({ opportunity }: { opportunity: Opportunity }) {
   const { user, ready } = useAuth();
 
@@ -59,6 +71,7 @@ function Panel({
   const [state, setState] = useState<State>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [paidBalance, setPaidBalance] = useState<number | "unavailable" | null>(null);
 
   const active = useRef(false);
   const running = useRef(false);
@@ -120,8 +133,20 @@ function Panel({
         throw new Error("Unexpected adaptation.");
       }
 
-      if (current()) {
-        setState({ kind: "result", record, needsReload: false });
+      if (!current()) return;
+
+      setState({ kind: "result", record, needsReload: false });
+      setPaidBalance(null);
+
+      // A completed paid run stays successful even if refreshing the balance fails.
+      // Read the authoritative balance; never subtract the price from the old quote.
+      if (intent.confirmed_cost !== undefined) {
+        try {
+          const allowance = await request<unknown>("/credits/ai-allowance");
+          if (current()) setPaidBalance(readBalance(allowance) ?? "unavailable");
+        } catch {
+          if (current()) setPaidBalance("unavailable");
+        }
       }
     }, (error) => {
       if (error instanceof ApiRequestError && [
@@ -235,6 +260,18 @@ function Panel({
       ) : state.kind === "offer" ? (
         <div className="mt-4 space-y-3">
           <p role="status">{t.outcomes[state.offer.outcome]}</p>
+          {(state.offer.outcome === "confirmation_required" ||
+            state.offer.outcome === "ready_paid" ||
+            state.offer.outcome === "insufficient_credits") && (
+            <div className="space-y-1 text-sm">
+              {isNonNegativeInteger(state.offer.extra_run_cost) && (
+                <p>{t.cost(state.offer.extra_run_cost)}</p>
+              )}
+              {isNonNegativeInteger(state.offer.credit_balance) && (
+                <p>{t.balance(state.offer.credit_balance)}</p>
+              )}
+            </div>
+          )}
 
           {state.offer.outcome === "ready_ordinary" ? (
             <Button busy={busy} onClick={() => generate(state.intent)}>
@@ -243,18 +280,15 @@ function Panel({
           ) : (
             state.offer.outcome === "confirmation_required" ||
             state.offer.outcome === "ready_paid"
-          ) && state.offer.extra_run_cost !== null &&
-            Number.isSafeInteger(state.offer.extra_run_cost) &&
-            state.offer.extra_run_cost >= 0 ? (
-            <>
-              <p>{t.cost(state.offer.extra_run_cost)}</p>
-              <Button busy={busy} onClick={() => generate({
-                ...state.intent,
-                confirmed_cost: state.offer.extra_run_cost!,
-              })}>
-                {t.pay(state.offer.extra_run_cost)}
-              </Button>
-            </>
+          ) && isNonNegativeInteger(state.offer.extra_run_cost) &&
+            isNonNegativeInteger(state.offer.credit_balance) &&
+            state.offer.credit_balance >= state.offer.extra_run_cost ? (
+            <Button busy={busy} onClick={() => generate({
+              ...state.intent,
+              confirmed_cost: state.offer.extra_run_cost!,
+            })}>
+              {t.pay(state.offer.extra_run_cost)}
+            </Button>
           ) : (
             <Button variant="secondary" busy={busy} onClick={check}>
               {t.check}
@@ -277,6 +311,11 @@ function Panel({
         </div>
       ) : (
         <div className="mt-6 flex flex-col gap-5">
+          {paidBalance !== null && (
+            <p role="status" className="text-sm">
+              {paidBalance === "unavailable" ? t.balanceUnavailable : t.balanceAfterRun(paidBalance)}
+            </p>
+          )}
           <section aria-label={t.assessments}>
             <h3 className="font-semibold">{t.assessments}</h3>
             <ul className="mt-3 divide-y divide-[var(--border)]">
