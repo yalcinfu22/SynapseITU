@@ -9,6 +9,11 @@ MC-04 result. Each query of a labelled set (see ``harness.py``) is one request.
 A request that falls back (NFR-17) is fast. Thus the report gives the share of LLM answers
 and the percentile of the LLM answers next to the percentile of all requests.
 
+The Ranker keeps the vector of each document text that it embedded. So a request that ranks
+a document for the first time in the run also embeds it, and it is slower than a request
+with no new document. Each sample has its number of new documents, and the report gives the
+times of the two kinds of requests apart.
+
 Usage (settings as in backend/.env.example; the report names the timeouts of the run)::
 
     uv run python -m evaluation.latency --data evaluation/data/labelled_set_*.json \
@@ -23,7 +28,7 @@ import platform
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -42,6 +47,7 @@ class Sample:
     query_id: str
     seconds: float
     mode: str  # "llm", or the fallback "similarity" or "full_text"
+    new_documents: int = 0  # documents that no earlier request of the run ranked
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -58,15 +64,23 @@ async def measure(
     ranker: Ranker,
     *,
     clock: Callable[[], float] = time.perf_counter,
+    seen: set[str] | None = None,
 ) -> list[Sample]:
-    """One request after the other, as one student sends them."""
+    """One request after the other, as one student sends them.
+
+    ``seen`` has the document texts that the earlier requests of the run ranked; a caller
+    that measures more than one set with one ranker gives the same set to each call.
+    """
+    seen = set() if seen is None else seen
     samples = []
     for q in queries:
         candidates = [docs[i] for i in q.get("candidates") or list(docs)]
         pool = [Opportunity(id=d.id, title="", description=d.text) for d in candidates]
+        new = {d.text for d in candidates} - seen
+        seen |= new
         start = clock()
         ranking = await ranker.rank(q["text"], pool)
-        samples.append(Sample(q["id"], clock() - start, ranking.mode.value))
+        samples.append(Sample(q["id"], clock() - start, ranking.mode.value, len(new)))
     return samples
 
 
@@ -74,11 +88,25 @@ async def measure_sets(paths: list[Path], ranker: Ranker) -> list[Sample]:
     """All sets in one event loop: the HTTP clients of the models keep their connections, and
     a connection of a closed loop cannot be used again."""
     samples = []
+    seen: set[str] = set()  # one ranker, thus one cache of document vectors for all sets
     for path in paths:
         docs, queries = load(path)
-        for sample in await measure(docs, queries, ranker):
-            samples.append(Sample(f"{path.stem}:{sample.query_id}", sample.seconds, sample.mode))
+        for sample in await measure(docs, queries, ranker, seen=seen):
+            samples.append(replace(sample, query_id=f"{path.stem}:{sample.query_id}"))
     return samples
+
+
+def times(samples: list[Sample]) -> dict | None:
+    """The times of one kind of requests; None when the run has no request of that kind."""
+    if not samples:
+        return None
+    seconds = [s.seconds for s in samples]
+    return {
+        "requests": len(seconds),
+        "p50_s": percentile(seconds, 50),
+        "p95_s": percentile(seconds, 95),
+        "max_s": max(seconds),
+    }
 
 
 def summarize(samples: list[Sample]) -> dict:
@@ -89,12 +117,14 @@ def summarize(samples: list[Sample]) -> dict:
         "enough_requests": len(samples) >= MIN_REQUESTS,
         "modes": dict(Counter(s.mode for s in samples)),
         "llm_share": round(len(llm) / len(samples), 4),
-        # The first request of a set also embeds its documents; the next ones use the cache.
         "first_request_s": seconds[0],
         "p50_s": percentile(seconds, 50),
         "p95_s": percentile(seconds, 95),
         "max_s": max(seconds),
         "llm_p95_s": percentile(llm, 95) if llm else None,
+        # A request with a new document also embeds it; the other requests use kept vectors.
+        "with_new_documents": times([s for s in samples if s.new_documents]),
+        "without_new_documents": times([s for s in samples if not s.new_documents]),
         "samples": [vars(s) for s in samples],
     }
 
@@ -103,6 +133,10 @@ def to_markdown(report: dict) -> str:
     s = report.get("settings", {})
     modes = ", ".join(f"{mode} {count}" for mode, count in report["modes"].items())
     llm_p95 = report["llm_p95_s"]
+    kinds = [
+        ("with new documents", report.get("with_new_documents")),
+        ("no new documents", report.get("without_new_documents")),
+    ]
     return "\n".join(
         [
             f"### Ranking time of the AI search — {report['requests']} requests"
@@ -116,6 +150,12 @@ def to_markdown(report: dict) -> str:
             f"| all | {report['p50_s']:.2f} | {report['p95_s']:.2f} | {report['max_s']:.2f} "
             f"| {'none' if llm_p95 is None else format(llm_p95, '.2f')} "
             f"| {report['first_request_s']:.2f} |",
+        ]
+        + [
+            f"| {name} ({kind['requests']}) | {kind['p50_s']:.2f} | {kind['p95_s']:.2f} "
+            f"| {kind['max_s']:.2f} | | |"
+            for name, kind in kinds
+            if kind
         ]
     )
 

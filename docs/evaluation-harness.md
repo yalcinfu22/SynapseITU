@@ -127,7 +127,7 @@ Run it in `backend/` with the same settings as the harness:
 - The report names the models and the two timeouts of the run. NFR-17 sets 12 s for the LLM and 4 s for the embedding. A run with longer timeouts is not evidence for MC-04 or MC-12.
 - A request that falls back is fast. Thus the report gives the mode counts, the share of LLM answers and the 95th percentile of the LLM answers next to the 95th percentile of all requests.
 - The percentile is the nearest rank: with 40 requests, the 95th percentile is the 38th value.
-- The first request of a set also embeds the documents of the set.
+- The Ranker keeps the vector of each document text that it embedded. Thus a request that ranks a document for the first time in the run also embeds it and is slower. This is not only the first request of a set: a later request can have documents that no earlier request ranked. Each sample has `new_documents`, and the table has one line for the requests with new documents and one for the requests with none.
 
 ## GitHub Actions
 
