@@ -53,6 +53,16 @@ def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) 
     )
 
 
+def _uuid(value: str | UUID) -> UUID | None:
+    """The applications give a UUID, the search gives the text of the token."""
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
 def _number(value: Any) -> float | None:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
@@ -94,10 +104,9 @@ class SqlEligibilityStore:
         names = await self._institution_names({r.institution_id for r in records})
         return [eligibility_opportunity(r, names) for r in records]
 
-    async def profile(self, student_id: str) -> Profile | None:
-        try:
-            user_id = UUID(student_id)
-        except ValueError:
+    async def profile(self, student_id: str | UUID) -> Profile | None:
+        user_id = _uuid(student_id)
+        if user_id is None:
             return None
         sections = await self._profile_sections(user_id)
         return None if sections is None else eligibility_profile(user_id, *sections)
