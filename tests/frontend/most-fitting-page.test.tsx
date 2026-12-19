@@ -295,6 +295,15 @@ describe("outcomes without a result (UC-07 A1, A2)", () => {
     expect(await screen.findByText(t.outcomes.empty_pool)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.openSearch }).getAttribute("href")).toBe("/search");
   });
+
+  it("tells all hidden from nothing eligible and links to the hidden list (#139)", async () => {
+    answer(() => json(200, { ...outcome("empty_pool"), hidden_eligible: 2 }));
+    render(<MostFittingPage />);
+    const message = await screen.findByText(t.allHidden, { exact: false });
+    expect(message.textContent).toContain("2");
+    expect(screen.queryByText(t.outcomes.empty_pool)).toBeNull();
+    expect(screen.getByRole("link", { name: t.openHidden }).getAttribute("href")).toBe("/search#hidden");
+  });
 });
 
 describe("errors (NFR-19, EP-3)", () => {

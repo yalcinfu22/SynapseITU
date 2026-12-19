@@ -3,12 +3,14 @@
 
 // Search eligible opportunities (WBS-7.1, UC-06, UI-03; decisions D-EP-3, EP-2).
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import {
+  listHiddenOpportunities,
   requirementDetail,
   searchOpportunities,
+  type HiddenItem,
   type RequirementOut,
   type SearchItem,
   type SearchQuery,
@@ -69,9 +71,13 @@ function Result({ item }: { item: SearchItem }) {
           {o.title}
         </h2>
 
-        <StatusBadge tone={BADGE[item.verdict]}>
-          {t.verdict[item.verdict]}
-        </StatusBadge>
+        <span className="flex flex-wrap items-center gap-2">
+          {item.hidden && <StatusBadge>{t.hidden}</StatusBadge>}
+
+          <StatusBadge tone={BADGE[item.verdict]}>
+            {t.verdict[item.verdict]}
+          </StatusBadge>
+        </span>
       </div>
 
       <p className="mt-2 text-sm text-[var(--muted)]">
@@ -179,6 +185,7 @@ function SearchForm() {
   const [q, setQ] = useState("");
   const [institution, setInstitution] = useState("");
   const [eligibleOnly, setEligibleOnly] = useState(false);
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [state, setState] = useState<State>({
     kind: "idle",
   });
@@ -215,21 +222,18 @@ function SearchForm() {
 
     if (state.kind === "loading") return;
 
-    void run({ q, institution, eligibleOnly });
+    void run({ q, institution, eligibleOnly, includeHidden });
   }
 
-  function onEligibleOnly(value: boolean) {
+  /** The two switches. The server applies them; after a search, ask it again. */
+  function refine(next: { eligibleOnly: boolean; includeHidden: boolean }) {
     if (state.kind === "loading") return;
 
-    setEligibleOnly(value);
+    setEligibleOnly(next.eligibleOnly);
+    setIncludeHidden(next.includeHidden);
 
-    // The server applies the filter; after a search, ask it again.
     if (state.kind !== "idle") {
-      void run({
-        q,
-        institution,
-        eligibleOnly: value,
-      });
+      void run({ q, institution, ...next });
     }
   }
 
@@ -271,12 +275,26 @@ function SearchForm() {
                 checked={eligibleOnly}
                 disabled={state.kind === "loading"}
                 onChange={(e) =>
-                  onEligibleOnly(e.target.checked)
+                  refine({ eligibleOnly: e.target.checked, includeHidden })
                 }
                 className="size-4 shrink-0 accent-[var(--primary)]"
               />
 
               {t.eligibleOnly}
+            </label>
+
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeHidden}
+                disabled={state.kind === "loading"}
+                onChange={(e) =>
+                  refine({ eligibleOnly, includeHidden: e.target.checked })
+                }
+                className="size-4 shrink-0 accent-[var(--primary)]"
+              />
+
+              {t.showHidden}
             </label>
 
             <Button
@@ -337,6 +355,97 @@ function SearchForm() {
             )}
         </section>
       </div>
+
+      <HiddenSection />
     </main>
+  );
+}
+
+type HiddenState =
+  | { kind: "closed" | "loading" | "error" }
+  | { kind: "done"; items: HiddenItem[] };
+
+/** The student's hidden opportunities (#139). The list is read when the section opens. */
+function HiddenSection() {
+  const { run: withSession } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+
+  // This component is rendered in the browser only, after the session check.
+  // A link to /search#hidden (from "Most fitting for me") opens the section.
+  const [state, setState] = useState<HiddenState>(() =>
+    window.location.hash === "#hidden" ? { kind: "loading" } : { kind: "closed" },
+  );
+  const open = state.kind !== "closed";
+
+  /** Reads the list and shows it. It sets no state before the answer is there. */
+  function read() {
+    let items: HiddenItem[] = [];
+    withSession(async (session) => {
+      items = await listHiddenOpportunities(session);
+    }).then(
+      // An answer that comes after the student closed the section changes nothing.
+      () => setState((s) => (s.kind === "loading" ? { kind: "done", items } : s)),
+      () => setState((s) => (s.kind === "loading" ? { kind: "error" } : s)),
+    );
+  }
+
+  useEffect(() => {
+    if (open) read();
+    // Only on open of the page, for the link to #hidden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toggle() {
+    if (open) {
+      setState({ kind: "closed" });
+    } else {
+      setState({ kind: "loading" });
+      read();
+    }
+  }
+
+  return (
+    <section id="hidden" className="mt-8">
+      <h2 className="text-lg font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className="min-h-11 underline"
+        >
+          {t.hiddenTitle}
+        </button>
+      </h2>
+
+      {state.kind === "loading" && <LoadingState message={t.loading} />}
+
+      {state.kind === "error" && <ErrorState message={t.error} />}
+
+      {state.kind === "done" && state.items.length === 0 && (
+        <EmptyState message={t.hiddenEmpty} />
+      )}
+
+      {state.kind === "done" && state.items.length > 0 && (
+        <ul className="mt-3 flex flex-col gap-3">
+          {state.items.map(({ opportunity: o, hidden_at }) => (
+            <Card as="li" key={o.id}>
+              <h3 className="font-semibold">{o.title}</h3>
+
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                {[
+                  o.institution,
+                  `${t.hiddenAt}: ${new Date(hidden_at).toLocaleDateString(
+                    language === "tr" ? "tr-TR" : "en-GB",
+                  )}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </Card>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

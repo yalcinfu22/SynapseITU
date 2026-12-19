@@ -16,6 +16,8 @@ export const texts = {
     ranAt: "Çalıştırma zamanı",
     addCv: "CV yükle",
     openSearch: "Filtreli aramaya git",
+    allHidden: "Uygun olduğunuz açık fırsatların hepsini gizlediniz. Gizlenen uygun fırsat sayısı:",
+    openHidden: "Gizlenen fırsatları göster",
     missingPlus: "Eksik ek nitelikler",
     fallbackNotice: "Yapay zekâ sıralaması şu an kullanılamıyor. Sonuçlar daha basit bir yöntemle sıralandı.",
     modeNote: {
@@ -47,6 +49,8 @@ export const texts = {
     ranAt: "Run time",
     addCv: "Upload your CV",
     openSearch: "Go to the filtered search",
+    allHidden: "You have hidden all open opportunities that you are eligible for. Hidden eligible opportunities:",
+    openHidden: "Show the hidden opportunities",
     missingPlus: "Missing plus qualifications",
     fallbackNotice: "The AI ranking is not available now. A simpler method ranked the results.",
     modeNote: {

@@ -173,6 +173,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.location.hash = "";
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -474,5 +475,61 @@ describe("the browser session (WBS-1.1, #46)", () => {
     fireEvent.click(screen.getByText("Sign out"));
     expect(await screen.findByText(t.loginRequired)).toBeTruthy();
     expect(screen.queryByText(VISION.opportunity.title)).toBeNull();
+  });
+});
+
+describe("hidden opportunities, read side (#139)", () => {
+  const HIDDEN_LIST = "/eligibility/hidden-opportunities";
+  const hiddenVision = { ...VISION, hidden: true };
+  const mark = (entry: typeof VISION, at: string) => ({ opportunity: entry.opportunity, hidden_at: at });
+
+  /** The search answers without hidden items, or with them when the request asks. */
+  function backend(marks: Json[] = []) {
+    fetchMock.mockImplementation(async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname === HIDDEN_LIST) return json(200, { items: marks });
+      const all = url.searchParams.get("include_hidden") === "true";
+      return json(200, { items: all ? [hiddenVision, MSC] : [MSC], hint: null });
+    });
+  }
+
+  it("shows a hidden opportunity only with Show hidden, with a Hidden label", async () => {
+    backend();
+    await open();
+    search();
+    await result(MSC.opportunity.title);
+    expect(screen.queryByText(VISION.opportunity.title)).toBeNull();
+    expect(requests()[0].searchParams.get("include_hidden") ?? "false").toBe("false");
+
+    fireEvent.click(screen.getByLabelText(t.showHidden));
+    const vision = await result(VISION.opportunity.title);
+    expect(requests()).toHaveLength(2);
+    expect(requests()[1].searchParams.get("include_hidden")).toBe("true");
+    expect(within(vision).getByText(t.hidden)).toBeTruthy();
+    expect(within(await result(MSC.opportunity.title)).queryByText(t.hidden)).toBeNull();
+  });
+
+  it("reads the hidden list only when the student opens the section", async () => {
+    backend([mark(NLP, "2026-12-11T09:00:00Z"), mark(VISION, "2026-12-10T09:00:00Z")]);
+    await open();
+    expect(requests()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const section = (await screen.findByText(NLP.opportunity.title)).closest("section")!;
+    expect(requests().map((url) => url.pathname)).toEqual([HIDDEN_LIST]);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    // The order is the order of the server: newest first.
+    const titles = within(section).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(titles[0]).toContain(NLP.opportunity.title);
+    expect(titles[1]).toContain(VISION.opportunity.title);
+  });
+
+  it("opens the section by itself for a link to #hidden and says when nothing is hidden", async () => {
+    backend([]);
+    window.location.hash = "#hidden";
+    await open();
+    expect(await screen.findByText(t.hiddenEmpty)).toBeTruthy();
+    expect(requests().map((url) => url.pathname)).toEqual([HIDDEN_LIST]);
   });
 });
