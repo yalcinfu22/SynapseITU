@@ -241,7 +241,10 @@ class Ranker:
         Each chunk that succeeds goes into the cache, also when another chunk fails,
         so a cold cache fills over a few requests (D-8.2-05).
         """
-        missing = list(dict.fromkeys(t for t in texts if self._key(t) not in self._cache))
+        # The vectors of this request. The cached ones are read now: a store below can drop
+        # the oldest entry of a full cache, and that entry can be a text of this request.
+        vectors = {t: self._cache[self._key(t)] for t in set(texts) if self._key(t) in self._cache}
+        missing = [t for t in dict.fromkeys(texts) if t not in vectors]
         chunks = [missing[i : i + self.chunk_size] for i in range(0, len(missing), self.chunk_size)]
         results = await asyncio.gather(
             *(self.embedder.embed(c, kind="document", feature=FEATURE) for c in chunks),
@@ -254,9 +257,10 @@ class Ranker:
                 continue
             for text, vector in zip(chunk, result, strict=True):
                 self._store(self._key(text), vector)
+                vectors[text] = vector
         if failure:
             raise failure
-        return [self._cache[self._key(t)] for t in texts]
+        return [vectors[t] for t in texts]
 
     def _store(self, key: tuple[str, str], vector: list[float]) -> None:
         self._cache[key] = vector
