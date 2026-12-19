@@ -1,3 +1,5 @@
+DROP TABLE cv_adaptor_claims;
+
 DROP TABLE cv_suggestions;
 DROP TABLE cv_adaptations;
 

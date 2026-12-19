@@ -15,6 +15,13 @@ from postgres import drop_database, new_database, requires_postgres, url
 from app.credits.cv_runs import CVRunCredits
 from app.credits.ledger import CreditError, InsufficientCredits
 from app.credits.service import CreditSettings, PostgresCredits
+from app.cv_adaptor.claims import (
+    expired_claims,
+    mark_dispatched,
+    read_claim,
+    remove_terminal_claim,
+    save_claim,
+)
 from app.cv_adaptor.evidence import build_evidence
 from app.cv_adaptor.execution import RequestIdentity, RunClaim
 from app.cv_adaptor.models import AdaptationDraft
@@ -953,3 +960,107 @@ async def test_real_credit_writes_require_transaction(connection, repository_cas
             claim.run_id,
             succeeded=True,
         )
+
+
+async def test_durable_claim_round_trip(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+        assert not await save_claim(connection, claim)
+
+    snapshot = await read_claim(connection, claim.run_id)
+
+    assert snapshot is not None
+    assert snapshot.claim == claim
+    assert not snapshot.dispatched
+    assert not snapshot.expired
+
+
+async def test_durable_claim_dispatches_only_once(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+        assert await mark_dispatched(connection, claim)
+        assert not await mark_dispatched(connection, claim)
+
+    snapshot = await read_claim(connection, claim.run_id)
+
+    assert snapshot.dispatched
+
+
+async def test_mismatched_claim_cannot_dispatch(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+
+        wrong = replace(claim, requirements_digest="b" * 64)
+
+        assert not await mark_dispatched(connection, wrong)
+
+    assert not (await read_claim(connection, claim.run_id)).dispatched
+
+
+async def test_expired_claim_cannot_dispatch(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+
+        await connection.execute(
+            """
+            UPDATE cv_adaptor_claims
+            SET admitted_at = now() - interval '10 minutes',
+                lease_until = now() - interval '1 minute'
+            WHERE run_id = $1
+            """,
+            claim.run_id,
+        )
+
+        assert not await mark_dispatched(connection, claim)
+
+    assert (await read_claim(connection, claim.run_id)).expired
+    assert claim.run_id in await expired_claims(connection)
+
+
+async def test_reserved_claim_cannot_be_discarded(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+        assert not await remove_terminal_claim(connection, claim.run_id)
+
+    assert await read_claim(connection, claim.run_id) is not None
+
+
+async def test_claim_survives_cv_deletion_until_real_refund(connection, repository_case):
+    runs, credits, claim, _ = await real_credit_claim(connection, repository_case)
+
+    async with connection.transaction():
+        assert await save_claim(connection, claim)
+
+    await connection.execute(
+        "DELETE FROM cv_documents WHERE id = $1",
+        claim.cv_document_id,
+    )
+
+    assert await read_claim(connection, claim.run_id) is not None
+
+    async with connection.transaction():
+        assert (
+            await runs.finish_in_transaction(connection, claim.run_id, succeeded=False) == "failed"
+        )
+
+        assert await remove_terminal_claim(connection, claim.run_id)
+
+    assert await read_claim(connection, claim.run_id) is None
+    assert await credits.balance(str(claim.identity.student_id)) == 10
+
+
+async def test_claim_writes_require_transaction(connection, repository_case):
+    claim, _, _, _ = repository_case
+
+    with pytest.raises(RuntimeError, match="require a transaction"):
+        await save_claim(connection, claim)
