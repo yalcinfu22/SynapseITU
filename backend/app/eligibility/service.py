@@ -7,7 +7,7 @@ from typing import Protocol
 
 from app.eligibility.models import Opportunity, Profile
 from app.eligibility.rules import Evaluation, Verdict, evaluate
-from app.text import best_matches, tokenize
+from app.text import best_matches, fold, tokenize
 
 
 class ProfileNotFound(LookupError):
@@ -105,6 +105,16 @@ class HiddenItem:
     hidden_at: datetime
 
 
+def _name_key(name: str | None) -> str:
+    """A name as the institution filter compares it: a part of the name is found in any case,
+    with or without the Turkish letters, and with any spaces.
+
+    ``fold`` is the normalization of the keyword search: I, İ and ı become i (a plain
+    ``lower`` or ``casefold`` keeps them apart), and ğ, ü, ş, ö, ç lose their marks.
+    """
+    return " ".join(fold(name or "").split())
+
+
 class EligibilityService:
     def __init__(
         self,
@@ -140,9 +150,9 @@ class EligibilityService:
         if not include_hidden:
             opportunities = [o for o in opportunities if o.id not in marks]
 
-        institution = (filters or {}).get("institution")
-        if institution:
-            opportunities = [o for o in opportunities if o.institution == institution]
+        institution = _name_key((filters or {}).get("institution"))
+        if institution:  # an empty text is no filter
+            opportunities = [o for o in opportunities if institution in _name_key(o.institution)]
 
         if tokenize(query):
             opportunities = best_matches(query, opportunities, Opportunity.search_text)
