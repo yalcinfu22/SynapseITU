@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     delete,
     exists,
+    func,
     insert,
     select,
     update,
@@ -30,11 +31,16 @@ from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import Database
-from app.opportunities.models import Opportunity, Requirement
+from app.opportunities.models import Institution, Opportunity, Requirement
 
 metadata = MetaData()
 
-institutions = Table("institutions", metadata, Column("id", PgUUID(as_uuid=True), primary_key=True))
+institutions = Table(
+    "institutions",
+    metadata,
+    Column("id", PgUUID(as_uuid=True), primary_key=True),
+    Column("name", Text),
+)
 
 opportunities = Table(
     "opportunities",
@@ -145,6 +151,12 @@ class SqlOpportunityRepository:
     async def institution_exists(self, institution_id: UUID) -> bool:
         query = select(exists().where(institutions.c.id == institution_id))
         return bool(await self._session().scalar(query))
+
+    async def list_institutions(self) -> list[Institution]:
+        query = select(institutions.c.id, institutions.c.name).order_by(
+            func.lower(institutions.c.name), institutions.c.id
+        )
+        return [Institution(r.id, r.name) for r in await self._session().execute(query)]
 
     async def _load(
         self, condition: Any, *, order_by: Sequence[Any] = (), for_update: bool = False

@@ -45,3 +45,11 @@ class Opportunity:
         if self.published_at is not None:
             return True
         return user is not None and user.id == self.owner_id
+
+
+@dataclass(frozen=True)
+class Institution:
+    """An institution an opportunity can belong to (its id and display name)."""
+
+    id: UUID
+    name: str
