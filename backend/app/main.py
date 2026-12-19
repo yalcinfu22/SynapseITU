@@ -32,6 +32,7 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
+from app.chatbot.runtime import ChatRuntimeConfig, open_chat_runtime
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
@@ -82,6 +83,7 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    chat_config: ChatRuntimeConfig | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -95,6 +97,10 @@ def create_app(
         and profile_config.database_url != make_url(async_database_url(database_url))
     ):
         raise ValueError("profile and application runtime must use the same database")
+    if chat_config is not None and (
+        database_url is None or opportunity_service is not None or board_service is not None
+    ):
+        raise ValueError("Chatbot requires the real PostgreSQL opportunity runtime")
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -113,11 +119,16 @@ def create_app(
                             run_workers=run_profile_workers,
                         )
                     )
+                if chat_config is not None:
+                    app.state.chat_service = await stack.enter_async_context(
+                        open_chat_runtime(chat_config, database, eligibility_store)
+                    )
                 jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
                 try:
                     yield
                 finally:
                     app.state.profile_runtime = None
+                    app.state.chat_service = None
         finally:  # also when startup or shutdown fails (review of #68)
             for job in jobs:
                 job.cancel()
@@ -131,6 +142,7 @@ def create_app(
     install_security_headers(app)
     app.state.background_jobs = []
     app.state.profile_runtime = None
+    app.state.chat_service = None
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
@@ -229,4 +241,5 @@ app = create_app(
     mailer=mailer_from_env(),
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
+    chat_config=ChatRuntimeConfig.from_env(),
 )
