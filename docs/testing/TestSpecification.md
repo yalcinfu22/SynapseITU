@@ -109,6 +109,7 @@ result of each case stays pending.
 | E09 | NFR-07: e-mail addresses and phone numbers removed from the prompt and the embedding input | `tests/backend/unit/test_redaction.py` and cases in `test_ai_search_ranking.py` | 1 |
 | E05 | FR-35, FR-39: shared terms for the search and the full-text fallback | `tests/backend/unit/test_text_shared_terms.py` | 1 |
 | E05 | FR-53, FR-54, NFR-24: chatbot tools | `tests/backend/unit/test_chatbot_tools.py` | 21 |
+| E05 | FR-53, FR-54: the chat flow with the real chatbot tools | `tests/backend/unit/test_chatbot_with_real_tools.py` | 7 |
 | E09 | NFR-26: harness and pass rule | `tests/backend/unit/test_evaluation.py`, `test_evaluation_ai_search.py` | 8, 7 |
 | E05 | FR-35, FR-36, FR-38, FR-39, NFR-16, NFR-19: search page and "Most fitting for me" page | `tests/frontend/search-page.test.tsx`, `most-fitting-page.test.tsx` | 34 |
 
@@ -127,10 +128,11 @@ result of each case stays pending.
 - **NFR-23.** It names the CV summary, the CV Adaptor and the candidate
   ranking. The reasons of the AI search are checked by the output schema
   (NFR-22) only.
-- **Not connected in `dev`.** `GET /eligibility/opportunities` and
-  `POST /ai-search/runs` answer 503 `not_configured` until their stores are
-  connected. Thus E04 and E05 are pending for these two routes, and MC-03
-  and MC-04 have no value.
-- **Chatbot tools.** The tests call the tools directly. No committed test
-  runs the chat flow with the tools; the chat flow is in `dev` (#95), but no
-  committed test runs it with the real tools.
+- **Connected in `dev`.** `GET /eligibility/opportunities` reads PostgreSQL
+  (#194), so E04 and E05 are no longer blocked by wiring for this route.
+  `POST /ai-search/runs` is built in the running application (#185), but its
+  stored switch is off by default, and the admin routes that set it are not
+  mounted yet (#200). MC-03 and MC-04 have no measured value yet.
+- **Chatbot tools.** The tool tests call the tools directly.
+  `tests/backend/unit/test_chatbot_with_real_tools.py` (#161) runs the chat
+  flow with the real tools and a scripted model. No test uses a real model.

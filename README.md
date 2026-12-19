@@ -198,7 +198,7 @@ From `backend/`, `uv run --locked uvicorn app.main:app` starts the API on http:/
 
 ### What works today
 
-State of `dev` after #193, #194 and #186 (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
+State of `dev` at `b1a8057` (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
 
 | Part | State |
 | --- | --- |
@@ -208,11 +208,14 @@ State of `dev` after #193, #194 and #186 (19 December 2026), read from `backend/
 | Institutions and domains | `python -m app.verification.allow_list "<institution>" <domain>` adds a domain to the allow-list (in Compose: in the backend image, see the module). Without a row, a verified student stays read-only. |
 | `GET /eligibility/opportunities` (WBS-7.1) | Reads PostgreSQL: the open opportunities and the student profile. Needs a login as a student. |
 | Hide and show (`POST /eligibility/opportunities/{id}/hide`, `.../show`) | Stored in PostgreSQL. Need a login as a verified student. |
-| `POST /ai-search/runs` (WBS-8.2) | The running application does not build the AI search yet (`create_app` gets it as an argument), so the route answers 503 `not_configured`. It needs the profile and settings work of other PRs. |
-| `GET /credits/ai-allowance` | No credit options reader in the running application: answers 503 `not_configured`. |
-| `/opportunities/...`, boards, applications, interest requests, knowledge search | Connected to PostgreSQL when `DATABASE_URL` is set; they need a login. |
+| `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until it is set to true. Needs a login as a verified student. |
+| `GET /credits/ai-allowance` | With a database, answers from the stored monthly allowance and credit balance. |
+| `/profiles/me`, `/profiles/me/cv` and the CV summary | The routers are mounted. They work when the profile runtime is on (`SYNAPSEITU_PROFILES_ENABLED=1` with its settings); otherwise they answer 503 `not_configured`. |
+| Notifications | `create_notification_router` exists, but `create_app` does not include it: `/notifications/...` answers 404. The frontend calls `/notifications/unread-count`. |
+| Administration (WBS-2.2) | The module of #134 is in `dev`, but its routes are not mounted yet (#200): `/admin/...` answers 404. |
+| `/opportunities/...`, boards, boosts, applications, interest requests, knowledge search | Connected to PostgreSQL when `DATABASE_URL` is set; they need a login. |
 | Candidate ranking, chat | Need a login. |
-| Pages | `/login`, `/register`, `/verify`, `/search`, `/most-fitting`, `/chat`, `/account`, the owner and application pages and the others under `frontend/src/app`. |
+| Pages | `/login`, `/register`, `/verify`, `/profile`, `/search`, `/most-fitting`, `/chat`, `/account`, the owner, application, board and post pages and the others under `frontend/src/app`. |
 
 The tests do not depend on this state: they give each route an in-memory store or a test database.
 
