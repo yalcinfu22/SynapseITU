@@ -177,6 +177,8 @@ docker compose down -v        # stop and delete the data
 
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
 
+The Most Fitting ranker can use its own model server, apart from `LLM_*`: set `AI_SEARCH_LLM_BASE_URL`, `AI_SEARCH_LLM_MODEL` and, if the server needs it, `AI_SEARCH_LLM_API_KEY` (see `backend/.env.example`). The ranker sends the skills and interests of the student's CV summary and the texts of the opportunities to that model; it never sends the CV, the name or the contact data of the student. The CV summary and the other AI features stay on `LLM_*`.
+
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
 
 If a port is already in use, change it in `.env` (for example `BACKEND_PORT=8001`).
