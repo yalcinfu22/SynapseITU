@@ -42,7 +42,9 @@ def test_import_status_reads_real_reports_and_denies_non_admins():
         institution, source, good_source, run, older = (uuid4() for _ in range(5))
         last_success = datetime(2026, 12, 18, tzinfo=UTC)
         query(
-            name, "INSERT INTO institutions (id,name) VALUES ($1,'Synthetic university')", institution
+            name,
+            "INSERT INTO institutions (id,name) VALUES ($1,'Synthetic university')",
+            institution,
         )
         for source_id, key in ((source, "dummy-failing"), (good_source, "dummy-good")):
             query(
