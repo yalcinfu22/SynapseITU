@@ -5,12 +5,16 @@ Run separately from the main SynapseITU backend:
     uvicorn app.discovery.main:app --host 127.0.0.1 --port 8001
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.discovery.api import router
+from app.discovery.runtime import DiscoveryRuntimeConfig, open_discovery_runtime
 from app.discovery.service import DiscoveryService
 from app.errors import (
     _unexpected_error,
@@ -105,9 +109,23 @@ async def _discovery_unexpected_error(
 
 def create_app(
     discovery_service: DiscoveryService | None = None,
+    *,
+    runtime_config: DiscoveryRuntimeConfig | None = None,
 ) -> FastAPI:
     """Create an independently configured Discovery application."""
+    if discovery_service is not None and runtime_config is not None:
+        raise ValueError("Choose injected or configured Discovery service, not both.")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if runtime_config is None:
+            yield
+        else:
+            async with open_discovery_runtime(app, runtime_config):
+                yield
+
     application = FastAPI(
+        lifespan=lifespan,
         title="SynapseITU Discovery API",
         version="0.1.0",
         debug=False,
@@ -144,4 +162,4 @@ def create_app(
     return application
 
 
-app = create_app()
+app = create_app(runtime_config=DiscoveryRuntimeConfig.from_env())
