@@ -6,23 +6,24 @@ for the local development origin only, the CORS policy.
 
 Registration is mounted with the verification of WBS-1.2: the account and its first delivery
 job are written in one transaction, and a loop of the application sends the due mails with
-the shared mailer. Password reset is not mounted here: its mail delivery is not connected
-yet, and no stand-in writer is used (Design Spec, Section 2, R3).
+the shared mailer. Password reset additionally requires a dedicated delivery key and
+uses a separate nonce-only durable queue (Design Spec, Section 2, R3).
 """
 
 import asyncio
 import logging
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.auth.api import registration_router, service_factory, session_router
+from app.auth.api import recovery_router, registration_router, service_factory, session_router
 from app.auth.browser import CookieTransport
 from app.auth.lifecycle import DEFAULT_SESSION_POLICY
 from app.auth.local_cors import configure_local_cors
+from app.auth.reset_delivery import ResetDeliveryWorker, enqueue_reset
 from app.auth.tokens import AccessTokenConfig
 from app.db import Database, session_factory
 from app.mailer import Mailer, SmtpConfig, SmtpMailer
@@ -44,6 +45,14 @@ DELIVERY_INTERVAL_S = 5
 class AuthSettings:
     tokens: AccessTokenConfig
     transport: CookieTransport
+    reset_delivery_key: bytes | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        key = self.reset_delivery_key
+        if key is not None and (
+            not isinstance(key, bytes) or len(key) < 32 or key == self.tokens.signing_key
+        ):
+            raise ValueError("Configure a separate reset delivery key of at least 32 bytes.")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "AuthSettings | None":
@@ -64,6 +73,7 @@ class AuthSettings:
         return cls(
             tokens=AccessTokenConfig(key.encode(), issuer, audience),
             transport=CookieTransport(origin, local == "true"),
+            reset_delivery_key=env.get("AUTH_RESET_DELIVERY_KEY", "").encode() or None,
         )
 
 
@@ -109,6 +119,17 @@ def mount_sessions(
         app.dependency_overrides[get_verification_service] = lambda: verification
         app.include_router(registration_router(sessions, enqueue_verification, settings.transport))
         app.state.background_jobs.append(lambda: deliver_verification_mails(verification))
+        if settings.reset_delivery_key is not None:
+            worker = ResetDeliveryWorker(
+                sessions, settings.reset_delivery_key, mailer, settings.transport.origin
+            )
+            app.state.reset_delivery_worker = worker
+            app.include_router(
+                recovery_router(
+                    sessions, settings.reset_delivery_key, enqueue_reset, settings.transport
+                )
+            )
+            app.state.background_jobs.append(lambda: deliver_reset_mails(worker))
     # A no-op outside local development: HTTPS deployments are same-origin.
     configure_local_cors(app, settings.transport)
 
@@ -121,4 +142,16 @@ async def deliver_verification_mails(verification: VerificationService) -> None:
             await verification.deliver_due()
         except Exception as error:  # noqa: BLE001 - the loop must not stop
             logger.error("verification delivery failed: %s", type(error).__name__)
+        await asyncio.sleep(DELIVERY_INTERVAL_S)
+
+
+async def deliver_reset_mails(worker: ResetDeliveryWorker) -> None:
+    """Bound each round; a crash leaves a leased job recoverable after its lease."""
+    while True:
+        try:
+            for _ in range(20):
+                if not await worker.deliver_one():
+                    break
+        except Exception as error:  # noqa: BLE001 - never log exception values or credentials
+            logger.error("password reset delivery failed: %s", type(error).__name__)
         await asyncio.sleep(DELIVERY_INTERVAL_S)
