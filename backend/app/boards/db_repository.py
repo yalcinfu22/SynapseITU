@@ -22,6 +22,7 @@ from sqlalchemy import (
     insert,
     or_,
     select,
+    update,
 )
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -197,6 +198,26 @@ class SqlBoardRepository:
             query = query.with_for_update()
         row = (await self._database.session().execute(query)).mappings().first()
         return Post(**row) if row else None
+
+    async def close_question(self, question_id: UUID, at: datetime) -> None:
+        await self._database.session().execute(
+            update(posts)
+            .where(posts.c.id == question_id, posts.c.kind == "question")
+            .values(question_state="closed", updated_at=at)
+        )
+
+    async def upvotes(self, post_ids: Sequence[UUID]) -> dict[UUID, int]:
+        result = dict.fromkeys(post_ids, 0)
+        if not post_ids:
+            return result
+        query = (
+            select(post_votes.c.post_id, func.count())
+            .where(post_votes.c.post_id.in_(post_ids), post_votes.c.value == 1)
+            .group_by(post_votes.c.post_id)
+        )
+        for post_id, count in await self._database.session().execute(query):
+            result[post_id] = int(count)
+        return result
 
     async def list_threads(
         self, board_id: UUID, kind: ThreadKind, *, limit: int, offset: int
