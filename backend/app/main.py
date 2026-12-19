@@ -17,6 +17,8 @@ from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
+from app.ai_search.ranking import Ranker
+from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
@@ -77,6 +79,7 @@ def create_app(
     run_profile_workers: bool = True,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
+    ai_ranker: Ranker | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -128,16 +131,8 @@ def create_app(
     app.state.profile_runtime = None
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
-    app.state.ai_search_service = None
-    if postgres_ai_search is not None:
-        if credit_options_reader is not None:
-            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
-        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
-    if credit_options_reader is None and engine is not None:
-        credit_options_reader = credit_options(session_factory(engine))
-    app.state.credit_options_reader = credit_options_reader
-    eligibility_service = None
 
+    eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
         # transaction (WBS-14.7). The board service is the opportunity service's
@@ -170,6 +165,25 @@ def create_app(
         knowledge_search_service = KnowledgeSearchService(
             SqlKnowledgeSearchRepository(database), build_embedding_client()
         )
+    # The AI search and the credit options share one allowance (WBS-11.1). With a database
+    # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
+    if (
+        postgres_ai_search is None
+        and credit_options_reader is None
+        and engine is not None
+        and eligibility_service is not None
+    ):
+        postgres_ai_search = build_ai_search(
+            app.state, session_factory(engine), eligibility_service, ranker=ai_ranker
+        )
+    app.state.ai_search_service = None
+    if postgres_ai_search is not None:
+        if credit_options_reader is not None:
+            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
+    if credit_options_reader is None and engine is not None:
+        credit_options_reader = credit_options(session_factory(engine))
+    app.state.credit_options_reader = credit_options_reader
     app.state.opportunity_service = opportunity_service
     app.state.board_service = board_service
     app.state.eligibility_service = eligibility_service
