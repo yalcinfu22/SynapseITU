@@ -162,6 +162,36 @@ async def test_the_cv_summary_vector_is_never_cached(make_ranker):
     assert parts.embedder.query_texts == [QUERY_PREFIX + SUMMARY] * 2
 
 
+async def test_a_request_keeps_its_vectors_when_the_cache_drops_one_of_them(make_ranker):
+    """A full cache drops its oldest vector for a new one. The dropped one can be a vector
+    that the same request needs: the request must still rank, not fail."""
+    pool = numbered_pool(3)
+    # The LLM fails, so the result is the similarity order: it shows that each vector is right.
+    parts = make_ranker(
+        similarity=descending(pool), llm=ScoringLLM(fail_ids={"o00", "o02"}), cache_size=2
+    )
+    await parts.ranker.rank(SUMMARY, pool[:2])  # the cache has o00 and o01
+    await parts.ranker.rank(SUMMARY, pool[2:])  # o02 comes in, o00 goes
+    calls_before = len(parts.embedder.calls)
+
+    ranking = await parts.ranker.rank(SUMMARY, pool[:2])  # o00 comes in again, o01 goes
+
+    assert ranking.mode is Mode.SIMILARITY and ids(ranking) == ["o00", "o01"]
+    # Only the missing text was embedded: the vector of o01 was read before it left.
+    documents = [t for call in parts.embedder.calls[calls_before:] for t in call]
+    assert [t for t in documents if not t.startswith(QUERY_PREFIX)] == [pool[0].search_text()]
+    assert len(parts.ranker._cache) == 2
+
+
+async def test_a_pool_with_more_texts_than_the_cache_is_ranked(make_ranker):
+    pool = numbered_pool(5)
+    parts = make_ranker(similarity=descending(pool), llm=ScoringLLM(fail_ids={"o00"}), cache_size=2)
+    ranking = await parts.ranker.rank(SUMMARY, pool)
+    assert ranking.mode is Mode.SIMILARITY
+    assert ids(ranking) == ["o00", "o01", "o02", "o03", "o04"]
+    assert len(parts.ranker._cache) == 2  # the limit of the cache holds
+
+
 # --- Personal data and usage (NFR-07, D-8.2-13) ----------------------------------------------
 
 
@@ -204,6 +234,40 @@ async def test_the_prompt_has_the_summary_and_the_opportunity_fields(make_ranker
             assert contact not in text
     # The student still gets the record as the owner wrote it.
     assert ranking.mode == Mode.LLM and ranking.items[0].opportunity == pool[0]
+
+
+# --- A reason speaks about the CV summary, never about the CV (FR-38) -------------------------
+
+
+async def system_text(make_ranker, language: str) -> str:
+    """The system message of a ranking in this language; each call of the run has the same."""
+    pool = numbered_pool(7)  # two calls
+    parts = make_ranker(similarity=descending(pool))
+    await parts.ranker.rank(SUMMARY, pool, language=language)
+    assert {call["messages"][0]["role"] for call in parts.llm.calls} == {"system"}
+    [text] = {call["messages"][0]["content"] for call in parts.llm.calls}
+    return text
+
+
+@pytest.mark.parametrize(("language", "name"), [("en", "CV summary"), ("tr", "CV özeti")])
+async def test_the_model_is_told_that_it_has_the_summary_and_not_the_cv(
+    make_ranker, language, name
+):
+    """The summary is shorter than the CV: what it does not show can still be in the CV.
+
+    A reason that says "not stated in the CV" is thus a claim that the ranker cannot make.
+    """
+    system = await system_text(make_ranker, language)
+    assert "You have a summary of the CV, not the CV." in system
+    assert "Never write that the CV or the student lacks a thing" in system
+    # An absence is said only of the summary, with the name that the pages of the student use.
+    assert f'write only that the "{name}" does not show it' in system
+
+
+async def test_the_rule_of_the_reasons_is_the_same_in_both_languages(make_ranker):
+    english = await system_text(make_ranker, "en")
+    turkish = await system_text(make_ranker, "tr")
+    assert turkish.replace("CV özeti", "CV summary").replace("Turkish", "English") == english
 
 
 # --- At most 20 results in every mode (FR-38 shortlist, D-8.2-09) ----------------------------
