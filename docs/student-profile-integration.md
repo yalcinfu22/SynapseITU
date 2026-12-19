@@ -1,9 +1,16 @@
-# Student profile and application integration candidate
+# Student profile and application integration
 
-Stacked on the student journey draft (#181). Integrates the reviewed candidate
-work from #114, #172, #115 and #127, with the admin-settings schema from #134.
-This is a development/review branch; owners must agree on the final migration
-order before any overlapping PRs merge.
+Integrated into dev through [#181](https://github.com/yalcinfu22/SynapseITU/pull/181)
+and [#182](https://github.com/yalcinfu22/SynapseITU/pull/182), incorporating the
+profile work from #114 and credit/transaction work from #172, #115 and #127,
+with the admin-settings schema from #134. #114 was closed as superseded; do
+not merge its old runtime over the integrated feature.
+
+As of 2026-12-19, authenticated profile editing, private CV lifecycle,
+transactional reward and application eligibility have assembled synthetic-data
+acceptance evidence. See [Profile delivery status](profile-management.md)
+and [issue #113](https://github.com/yalcinfu22/SynapseITU/issues/113#issuecomment-7866269134).
+The remaining release gates and privacy defaults still apply.
 
 ## Local demo (Linux, disposable synthetic data only)
 
@@ -27,10 +34,11 @@ order before any overlapping PRs merge.
    `cd frontend && npm ci && NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT=true NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 npm run dev`.
    Open http://localhost:3000 and Mailpit at http://localhost:8025.
 6. Register and verify a synthetic institutional student, sign in, open Profile,
-   fill education and skills, and save. Use an open opportunity with matching
-   requirements. Apply and inspect the application history. A qualifying profile
-   gets the configured reward once. The verified student can upload/delete a
-   synthetic PDF; no external CV generation is enabled by this branch.
+   fill education, skills and at least two other sections, and save. Use an
+   open opportunity with matching requirements. Apply and inspect the
+   application history. A qualifying profile gets the configured reward once.
+   The verified student can upload, replace and delete a synthetic PDF;
+   summary generation remains disabled by default.
 
 ## Review boundaries
 
@@ -39,12 +47,19 @@ order before any overlapping PRs merge.
   the current user's CV endpoint; no mutation is replayed.
 - Profile completion uses the same database transaction for the real reward
   ledger, and eligibility/application reads see the committed profile.
-- The chain follows 010 -> auth_sessions -> verification_jobs -> 008 -> 009 -> hidden_opportunities -> 011 -> 012 -> admin_settings ->
-  cv_profiles -> cv_summary_jobs. Coordinate final revision names/ordering.
-- Credit allowance options are wired to real storage, while AI runs, board
-  rewards, notifications, password recovery and account erasure still need
-  dedicated integration. CV summary generation remains disabled until the
-  authorized local-only model and policy switches are connected.
+- On dev the registered chain follows `010` -> `auth_sessions` ->
+  `verification_jobs` -> `008` -> `009` -> `hidden_opportunities` ->
+  `011` -> `012` -> `admin_settings` -> `cv_profiles` ->
+  `cv_summary_jobs`. The one-head regression is
+  [test_migration_chain.py](../tests/backend/unit/test_migration_chain.py).
+  Coordinate any later account-erasure or CV Adaptor migrations with their
+  owners; do not apply unnumbered drafts manually.
+- Credit allowance options and the real profile reward are wired to storage.
+  CV Summary generation remains disabled by default pending the single
+  approved local-only runtime integration (#64/#205/#190), and account-level
+  erasure remains #76/#179. CV Adaptor is tracked separately in #120/#189.
 - The tests include a disposable PostgreSQL profile-to-application and reward
-  idempotency test, and bearer CV transport test. Runtime verification is
-  required before merge.
+  idempotency test and bearer CV transport tests. The earlier contributor
+  acceptance covers the authenticated profile/CV flow, but final integrated
+  release-candidate PostgreSQL, browser and security/privacy verification
+  remains required.
