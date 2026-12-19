@@ -4,6 +4,7 @@
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/applications";
 import type { HistoryEntry } from "@/lib/applications";
+import { formatDateTime } from "@/lib/format-date";
 
 export function ApplicationHistory({ history }: { history: HistoryEntry[] }) {
   const { language } = useLanguage();
@@ -14,7 +15,7 @@ export function ApplicationHistory({ history }: { history: HistoryEntry[] }) {
       <ol className="mt-2 flex flex-col gap-1 border-l border-[var(--border)] pl-3">
         {history.map((e, i) => (
           <li key={`${e.occurred_at}-${i}`}>
-            <span className="text-[var(--muted)]">{new Date(e.occurred_at).toLocaleString(language)}</span>
+            <span className="text-[var(--muted)]">{formatDateTime(e.occurred_at, language)}</span>
             {" · "}
             {e.previous_status === null ? t.submittedEvent : `${t.status[e.previous_status]} → ${t.status[e.new_status]}`}
           </li>
