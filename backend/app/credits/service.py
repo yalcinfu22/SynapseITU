@@ -1,5 +1,7 @@
 """Credits policy, community rewards and boost settlement (FR-56 to FR-59)."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -44,6 +46,15 @@ def boost_recipient(asker_id: UUID, answers: list[Answer]) -> Answer | None:
 
 class CreditPolicyReader(Protocol):
     async def credit_parameters(self) -> object: ...
+
+
+@asynccontextmanager
+async def _credit_savepoint(connection) -> AsyncIterator[None]:
+    """Keep credit writes inside the transaction that owns the source change."""
+    if not connection.is_in_transaction():
+        raise CreditError("Credit writes require an active caller transaction")
+    async with connection.transaction():
+        yield
 
 
 async def _reward(
@@ -110,14 +121,14 @@ class PostgresCredits:
     ) -> int:
         if voter_id == author_id:
             raise CreditError("Users cannot vote for their own answer")
-        async with connection.transaction():
+        async with _credit_savepoint(connection):
             return await _reward(
                 connection, author_id, f"upvote:{answer_id}:{voter_id}", "upvote", policy
             )
 
     async def reward_profile(self, connection, *, policy: CreditSettings, user_id: UUID) -> int:
         """Call after the profiles module confirms completion."""
-        async with connection.transaction():
+        async with _credit_savepoint(connection):
             return await _reward(connection, user_id, f"profile:{user_id}", "profile", policy)
 
     async def reward_post(
@@ -125,7 +136,7 @@ class PostgresCredits:
     ) -> int:
         if not verified:
             return 0
-        async with connection.transaction():
+        async with _credit_savepoint(connection):
             return await _reward(
                 connection, author_id, f"verified-post:{post_id}", "verified_post", policy
             )
@@ -160,7 +171,7 @@ class PostgresCredits:
         """Call with the authoritative owner from the locked community question."""
         if actor_id != asker_id:
             raise CreditError("Only the asker may boost their question")
-        async with connection.transaction():
+        async with _credit_savepoint(connection):
             question = await self._question(connection, question_id, asker_id)
             account = await user_account(connection, asker_id)
             transfer = Transfer(
@@ -198,7 +209,7 @@ class PostgresCredits:
         if accepted is not None and (accepted not in answers or accepted.author_id == asker_id):
             raise CreditError("The accepted answer must belong to another user on this question")
         accepted_id = accepted.id if accepted else None
-        async with connection.transaction():
+        async with _credit_savepoint(connection):
             question = await self._question(connection, question_id, asker_id)
             if question["closed"]:
                 if question["accepted_answer_id"] != accepted_id:

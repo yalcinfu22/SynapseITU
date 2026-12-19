@@ -9,18 +9,20 @@ mailer that keeps the messages (the SMTP adapter has its own tests).
     SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest
 """
 
+import asyncio
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from postgres import add_user, drop_database, new_database, query, requires_postgres, url
+from postgres import add_user, alembic, drop_database, new_database, query, requires_postgres, url
 
 from app.auth.runtime import AuthSettings
-from app.db import Database, create_engine
+from app.db import Database, create_engine, session_factory
 from app.main import create_app
-from app.verification.db_store import SqlAccounts, SqlOutbox
+from app.verification.db_store import SqlAccounts, SqlOutbox, SqlVerificationTokens
+from app.verification.ports import TokenCheck
 
 pytestmark = requires_postgres
 
@@ -83,7 +85,11 @@ def test_a_student_registers_verifies_by_the_mailed_link_and_logs_in():
             registered = client.post("/auth/registrations", json=account, headers=BROWSER)
             assert registered.status_code == 201, registered.text
             # One delivery job is written with the account, and no mail is sent in the request.
-            assert query(name, "SELECT count(*) FROM verification_jobs")[0][0] == 1
+            jobs = query(
+                name,
+                "SELECT count(*) FROM outbox_events WHERE topic = 'auth.verification_requested'",
+            )
+            assert jobs[0][0] == 1
             assert mailer.messages == []
             again = client.post("/auth/registrations", json=account, headers=BROWSER)
             assert again.status_code in (201, 409)  # the answer must not make a second account
@@ -163,34 +169,141 @@ def test_an_address_outside_the_institution_domains_stays_unverified():
         drop_database(name)
 
 
-async def test_a_failed_send_waits_for_its_retry_and_then_for_an_admin_and_a_resend_adds_a_job():
+async def test_shared_queue_retries_then_exhausts_and_accepts_resend():
     name = new_database()
     try:
         user = uuid4()
         add_user(name, user, "student")
         engine = create_engine(url(name))
         try:
-            outbox = SqlOutbox(Database(engine))
-            now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+            outbox = SqlOutbox(session_factory(engine))
+            now = datetime.now(UTC)
             await outbox.add(user)
-            [job] = await outbox.due(now, 20)
-            assert (job.user_id, job.attempts) == (user, 0)
-
-            await outbox.failed(job.id, 1, now + timedelta(minutes=1))
-            assert await outbox.due(now, 20) == []  # not before its retry time
-            [again] = await outbox.due(now + timedelta(minutes=1), 20)
-            assert (again.id, again.attempts) == (job.id, 1)
-
-            await outbox.failed(job.id, 4, None)  # no retry left: an Admin decides (FR-04)
-            assert await outbox.due(now + timedelta(days=1), 20) == []
-            assert query(name, "SELECT state FROM verification_jobs")[0]["state"] == "manual"
-
-            await outbox.add(user)  # a resend
-            [new] = await outbox.due(now + timedelta(days=1), 20)
+            event_key = None
+            for attempt in range(4):
+                [job] = await outbox.due(now, 20)
+                assert (job.user_id, job.attempts) == (user, attempt)
+                key = job.id.split(":")[0]
+                assert event_key in (None, key)
+                event_key = key
+                assert await outbox.begin_dispatch(job.id)
+                retry = now + timedelta(minutes=1) if attempt < 3 else None
+                await outbox.failed(job.id, attempt + 1, retry)
+                assert await outbox.due(now, 20) == []
+                if retry is not None:
+                    query(
+                        name, "UPDATE outbox_events SET available_at=now() WHERE event_key=$1", key
+                    )
+            row = query(name, "SELECT outcome,payload,claim_id FROM outbox_events")[0]
+            assert row["outcome"] == "exhausted" and row["payload"] is None
+            assert row["claim_id"] is None
+            await outbox.add(user)
+            [new] = await outbox.due(now, 20)
+            assert new.id.split(":")[0] != event_key
             await outbox.done(new.id)
-            assert await outbox.due(now + timedelta(days=1), 20) == []
+            assert await outbox.due(now, 20) == []
             assert await SqlAccounts(Database(engine)).pending_email(user) == f"{user}@demo.edu"
         finally:
             await engine.dispose()
+    finally:
+        drop_database(name)
+
+
+async def test_concurrent_queue_claims_and_expired_dispatch_are_fenced():
+    name = new_database()
+    try:
+        user = uuid4()
+        add_user(name, user, "student")
+        engine = create_engine(url(name))
+        try:
+            a = SqlOutbox(session_factory(engine))
+            b = SqlOutbox(session_factory(engine))
+            now = datetime.now(UTC)
+            await a.add(user)
+            left, right = await asyncio.gather(a.due(now, 1), b.due(now, 1))
+            assert len(left) + len(right) == 1
+            stale = (left + right)[0]
+            key = stale.id.split(":")[0]
+            query(name, "UPDATE outbox_events SET available_at=now() WHERE event_key=$1", key)
+            [fresh] = await b.due(now, 1)
+            assert fresh.id != stale.id
+            assert not await a.begin_dispatch(stale.id)
+            assert await b.begin_dispatch(fresh.id)
+            await a.done(stale.id)
+            # An admitted but abandoned send must become terminal, not be replayed.
+            query(name, "UPDATE outbox_events SET available_at=now() WHERE event_key=$1", key)
+            assert await a.due(now, 1) == []
+            row = query(name, "SELECT outcome,payload,claim_id FROM outbox_events")[0]
+            assert row["outcome"] == "delivery_uncertain"
+            assert row["payload"] is None and row["claim_id"] is None
+        finally:
+            await engine.dispose()
+    finally:
+        drop_database(name)
+
+
+async def test_concurrent_distinct_verification_tokens_serialize_by_user():
+    name = new_database()
+    try:
+        user, institution = uuid4(), uuid4()
+        add_user(name, user, "student")
+        query(name, "INSERT INTO institutions (id,name) VALUES ($1,'Demo')", institution)
+        query(
+            name,
+            "INSERT INTO institution_domains (domain,institution_id) VALUES ('demo.edu',$1)",
+            institution,
+        )
+        engine = create_engine(url(name))
+        try:
+            first = SqlVerificationTokens(Database(engine))
+            second = SqlVerificationTokens(Database(engine))
+            now = datetime.now(UTC)
+            for digest in ("a" * 64, "b" * 64):
+                assert await first.save(user, digest, now, now + timedelta(days=1))
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    first.verify("a" * 64, now, lambda _: True),
+                    second.verify("b" * 64, now, lambda _: True),
+                ),
+                timeout=10,
+            )
+            assert set(results) == {TokenCheck.VERIFIED, TokenCheck.ALREADY_VERIFIED}
+            assert not await first.save(user, "c" * 64, now, now + timedelta(days=1))
+            unconsumed = query(name, "SELECT count(*) FROM auth_tokens WHERE consumed_at IS NULL")
+            assert unconsumed[0][0] == 0
+            assigned = query(name, "SELECT institution_id FROM users WHERE id=$1", user)
+            assert assigned[0][0] == institution
+        finally:
+            await engine.dispose()
+    finally:
+        drop_database(name)
+
+
+def test_agreed_delivery_and_auth_migrations_upgrade_downgrade_reupgrade():
+    name = new_database("009")
+    try:
+        for _ in range(2):
+            alembic(name, "upgrade", "012")
+            assert query(name, "SELECT version_num FROM alembic_version")[0][0] == "012"
+            for table in ("credit_accounts", "outbox_events", "auth_tokens"):
+                assert query(name, "SELECT to_regclass($1)::text", table)[0][0] == table
+            alembic(name, "downgrade", "009")
+            assert query(name, "SELECT to_regclass('outbox_events')")[0][0] is None
+            for table in ("credit_accounts", "auth_tokens", "verification_jobs"):
+                assert query(name, "SELECT to_regclass($1)::text", table)[0][0] == table
+    finally:
+        drop_database(name)
+
+
+def test_cutover_refuses_open_legacy_jobs():
+    name = new_database("009")
+    try:
+        user = uuid4()
+        add_user(name, user, "student")
+        query(name, "INSERT INTO verification_jobs (id, user_id) VALUES ($1,$2)", uuid4(), user)
+        with pytest.raises(AssertionError, match="Drain legacy verification jobs"):
+            alembic(name, "upgrade", "012")
+        query(name, "UPDATE verification_jobs SET state='done'")
+        alembic(name, "upgrade", "012")
     finally:
         drop_database(name)
