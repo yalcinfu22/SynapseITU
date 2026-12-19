@@ -13,6 +13,8 @@ import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/boards";
+import { boostTexts } from "@/i18n/resources/question-boosts";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { commonTexts } from "@/i18n/resources/common";
 import { ApiRequestError } from "@/lib/api";
 import {
@@ -119,12 +121,16 @@ function Threads({ board, kind, draft }: { board: Board; kind: ThreadKind; draft
       )}
       {items && items.length > 0 && (
         <ul className="flex flex-col gap-3">
-          {items.map(({ thread, reply_count }) => (
+          {items.map(({ thread, reply_count, boost_credits = 0 }) => (
             <Card as="li" key={thread.id}>
               <h3 className="min-w-0 font-semibold">
                 <Link href={postLink(thread.id)} className="hover:underline">{thread.title}</Link>
               </h3>
-              <div className="mt-1"><PostMeta post={thread} /></div>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <PostMeta post={thread} />
+                {thread.kind === "question" && thread.question_state === "open" && boost_credits > 0 &&
+                  <StatusBadge tone="warning">{boostTexts[language].publicBoost(boost_credits)}</StatusBadge>}
+              </div>
               <p className="mt-2 line-clamp-2 text-sm">{thread.body}</p>
               <p className="mt-2 text-sm text-[var(--muted)]">
                 {t.score(thread.score)} · {t.replies(reply_count)}

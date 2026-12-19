@@ -159,6 +159,8 @@ describe("applying on the opportunity page (FR-30)", () => {
     expect(screen.getByText(t.status.submitted)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.myApplicationsLink }).getAttribute("href")).toBe("/applications");
     expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/applications", { method: "POST" });
+    // The pressed button is gone: the focus moves to the answer.
+    expect(document.activeElement).toBe(screen.getByText(t.applied).closest("[role=status]"));
   });
 
   it("names the must-have requirements that block the application", async () => {
@@ -219,7 +221,8 @@ describe("applying on the opportunity page (FR-30)", () => {
     render(<OpportunityPage />);
     fireEvent.change(await screen.findByLabelText(t.message), { target: { value: " Hello " } });
     fireEvent.click(screen.getByRole("button", { name: t.sendInterest }));
-    expect(await screen.findByText(new RegExp(t.sent.slice(0, 20)))).toBeTruthy();
+    const sent = await screen.findByText(new RegExp(t.sent.slice(0, 20)));
+    await waitFor(() => expect(document.activeElement).toBe(sent.closest("[role=status]")));
     expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/interest-requests", {
       method: "POST", body: { message: "Hello" },
     });

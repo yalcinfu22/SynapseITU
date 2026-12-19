@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -34,7 +35,10 @@ from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
+from app.credits.board_events import BoardCreditEvents
+from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.question_boosts import QuestionBoosts
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
@@ -134,13 +138,18 @@ def create_app(
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
+    app.state.question_boosts = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
         # transaction (WBS-14.7). The board service is the opportunity service's
         # OpportunityEvents, and reads opportunities back for the owner's answers.
         database = Database(engine)
-        board_service = BoardService(SqlBoardRepository(database))
+        board_repository = SqlBoardRepository(database)
+        app.state.question_boosts = QuestionBoosts(database, board_repository)
+        board_service = BoardService(
+            board_repository, events=BoardCreditEvents(database, board_repository)
+        )
         opportunity_service = OpportunityService(
             SqlOpportunityRepository(database), events=board_service
         )
@@ -204,6 +213,7 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
+        app.include_router(create_admin_router(session_factory(engine)))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
@@ -211,6 +221,7 @@ def create_app(
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)
+    app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
     app.include_router(cv_summary_router)
