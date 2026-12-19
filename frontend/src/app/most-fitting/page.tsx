@@ -146,7 +146,12 @@ function Result({
 
   return (
     <Card as="li">
-      <h2 className="font-semibold">{o.title}</h2>
+      <h2 className="font-semibold">
+        {/* The opportunity's page is where the student applies (FR-30). */}
+        <Link href={`/opportunities/${o.id}`} className="text-[var(--primary)] underline">
+          {o.title}
+        </Link>
+      </h2>
 
       {o.institution && (
         <p className="mt-1 text-sm text-[var(--muted)]">

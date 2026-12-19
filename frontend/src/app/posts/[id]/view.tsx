@@ -7,6 +7,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { PostForm, PostMeta, ReportControl, Votes, postingBlock } from "@/components/board-posts";
+import { QuestionBoostControls } from "@/components/question-boost-controls";
+import { boostTexts } from "@/i18n/resources/question-boosts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -92,6 +94,9 @@ function ThreadView({ id }: { id: string }) {
     try {
       await acceptAnswer(request, thread.thread.id, answer.id);
       setNote({ ok: true, text: t.accepted });
+      setThread(previous => previous ? {
+        ...previous, thread: { ...previous.thread, question_state: "closed" },
+      } : previous);
       setReload((r) => r + 1);
     } catch (err) {
       const code = err instanceof ApiRequestError ? err.code : "";
@@ -111,8 +116,9 @@ function ThreadView({ id }: { id: string }) {
 
   const question = thread.thread;
   const decided = thread.replies.some((r) => r.accepted);
+  const closed = question.kind === "question" && question.question_state === "closed";
   // Only the asker of a question chooses, once, a reply by someone else whose account exists.
-  const asker = question.kind === "question" && user?.id === question.author_id && !decided
+  const asker = question.kind === "question" && user?.id === question.author_id && !decided && !closed
     && postingBlock(user, t) === null;
   const block = postingBlock(user, t);
 
@@ -121,9 +127,20 @@ function ThreadView({ id }: { id: string }) {
       <Link href="/boards" className={`text-sm ${LINK}`}>{t.backGeneral}</Link>
       <div className="mt-2 mb-1">
         <StatusBadge>{question.kind === "question" ? t.question : t.discussion}</StatusBadge>
+        {closed && <StatusBadge>{boostTexts[language].closed}</StatusBadge>}
       </div>
       <div className="flex flex-col gap-4">
         <PostCard post={question} heading={question.title ?? ""} canAccept={false} onAccept={setAsking} />
+        {asker && user && <QuestionBoostControls
+          key={`${question.id}:${user.id}:${user.sessionGeneration}`}
+          questionId={question.id} identity={user}
+          onClosed={() => {
+            setThread(previous => previous ? {
+              ...previous, thread: { ...previous.thread, question_state: "closed" },
+            } : previous);
+            setReload(value => value + 1);
+          }}
+        />}
         {note && (
           <p role={note.ok ? "status" : "alert"}
             className={`text-sm ${note.ok ? "text-[var(--success-foreground)]" : "text-[var(--error-foreground)]"}`}>
@@ -139,7 +156,7 @@ function ThreadView({ id }: { id: string }) {
         </section>
         <Card as="section" aria-labelledby="reply-heading">
           <h2 id="reply-heading" className="mb-3 font-semibold">{t.replyTitle}</h2>
-          {block ? (
+          {closed ? <p className="text-sm">{boostTexts[language].closed}</p> : block ? (
             <p className="text-sm text-[var(--muted)]">
               {block}{" "}
               {!user && <Link href="/login" className={LINK}>{commonTexts[language].login}</Link>}

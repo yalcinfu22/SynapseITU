@@ -38,6 +38,7 @@ export interface Post {
 export interface ThreadSummary {
   thread: Post;
   reply_count: number;
+  boost_credits?: number; // active public escrow; absent on older servers
 }
 
 export interface Thread {

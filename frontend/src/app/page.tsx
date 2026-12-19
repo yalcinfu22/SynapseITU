@@ -3,11 +3,15 @@
 
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
+import { useAuth } from "@/components/auth-provider";
+import { StudentDashboard } from "@/components/student-dashboard";
 import { Card } from "@/components/ui/card";
 
 export default function Home() {
   const { language } = useLanguage();
   const t = commonTexts[language];
+  const { ready, user } = useAuth();
+  if (ready && user?.role === "student") return <StudentDashboard />;
 
   return (
     <main
