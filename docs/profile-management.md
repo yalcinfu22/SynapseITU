@@ -887,3 +887,43 @@ AI usage (WBS-16.5): ChatGPT GPT-6.2 assisted with regression design,
 the scoped bilingual attribution correction and documentation.
 The contributor executed and inspected local verification, including
 the disposable PostgreSQL tests. Exact token usage was not recorded.
+
+### Independent local CV-summary activation (WBS-4.2)
+
+The existing profile CV-summary panel and Most Fitting runtime consume the
+current ready summary. This opt-in composition starts the existing summary
+worker without depending on the separate CV Adaptor integration. It does not
+change the private CV upload API, the database schema, the AI allowance, or
+the ranking provider configuration.
+
+For an approved synthetic-data demo, use the existing profile-runtime
+provisioning steps above, migrate the database to head, and start the backend
+and trusted local model in the same network namespace. In the backend process:
+
+```sh
+export SYNAPSEITU_CV_SUMMARY_ENABLED=1
+export LLM_BASE_URL=http://127.0.0.1:11434/v1
+export SYNAPSEITU_CV_EXTERNAL_SERVICES='[]'
+```
+
+Use a new, agreed consent revision for the local-only policy and obtain the
+student's explicit consent before uploading or processing a CV. Do not
+reuse consent associated with different recipients. The model URL must be
+exactly the trusted loopback endpoint; the ordinary Compose host alias or
+external AI endpoints are deliberately rejected. This setting remains off
+by default. Enable the persisted `ai_feature.cv_summary` switch through the
+approved administration/provisioning process. Without the switch the worker
+does not dispatch. The configured private storage and general application
+database must refer to the same deployed database.
+
+After uploading a synthetic PDF, open the profile CV panel and refresh its
+summary until ready. Most Fitting then reads the same current, validated
+summary if AI search is enabled and eligible opportunities are present. The
+AI search feature retains its own allowance and provider policies; enabling
+CV summary does not automatically authorize another AI recipient. Test with
+synthetic data only until deployment/consent decisions and browser acceptance
+are confirmed. Account erasure, CV Adaptor and candidate ranking remain
+separate integration work.
+
+This isolates the runtime wiring from #190 on current dev; reconcile the
+original stacked branch rather than merging overlapping implementations.
