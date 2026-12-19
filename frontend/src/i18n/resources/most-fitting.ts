@@ -16,6 +16,10 @@ export const texts = {
     ranAt: "Çalıştırma zamanı",
     addCv: "CV yükle",
     openSearch: "Filtreli aramaya git",
+    allHidden: "Uygun olduğunuz açık fırsatların hepsini gizlediniz. Gizlenen uygun fırsat sayısı:",
+    openHidden: "Gizlenen fırsatları göster",
+    notInterested: "İlgilenmiyorum",
+    hideError: "Değişiklik kaydedilemedi. Lütfen tekrar deneyin.",
     missingPlus: "Eksik ek nitelikler",
     fallbackNotice: "Yapay zekâ sıralaması şu an kullanılamıyor. Sonuçlar daha basit bir yöntemle sıralandı.",
     modeNote: {
@@ -32,6 +36,11 @@ export const texts = {
       limit_reached: "Bu ayki yapay zekâ çalıştırma hakkınız bitti.",
       empty_pool: "Henüz uygun olduğunuz açık bir fırsat yok.",
     },
+    allowance: {
+      runsLeft: "Bu ay kalan yapay zekâ çalıştırması:",
+      credits: "Kredi bakiyeniz:",
+      extraRunCost: "Ek CV Adaptor çalıştırmasının bedeli (kredi):",
+    },
   },
   en: {
     title: "Most fitting for me",
@@ -47,6 +56,10 @@ export const texts = {
     ranAt: "Run time",
     addCv: "Upload your CV",
     openSearch: "Go to the filtered search",
+    allHidden: "You have hidden all open opportunities that you are eligible for. Hidden eligible opportunities:",
+    openHidden: "Show the hidden opportunities",
+    notInterested: "Not interested",
+    hideError: "The change was not saved. Please try again.",
     missingPlus: "Missing plus qualifications",
     fallbackNotice: "The AI ranking is not available now. A simpler method ranked the results.",
     modeNote: {
@@ -62,6 +75,11 @@ export const texts = {
       no_cv_summary: "The AI search uses your CV summary. Upload your CV first.",
       limit_reached: "You used all AI runs of this month.",
       empty_pool: "You are not eligible for any open opportunity yet.",
+    },
+    allowance: {
+      runsLeft: "AI runs left this month:",
+      credits: "Your credit balance:",
+      extraRunCost: "Cost of an extra CV Adaptor run (credits):",
     },
   },
 } as const;

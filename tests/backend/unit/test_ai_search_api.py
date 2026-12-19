@@ -239,7 +239,12 @@ def test_an_outcome_without_a_result_is_a_200(session, arguments, outcome):
         s.store._opportunities.clear()
     response = s.run()
     assert response.status_code == 200
-    assert response.json() == {"outcome": outcome, "mode": None, "items": []}
+    assert response.json() == {
+        "outcome": outcome,
+        "mode": None,
+        "items": [],
+        "hidden_eligible": 0,
+    }
     assert s.no_ai_call and s.allowance.settled == []
     # Only the empty pool had a reservation, and it is released.
     assert len(s.allowance.released) == (1 if outcome == "empty_pool" else 0)
@@ -302,3 +307,43 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
         assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
         [release] = finishes
         assert release.args[1:] == (reserve.args[-1], False)
+
+
+# --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "word"), [(None, "English"), ("en", "English"), ("tr", "Turkish")]
+)
+def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word):
+    s = session()
+    body = {"key": str(uuid4())} | ({"language": language} if language else {})
+
+    assert s.run(body=body).json()["outcome"] == "ok"
+    system = s.parts.llm.calls[-1]["messages"][0]
+    assert system["role"] == "system"
+    assert system["content"].endswith(f"Write each reason in {word}.")
+
+
+def test_a_language_that_the_platform_does_not_have_is_refused(session):
+    s = session()
+    response = s.run(body={"key": str(uuid4()), "language": "de"})
+
+    assert response.status_code == 422 and error_code(response) == "validation_failed"
+    assert s.allowance.reserve_calls == [] and s.no_ai_call
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found(session):
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    s = session(store_class=KeyErrorStore)
+    response = s.run()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
+    assert s.allowance.settled == [] and len(s.allowance.released) == 1

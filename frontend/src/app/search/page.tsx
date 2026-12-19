@@ -3,11 +3,16 @@
 
 // Search eligible opportunities (WBS-7.1, UC-06, UI-03; decisions D-EP-3, EP-2).
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
+import { useAuth } from "@/components/auth-provider";
 import {
+  hideOpportunity,
+  listHiddenOpportunities,
   requirementDetail,
   searchOpportunities,
+  showOpportunity,
+  type HiddenItem,
   type RequirementOut,
   type SearchItem,
   type SearchQuery,
@@ -15,6 +20,7 @@ import {
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
 import { commonTexts } from "@/i18n/resources/common";
+import { authTexts } from "@/i18n/resources/auth";
 
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -54,7 +60,14 @@ function reasonText(
   return detail ? `${label}: ${detail}` : label;
 }
 
-function Result({ item }: { item: SearchItem }) {
+/** The mark of one result (#139). `busy` is true while a hide or show request runs. */
+interface Marking {
+  busy: boolean;
+  onHide: (id: string) => void;
+  onShow: (id: string) => void;
+}
+
+function Result({ item, marking }: { item: SearchItem; marking: Marking | null }) {
   const { language } = useLanguage();
   const t = texts[language];
 
@@ -67,9 +80,13 @@ function Result({ item }: { item: SearchItem }) {
           {o.title}
         </h2>
 
-        <StatusBadge tone={BADGE[item.verdict]}>
-          {t.verdict[item.verdict]}
-        </StatusBadge>
+        <span className="flex flex-wrap items-center gap-2">
+          {item.hidden && <StatusBadge>{t.hidden}</StatusBadge>}
+
+          <StatusBadge tone={BADGE[item.verdict]}>
+            {t.verdict[item.verdict]}
+          </StatusBadge>
+        </span>
       </div>
 
       <p className="mt-2 text-sm text-[var(--muted)]">
@@ -122,11 +139,68 @@ function Result({ item }: { item: SearchItem }) {
           {t.completeProfile}
         </Link>
       )}
+
+      {marking && (
+        <div className="mt-3">
+          <Button
+            variant="secondary"
+            disabled={marking.busy}
+            onClick={() =>
+              item.hidden ? marking.onShow(o.id) : marking.onHide(o.id)
+            }
+          >
+            {item.hidden ? t.showAgain : t.notInterested}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
 
+// The page sends a search only for a student. A student who is not verified can search
+// (read-only access, FR-03). A 403 answer of a session read clears the identity, so a user
+// of another role gets the text here and no request.
 export default function SearchPage() {
+  const { user, ready } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+
+  const denial = !user
+    ? t.loginRequired
+    : user.suspended || user.role !== "student"
+      ? t.forbidden
+      : null;
+
+  if (ready && !denial) return <SearchForm />;
+
+  return (
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6"
+    >
+      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">
+        {t.title}
+      </h1>
+
+      {!ready ? (
+        <LoadingState message={commonTexts[language].loading} />
+      ) : (
+        <EmptyState message={denial!}>
+          <Link
+            href="/account"
+            className="font-medium text-[var(--primary)] underline"
+          >
+            {authTexts[language].account}
+          </Link>
+        </EmptyState>
+      )}
+    </main>
+  );
+}
+
+function SearchForm() {
+  const { user, run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const common = commonTexts[language];
@@ -134,6 +208,7 @@ export default function SearchPage() {
   const [q, setQ] = useState("");
   const [institution, setInstitution] = useState("");
   const [eligibleOnly, setEligibleOnly] = useState(false);
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [state, setState] = useState<State>({
     kind: "idle",
   });
@@ -142,12 +217,12 @@ export default function SearchPage() {
     setState({ kind: "loading" });
 
     try {
-      const result = await searchOpportunities(query);
-
-      setState({
-        kind: "done",
-        items: result.items,
+      let items: SearchItem[] = [];
+      await withSession(async (session) => {
+        items = (await searchOpportunities(session, query)).items;
       });
+
+      setState({ kind: "done", items });
     } catch (err) {
       if (
         err instanceof ApiRequestError &&
@@ -170,21 +245,48 @@ export default function SearchPage() {
 
     if (state.kind === "loading") return;
 
-    void run({ q, institution, eligibleOnly });
+    void run({ q, institution, eligibleOnly, includeHidden });
   }
 
-  function onEligibleOnly(value: boolean) {
+  // Hide and show (#139). Only a verified student can change marks, so only that student
+  // gets the buttons. The request starts no AI run.
+  const [marking, setMarking] = useState<{ busy: boolean; failed: boolean }>({
+    busy: false,
+    failed: false,
+  });
+
+  async function mark(id: string, hide: boolean) {
+    setMarking({ busy: true, failed: false });
+
+    try {
+      await (hide ? hideOpportunity(request, id) : showOpportunity(request, id));
+
+      // With "Show hidden" the card stays and changes its label; without it, it leaves.
+      setState((s) =>
+        s.kind !== "done"
+          ? s
+          : {
+              kind: "done",
+              items: s.items
+                .filter((i) => i.opportunity.id !== id || includeHidden || !hide)
+                .map((i) => (i.opportunity.id === id ? { ...i, hidden: hide } : i)),
+            },
+      );
+      setMarking({ busy: false, failed: false });
+    } catch {
+      setMarking({ busy: false, failed: true });
+    }
+  }
+
+  /** The two switches. The server applies them; after a search, ask it again. */
+  function refine(next: { eligibleOnly: boolean; includeHidden: boolean }) {
     if (state.kind === "loading") return;
 
-    setEligibleOnly(value);
+    setEligibleOnly(next.eligibleOnly);
+    setIncludeHidden(next.includeHidden);
 
-    // The server applies the filter; after a search, ask it again.
     if (state.kind !== "idle") {
-      void run({
-        q,
-        institution,
-        eligibleOnly: value,
-      });
+      void run({ q, institution, ...next });
     }
   }
 
@@ -226,12 +328,26 @@ export default function SearchPage() {
                 checked={eligibleOnly}
                 disabled={state.kind === "loading"}
                 onChange={(e) =>
-                  onEligibleOnly(e.target.checked)
+                  refine({ eligibleOnly: e.target.checked, includeHidden })
                 }
                 className="size-4 shrink-0 accent-[var(--primary)]"
               />
 
               {t.eligibleOnly}
+            </label>
+
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeHidden}
+                disabled={state.kind === "loading"}
+                onChange={(e) =>
+                  refine({ eligibleOnly, includeHidden: e.target.checked })
+                }
+                className="size-4 shrink-0 accent-[var(--primary)]"
+              />
+
+              {t.showHidden}
             </label>
 
             <Button
@@ -279,6 +395,8 @@ export default function SearchPage() {
               <EmptyState message={t.empty} />
             )}
 
+          {marking.failed && <ErrorState message={t.hideError} />}
+
           {state.kind === "done" &&
             state.items.length > 0 && (
               <ul className="flex flex-col gap-3">
@@ -286,12 +404,147 @@ export default function SearchPage() {
                   <Result
                     key={item.opportunity.id}
                     item={item}
+                    marking={
+                      user?.verified
+                        ? {
+                            busy: marking.busy,
+                            onHide: (id) => void mark(id, true),
+                            onShow: (id) => void mark(id, false),
+                          }
+                        : null
+                    }
                   />
                 ))}
               </ul>
             )}
         </section>
       </div>
+
+      <HiddenSection />
     </main>
+  );
+}
+
+type HiddenState =
+  | { kind: "closed" | "loading" | "error" }
+  | { kind: "done"; items: HiddenItem[] };
+
+/** The student's hidden opportunities (#139). The list is read when the section opens. */
+function HiddenSection() {
+  const { user, run: withSession, request } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+
+  // This component is rendered in the browser only, after the session check.
+  // A link to /search#hidden (from "Most fitting for me") opens the section.
+  const [state, setState] = useState<HiddenState>(() =>
+    window.location.hash === "#hidden" ? { kind: "loading" } : { kind: "closed" },
+  );
+  const open = state.kind !== "closed";
+
+  /** Reads the list and shows it. It sets no state before the answer is there. */
+  function read() {
+    let items: HiddenItem[] = [];
+    withSession(async (session) => {
+      items = await listHiddenOpportunities(session);
+    }).then(
+      // An answer that comes after the student closed the section changes nothing.
+      () => setState((s) => (s.kind === "loading" ? { kind: "done", items } : s)),
+      () => setState((s) => (s.kind === "loading" ? { kind: "error" } : s)),
+    );
+  }
+
+  useEffect(() => {
+    if (open) read();
+    // Only on open of the page, for the link to #hidden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toggle() {
+    if (open) {
+      setState({ kind: "closed" });
+    } else {
+      setState({ kind: "loading" });
+      read();
+    }
+  }
+
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function showAgain(id: string) {
+    setBusy(true);
+    setFailed(false);
+
+    try {
+      await showOpportunity(request, id);
+      setState((s) =>
+        s.kind === "done"
+          ? { kind: "done", items: s.items.filter((i) => i.opportunity.id !== id) }
+          : s,
+      );
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section id="hidden" className="mt-8">
+      <h2 className="text-lg font-semibold">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className="min-h-11 underline"
+        >
+          {t.hiddenTitle}
+        </button>
+      </h2>
+
+      {state.kind === "loading" && <LoadingState message={t.loading} />}
+
+      {state.kind === "error" && <ErrorState message={t.error} />}
+
+      {failed && <ErrorState message={t.hideError} />}
+
+      {state.kind === "done" && state.items.length === 0 && (
+        <EmptyState message={t.hiddenEmpty} />
+      )}
+
+      {state.kind === "done" && state.items.length > 0 && (
+        <ul className="mt-3 flex flex-col gap-3">
+          {state.items.map(({ opportunity: o, hidden_at }) => (
+            <Card as="li" key={o.id}>
+              <h3 className="font-semibold">{o.title}</h3>
+
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                {[
+                  o.institution,
+                  `${t.hiddenAt}: ${new Date(hidden_at).toLocaleDateString(
+                    language === "tr" ? "tr-TR" : "en-GB",
+                  )}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+
+              {user?.verified && (
+                <div className="mt-3">
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void showAgain(o.id)}
+                  >
+                    {t.showAgain}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
