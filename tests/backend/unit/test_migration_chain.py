@@ -19,8 +19,7 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
 
     assert len(script.get_heads()) == 1
     chain = [revision.revision for revision in script.walk_revisions()]
-    assert chain[-1] == "001" and len(chain) == len(
-        list((BACKEND / "migrations" / "versions").glob("*.py"))
-    )
-    # The AI allowance and the credit ledger (WBS-11.1) follow the boards of WBS-9.1.
-    assert chain[:3] == ["009", "008", "010"]
+    versions = list((BACKEND / "migrations" / "versions").glob("*.py"))
+    assert chain[-1] == "001" and len(chain) == len(versions)
+    # The AI allowance and the credit ledger (WBS-11.1) follow the session tables of WBS-1.1.
+    assert chain[:4] == ["009", "008", "verification_jobs", "auth_sessions"]
