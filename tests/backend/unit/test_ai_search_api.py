@@ -326,3 +326,19 @@ def test_a_language_that_the_platform_does_not_have_is_refused(session):
 
     assert response.status_code == 422 and error_code(response) == "validation_failed"
     assert s.allowance.reserve_calls == [] and s.no_ai_call
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found(session):
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    s = session(store_class=KeyErrorStore)
+    response = s.run()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
+    assert s.allowance.settled == [] and len(s.allowance.released) == 1
