@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
-from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -206,10 +205,6 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
-    if engine is not None:
-        # The administration of WBS-2.2: users, settings (the AI switches, the credit
-        # parameters) and the audit log. Every route asks for an active administrator.
-        app.include_router(create_admin_router(session_factory(engine)))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)

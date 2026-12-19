@@ -28,7 +28,10 @@ async def grant_admin(database: Database, email: str) -> str:
         session = database.session()
         row = (
             await session.execute(
-                text("SELECT id, role, suspended_at FROM users WHERE email = :email FOR UPDATE"),
+                text(
+                    "SELECT id, role, suspended_at, verified_at FROM users"
+                    " WHERE email = :email FOR UPDATE"
+                ),
                 {"email": email},
             )
         ).one_or_none()
@@ -36,6 +39,8 @@ async def grant_admin(database: Database, email: str) -> str:
             raise ValueError(f"No account has the address {email}. Register it first.")
         if row.suspended_at is not None:
             raise ValueError(f"The account {email} is suspended.")
+        if row.verified_at is None:
+            raise ValueError(f"The account {email} is not verified. Verify the address first.")
         if row.role == "admin":
             return f"{email} is already an administrator"
         await session.execute(
