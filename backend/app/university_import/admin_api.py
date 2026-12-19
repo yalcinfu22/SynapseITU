@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
 from app.auth.current_user import CurrentUser, get_current_user
@@ -85,9 +85,12 @@ async def _read_report[T](query: Awaitable[T]) -> T:
 def create_admin_import_router(get_connection: Callable) -> APIRouter:
     """Mount with the app's request-scoped database dependency."""
 
-    async def require_admin(user: Annotated[CurrentUser, Depends(get_current_user)]) -> None:
+    async def require_admin(
+        user: Annotated[CurrentUser, Depends(get_current_user)], response: Response
+    ) -> None:
         if user.role != "admin":
             raise ApiError(403, "forbidden", "Administrator access is required.")
+        response.headers["Cache-Control"] = "no-store"
 
     router = APIRouter(
         prefix="/admin/university-import/runs",

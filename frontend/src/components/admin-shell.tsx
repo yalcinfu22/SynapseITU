@@ -28,6 +28,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <Link href="/administration">{t.dashboard}</Link><Link href="/administration/users">{t.users}</Link>
             <Link href="/administration/moderation">{t.moderation}</Link>
             <Link href="/administration/settings">{t.settings}</Link><Link href="/administration/audit">{t.audit}</Link>
+            <Link href="/administration/university-import">{t.importStatus}</Link>
           </nav>
           {children}
         </section>}
@@ -42,5 +43,6 @@ export function Dashboard() {
       <li><Link href="/administration/moderation">{t.moderation}</Link></li>
       <li><Link href="/administration/settings">{t.settings}</Link></li>
       <li><Link href="/administration/audit">{t.audit}</Link></li>
+      <li><Link href="/administration/university-import">{t.importStatus}</Link></li>
     </ul></section>;
 }
