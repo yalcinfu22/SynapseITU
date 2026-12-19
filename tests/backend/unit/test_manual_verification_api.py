@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -10,7 +10,9 @@ from app.admin.api import create_admin_router
 from app.admin.manual_verification import ManualVerificationRequest
 from app.admin.storage import AdminStore
 from app.auth.current_user import CurrentUser, authenticate
+from app.auth.runtime import AuthSettings
 from app.main import create_app
+from app.opportunities.service import OpportunityService
 
 KEY = "a" * 64
 ACTOR = CurrentUser(uuid4(), "admin", True)
@@ -75,3 +77,24 @@ def test_refuses_unconfirmed_or_invalid_decisions(client, body):
     api, _, decision = client
     assert api.patch(f"/admin/verification-requests/{KEY}", json=body).status_code == 422
     decision.assert_not_awaited()
+
+
+def test_configured_app_mounts_manual_verification():
+    # Isolate admin mounting from unrelated opportunity and AI providers.
+    settings = AuthSettings.from_env(
+        {
+            "AUTH_SIGNING_KEY": "k" * 32,
+            "AUTH_ISSUER": "synapseitu",
+            "AUTH_AUDIENCE": "synapseitu-api",
+            "AUTH_BROWSER_ORIGIN": "http://localhost:3000",
+            "AUTH_LOCAL_DEVELOPMENT": "true",
+        }
+    )
+    app = create_app(
+        database_url="postgresql://synthetic:synthetic@localhost/synthetic",
+        auth=settings,
+        opportunity_service=Mock(spec=OpportunityService),
+    )
+    paths = app.openapi()["paths"]
+    assert "get" in paths["/admin/verification-requests"]
+    assert "patch" in paths["/admin/verification-requests/{request_id}"]

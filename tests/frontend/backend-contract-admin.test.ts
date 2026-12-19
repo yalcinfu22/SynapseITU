@@ -20,13 +20,3 @@ it("calls no route that the backend runtime leaves unmounted", () => {
     unavailable.filter((route) => readFileSync(file, "utf8").includes(route)).map((route) => `${file}: ${route}`));
   expect(hits).toEqual([]);
 });
-
-it("manual verification uses the mounted admin router", () => {
-  const root = join(process.cwd(), "..", "backend", "app");
-  const main = readFileSync(join(root, "main.py"), "utf8");
-  const admin = readFileSync(join(root, "admin", "api.py"), "utf8");
-  expect(main).toContain("app.include_router(create_admin_router");
-  expect(admin).toContain('prefix="/admin"');
-  expect(admin).toContain('@router.get("/verification-requests")');
-  expect(admin).toContain('@router.patch("/verification-requests/{request_id}"');
-});
