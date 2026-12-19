@@ -1,3 +1,4 @@
+import { ApiRequestError } from "@/lib/api";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
@@ -312,4 +313,66 @@ it("downloads the current adaptation without navigating to a public URL", async 
     click.mockRestore();
     vi.unstubAllGlobals();
   }
+});
+
+it.each(["adaptation_context_changed", "adaptation_not_found"])(
+  "allows a fresh preflight after a definitive %s response",
+  async (code) => {
+    render(page());
+
+    const button = await ordinary();
+
+    auth.request.mockRejectedValueOnce(new ApiRequestError(409, code));
+    fireEvent.click(button);
+
+    const check = await screen.findByRole("button", {
+      name: "Check availability",
+    });
+
+    expect(screen.queryByRole("button", {
+      name: "Retry the same request",
+    })).toBeNull();
+
+    expect(auth.request).toHaveBeenCalledTimes(2);
+
+    auth.request.mockResolvedValueOnce({
+      outcome: "ready_ordinary",
+      remaining_runs: 1,
+      credit_balance: 0,
+      extra_run_cost: null,
+    });
+
+    fireEvent.click(check);
+
+    await screen.findByRole("button", {
+      name: "Generate adaptation",
+    });
+
+    expect(auth.request.mock.calls[2][1].body.key)
+      .not.toBe(auth.request.mock.calls[1][1].body.key);
+  },
+);
+
+it("retains the same key while an adaptation is in progress", async () => {
+  render(page());
+
+  const button = await ordinary();
+
+  auth.request.mockRejectedValueOnce(
+    new ApiRequestError(409, "adaptation_in_progress"),
+  );
+
+  fireEvent.click(button);
+
+  const retry = await screen.findByRole("button", {
+    name: "Retry the same request",
+  });
+
+  auth.request.mockResolvedValueOnce(record);
+  fireEvent.click(retry);
+
+  await screen.findByText("Requirement assessments");
+
+  expect(auth.request.mock.calls[2][1].body)
+    .toEqual(auth.request.mock.calls[1][1].body);
 });

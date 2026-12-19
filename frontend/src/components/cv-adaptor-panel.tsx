@@ -133,6 +133,8 @@ function Panel({
         "opportunity_unavailable",
         "no_requirements",
         "invalid_requirements",
+        "adaptation_context_changed",
+        "adaptation_not_found",
       ].includes(error.code)) {
         setState({ kind: "failed" });
         return;
