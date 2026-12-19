@@ -7,9 +7,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import {
+  hideOpportunity,
   listHiddenOpportunities,
   requirementDetail,
   searchOpportunities,
+  showOpportunity,
   type HiddenItem,
   type RequirementOut,
   type SearchItem,
@@ -58,7 +60,14 @@ function reasonText(
   return detail ? `${label}: ${detail}` : label;
 }
 
-function Result({ item }: { item: SearchItem }) {
+/** The mark of one result (#139). `busy` is true while a hide or show request runs. */
+interface Marking {
+  busy: boolean;
+  onHide: (id: string) => void;
+  onShow: (id: string) => void;
+}
+
+function Result({ item, marking }: { item: SearchItem; marking: Marking | null }) {
   const { language } = useLanguage();
   const t = texts[language];
 
@@ -130,6 +139,20 @@ function Result({ item }: { item: SearchItem }) {
           {t.completeProfile}
         </Link>
       )}
+
+      {marking && (
+        <div className="mt-3">
+          <Button
+            variant="secondary"
+            disabled={marking.busy}
+            onClick={() =>
+              item.hidden ? marking.onShow(o.id) : marking.onHide(o.id)
+            }
+          >
+            {item.hidden ? t.showAgain : t.notInterested}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -177,7 +200,7 @@ export default function SearchPage() {
 }
 
 function SearchForm() {
-  const { run: withSession } = useAuth();
+  const { user, run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const common = commonTexts[language];
@@ -223,6 +246,36 @@ function SearchForm() {
     if (state.kind === "loading") return;
 
     void run({ q, institution, eligibleOnly, includeHidden });
+  }
+
+  // Hide and show (#139). Only a verified student can change marks, so only that student
+  // gets the buttons. The request starts no AI run.
+  const [marking, setMarking] = useState<{ busy: boolean; failed: boolean }>({
+    busy: false,
+    failed: false,
+  });
+
+  async function mark(id: string, hide: boolean) {
+    setMarking({ busy: true, failed: false });
+
+    try {
+      await (hide ? hideOpportunity(request, id) : showOpportunity(request, id));
+
+      // With "Show hidden" the card stays and changes its label; without it, it leaves.
+      setState((s) =>
+        s.kind !== "done"
+          ? s
+          : {
+              kind: "done",
+              items: s.items
+                .filter((i) => i.opportunity.id !== id || includeHidden || !hide)
+                .map((i) => (i.opportunity.id === id ? { ...i, hidden: hide } : i)),
+            },
+      );
+      setMarking({ busy: false, failed: false });
+    } catch {
+      setMarking({ busy: false, failed: true });
+    }
   }
 
   /** The two switches. The server applies them; after a search, ask it again. */
@@ -342,6 +395,8 @@ function SearchForm() {
               <EmptyState message={t.empty} />
             )}
 
+          {marking.failed && <ErrorState message={t.hideError} />}
+
           {state.kind === "done" &&
             state.items.length > 0 && (
               <ul className="flex flex-col gap-3">
@@ -349,6 +404,15 @@ function SearchForm() {
                   <Result
                     key={item.opportunity.id}
                     item={item}
+                    marking={
+                      user?.verified
+                        ? {
+                            busy: marking.busy,
+                            onHide: (id) => void mark(id, true),
+                            onShow: (id) => void mark(id, false),
+                          }
+                        : null
+                    }
                   />
                 ))}
               </ul>
@@ -367,7 +431,7 @@ type HiddenState =
 
 /** The student's hidden opportunities (#139). The list is read when the section opens. */
 function HiddenSection() {
-  const { run: withSession } = useAuth();
+  const { user, run: withSession, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
 
@@ -405,6 +469,27 @@ function HiddenSection() {
     }
   }
 
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function showAgain(id: string) {
+    setBusy(true);
+    setFailed(false);
+
+    try {
+      await showOpportunity(request, id);
+      setState((s) =>
+        s.kind === "done"
+          ? { kind: "done", items: s.items.filter((i) => i.opportunity.id !== id) }
+          : s,
+      );
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section id="hidden" className="mt-8">
       <h2 className="text-lg font-semibold">
@@ -421,6 +506,8 @@ function HiddenSection() {
       {state.kind === "loading" && <LoadingState message={t.loading} />}
 
       {state.kind === "error" && <ErrorState message={t.error} />}
+
+      {failed && <ErrorState message={t.hideError} />}
 
       {state.kind === "done" && state.items.length === 0 && (
         <EmptyState message={t.hiddenEmpty} />
@@ -442,6 +529,18 @@ function HiddenSection() {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+
+              {user?.verified && (
+                <div className="mt-3">
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void showAgain(o.id)}
+                  >
+                    {t.showAgain}
+                  </Button>
+                </div>
+              )}
             </Card>
           ))}
         </ul>

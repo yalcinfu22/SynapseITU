@@ -553,3 +553,48 @@ it("renders the actual route fallback with a unique focusable main target", asyn
   expect(document.querySelector("main")?.tabIndex).toBe(-1);
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+describe("Not interested (#139)", () => {
+  const RUNS = "/ai-search/runs";
+  const hidePath = (id: string) => `/eligibility/opportunities/${id}/hide`;
+  let hideAnswer: () => Response;
+
+  function backend() {
+    hideAnswer = () => new Response(null, { status: 204 });
+    fetchMock.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      return path === RUNS ? json(200, ranked()) : hideAnswer();
+    });
+  }
+
+  const sent = () => fetchMock.mock.calls.map(([input, init]) => `${init.method} ${new URL(input).pathname}`);
+  const stored = () => JSON.parse(sessionStorage.getItem(storagePrefix + student.id) ?? "null");
+
+  it("removes the card with one hide request and no new run, also from the stored result", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    expect(screen.getByText(NLP)).toBeTruthy();
+    // One run from the open of the page, then the hide. No second run (FR-59).
+    expect(sent()).toEqual([`POST ${RUNS}`, `POST ${hidePath("o0")}`]);
+    const init = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    expect(stored().result.items.map((i: { opportunity: { title: string } }) => i.opportunity.title)).toEqual([NLP]);
+  });
+
+  it("keeps the card and shows an error when the hide request fails", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+    hideAnswer = () => apiError(503, "not_configured");
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.hideError)).toBeTruthy();
+    expect(screen.getByText(VISION)).toBeTruthy();
+    expect(stored().result.items).toHaveLength(2);
+    expect(sent().filter((line) => line.endsWith(RUNS))).toHaveLength(1);
+  });
+});

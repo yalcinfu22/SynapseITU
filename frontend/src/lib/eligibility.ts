@@ -90,6 +90,24 @@ export async function listHiddenOpportunities(session: SessionRead): Promise<Hid
   return body.items;
 }
 
+/** The POST form of the shared authenticated request (`useAuth().request`). */
+export type SessionPost = (path: string, options: { method: "POST" }) => Promise<unknown>;
+
+function action(post: SessionPost, opportunityId: string, name: "hide" | "show") {
+  const id = encodeURIComponent(opportunityId);
+  return post(`/eligibility/opportunities/${id}/${name}`, { method: "POST" });
+}
+
+/** Marks an opportunity as "not interested" (#139). A second call changes nothing. */
+export function hideOpportunity(post: SessionPost, opportunityId: string): Promise<unknown> {
+  return action(post, opportunityId, "hide");
+}
+
+/** Removes the mark (#139). No error when there is no mark. */
+export function showOpportunity(post: SessionPost, opportunityId: string): Promise<unknown> {
+  return action(post, opportunityId, "show");
+}
+
 /** The value of a requirement for the reason line, for example "MATLAB" or "EN C1". */
 export function requirementDetail(r: RequirementOut): string {
   const t = r.threshold;
