@@ -35,6 +35,7 @@ from app.credits.api import router as credits_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.cv_adaptor.api import create_cv_adaptor_router
 from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
+from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore
@@ -52,6 +53,7 @@ from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
 from app.profiles.cv_summary_api import router as cv_summary_router
+from app.profiles.cv_summary_reader import RuntimeCvSummaries
 from app.profiles.cv_summary_repository import CvSummaryGenerator
 from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
@@ -77,6 +79,7 @@ def create_app(
     cv_extractor: PdfTextExtractor | None = None,
     run_profile_workers: bool = True,
     cv_adaptor_config: CvAdaptorConfig | None = None,
+    cv_summary_config: CvSummaryConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
 ) -> FastAPI:
@@ -94,6 +97,12 @@ def create_app(
         raise ValueError("profile and application runtime must use the same database")
     if cv_adaptor_config is not None and profile_config is None:
         raise ValueError("CV Adaptor requires the private profile runtime")
+    if cv_summary_config is not None:
+        if profile_config is None:
+            raise ValueError("CV summary requires the private profile runtime")
+        if cv_switches is not None or cv_generator is not None:
+            raise ValueError("Choose configured CV summary or injected adapters, not both")
+        cv_summary_config.validate_profile(profile_config)
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -111,6 +120,7 @@ def create_app(
                             extractor=cv_extractor,
                             run_workers=run_profile_workers,
                             cv_adaptor_config=cv_adaptor_config,
+                            cv_summary_config=cv_summary_config,
                         )
                     )
                 jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
@@ -131,13 +141,18 @@ def create_app(
     install_security_headers(app)
     app.state.background_jobs = []
     app.state.profile_runtime = None
+    app.state.cv_summaries = RuntimeCvSummaries(
+        lambda: getattr(app.state.profile_runtime, "summary_reader", None)
+    )
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
     app.state.ai_search_service = None
     if postgres_ai_search is not None:
         if credit_options_reader is not None:
             raise ValueError("PostgreSQL AI search supplies its own credit options reader")
-        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build(
+            runtime_summaries=app.state.cv_summaries if profile_config is not None else None
+        )
     if credit_options_reader is None and engine is not None:
         credit_options_reader = credit_options(session_factory(engine))
     app.state.credit_options_reader = credit_options_reader
@@ -219,4 +234,5 @@ app = create_app(
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
     cv_adaptor_config=CvAdaptorConfig.from_env(),
+    cv_summary_config=CvSummaryConfig.from_env(),
 )
