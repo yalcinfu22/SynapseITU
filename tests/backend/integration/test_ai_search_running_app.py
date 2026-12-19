@@ -130,10 +130,12 @@ def test_a_run_ranks_the_open_opportunities_and_uses_one_run_of_the_stored_limit
 
 
 async def test_runtime_cv_summaries_reads_the_reader_of_the_running_profile_runtime():
+    # The ids of students are UUIDs; the reader gives no summary for another text.
+    student, other = str(uuid4()), str(uuid4())
     state = SimpleNamespace(profile_runtime=None)
     summaries = RuntimeCvSummaries(state)
-    assert await summaries.text("s1") is None
+    assert await summaries.text(student) is None
 
-    state.profile_runtime = SimpleNamespace(summary_reader=FakeSummaries({"s1": SUMMARY}))
-    assert await summaries.text("s1") == SUMMARY
-    assert await summaries.text("s2") is None
+    state.profile_runtime = SimpleNamespace(summary_reader=FakeSummaries({student: SUMMARY}))
+    assert await summaries.text(student) == SUMMARY
+    assert await summaries.text(other) is None
