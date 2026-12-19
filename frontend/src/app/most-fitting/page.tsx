@@ -237,21 +237,22 @@ function Result({
   );
 }
 
-/** While the ranking runs: a small star chart whose stars light up in turn. */
-const LOADER_STARS: [number, number][] = [[10, 26], [34, 10], [58, 22], [82, 8], [106, 24]];
-
+/** While the ranking runs: the two stars of the AI symbol turn slowly around themselves. */
 function RankingLoader({ message }: { message: string }) {
   return (
-    <div role="status" className={`${PANEL} flex items-center gap-4 px-5 py-4`}>
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 116 34" className="constellation h-8 w-28 shrink-0 text-[var(--primary)]">
-        {LOADER_STARS.slice(1).map(([x, y], i) => (
-          <line key={x} className="edge" x1={LOADER_STARS[i][0]} y1={LOADER_STARS[i][1]} x2={x} y2={y}
-            stroke="currentColor" strokeWidth="1" style={{ animationDelay: `${i * 0.3}s` }} />
-        ))}
-        {LOADER_STARS.map(([x, y], i) => (
-          <path key={x} className="star" fill={i % 2 ? "#c9a96e" : "currentColor"} style={{ animationDelay: `${i * 0.3}s` }}
-            d={`M${x} ${y - 5}L${x + 1.2} ${y - 1.2}L${x + 5} ${y}L${x + 1.2} ${y + 1.2}L${x} ${y + 5}L${x - 1.2} ${y + 1.2}L${x - 5} ${y}L${x - 1.2} ${y - 1.2}Z`} />
-        ))}
+    <div role="status" className={`${PANEL} flex items-center gap-3 px-5 py-4`}>
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="round"
+        className="turning-stars size-7 shrink-0 text-[var(--primary)]"
+      >
+        <path d="M10 3.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z" />
+        <path d="M18 14.5c.3 1.6 1 2.3 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z" />
       </svg>
       <p>{message}</p>
     </div>
