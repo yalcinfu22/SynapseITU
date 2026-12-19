@@ -23,6 +23,7 @@ import {
   type InterestRequest,
   type InterestStatus,
 } from "@/lib/applications";
+import { formatDateTime } from "@/lib/format-date";
 
 const TONE: Record<InterestStatus, StatusTone> = {
   pending: "warning",
@@ -81,7 +82,7 @@ function Requests({ userId }: { userId: string }) {
                 <p className="text-sm text-[var(--muted)]">
                   {side === "sender" ? t.sentByYou : t.receivedByYou}
                   {" · "}
-                  {new Date(r.created_at).toLocaleString(language)}
+                  {formatDateTime(r.created_at, language)}
                 </p>
               </div>
               <StatusBadge tone={TONE[r.status]}>{t.interestStatus[r.status]}</StatusBadge>

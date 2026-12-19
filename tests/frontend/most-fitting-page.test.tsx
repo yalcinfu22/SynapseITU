@@ -110,9 +110,10 @@ function answer(response: () => Response | Promise<Response>) {
   fetchMock.mockImplementation(async () => response());
 }
 
-/** The requests of the page without the read of the allowance line (FR-59). */
+/** The requests of the page without the reads of the allowance line (FR-59) and the profile card. */
 function runCalls() {
-  return fetchMock.mock.calls.filter(([input]) => !String(input).endsWith("/credits/ai-allowance"));
+  return fetchMock.mock.calls.filter(([input]) =>
+    !String(input).endsWith("/credits/ai-allowance") && !String(input).endsWith("/profiles/me"));
 }
 
 /** The key of each run request that the page sent, after a check of the request itself. */
@@ -263,6 +264,13 @@ describe("ranked results", () => {
     const unknown = within(first).getByText("Docker", { exact: false }).closest("li");
     expect(unknown?.textContent).toContain(t.status.cannot_check);
     expect(within(second).queryByText(t.missingPlus)).toBeNull();
+  });
+
+  it("links each title to the opportunity's page, where the student applies (FR-30)", async () => {
+    answer(() => json(200, ranked()));
+    render(<MostFittingPage />);
+    const link = within(await result(NLP)).getByRole("link", { name: NLP });
+    expect(link.getAttribute("href")).toBe("/opportunities/o1");
   });
 
   it.each(["similarity", "full_text"] as const)(
@@ -585,6 +593,61 @@ describe("Not interested (#139)", () => {
 
   const sent = () => runCalls().map(([input, init]) => `${init.method} ${new URL(input).pathname}`);
   const stored = () => JSON.parse(sessionStorage.getItem(storagePrefix + student.id) ?? "null");
+
+  it("moves the focus to the next card after Not interested, and says when every card is hidden", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: NLP })));
+
+    fireEvent.click(within(await result(NLP)).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.allHiddenHere)).toBeTruthy();
+    expect(screen.getByRole("link", { name: t.openHidden }).getAttribute("href")).toBe("/search#hidden");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: t.title })));
+  });
+
+  it("allows no hide while a run works, and no run while a hide works", async () => {
+    backend();
+    render(<MostFittingPage />);
+    await result(VISION);
+    const runAgain = () => screen.getByRole("button", { name: t.runAgain }) as HTMLButtonElement;
+    const hideOf = async (title: string) =>
+      within(await result(title)).getByRole("button", { name: t.notInterested }) as HTMLButtonElement;
+
+    // The second run waits: the old cards stay, and they cannot be hidden.
+    let answerRun: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((input: string) =>
+      new URL(input).pathname === RUNS
+        ? new Promise<Response>((resolve) => { answerRun = resolve; })
+        : Promise.resolve(hideAnswer()));
+    fireEvent.click(runAgain());
+    await waitFor(() => expect(runAgain().disabled).toBe(true));
+    expect((await hideOf(VISION)).disabled).toBe(true);
+    fireEvent.click(await hideOf(VISION));
+    expect(sent().filter((line) => line.includes("/hide"))).toHaveLength(0);
+    answerRun(json(200, ranked()));
+    await waitFor(() => expect(runAgain().disabled).toBe(false));
+
+    // A hide waits: no run can start.
+    let answerHide: (response: Response) => void = () => {};
+    hideAnswer = () => new Response(null, { status: 204 });
+    fetchMock.mockImplementation((input: string) =>
+      new URL(input).pathname === RUNS
+        ? Promise.resolve(json(200, ranked()))
+        : new Promise<Response>((resolve) => { answerHide = resolve; }));
+    const runsBefore = sent().filter((line) => line.endsWith(RUNS)).length;
+    fireEvent.click(await hideOf(VISION));
+    await waitFor(() => expect(runAgain().disabled).toBe(true));
+    fireEvent.click(runAgain());
+    expect(sent().filter((line) => line.endsWith(RUNS))).toHaveLength(runsBefore);
+    answerHide(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    expect(runAgain().disabled).toBe(false);
+  });
 
   it("removes the card with one hide request and no new run, also from the stored result", async () => {
     backend();

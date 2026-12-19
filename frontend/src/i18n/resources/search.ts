@@ -4,6 +4,8 @@
 export const texts = {
   tr: {
     title: "Fırsat ara",
+    resultOne: "sonuç",
+    resultMany: "sonuç",
     keywords: "Anahtar kelimeler",
     institution: "Kurum",
     eligibleOnly: "Yalnızca uygun olduklarım",
@@ -47,6 +49,8 @@ export const texts = {
   },
   en: {
     title: "Search opportunities",
+    resultOne: "result",
+    resultMany: "results",
     keywords: "Keywords",
     institution: "Institution",
     eligibleOnly: "Eligible only",

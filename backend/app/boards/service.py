@@ -258,11 +258,13 @@ class BoardService:
     async def reply(self, user: CurrentUser, thread_id: UUID, data: ReplyCreate) -> Post:
         self._check_can_post(user)
         async with self.repository.transaction():
-            thread = await self._visible_post(thread_id)
+            thread = await self._visible_post(thread_id, for_update=True)
             if not thread.is_thread:
                 raise ApiError(
                     409, "invalid_parent", "Reply to the question or discussion, not to a reply."
                 )
+            if thread.kind == "question" and thread.question_state == "closed":
+                raise ApiError(409, "question_closed", "This question is closed.")
             post = self._post(
                 user, board_id=thread.board_id, kind="reply", parent_id=thread.id, body=data.body
             )
@@ -333,6 +335,8 @@ class BoardService:
                 raise ApiError(
                     409, "answer_already_accepted", "This question already has a best answer."
                 )
+            if question.question_state == "closed":
+                raise ApiError(409, "question_closed", "This question is closed.")
             # Locked after the question (the order of every board write: thread, then reply),
             # so the answer cannot be hidden or lose its author while it is accepted.
             answer = await self._visible_post(data.answer_id, for_update=True)
@@ -350,6 +354,8 @@ class BoardService:
                 )
             await self.repository.add_accepted_answer(question.id, answer.id, self.clock())
             await self.events.answer_accepted(question, answer)
+            await self.repository.close_question(question.id, self.clock())
+            question.question_state = "closed"
         return question, answer
 
     # --- Reports (FR-51) ---
