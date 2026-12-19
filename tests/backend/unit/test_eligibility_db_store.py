@@ -154,6 +154,14 @@ async def test_a_student_with_no_profile_row_or_an_id_that_is_no_uuid_has_no_pro
     assert await store.profile("not-a-uuid") is None and store.reads == []
 
 
+async def test_the_profile_is_read_for_a_uuid_too():
+    # The applications give the user id as a UUID, the search as the text of the token.
+    store = Store([], {STUDENT: ([], ["Python"])})
+
+    assert (await store.profile(STUDENT)).skills == ["Python"]
+    assert (await store.profile(STUDENT)).student_id == str(STUDENT)
+
+
 async def test_the_search_gives_verdicts_from_the_stored_records():
     vision = stored_opportunity("Vision assistant", requirement("skill", skill="PyTorch"))
     english = stored_opportunity("English tutor", requirement("language", code="en", min="B2"))

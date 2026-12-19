@@ -258,10 +258,14 @@ def test_the_running_app_saves_profile_rewards_once_and_applies(database, instit
         assert resp.json()["error"]["code"] == "not_eligible"
         assert client.get("/applications/mine").json() == {"items": []}
         profile = {
-            "education": [{
-                "institution": "ITU", "degree_level": "bachelor_student",
-                "field": "Computer Engineering", "start_date": "2023-09-01",
-            }],
+            "education": [
+                {
+                    "institution": "ITU",
+                    "degree_level": "bachelor_student",
+                    "field": "Computer Engineering",
+                    "start_date": "2023-09-01",
+                }
+            ],
             "skills": ["Python"],
             "projects": [{"title": "Project", "description": "Synthetic project"}],
             "interests": ["Research"],
@@ -274,9 +278,12 @@ def test_the_running_app_saves_profile_rewards_once_and_applies(database, instit
         applied = client.post(f"/opportunities/{created['id']}/applications")
         assert applied.status_code == 201, applied.text
         assert len(client.get("/applications/mine").json()["items"]) == 1
-    assert query(
-        database, "SELECT balance FROM credit_accounts WHERE user_id = $1", student.id
-    )[0]["balance"] == 10
+    assert (
+        query(database, "SELECT balance FROM credit_accounts WHERE user_id = $1", student.id)[0][
+            "balance"
+        ]
+        == 10
+    )
 
 
 async def test_applying_waits_for_a_close_at_the_same_moment_and_is_refused(
