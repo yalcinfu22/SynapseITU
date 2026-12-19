@@ -47,6 +47,10 @@ class BoardRepository(Protocol):
         """``for_update`` locks the post until the transaction ends (accepting an answer)."""
         ...
 
+    async def close_question(self, question_id: UUID, at: datetime) -> None: ...
+
+    async def upvotes(self, post_ids: Sequence[UUID]) -> dict[UUID, int]: ...
+
     async def list_threads(
         self, board_id: UUID, kind: ThreadKind, *, limit: int, offset: int
     ) -> list[ThreadSummary]:
@@ -151,6 +155,18 @@ class InMemoryBoardRepository:
     async def get_post(self, post_id: UUID, *, for_update: bool = False) -> Post | None:
         found = self._posts.get(post_id)
         return deepcopy(found) if found else None
+
+    async def close_question(self, question_id: UUID, at: datetime) -> None:
+        question = self._posts[question_id]
+        question.question_state = "closed"
+        question.updated_at = at
+
+    async def upvotes(self, post_ids: Sequence[UUID]) -> dict[UUID, int]:
+        result = dict.fromkeys(post_ids, 0)
+        for (post_id, _), value in self._votes.items():
+            if post_id in result and value == 1:
+                result[post_id] += 1
+        return result
 
     async def list_threads(
         self, board_id: UUID, kind: ThreadKind, *, limit: int, offset: int
