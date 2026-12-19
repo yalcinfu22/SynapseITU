@@ -9,10 +9,12 @@ import hashlib
 import json
 import logging
 import math
+import re
 import time
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic_core import PydanticCustomError
@@ -54,13 +56,42 @@ class Ranking:
     items: list[Ranked]
 
 
+DETAIL_LIMIT = 200
+_URL = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"<>]+")
+_BEARER = re.compile(r"(?i)\bbearer\s+[^\s'\",;]+")
+_SECRET_PAIR = re.compile(
+    r"(?i)\b(api[_-]?key|key|token|secret|password|sig)(\s*[=:]\s*)[^\s&'\",;]+"
+)
+
+
+def _address(match: re.Match[str]) -> str:
+    """Only scheme, host, port and path: no user info, query or fragment."""
+    text = match.group(0).rstrip(".:")
+    tail = match.group(0)[len(text) :]
+    try:
+        parts = urlsplit(text)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return "[address]" + tail
+    return f"{parts.scheme}://{host}{port}{parts.path}{tail}"
+
+
+def _safe_detail(text: str) -> str:
+    """The message of a provider error without credentials, capped at DETAIL_LIMIT."""
+    text = _URL.sub(_address, text)
+    text = _BEARER.sub("Bearer [redacted]", text)
+    text = _SECRET_PAIR.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
+    return text[:DETAIL_LIMIT]
+
+
 def log_fallback(stage: str, mode: Mode, error: AIError, seconds: float) -> None:
     """One line for each fallback (FR-39), so that an operator sees why a ranking has no
     reasons, and after how many seconds the stage failed. No personal data (NFR-07, NFR-19): the message of a provider error or a timeout
     has only the address, the status and the limit. An invalid answer gives only its kind,
     because its message comes from the model's words.
     """
-    detail = "" if isinstance(error, AIResponseError) else f" detail={error}"
+    detail = "" if isinstance(error, AIResponseError) else f" detail={_safe_detail(str(error))}"
     logger.warning(
         "ai_search fallback stage=%s mode=%s seconds=%.1f error=%s%s",
         stage,
