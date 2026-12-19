@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
+from app.ai_search.postgres import PostgresAISearch
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
@@ -26,6 +27,8 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
 from app.chatbot.api import router as chatbot_router
+from app.credits.api import CreditOptionsReader
+from app.credits.api import router as credits_router
 from app.db import Database, create_engine
 from app.eligibility.api import router as eligibility_router
 from app.errors import install_error_handlers
@@ -51,6 +54,8 @@ def create_app(
     database_url: str | None = None,
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
+    credit_options_reader: CreditOptionsReader | None = None,
+    postgres_ai_search: PostgresAISearch | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -79,6 +84,12 @@ def create_app(
     install_error_handlers(app)
     install_security_headers(app)
     app.state.background_jobs = []  # loops that run while the application runs
+    app.state.ai_search_service = None
+    if postgres_ai_search is not None:
+        if credit_options_reader is not None:
+            raise ValueError("PostgreSQL AI search supplies its own credit options reader")
+        app.state.ai_search_service, credit_options_reader = postgres_ai_search.build()
+    app.state.credit_options_reader = credit_options_reader
 
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -125,6 +136,7 @@ def create_app(
     app.include_router(applications_router)
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
+    app.include_router(credits_router)
     app.include_router(knowledge_search_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
