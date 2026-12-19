@@ -123,3 +123,25 @@ before calling the adapter, ensuring asyncpg has started the underlying
 transaction. The adapter forwards that connection and the current credit policy
 to the ledger. The session owns commit and rollback, and the ledger's
 `profile:<user_id>` event key makes repeated qualifying edits idempotent.
+
+### Runtime board rewards
+
+With PostgreSQL configured, the running application installs `BoardCreditEvents`
+on the existing `BoardService` event port. Question/discussion posts and replies
+from verified users earn the configured post reward. An upvote on a question's
+reply awards its author at most once per voter/reply pair, including after a
+withdrawal and re-addition. Accepting a best answer uses the existing settlement
+operation, paying the acceptance reward and any previously held boost together.
+
+All writes and the settings read use the same board database transaction.
+A downstream event can be composed through the adapter's `downstream` parameter
+(for example the notification writer), rather than replacing the credit adapter.
+An error in either handler rolls back both the board change and its reward.
+No new migration is needed. Boost purchase/close actions and notification delivery
+remain separate integration work. The reward-only settlement outbox entry is not a
+paid boost notification.
+
+`test_board_credits_runtime.py` exercises the app routes, current configured
+rewards, observable student balance, duplicate-vote protection, balanced ledger
+entries and rollback on downstream failure against the migrated PostgreSQL database.
+Run with the existing disposable-database test configuration.
