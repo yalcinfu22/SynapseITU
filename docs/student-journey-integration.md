@@ -22,10 +22,13 @@ a replacement for the owners' individual PRs.
 
 ## Deliberate limitations
 
-The draft now follows the agreed sequence 010 -> 008 -> 009 -> 011 -> 012.
-The credit SQL is from #172, shared delivery SQL from #174 and authentication
-schema from #133/#175. This replaces the draft-only verification_jobs schema;
-use a fresh disposable database (do not rewrite revisions on a deployed DB).
+Preserve the merged dev history: 010 -> auth_sessions -> verification_jobs -> 008 -> 009.
+Shared delivery follows at 011; 012 guards the verification cutover. Stop all
+writers/workers and drain open legacy verification jobs with the old runtime before
+upgrading an existing database. The guard refuses an undrained queue, and refuses
+a downgrade with shared outbox events. Existing legacy rows are retained. This
+cutover requires the auth/delivery owners to review and live PostgreSQL testing;
+use a fresh disposable database for the demo.
 Verification uses the shared outbox topic, a claim lease and a durable SMTP
 dispatch fence. A known pre-submission failure may retry; an ambiguous SMTP
 outcome or abandoned admitted send is terminal and requires explicit resend.

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.eligibility.schemas import SearchItemOut, SearchOut
-from app.eligibility.service import EligibilityService
+from app.eligibility.service import EligibilityService, ProfileNotFound
 from app.errors import ApiError, error_responses
 
 router = APIRouter(prefix="/eligibility", tags=["eligibility"])
@@ -52,6 +52,6 @@ async def search_opportunities(
             filters={"institution": institution} if institution else None,
             eligible_only=eligible_only,
         )
-    except LookupError as err:
+    except ProfileNotFound as err:
         raise ApiError(404, "profile_not_found", "Complete your profile to search.") from err
     return SearchOut(items=[SearchItemOut.of(e) for e in result.items], hint=result.hint)
