@@ -610,6 +610,45 @@ describe("Not interested (#139)", () => {
       expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: t.title })));
   });
 
+  it("allows no hide while a run works, and no run while a hide works", async () => {
+    backend();
+    render(<MostFittingPage />);
+    await result(VISION);
+    const runAgain = () => screen.getByRole("button", { name: t.runAgain }) as HTMLButtonElement;
+    const hideOf = async (title: string) =>
+      within(await result(title)).getByRole("button", { name: t.notInterested }) as HTMLButtonElement;
+
+    // The second run waits: the old cards stay, and they cannot be hidden.
+    let answerRun: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((input: string) =>
+      new URL(input).pathname === RUNS
+        ? new Promise<Response>((resolve) => { answerRun = resolve; })
+        : Promise.resolve(hideAnswer()));
+    fireEvent.click(runAgain());
+    await waitFor(() => expect(runAgain().disabled).toBe(true));
+    expect((await hideOf(VISION)).disabled).toBe(true);
+    fireEvent.click(await hideOf(VISION));
+    expect(sent().filter((line) => line.includes("/hide"))).toHaveLength(0);
+    answerRun(json(200, ranked()));
+    await waitFor(() => expect(runAgain().disabled).toBe(false));
+
+    // A hide waits: no run can start.
+    let answerHide: (response: Response) => void = () => {};
+    hideAnswer = () => new Response(null, { status: 204 });
+    fetchMock.mockImplementation((input: string) =>
+      new URL(input).pathname === RUNS
+        ? Promise.resolve(json(200, ranked()))
+        : new Promise<Response>((resolve) => { answerHide = resolve; }));
+    const runsBefore = sent().filter((line) => line.endsWith(RUNS)).length;
+    fireEvent.click(await hideOf(VISION));
+    await waitFor(() => expect(runAgain().disabled).toBe(true));
+    fireEvent.click(runAgain());
+    expect(sent().filter((line) => line.endsWith(RUNS))).toHaveLength(runsBefore);
+    answerHide(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    expect(runAgain().disabled).toBe(false);
+  });
+
   it("removes the card with one hide request and no new run, also from the stored result", async () => {
     backend();
     render(<MostFittingPage />);

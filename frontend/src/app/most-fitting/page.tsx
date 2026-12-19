@@ -395,7 +395,22 @@ function MostFittingSearch({ userId }: { userId: string }) {
   // does not empty and fill again.
   const [rerunning, setRerunning] = useState(false);
 
+  // A run and a hide never work at the same time: the answer of a run that started before
+  // a hide would bring the hidden card back. The buttons are disabled, and this mark also
+  // stops a second start before the page is drawn again.
+  const working = useRef(false);
+
   async function run() {
+    if (working.current) return;
+    working.current = true;
+    try {
+      await runNow();
+    } finally {
+      working.current = false;
+    }
+  }
+
+  async function runNow() {
     if (state.kind === "result") setRerunning(true);
     else setState({ kind: "loading" });
 
@@ -441,6 +456,16 @@ function MostFittingSearch({ userId }: { userId: string }) {
   });
 
   async function hide(id: string) {
+    if (working.current) return;
+    working.current = true;
+    try {
+      await hideNow(id);
+    } finally {
+      working.current = false;
+    }
+  }
+
+  async function hideNow(id: string) {
     setHiding({ busy: true, failed: false });
     const index = state.kind === "result"
       ? state.result.items.findIndex((i) => i.opportunity.id === id)
@@ -577,7 +602,7 @@ function MostFittingSearch({ userId }: { userId: string }) {
 
                 <Button
                   variant="secondary"
-                  disabled={rerunning}
+                  disabled={rerunning || hiding.busy}
                   onClick={() => {
                     setGlint((value) => value + 1);
                     void run();
@@ -631,6 +656,8 @@ function MostFittingSearch({ userId }: { userId: string }) {
           {state.kind === "result" && (
             <div
               aria-busy={rerunning}
+              // While a new run works, the old result takes no click and no focus.
+              inert={rerunning}
               className={`flex flex-col gap-4 transition-opacity motion-reduce:transition-none ${rerunning ? "opacity-50" : ""}`}
             >
               {fallback && (
@@ -665,7 +692,7 @@ function MostFittingSearch({ userId }: { userId: string }) {
                         item={item}
                         rank={index + 1}
                         mode={state.result.mode}
-                        hideDisabled={hiding.busy}
+                        hideDisabled={hiding.busy || rerunning}
                         onHide={() => void hide(item.opportunity.id)}
                       />
                     ))}
