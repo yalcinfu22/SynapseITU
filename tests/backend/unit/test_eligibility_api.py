@@ -198,6 +198,7 @@ def test_an_eligible_result_has_the_opportunity_fields_and_no_reasons(s):
         "blockers": [],
         "unmet": [],
         "cannot_check": [],
+        "hidden": False,
     }
 
 

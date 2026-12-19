@@ -35,7 +35,7 @@ from app.credits.api import router as credits_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
-from app.eligibility.db_store import SqlEligibilityStore
+from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -149,7 +149,9 @@ def create_app(
         board_service.opportunities = opportunity_service
         eligibility_store = SqlEligibilityStore(database, opportunity_service)
         eligibility_service = EligibilityService(
-            eligibility_store, today=lambda: datetime.now(UTC).date()
+            eligibility_store,
+            today=lambda: datetime.now(UTC).date(),
+            hidden=SqlHiddenOpportunities(database),
         )
         # Use the same profile read for applications and search.
         application_service = ApplicationService(

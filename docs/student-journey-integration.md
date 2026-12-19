@@ -22,7 +22,7 @@ a replacement for the owners' individual PRs.
 
 ## Deliberate limitations
 
-Preserve the merged dev history: 010 -> auth_sessions -> verification_jobs -> 008 -> 009.
+Preserve the merged dev history: 010 -> auth_sessions -> verification_jobs -> 008 -> 009 -> hidden_opportunities.
 Shared delivery follows at 011; 012 guards the verification cutover. Stop all
 writers/workers and drain open legacy verification jobs with the old runtime before
 upgrading an existing database. The guard refuses an undrained queue, and refuses

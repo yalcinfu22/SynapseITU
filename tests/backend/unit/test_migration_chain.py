@@ -24,4 +24,11 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
     # The AI allowance and the credit ledger (WBS-11.1) follow the session tables of WBS-1.1.
     start = chain.index("009")
     assert chain[start : start + 4] == ["009", "008", "verification_jobs", "auth_sessions"]
-    assert chain[:start] == ["cv_summary_jobs", "cv_profiles", "admin_settings", "012", "011"]
+    assert chain[:start] == [
+        "cv_summary_jobs",
+        "cv_profiles",
+        "admin_settings",
+        "012",
+        "011",
+        "hidden_opportunities",
+    ]

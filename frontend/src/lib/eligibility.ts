@@ -25,6 +25,8 @@ export interface SearchItem {
   blockers: string[];
   unmet: RequirementOut[];
   cannot_check: RequirementOut[];
+  /** The student marked it as "not interested" (#139). Only with `includeHidden`. */
+  hidden?: boolean;
 }
 
 export interface SearchResult {
@@ -36,6 +38,13 @@ export interface SearchQuery {
   q: string;
   institution: string;
   eligibleOnly: boolean;
+  includeHidden?: boolean;
+}
+
+/** One mark of the student's hidden list (#139). */
+export interface HiddenItem {
+  opportunity: OpportunityOut;
+  hidden_at: string;
 }
 
 /** The part of the browser session (WBS-1.1) that a read needs. */
@@ -68,7 +77,35 @@ export function searchOpportunities(
 ): Promise<SearchResult> {
   const params = new URLSearchParams({ q: query.q, eligible_only: String(query.eligibleOnly) });
   if (query.institution) params.set("institution", query.institution);
+  if (query.includeHidden) params.set("include_hidden", "true");
   return readWithSession<SearchResult>(session, `/eligibility/opportunities?${params}`);
+}
+
+/** The opportunities that the student hid, newest first (#139). */
+export async function listHiddenOpportunities(session: SessionRead): Promise<HiddenItem[]> {
+  const body = await readWithSession<{ items: HiddenItem[] }>(
+    session,
+    "/eligibility/hidden-opportunities",
+  );
+  return body.items;
+}
+
+/** The POST form of the shared authenticated request (`useAuth().request`). */
+export type SessionPost = (path: string, options: { method: "POST" }) => Promise<unknown>;
+
+function action(post: SessionPost, opportunityId: string, name: "hide" | "show") {
+  const id = encodeURIComponent(opportunityId);
+  return post(`/eligibility/opportunities/${id}/${name}`, { method: "POST" });
+}
+
+/** Marks an opportunity as "not interested" (#139). A second call changes nothing. */
+export function hideOpportunity(post: SessionPost, opportunityId: string): Promise<unknown> {
+  return action(post, opportunityId, "hide");
+}
+
+/** Removes the mark (#139). No error when there is no mark. */
+export function showOpportunity(post: SessionPost, opportunityId: string): Promise<unknown> {
+  return action(post, opportunityId, "show");
 }
 
 /** The value of a requirement for the reason line, for example "MATLAB" or "EN C1". */
