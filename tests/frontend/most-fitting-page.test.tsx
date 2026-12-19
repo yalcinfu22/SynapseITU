@@ -110,16 +110,22 @@ function answer(response: () => Response | Promise<Response>) {
   fetchMock.mockImplementation(async () => response());
 }
 
-/** The key of each request that the page sent, after a check of the request itself. */
+/** The requests of the page without the read of the allowance line (FR-59). */
+function runCalls() {
+  return fetchMock.mock.calls.filter(([input]) => !String(input).endsWith("/credits/ai-allowance"));
+}
+
+/** The key of each run request that the page sent, after a check of the request itself. */
 function sentKeys(): string[] {
-  return fetchMock.mock.calls.map(([input, init]) => {
+  return runCalls().map(([input, init]) => {
     expect(String(input)).toBe("https://synapse.example/ai-search/runs");
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
     expect(init.credentials).toBe("omit");
     expect(new Headers(init.headers).get("Content-Type")).toContain("application/json");
     const body = JSON.parse(init.body);
-    expect(Object.keys(body)).toEqual(["key"]);
+    expect(Object.keys(body)).toEqual(["key", "language"]);
+    expect(body.language).toBe("tr"); // the language of the page in these tests
     return body.key;
   });
 }
@@ -202,13 +208,13 @@ describe("opening the page starts one run (FR-38, D-EP-5)", () => {
     answer(() => new Promise<Response>((resolve) => (finish = resolve)));
     render(<MostFittingPage />);
     expect(await screen.findByText(t.loading)).toBeTruthy();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(runCalls()).toHaveLength(1));
     expect(sentKeys()[0]).toMatch(UUID);
 
     finish(json(200, ranked()));
     await result(VISION);
     expect(screen.queryByText(t.loading)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 
   it("sends only one request when React runs the effects twice (development mode)", async () => {
@@ -219,7 +225,7 @@ describe("opening the page starts one run (FR-38, D-EP-5)", () => {
       </StrictMode>,
     );
     await result(VISION);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 
   it("starts a new run with a different key when the student selects Run again", async () => {
@@ -295,6 +301,15 @@ describe("outcomes without a result (UC-07 A1, A2)", () => {
     expect(await screen.findByText(t.outcomes.empty_pool)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.openSearch }).getAttribute("href")).toBe("/search");
   });
+
+  it("tells all hidden from nothing eligible and links to the hidden list (#139)", async () => {
+    answer(() => json(200, { ...outcome("empty_pool"), hidden_eligible: 2 }));
+    render(<MostFittingPage />);
+    const message = await screen.findByText(t.allHidden, { exact: false });
+    expect(message.textContent).toContain("2");
+    expect(screen.queryByText(t.outcomes.empty_pool)).toBeNull();
+    expect(screen.getByRole("link", { name: t.openHidden }).getAttribute("href")).toBe("/search#hidden");
+  });
 });
 
 describe("errors (NFR-19, EP-3)", () => {
@@ -325,7 +340,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     arriveBy("back_forward");
     render(<MostFittingPage />);
     await result(VISION);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 
   it("starts a new run when the student comes to the page by a link (S1)", async () => {
@@ -334,7 +349,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     answer(() => json(200, ranked("llm", [NLP])));
     render(<MostFittingPage />);
     await result(NLP);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(runCalls()).toHaveLength(2);
     expect(screen.queryByText(VISION)).toBeNull();
   });
 
@@ -344,7 +359,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     answer(() => json(200, ranked("llm", [NLP])));
     render(<MostFittingPage />);
     await result(NLP);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(runCalls()).toHaveLength(2);
   });
 
   it("uses a stored result for 15 minutes at most (S1)", async () => {
@@ -354,14 +369,14 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     vi.setSystemTime(START.getTime() + 14 * MINUTE);
     render(<MostFittingPage />);
     await result(VISION);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
     cleanup();
 
     vi.setSystemTime(START.getTime() + 16 * MINUTE);
     answer(() => json(200, ranked("llm", [NLP])));
     render(<MostFittingPage />);
     await result(NLP);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(runCalls()).toHaveLength(2);
   });
 
   it("shows the time of the run next to Run again, also for a stored result (S1)", async () => {
@@ -394,7 +409,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     render(<MostFittingPage />);
     await screen.findByText(t.loginRequired);
     expect(screen.queryByText(VISION)).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(runCalls()).toHaveLength(0);
     expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
   });
 
@@ -409,7 +424,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     render(<MostFittingPage />);
     await screen.findByText(message);
     expect(screen.queryByText(VISION)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
     expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
   });
 
@@ -429,7 +444,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     let finish!: (response: Response) => void;
     answer(() => new Promise<Response>((resolve) => { finish = resolve; }));
     render(<MostFittingPage />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(runCalls()).toHaveLength(1));
     await act(async () => {
       window.localStorage.setItem(sessionKey, "another-session:changed");
       finish(json(200, ranked()));
@@ -437,7 +452,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     await screen.findByText(t.loginRequired);
     expect(screen.queryByText(VISION)).toBeNull();
     expect(window.sessionStorage.getItem(storagePrefix + student.id)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 
   it("does not restore a result stored for a different user", async () => {
@@ -447,7 +462,7 @@ describe("the stored result (D-EP-5, S1, S2)", () => {
     render(<MostFittingPage />);
     await result(NLP);
     expect(screen.queryByText(VISION)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 });
 
@@ -483,7 +498,7 @@ describe("runtime language switching (WBS-14.4)", () => {
       }),
     ).toBeTruthy();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
 
     fireEvent.click(
       screen.getByRole("button", { name: "EN" }),
@@ -505,7 +520,7 @@ describe("runtime language switching (WBS-14.4)", () => {
     ).toHaveLength(2);
 
     expect(screen.getByText(VISION)).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(runCalls()).toHaveLength(1);
   });
 });
 
@@ -514,10 +529,10 @@ it("offers explicit retry after a failed pre-POST refresh without spending a run
   answer(() => json(200, ranked()));
   render(<MostFittingLayout><MostFittingPage /></MostFittingLayout>);
   await screen.findByText(t.error);
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(runCalls()).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: t.runAgain }));
   await result(VISION);
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(runCalls()).toHaveLength(1);
 });
 
 it("keeps the existing result through a temporary background refresh failure and recovery", async () => {
@@ -533,7 +548,7 @@ it("keeps the existing result through a temporary background refresh failure and
   await act(async () => { tick(); });
   await waitFor(() => expect(refreshCount).toBe(4));
   expect(screen.getByText(VISION)).toBeTruthy();
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(runCalls()).toHaveLength(1);
 });
 
 it("renders the actual route fallback with a unique focusable main target", async () => {
@@ -542,5 +557,103 @@ it("renders the actual route fallback with a unique focusable main target", asyn
   await screen.findByText(t.notVerified);
   expect(document.querySelectorAll("main#main-content")).toHaveLength(1);
   expect(document.querySelector("main")?.tabIndex).toBe(-1);
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(runCalls()).toHaveLength(0);
+});
+
+describe("Not interested (#139)", () => {
+  const RUNS = "/ai-search/runs";
+  const hidePath = (id: string) => `/eligibility/opportunities/${id}/hide`;
+  let hideAnswer: () => Response;
+
+  function backend() {
+    hideAnswer = () => new Response(null, { status: 204 });
+    fetchMock.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      return path === RUNS ? json(200, ranked()) : hideAnswer();
+    });
+  }
+
+  const sent = () => runCalls().map(([input, init]) => `${init.method} ${new URL(input).pathname}`);
+  const stored = () => JSON.parse(sessionStorage.getItem(storagePrefix + student.id) ?? "null");
+
+  it("removes the card with one hide request and no new run, also from the stored result", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    await waitFor(() => expect(screen.queryByText(VISION)).toBeNull());
+    expect(screen.getByText(NLP)).toBeTruthy();
+    // One run from the open of the page, then the hide. No second run (FR-59).
+    expect(sent()).toEqual([`POST ${RUNS}`, `POST ${hidePath("o0")}`]);
+    const init = runCalls()[1][1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    expect(stored().result.items.map((i: { opportunity: { title: string } }) => i.opportunity.title)).toEqual([NLP]);
+  });
+
+  it("keeps the card and shows an error when the hide request fails", async () => {
+    backend();
+    render(<MostFittingPage />);
+    const vision = await result(VISION);
+    hideAnswer = () => apiError(503, "not_configured");
+
+    fireEvent.click(within(vision).getByRole("button", { name: t.notInterested }));
+    expect(await screen.findByText(t.hideError)).toBeTruthy();
+    expect(screen.getByText(VISION)).toBeTruthy();
+    expect(stored().result.items).toHaveLength(2);
+    expect(sent().filter((line) => line.endsWith(RUNS))).toHaveLength(1);
+  });
+});
+
+describe("the runs left and the credit options (FR-59)", () => {
+  const ALLOWANCE = "/credits/ai-allowance";
+  const OPTIONS = { remaining_runs: 9, credit_balance: 10, extra_cv_adaptor_run_cost: 10, can_buy_extra_cv_adaptor_run: false };
+
+  /** The run answers with `run`; the read of the allowance answers with `allowance()`. */
+  function backend(run: Json, allowance: () => Response) {
+    fetchMock.mockImplementation(async (input: string) =>
+      String(input).endsWith(ALLOWANCE) ? allowance() : json(200, run),
+    );
+  }
+
+  it("shows the runs left and the credit balance after a result, read with the session", async () => {
+    backend(ranked(), () => json(200, OPTIONS));
+    render(<MostFittingPage />);
+    await result(VISION);
+
+    const line = await screen.findByTestId("ai-allowance");
+    expect(line.textContent).toContain(`${t.allowance.runsLeft} 9`);
+    expect(line.textContent).toContain(`${t.allowance.credits} 10`);
+    expect(line.textContent).not.toContain(t.allowance.extraRunCost);
+    const [input, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith(ALLOWANCE))!;
+    expect(String(input)).toBe("https://synapse.example" + ALLOWANCE);
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer " + token);
+    expect(runCalls()).toHaveLength(1); // the line spends no run
+  });
+
+  it("shows the cost of an extra run when the monthly limit is reached", async () => {
+    backend(outcome("limit_reached"), () => json(200, { ...OPTIONS, remaining_runs: 0, extra_cv_adaptor_run_cost: 7 }));
+    render(<MostFittingPage />);
+    expect(await screen.findByText(t.outcomes.limit_reached)).toBeTruthy();
+
+    const line = await screen.findByTestId("ai-allowance");
+    expect(line.textContent).toContain(`${t.allowance.runsLeft} 0`);
+    expect(line.textContent).toContain(`${t.allowance.extraRunCost} 7`);
+  });
+
+  it.each([
+    ["an error answer", () => apiError(503, "not_configured")],
+    ["a body with other fields", () => json(200, { remaining_runs: "many" })],
+  ])("keeps the result and shows no line for %s", async (_name, allowance) => {
+    backend(ranked(), allowance);
+    render(<MostFittingPage />);
+    await result(VISION);
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith(ALLOWANCE))).toBe(true),
+    );
+    expect(screen.queryByTestId("ai-allowance")).toBeNull();
+    expect(screen.getByText(VISION)).toBeTruthy();
+    expect(screen.queryByText(t.error)).toBeNull();
+  });
 });
