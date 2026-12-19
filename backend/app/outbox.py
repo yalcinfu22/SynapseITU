@@ -126,6 +126,30 @@ async def enqueue_verification(db: AsyncSession, user_id: UUID) -> None:
     )
 
 
+async def close_exhausted_verifications(db: AsyncSession, user_id: UUID) -> None:
+    """Close manual requests while the caller holds the user's row lock.
+
+    Lock all existing delivery rows first, so a concurrently exhausted intent
+    cannot retain a subject reference after normal or manual verification.
+    Workers do not acquire a user lock while holding these outbox row locks.
+    """
+    params = {"id": user_id, "topic": VERIFICATION_TOPIC}
+    await db.execute(
+        text("""
+            SELECT event_key FROM outbox_events WHERE subject_id=:id AND topic=:topic
+            ORDER BY event_key FOR UPDATE
+        """),
+        params,
+    )
+    await db.execute(
+        text("""
+            UPDATE outbox_events SET subject_id=NULL
+            WHERE subject_id=:id AND topic=:topic AND outcome='exhausted'
+        """),
+        params,
+    )
+
+
 @dataclass(frozen=True)
 class Claim:
     event_key: str
@@ -257,12 +281,19 @@ class PostgresOutbox:
     @staticmethod
     async def _finish(db: AsyncSession, key: str, outcome: str) -> None:
         # Caller holds the row lock. Discard the payload once no worker needs it.
+        # Only an exhausted verification retains its account reference for manual review.
         await db.execute(
             text("""
             UPDATE outbox_events SET outcome=:outcome,finished_at=clock_timestamp(),payload=NULL,
-                claim_id=NULL,dispatch_started=false,subject_id=NULL WHERE event_key=:key
+                claim_id=NULL,dispatch_started=false,
+                subject_id=CASE WHEN topic=:verification_topic AND :outcome='exhausted'
+                    AND attempt_count=4 AND EXISTS (
+                        SELECT 1 FROM users WHERE id=outbox_events.subject_id
+                          AND verified_at IS NULL AND suspended_at IS NULL
+                          AND role IN ('student','owner')
+                    ) THEN subject_id ELSE NULL END WHERE event_key=:key
         """),
-            {"outcome": outcome, "key": key},
+            {"outcome": outcome, "key": key, "verification_topic": VERIFICATION_TOPIC},
         )
 
     @staticmethod

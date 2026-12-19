@@ -29,6 +29,12 @@ def test_every_admin_operation_denies_before_repository(actor, status):
         uid = uuid4()
         for method, path, data in [
             ("GET", "/admin/users", None),
+            ("GET", "/admin/verification-requests", None),
+            (
+                "PATCH",
+                "/admin/verification-requests/" + "a" * 64,
+                {"approved": True, "confirmed": True, "identity_checked": True},
+            ),
             ("PATCH", f"/admin/users/{uid}/role", {"confirmed": True, "role": "owner"}),
             ("PATCH", f"/admin/users/{uid}/suspension", {"confirmed": True, "suspended": True}),
             ("GET", "/admin/settings", None),
