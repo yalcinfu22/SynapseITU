@@ -295,6 +295,34 @@ async def test_an_embedding_fallback_logs_its_stage(make_ranker, caplog):
     assert "error=AITimeoutError" in line
 
 
+async def test_a_fallback_line_keeps_no_secret_of_the_address_or_the_message(make_ranker, caplog):
+    pool = numbered_pool(3)
+    failure = AIProviderError(
+        "cannot reach https://user:pass@llm.test:8443/v1/chat/completions?key=SECRET1&x=1#frag:"
+        " Bearer SECRET2 api_key=SECRET3 token: SECRET4",
+        retryable=False,
+    )
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert "https://llm.test:8443/v1/chat/completions" in line
+    assert "SECRET" not in line and "user:pass" not in line
+    assert "#frag" not in line and "?" not in line
+
+
+async def test_the_detail_of_a_fallback_line_has_at_most_200_characters(make_ranker, caplog):
+    pool = numbered_pool(3)
+    failure = AIProviderError("no answer " + "x" * 500, retryable=False)
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert len(line.split(" detail=", 1)[1]) <= 200
+
+
 async def test_a_run_with_no_fallback_logs_nothing(make_ranker, caplog):
     pool = numbered_pool(3)
     with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
