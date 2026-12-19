@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
@@ -17,6 +17,7 @@ interface AppShellProps {
   role: UserRole | null;
   pathname: string;
   verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function AppShell({
@@ -24,6 +25,7 @@ export function AppShell({
   role,
   pathname,
   verified,
+  showInbox,
 }: AppShellProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
@@ -76,6 +78,7 @@ export function AppShell({
               role={role}
               pathname={pathname}
               verified={verified}
+              showInbox={showInbox}
               onNavigate={() => setMenuOpen(false)}
             />
           </div>
@@ -101,8 +104,27 @@ export function CurrentUserShell({
 }: {
   children: ReactNode;
 }) {
-  const pathname = usePathname();
+  // The path only marks the active link. A route with parameters (for example
+  // /opportunities/[id]) knows its path only at request time, so the shell renders inside a
+  // Suspense boundary; until the path is known, no link is marked active.
+  return (
+    <Suspense fallback={<UserShell pathname={null}>{children}</UserShell>}>
+      <PathnameShell>{children}</PathnameShell>
+    </Suspense>
+  );
+}
 
+function PathnameShell({ children }: { children: ReactNode }) {
+  return <UserShell pathname={usePathname()}>{children}</UserShell>;
+}
+
+function UserShell({
+  children,
+  pathname,
+}: {
+  children: ReactNode;
+  pathname: string | null;
+}) {
   const { ready, unavailable, user } = useAuth();
   const active = ready && !unavailable && user?.id && !user.suspended ? user : null;
 
@@ -110,7 +132,8 @@ export function CurrentUserShell({
     <AppShell
       role={active?.role ?? null}
       verified={active?.verified}
-      pathname={pathname ?? "/"}
+      showInbox={active !== null}
+      pathname={pathname ?? ""}
     >
       {children}
     </AppShell>

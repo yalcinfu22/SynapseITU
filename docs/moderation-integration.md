@@ -20,3 +20,7 @@ The PostgreSQL tests seed disposable databases with the merged board SQL from de
 existing auth, admin-audit, and shared-delivery drafts. If the board files are absent on the stacked
 base, the fixture reads their exact merged versions from Git. The test writer exercises the outbox
 transaction contract without adding a production dependency on #174.
+
+When a post is hidden or removed, other open reports on that post remain in the queue.
+Administrators should dismiss those remaining reports after reviewing their context; attempting
+another hide on an already hidden or removed post returns `invalid_post_visibility`.
