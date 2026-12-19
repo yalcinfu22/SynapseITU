@@ -98,7 +98,7 @@ def mount_sessions(
     if mailer is not None:
         database = Database(engine)
         verification = VerificationService(
-            outbox=SqlOutbox(database),
+            outbox=SqlOutbox(sessions),
             accounts=SqlAccounts(database),
             tokens=SqlVerificationTokens(database),
             domains=SqlInstitutionDomains(database),

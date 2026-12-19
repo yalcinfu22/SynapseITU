@@ -32,7 +32,8 @@ export const texts = {
     },
     outcomes: {
       switch_off: "Yapay zekâ araması şu an kapalı.",
-      no_cv_summary: "Yapay zekâ araması CV özetinizi kullanır. Önce CV'nizi yükleyin.",
+      no_cv_summary:
+        "Yapay zekâ araması CV özetinizi kullanır. CV'niz yoksa yükleyin; yüklediyseniz özet hazır olunca tekrar deneyin.",
       limit_reached: "Bu ayki yapay zekâ çalıştırma hakkınız bitti.",
       empty_pool: "Henüz uygun olduğunuz açık bir fırsat yok.",
     },
@@ -72,7 +73,8 @@ export const texts = {
     },
     outcomes: {
       switch_off: "The AI search is switched off now.",
-      no_cv_summary: "The AI search uses your CV summary. Upload your CV first.",
+      no_cv_summary:
+        "The AI search uses your CV summary. If you have no CV, upload one; if you have, try again when its summary is ready.",
       limit_reached: "You used all AI runs of this month.",
       empty_pool: "You are not eligible for any open opportunity yet.",
     },

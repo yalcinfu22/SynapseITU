@@ -265,6 +265,13 @@ describe("ranked results", () => {
     expect(within(second).queryByText(t.missingPlus)).toBeNull();
   });
 
+  it("links each title to the opportunity's page, where the student applies (FR-30)", async () => {
+    answer(() => json(200, ranked()));
+    render(<MostFittingPage />);
+    const link = within(await result(NLP)).getByRole("link", { name: NLP });
+    expect(link.getAttribute("href")).toBe("/opportunities/o1");
+  });
+
   it.each(["similarity", "full_text"] as const)(
     "shows the %s note on every fallback result and one notice at the top (C2)",
     async (mode) => {
@@ -293,6 +300,16 @@ describe("outcomes without a result (UC-07 A1, A2)", () => {
     render(<MostFittingPage />);
     expect(await screen.findByText(t.outcomes.no_cv_summary)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.addCv }).getAttribute("href")).toBe("/profile");
+  });
+
+  it("does not tell a student with a pending summary to upload the CV first", () => {
+    // A CV can be uploaded while its summary is still pending: the text covers both cases.
+    expect(texts.tr.outcomes.no_cv_summary).toBe(
+      "Yapay zekâ araması CV özetinizi kullanır. CV'niz yoksa yükleyin; yüklediyseniz özet hazır olunca tekrar deneyin.",
+    );
+    expect(texts.en.outcomes.no_cv_summary).toBe(
+      "The AI search uses your CV summary. If you have no CV, upload one; if you have, try again when its summary is ready.",
+    );
   });
 
   it("links to the filtered search when the eligible pool is empty", async () => {

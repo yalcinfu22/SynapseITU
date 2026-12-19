@@ -231,6 +231,12 @@ describe("results", () => {
     expect(within(await result(NLP.opportunity.title)).getByText(t.verdict.cannot_check)).toBeTruthy();
   });
 
+  it("links each title to the opportunity's page, where the student applies (FR-30)", async () => {
+    const vision = await result(VISION.opportunity.title);
+    const link = within(vision).getByRole("link", { name: VISION.opportunity.title });
+    expect(link.getAttribute("href")).toBe("/opportunities/vision");
+  });
+
   it("shows one reason for each unmet requirement", async () => {
     const msc = await result(MSC.opportunity.title);
     expect(within(msc).getByText(t.reasons.degree_too_low, { exact: false })).toBeTruthy();
