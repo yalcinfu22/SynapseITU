@@ -30,9 +30,12 @@ async def test_scheduled_import_refreshes_catalogue_and_isolates_source_failure(
                 "mit-eecs-phd",
             ]
             assert await connection.fetchval("SELECT count(*) FROM import_sources") == 2
-            assert await connection.fetchval(
-                "SELECT count(DISTINCT institution_id) FROM import_sources"
-            ) == 2
+            assert (
+                await connection.fetchval(
+                    "SELECT count(DISTINCT institution_id) FROM import_sources"
+                )
+                == 2
+            )
 
             def public_page(_):
                 return httpx.Response(
@@ -61,9 +64,12 @@ async def test_scheduled_import_refreshes_catalogue_and_isolates_source_failure(
                 assert await run("baseline") == "succeeded"
                 assert await connection.fetchval("SELECT count(*) FROM university_records") == 7
                 assert await run("updated") == "succeeded"
-                assert await connection.fetchval(
-                    "SELECT count(*) FROM university_records WHERE archived_at IS NOT NULL"
-                ) == 1
+                assert (
+                    await connection.fetchval(
+                        "SELECT count(*) FROM university_records WHERE archived_at IS NOT NULL"
+                    )
+                    == 1
+                )
                 assert "distributed AI" in await connection.fetchval(
                     "SELECT description FROM university_records WHERE external_id='prog-cs-msc'"
                 )
@@ -77,9 +83,12 @@ async def test_scheduled_import_refreshes_catalogue_and_isolates_source_failure(
                 assert (
                     await connection.fetch("SELECT * FROM university_records ORDER BY id") == before
                 )
-                assert await connection.fetchval(
-                    "SELECT last_success_at FROM import_sources WHERE source_key='dummy-university'"
-                ) == last_success
+                assert (
+                    await connection.fetchval(
+                        "SELECT last_success_at FROM import_sources WHERE source_key='dummy-university'"
+                    )
+                    == last_success
+                )
                 reports = await connection.fetch(
                     """
                     SELECT source_key, status, attempts, error_reason
