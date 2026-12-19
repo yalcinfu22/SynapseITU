@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -261,3 +262,89 @@ def test_local_compose_origins_in_an_isolated_app():
         assert login(client, {"Origin": ui, "X-Synapse-Request": "browser"}).status_code == 201
         assert login(client, {"Origin": ORIGIN, "X-Synapse-Request": "browser"}).status_code == 403
         service.login.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://synapse.example",
+        "http://localhost:3000",
+        "http://localhost:80",
+        "http://127.0.0.1",
+        "http://localhost/backend",
+        "http://other.example",
+    ],
+)
+def test_demo_mode_rejects_other_origins(origin):
+    with pytest.raises(ValueError):
+        CookieTransport(origin, local_demo=True)
+
+
+def test_demo_mode_must_be_explicit_and_cannot_be_combined_with_development():
+    with pytest.raises(ValueError):
+        CookieTransport("http://localhost")
+    with pytest.raises(ValueError):
+        CookieTransport("http://localhost", local_demo=True, local_development=True)
+    with pytest.raises(ValueError):
+        CookieTransport("http://localhost", local_demo=1)
+
+
+def test_demo_proxy_cookie_rotation_and_deletion():
+    origin = "http://localhost"
+    headers = {"Origin": origin, "X-Synapse-Request": "browser", "X-Synapse-Session": str(SID)}
+    service = AsyncMock()
+    service.login.return_value = TokenPair("first-access", generate_opaque_token(), SID)
+    service.refresh.return_value = TokenPair("next-access", generate_opaque_token(), SID)
+
+    @asynccontextmanager
+    async def factory():
+        yield service
+
+    app = create_app()
+    app.state.auth_service_factory = factory
+    app.include_router(session_router(CookieTransport(origin, local_demo=True)))
+    proxy = FastAPI()
+    proxy.mount("/backend", app)
+
+    path = "/backend/auth/sessions"
+    body = {"email": "a@example.edu", "password": "sample password"}
+    with TestClient(proxy, base_url=origin) as client:
+        for invalid_headers in (
+            {**headers, "Origin": "http://other.example"},
+            {**headers, "Host": "localhost:8000"},
+            {**headers, "X-Synapse-Request": "wrong"},
+            [*headers.items(), ("Origin", origin)],
+        ):
+            denied = client.post(path, json=body, headers=invalid_headers)
+            assert denied.status_code == 403 and "set-cookie" not in denied.headers
+        service.login.assert_not_awaited()
+
+        response = client.post(path, json=body, headers=headers)
+        assert response.status_code == 201
+        cookie = response.headers["set-cookie"].split("; ")
+        raw = service.login.return_value.refresh_token
+        assert cookie[0] == "synapse-demo-refresh=" + raw
+        assert set(cookie[1:]) == {"HttpOnly", "Path=/backend/auth/sessions", "SameSite=strict"}
+        assert raw not in response.text and response.headers["cache-control"] == "no-store"
+
+        refreshed = client.post(path + "/refresh", headers=headers)
+        assert refreshed.status_code == 200
+        service.refresh.assert_awaited_once_with(raw, expected_session=SID)
+        deleted = client.delete(path + "/current", headers=headers)
+        assert deleted.status_code == 204
+        service.logout.assert_awaited_once_with(
+            service.refresh.return_value.refresh_token, expected_session=SID
+        )
+        flags = deleted.headers["set-cookie"].split("; ")
+        assert {"Max-Age=0", "Path=/backend/auth/sessions", "HttpOnly", "SameSite=strict"}.issubset(
+            flags
+        )
+        assert "Secure" not in flags
+        assert not client.cookies
+
+    # The same Host and Origin must not activate the demo transport on an unprefixed app.
+    service.login.reset_mock()
+    with TestClient(app, base_url=origin) as direct:
+        denied = direct.post("/auth/sessions", json=body, headers=headers)
+        assert denied.status_code == 403 and "set-cookie" not in denied.headers
+    service.login.assert_not_awaited()
