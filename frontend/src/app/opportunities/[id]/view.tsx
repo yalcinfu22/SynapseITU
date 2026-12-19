@@ -1,8 +1,8 @@
 "use client";
 
 // A published opportunity as anyone reads it (WBS-5.1, FR-25, FR-26; UI-05). A signed-in owner
-// also sees their own draft. A student applies here (WBS-6.1); the board (WBS-9.1) is added by
-// its own pull request.
+// also sees their own draft. A student applies here (WBS-6.1); its Questions & Discussions
+// board (WBS-9.1, FR-27) is linked once it is published.
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -63,6 +63,12 @@ function Details({ id }: { id: string }) {
         <h2 id="requirements-heading" className="mb-3 font-semibold">{t.requirementsTitle}</h2>
         <RequirementList requirements={opportunity.requirements} />
       </Card>
+      {opportunity.status !== "draft" && (
+        <Link href={`/boards?opportunity=${opportunity.id}`}
+          className="self-start text-sm font-medium text-[var(--primary)] underline">
+          {t.boardLink}
+        </Link>
+      )}
       <ApplyPanel opportunity={opportunity} />
       {own && (
         <Link href={`/owner/opportunities/${opportunity.id}`}

@@ -139,7 +139,15 @@ class LLMGateway:
         self.on_usage = on_usage
 
     async def call[T: BaseModel](
-        self, prompt: str, schema: type[T], *, feature: str, system: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        feature: str,
+        system: str | None = None,
+        include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> LLMResult[T]:
         messages: list[Message] = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": prompt})
@@ -149,6 +157,9 @@ class LLMGateway:
             lambda reply: schema.model_validate_json(reply.content),
             schema,
             feature,
+            include_retry_feedback=include_retry_feedback,
+            before_attempt=before_attempt,
+            after_attempt=after_attempt,
         )
         return LLMResult(output, usage)
 
@@ -184,6 +195,10 @@ class LLMGateway:
         parse: Callable[[ChatReply], R],
         schema: type[BaseModel],
         feature: str,
+        *,
+        include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[R, Usage]:
         state = {"attempts": 0, "prompt_tokens": 0, "completion_tokens": 0}
         start = time.perf_counter()
@@ -191,7 +206,16 @@ class LLMGateway:
         try:
             # One timeout for all attempts together, so a feature never waits longer (NFR-17).
             async with asyncio.timeout(self.timeout_s):
-                result = await self._attempts(messages, send, parse, schema, state)
+                result = await self._attempts(
+                    messages,
+                    send,
+                    parse,
+                    schema,
+                    state,
+                    include_retry_feedback=include_retry_feedback,
+                    before_attempt=before_attempt,
+                    after_attempt=after_attempt,
+                )
             ok = True
         except TimeoutError as err:
             raise AITimeoutError(f"LLM call took longer than {self.timeout_s} s") from err
@@ -217,10 +241,16 @@ class LLMGateway:
         parse: Callable[[ChatReply], R],
         schema: type[BaseModel],
         state: dict[str, int],
+        *,
+        include_retry_feedback: bool = True,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
+        after_attempt: Callable[[], Awaitable[None]] | None = None,
     ) -> R:
         last_error: Exception | None = None
         sent = messages
         for _ in range(self.max_retries + 1):
+            if before_attempt is not None and not await before_attempt():
+                raise AIProviderError("AI request admission denied.", retryable=False)
             state["attempts"] += 1
             try:
                 reply = await send(sent)
@@ -231,9 +261,14 @@ class LLMGateway:
                 continue
             state["prompt_tokens"] += reply.prompt_tokens
             state["completion_tokens"] += reply.completion_tokens
+            if after_attempt is not None:
+                await after_attempt()
             try:
                 return parse(reply)
             except ValidationError as err:
+                if not include_retry_feedback:
+                    last_error = AIResponseError("LLM response failed schema validation")
+                    continue
                 last_error = err
                 feedback = RETRY_FEEDBACK.format(error=safe_errors(err, schema))
                 # The original messages and the feedback, without the rejected answer (#119).
