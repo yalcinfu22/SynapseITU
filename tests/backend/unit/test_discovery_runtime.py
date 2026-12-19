@@ -102,6 +102,7 @@ async def test_configured_lifespan_does_not_mount_other_routes_or_touch_files(co
         assert not list(config.profiles.storage_root.iterdir())
         assert set(app.openapi()["paths"]) == {
             "/health",
+            "/discovery/availability",
             "/discovery/search",
             "/discovery/interests",
         }

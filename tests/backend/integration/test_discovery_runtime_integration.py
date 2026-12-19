@@ -12,8 +12,10 @@ from app.auth.browser import CookieTransport
 from app.auth.runtime import AuthSettings
 from app.auth.tokens import AccessTokenConfig, create_access_token
 from app.db import async_database_url
+from app.discovery.gateway import LOCAL_DISCOVERY_URL, DiscoveryGateway
 from app.discovery.main import create_app
 from app.discovery.runtime import DiscoveryRuntimeConfig
+from app.main import create_app as create_backend_app
 from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.runtime_config import ProfileRuntimeConfig
 
@@ -125,10 +127,31 @@ async def test_standalone_auth_current_sources_catalogue_and_switch(database, tm
                ON CONFLICT (key) DO UPDATE SET value = 'true', updated_at = now()"""
         )
         app = create_app(runtime_config=config)
+
+        async def loopback(request):
+            assert str(request.url).startswith(LOCAL_DISCOVERY_URL + "/discovery/")
+            # Separate ASGI applications with real token/session and data checks;
+            # MockTransport substitutes only the network hop in this regression.
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=LOCAL_DISCOVERY_URL
+            ) as private:
+                return await private.request(
+                    request.method,
+                    request.url.path,
+                    headers=request.headers,
+                    content=request.content,
+                )
+
+        backend = create_backend_app(
+            database_url=url(database),
+            auth=config.auth,
+            discovery_gateway=DiscoveryGateway(transport=httpx.MockTransport(loopback)),
+        )
         async with (
             app.router.lifespan_context(app),
+            backend.router.lifespan_context(backend),
             httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
+                transport=httpx.ASGITransport(app=backend), base_url="http://test"
             ) as client,
         ):
 
@@ -137,6 +160,8 @@ async def test_standalone_auth_current_sources_catalogue_and_switch(database, tm
                 assert response.headers["cache-control"] == "no-store"
                 return response
 
+            assert (await search("/discovery/availability", auth={})).status_code == 401
+            assert (await search("/discovery/availability")).json() == {"enabled": True}
             assert (await search(auth={})).status_code == 401
             assert (await search(auth=owner_headers)).status_code == 403
             assert (await search(auth=unverified_headers)).status_code == 403
@@ -162,6 +187,7 @@ async def test_standalone_auth_current_sources_catalogue_and_switch(database, tm
             await connection.execute(
                 "UPDATE app_settings SET value = 'false' WHERE key = 'ai_feature.discovery'"
             )
+            assert (await search("/discovery/availability")).json() == {"enabled": False}
             assert (await search()).json()["outcome"] == "switch_off"
             await connection.execute("UPDATE users SET suspended_at = now() WHERE id = $1", student)
             assert (await search()).status_code == 403
