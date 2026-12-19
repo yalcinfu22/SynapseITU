@@ -8,8 +8,10 @@ from uuid import UUID
 from sqlalchemy import BigInteger, Column, DateTime, MetaData, Table, Text, insert, select, update
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 
-from app.applications.models import Application, ApplicationEvent
+from app.applications.models import Application, ApplicationEvent, InterestRequest
+from app.applications.repository import ConcurrentChange
 from app.db import Database
 
 metadata = MetaData()
@@ -35,6 +37,37 @@ application_events = Table(
     Column("previous_status", Text),
     Column("new_status", Text, nullable=False),
     Column("occurred_at", DateTime(timezone=True), nullable=False),
+)
+
+
+interest_requests = Table(
+    "interest_requests",
+    metadata,
+    Column("id", PgUUID(as_uuid=True), primary_key=True),
+    Column("opportunity_id", PgUUID(as_uuid=True), nullable=False),
+    Column("student_id", PgUUID(as_uuid=True), nullable=False),
+    Column("owner_id", PgUUID(as_uuid=True), nullable=False),
+    Column("initiator", Text, nullable=False),
+    Column("message", Text),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("decided_at", DateTime(timezone=True)),
+)
+
+_ATTEMPTS = 3
+
+_INTEREST_FIELDS = (
+    "id",
+    "opportunity_id",
+    "student_id",
+    "owner_id",
+    "initiator",
+    "message",
+    "status",
+    "created_at",
+    "updated_at",
+    "decided_at",
 )
 
 
@@ -139,3 +172,86 @@ def _row(application: Application) -> dict[str, Any]:
         "created_at": application.created_at,
         "updated_at": application.updated_at,
     }
+
+
+class SqlInterestRequestRepository:
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    def transaction(self) -> AbstractAsyncContextManager[None]:
+        return self._database.transaction()
+
+    async def add_if_no_pending(self, request: InterestRequest) -> tuple[InterestRequest, bool]:
+        # The partial unique index of migration 006 allows one pending request per
+        # opportunity, student and owner: when two arrive at once, one is saved.
+        values = {name: getattr(request, name) for name in _INTEREST_FIELDS}
+        statement = (
+            pg_insert(interest_requests)
+            .values(**values)
+            .on_conflict_do_nothing(
+                index_elements=["opportunity_id", "student_id", "owner_id"],
+                index_where=interest_requests.c.status == "pending",
+            )
+            .returning(interest_requests.c.id)
+        )
+        # Not inserted means a pending request existed when PostgreSQL checked the index. It
+        # may be answered before the lookup that follows (each statement has its own snapshot
+        # under READ COMMITTED): then there is no pending request any more, and the next
+        # attempt inserts this one (review of #74).
+        for _ in range(_ATTEMPTS):
+            try:
+                inserted = await self._database.session().scalar(statement)
+            except IntegrityError as error:
+                if "interest_requests_student_id_fkey" in str(error.orig):
+                    raise LookupError("no such student") from error
+                raise
+            if inserted is not None:
+                return request, True
+            existing = await self.find_pending(
+                request.opportunity_id, request.student_id, request.owner_id
+            )
+            if existing is not None:
+                return existing, False
+        raise ConcurrentChange("the pending request kept changing; try again")
+
+    async def get(self, request_id: UUID, *, for_update: bool = False) -> InterestRequest | None:
+        query = select(interest_requests).where(interest_requests.c.id == request_id)
+        if for_update:
+            query = query.with_for_update()
+        row = (await self._database.session().execute(query)).mappings().first()
+        return InterestRequest(**row) if row else None
+
+    async def find_pending(
+        self, opportunity_id: UUID, student_id: UUID, owner_id: UUID
+    ) -> InterestRequest | None:
+        query = select(interest_requests).where(
+            interest_requests.c.opportunity_id == opportunity_id,
+            interest_requests.c.student_id == student_id,
+            interest_requests.c.owner_id == owner_id,
+            interest_requests.c.status == "pending",
+        )
+        row = (await self._database.session().execute(query)).mappings().first()
+        return InterestRequest(**row) if row else None
+
+    async def update(self, request: InterestRequest) -> None:
+        await self._database.session().execute(
+            update(interest_requests)
+            .where(interest_requests.c.id == request.id)
+            .values(
+                status=request.status,
+                updated_at=request.updated_at,
+                decided_at=request.decided_at,
+            )
+        )
+
+    async def list_for(self, user_id: UUID) -> list[InterestRequest]:
+        query = (
+            select(interest_requests)
+            .where(
+                (interest_requests.c.student_id == user_id)
+                | (interest_requests.c.owner_id == user_id)
+            )
+            .order_by(interest_requests.c.created_at.desc(), interest_requests.c.id.desc())
+        )
+        rows = (await self._database.session().execute(query)).mappings().all()
+        return [InterestRequest(**row) for row in rows]

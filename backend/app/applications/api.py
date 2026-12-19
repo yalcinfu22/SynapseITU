@@ -10,7 +10,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
-from app.applications.schemas import ApplicationList, ApplicationOut, StatusChange
+from app.applications.interest_service import InterestRequestService
+from app.applications.schemas import (
+    ApplicationList,
+    ApplicationOut,
+    InterestCreate,
+    InterestDecision,
+    InterestRequestList,
+    InterestRequestOut,
+    StatusChange,
+)
 from app.applications.service import ApplicationService
 from app.auth.current_user import CurrentUser, get_current_user
 from app.errors import ApiError, error_responses
@@ -80,3 +89,64 @@ async def change_status(
     """The owner decides (under_review, accepted, rejected); the student withdraws before a
     decision (FR-31). Accepting makes the student a member of the opportunity (FR-50)."""
     return ApplicationOut.of(await service.change_status(user, application_id, data.status))
+
+
+# --- Interest requests (FR-33) ---
+
+
+def get_interest_request_service(request: Request) -> InterestRequestService:
+    service = request.app.state.interest_request_service
+    if service is None:
+        raise ApiError(503, "not_configured", "Interest requests are not available yet.")
+    return service
+
+
+InterestService = Annotated[InterestRequestService, Depends(get_interest_request_service)]
+
+
+@router.post(
+    "/opportunities/{opportunity_id}/interest-requests",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        200: {"description": "The two already have a pending request: that request"},
+        **error_responses(401, 403, 404, 409, 422, 503),
+    },
+)
+async def send_interest_request(
+    opportunity_id: UUID,
+    data: InterestCreate,
+    user: User,
+    service: InterestService,
+    response: Response,
+) -> InterestRequestOut:
+    """A student writes to the opportunity's owner; the owner writes to a student
+    (``student_id``). 201 new, or 200 with the pending request of the two (FR-33)."""
+    interest, created = await service.send(user, opportunity_id, data)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return InterestRequestOut.of(interest)
+
+
+@router.get("/interest-requests/mine", responses=error_responses(401, 403, 503))
+async def my_interest_requests(user: User, service: InterestService) -> InterestRequestList:
+    """Sent and received, newest first."""
+    return InterestRequestList(items=[InterestRequestOut.of(r) for r in await service.mine(user)])
+
+
+@router.get("/interest-requests/{request_id}", responses=error_responses(401, 403, 404, 422, 503))
+async def get_interest_request(
+    request_id: UUID, user: User, service: InterestService
+) -> InterestRequestOut:
+    """For its two people only."""
+    return InterestRequestOut.of(await service.get(user, request_id))
+
+
+@router.post(
+    "/interest-requests/{request_id}/decision",
+    responses=error_responses(401, 403, 404, 409, 422, 503),
+)
+async def decide_interest_request(
+    request_id: UUID, data: InterestDecision, user: User, service: InterestService
+) -> InterestRequestOut:
+    """The receiver accepts or declines; the sender withdraws; only while pending."""
+    return InterestRequestOut.of(await service.decide(user, request_id, data.decision))

@@ -449,3 +449,16 @@ async def test_the_engine_reads_committed_and_hides_parameters(engine):
             )
     assert "hidden due to hide_parameters" in str(error.value)
     assert "[parameters:" not in str(error.value)
+
+
+async def test_institutions_are_listed_by_name(engine, repository):
+    names = {uuid4(): "Zeta Lab Institute", uuid4(): "alpha university"}
+    async with engine.begin() as connection:
+        for institution_id, name in names.items():
+            await connection.execute(
+                text("INSERT INTO institutions (id, name) VALUES (:id, :name)"),
+                {"id": institution_id, "name": name},
+            )
+    async with repository.transaction():
+        listed = [i.name for i in await repository.list_institutions()]
+    assert listed.index("alpha university") < listed.index("Zeta Lab Institute")

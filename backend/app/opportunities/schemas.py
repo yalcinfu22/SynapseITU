@@ -15,7 +15,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.opportunities.models import Opportunity, Status
+from app.opportunities.models import Institution, Opportunity, Status
 from app.opportunities.requirements import RuleType, validate_threshold
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -125,3 +125,16 @@ class OpportunityOut(BaseModel):
 
 class OpportunityList(BaseModel):
     items: list[OpportunityOut]
+
+
+class InstitutionOut(BaseModel):
+    id: UUID
+    name: str
+
+    @classmethod
+    def of(cls, i: Institution) -> "InstitutionOut":
+        return cls(id=i.id, name=i.name)
+
+
+class InstitutionList(BaseModel):
+    items: list[InstitutionOut]
