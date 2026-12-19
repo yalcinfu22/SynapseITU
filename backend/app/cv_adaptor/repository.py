@@ -160,7 +160,7 @@ async def get_adaptation(
     row = await connection.fetchrow(
         """
         SELECT
-            a.*,
+            a.*, a.assessments::text AS assessments_json,
             COALESCE(
                 (
                     SELECT jsonb_agg(
@@ -174,7 +174,7 @@ async def get_adaptation(
                     WHERE s.adaptation_id = a.id
                 ),
                 '[]'::jsonb
-            ) AS suggestions
+            )::text AS suggestions
         FROM cv_adaptations AS a
         JOIN users AS u ON u.id = a.student_id
         JOIN cv_documents AS d ON d.id = a.cv_document_id
@@ -203,7 +203,7 @@ async def get_adaptation(
 
     draft = AdaptationDraft.model_validate(
         {
-            "assessments": json.loads(row["assessments"]),
+            "assessments": json.loads(row["assessments_json"]),
             "suggestions": [item["payload"] for item in suggestions],
         }
     )

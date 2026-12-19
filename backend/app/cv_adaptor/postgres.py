@@ -75,7 +75,7 @@ class PostgresRunStore:
             SELECT role, verified_at, suspended_at
             FROM users
             WHERE id = $1
-            FOR NO KEY UPDATE
+            FOR UPDATE
             """,
             student_id,
         )

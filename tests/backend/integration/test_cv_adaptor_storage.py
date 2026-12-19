@@ -1,6 +1,7 @@
 """PostgreSQL regressions for the CV Adaptor migration candidate."""
 
 import asyncio
+import json
 import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -26,6 +27,7 @@ from app.cv_adaptor.claims import (
     remove_terminal_claim,
     save_claim,
 )
+from app.cv_adaptor.context_store import PostgresContextSource
 from app.cv_adaptor.evidence import build_evidence
 from app.cv_adaptor.execution import (
     AdmissionReply,
@@ -43,8 +45,11 @@ from app.cv_adaptor.repository import (
     insert_adaptation,
 )
 from app.cv_adaptor.service import AdaptationResult, CvAdaptorService
-from app.cv_adaptor.workflow import AdaptationRequest, PreflightOutcome
+from app.cv_adaptor.workflow import AdaptationRequest, CvAdaptorPreflight, PreflightOutcome
+from app.db import Database, create_engine
 from app.eligibility.models import Requirement
+from app.profiles.cv_consent import CvConsentPolicy
+from app.profiles.cv_storage import LocalPrivateCvStorage
 
 pytestmark = requires_postgres
 
@@ -71,7 +76,7 @@ def dependency_sql(name, revision):
 
 @pytest.fixture(scope="module")
 def database():
-    name = new_database("001")
+    name = new_database("002")
 
     async def prepare():
         connection = await asyncpg.connect(url(name))
@@ -80,6 +85,7 @@ def database():
             async with connection.transaction():
                 for filename, revision in (
                     ("cv_profiles.up.sql", PROFILES),
+                    ("admin-settings-audit.up.sql", PROFILES),
                     ("credit_allowance.up.sql", CREDITS),
                     ("credit_ledger.up.sql", CREDITS),
                 ):
@@ -166,10 +172,10 @@ async def records(connection):
     await connection.execute(
         """
         INSERT INTO opportunities
-            (id, institution_id, title, description, deadline, status)
+            (id, institution_id, title, description, deadline, status, published_at)
         VALUES
             ($1, $2, 'Research position', 'Python',
-             now() + interval '7 days', 'open')
+             now() + interval '7 days', 'open', now())
         """,
         opportunity,
         institution,
@@ -1238,3 +1244,190 @@ async def test_execution_store_recovers_expired_dispatch(connection, execution_s
     assert await credits.balance(str(identity.student_id)) == 10
     await store.recover_expired()
     assert await credits.balance(str(identity.student_id)) == 10
+
+
+@pytest.fixture
+async def live_context(database, connection, records, tmp_path):
+    student_id, document_id, _, opportunity_id = records
+
+    consent = CvConsentPolicy(
+        revision="synthetic-local-test",
+        external_services=(),
+    )
+
+    pdf = b"%PDF-" + b"x" * 995
+
+    storage_key = await connection.fetchval(
+        "SELECT storage_key FROM cv_documents WHERE id = $1",
+        document_id,
+    )
+
+    await connection.execute(
+        "UPDATE cv_documents SET consent_version = $2 WHERE id = $1",
+        document_id,
+        consent.version,
+    )
+
+    requirement_id = uuid4()
+
+    await connection.execute(
+        """
+        INSERT INTO opportunity_requirements
+            (id, opportunity_id, position, rule_type, threshold)
+        VALUES ($1, $2, 0, 'skill', '{"skill":"Python"}'::jsonb)
+        """,
+        requirement_id,
+        opportunity_id,
+    )
+
+    await connection.execute(
+        """
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ('ai_feature.cv_adaptor', 'true'::jsonb, now())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+        """
+    )
+
+    storage = LocalPrivateCvStorage(tmp_path)
+    storage.store(storage_key, pdf)
+
+    extractor = SimpleNamespace(extract=lambda content: "Skills: Python")
+    engine = create_engine(url(database))
+
+    try:
+        source = PostgresContextSource(Database(engine), storage, extractor, consent)
+
+        student = CurrentUser(id=student_id, role="student", verified=True)
+
+        request = AdaptationRequest(opportunity_id=opportunity_id, key=uuid4())
+
+        yield source, student, request, requirement_id, pdf
+
+    finally:
+        await engine.dispose()
+
+
+async def test_live_context_preflight(live_context):
+    source, student, request, _, _ = live_context
+
+    preflight = CvAdaptorPreflight(
+        switch=source,
+        cvs=source,
+        opportunities=source,
+        credits=source,
+    )
+
+    result = await preflight.check(student, request)
+    assert result.outcome == PreflightOutcome.READY_ORDINARY
+
+
+async def test_live_context_rejects_unpublished_archive(connection, live_context):
+    source, student, request, _, _ = live_context
+
+    await connection.execute(
+        """
+        UPDATE opportunities
+        SET status = 'archived', published_at = NULL
+        WHERE id = $1
+        """,
+        request.opportunity_id,
+    )
+
+    assert await source.visible_opportunity(student.id, request.opportunity_id) is None
+
+
+async def test_live_context_requires_current_consent(connection, live_context):
+    source, student, request, _, _ = live_context
+
+    await connection.execute(
+        "UPDATE cv_documents SET consent_version = $2 WHERE user_id = $1",
+        student.id,
+        "b" * 64,
+    )
+
+    identity = RequestIdentity(student.id, request.key, request.opportunity_id)
+
+    async with source.transaction() as transaction:
+        assert await source.current(transaction, identity) == PreflightOutcome.CONSENT_REQUIRED
+
+
+async def test_live_context_complete_read_decide_and_export(connection, live_context):
+    source, student, request, requirement_id, pdf = live_context
+
+    credits = PostgresCredits(
+        connection,
+        SimpleNamespace(credit_parameters=AsyncMock(return_value=CreditSettings())),
+    )
+
+    store = PostgresRunStore(source.transaction, source, CVRunCredits(credits))
+
+    provider = FakeLLM(
+        [
+            json.dumps(
+                {
+                    "assessments": [
+                        {
+                            "requirement_id": str(requirement_id),
+                            "status": "met",
+                            "evidence_ids": ["ev-1"],
+                        }
+                    ],
+                    "suggestions": [
+                        {
+                            "kind": "highlight",
+                            "evidence_ids": ["ev-1"],
+                        }
+                    ],
+                }
+            )
+        ]
+    )
+
+    execution = CvAdaptorExecution(
+        store=store,
+        generator=CvAdaptorService(LLMGateway(provider, max_retries=0)),
+    )
+
+    result = await execution.run(student, request)
+
+    assert result.outcome == ExecutionOutcome.COMPLETED
+    assert result.adaptation_id is not None
+
+    context = await source.read(student, result.adaptation_id)
+    assert context is not None
+    assert context.record.decisions == (SuggestionDecision.PENDING,)
+
+    original = await source.original_pdf(
+        student,
+        result.adaptation_id,
+        document_id=context.record.cv_document_id,
+        consent_version=context.record.consent_version,
+        source_digest=context.record.source_digest,
+    )
+
+    assert original == pdf
+
+    updated = await source.decide(
+        student,
+        result.adaptation_id,
+        0,
+        SuggestionDecision.ACCEPTED,
+    )
+
+    assert updated.record.decisions == (SuggestionDecision.ACCEPTED,)
+
+    assert (
+        await source.original_pdf(
+            student,
+            result.adaptation_id,
+            document_id=context.record.cv_document_id,
+            consent_version=context.record.consent_version,
+            source_digest=context.record.source_digest,
+        )
+        is None
+    )
+
+    other = CurrentUser(id=uuid4(), role="student", verified=True)
+
+    assert await source.read(other, result.adaptation_id) is None
+    assert len(provider.calls) == 1
