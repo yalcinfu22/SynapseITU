@@ -48,12 +48,17 @@ const STUDENT_ITEMS: NavigationItem[] = [
   {
     label: "profile",
     href: "/profile",
-    available: false,
+    available: true,
   },
   {
     label: "applications",
     href: "/applications",
-    available: false,
+    available: true,
+  },
+  {
+    label: "interestRequests",
+    href: "/interest-requests",
+    available: true,
   },
 ];
 
@@ -61,6 +66,11 @@ const OWNER_ITEMS: NavigationItem[] = [
   {
     label: "opportunities",
     href: "/owner/opportunities",
+    available: true,
+  },
+  {
+    label: "interestRequests",
+    href: "/interest-requests",
     available: true,
   },
 ];
@@ -73,12 +83,10 @@ const ADMIN_ITEMS: NavigationItem[] = [
   },
 ];
 
+const BOARDS: NavigationItem = { label: "boards", href: "/boards", available: true };
+
 const COMMON_ITEMS: NavigationItem[] = [
-  {
-    label: "boards",
-    href: "/boards",
-    available: false,
-  },
+  BOARDS,
   {
     label: "chat",
     href: "/chat",
@@ -103,7 +111,8 @@ function navigationFor(
       return [HOME, ...ADMIN_ITEMS, ACCOUNT];
 
     default:
-      return [HOME, ...VISITOR_ITEMS, ACCOUNT];
+      // Anyone reads the boards without an account (FR-46).
+      return [HOME, BOARDS, ...VISITOR_ITEMS, ACCOUNT];
   }
 }
 

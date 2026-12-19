@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from user_directory_fakes import KnownUsers, known
 
 from app.applications.interest_service import InterestRequestService
 from app.applications.repository import (
@@ -19,8 +20,8 @@ from app.opportunities.repository import InMemoryOpportunityRepository
 from app.opportunities.service import OpportunityService
 
 ITU = uuid4()
-OWNER = CurrentUser(id=uuid4(), role="owner", verified=True)
-STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
+OWNER = known(CurrentUser(id=uuid4(), role="owner", verified=True))
+STUDENT = known(CurrentUser(id=uuid4(), role="student", verified=True))
 
 
 class Profiles:
@@ -36,7 +37,9 @@ class Session:
             opportunities,
             profiles=Profiles() if profiles else None,
         )
-        interest = InterestRequestService(InMemoryInterestRequestRepository(), opportunities)
+        interest = InterestRequestService(
+            InMemoryInterestRequestRepository(), opportunities, directory=KnownUsers()
+        )
         self.app = create_app(
             opportunity_service=opportunities,
             application_service=applications,
