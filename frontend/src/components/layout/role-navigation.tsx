@@ -53,7 +53,12 @@ const STUDENT_ITEMS: NavigationItem[] = [
   {
     label: "applications",
     href: "/applications",
-    available: false,
+    available: true,
+  },
+  {
+    label: "interestRequests",
+    href: "/interest-requests",
+    available: true,
   },
 ];
 
@@ -61,6 +66,11 @@ const OWNER_ITEMS: NavigationItem[] = [
   {
     label: "opportunities",
     href: "/owner/opportunities",
+    available: true,
+  },
+  {
+    label: "interestRequests",
+    href: "/interest-requests",
     available: true,
   },
 ];
