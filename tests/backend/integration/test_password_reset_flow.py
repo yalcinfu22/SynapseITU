@@ -9,8 +9,8 @@ from postgres import alembic, drop_database, new_database, query, requires_postg
 
 from app.auth.passwords import hash_password
 from app.auth.runtime import AuthSettings
-from app.main import create_app
 from app.mailer import MailDeliveryError
+from app.main import create_app
 
 pytestmark = requires_postgres
 ORIGIN = "https://synapse.example"
