@@ -179,7 +179,7 @@ docker compose down -v        # stop and delete the data
 
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama. Both `.env.example` files set `LLM_TIMEOUT_SECONDS=90` and `EMBEDDING_TIMEOUT_SECONDS=30` for a slow local model. The limits of NFR-17 are 12 s and 4 s; they are the defaults in `backend/app/ai/config.py`, and a latency measurement must use them.
 
-**Warm models for a demo or a measurement.** Ollama unloads a model 5 minutes after its last use. With no model loaded, the first embedding request is slower than the 4 s limit of NFR-17 (4.2 s to 5.3 s on a development computer on 16 December 2026; 0.04 s with the model loaded), and a request that is cancelled at the limit does not load the model. So the application cannot warm a cold server by itself. Before a demo or a measurement, load each model once and keep it loaded:
+**Warm models for a demo or a measurement.** Ollama unloads a model 5 minutes after its last use. With no model loaded, the first embedding request is slower than the 4 s limit of NFR-17 (4.2 s to 5.3 s on a development computer on 16 December 2026; 0.04 s with the model loaded), and a request that is cancelled at the limit does not load the model. The application can keep the embedding model loaded with `AI_SEARCH_KEEP_WARM_SECONDS` (see `backend/.env.example`); it does not load the chat model. Before a demo or a measurement, load each model once and keep it loaded:
 
 ```bash
 curl http://localhost:11434/api/embed -d '{"model": "qwen3-embedding:0.6b", "input": "warm-up", "keep_alive": -1}'
@@ -202,7 +202,7 @@ From `backend/`, `uv run --locked uvicorn app.main:app` starts the API on http:/
 
 ### What works today
 
-State of `dev` at `b1a8057` (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
+State of `dev` at `b8e59b4` (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
 
 | Part | State |
 | --- | --- |
@@ -210,9 +210,9 @@ State of `dev` at `b1a8057` (19 December 2026), read from `backend/app/main.py` 
 | `/docs` and `/openapi.json` | Generated from the routers that `backend/app/main.py` includes. |
 | Login and registration (WBS-1.1, 1.2) | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/auth/sessions`, `/auth/sessions/refresh` and `/auth/sessions/me` are mounted. `/auth/registrations` is mounted when a mailer is set (`SMTP_HOST`); a loop of the application sends the verification mail. Password reset is not mounted. |
 | Institutions and domains | `python -m app.verification.allow_list "<institution>" <domain>` adds a domain to the allow-list (in Compose: in the backend image, see the module). Without a row, a verified student stays read-only. |
-| `GET /eligibility/opportunities` (WBS-7.1) | Reads PostgreSQL: the open opportunities and the student profile. Needs a login as a student. |
+| `GET /eligibility/opportunities` (WBS-7.1) | Reads PostgreSQL: the open opportunities and the student profile. The `institution` filter finds a part of the name, in any case. Needs a login as a student. |
 | Hide and show (`POST /eligibility/opportunities/{id}/hide`, `.../show`) | Stored in PostgreSQL. Need a login as a verified student. |
-| `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until it is set to true. Needs a login as a verified student. |
+| `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until it is set to true. The ranker can have its own model settings (`AI_SEARCH_LLM_*`), and `AI_SEARCH_KEEP_WARM_SECONDS` keeps the embedding model loaded. Needs a login as a verified student. |
 | `GET /credits/ai-allowance` | With a database, answers from the stored monthly allowance and credit balance. |
 | `/profiles/me`, `/profiles/me/cv` and the CV summary | The routers are mounted. They work when the profile runtime is on (`SYNAPSEITU_PROFILES_ENABLED=1` with its settings); otherwise they answer 503 `not_configured`. |
 | Notifications | `create_notification_router` exists, but `create_app` does not include it: `/notifications/...` answers 404. The frontend calls `/notifications/unread-count`. |
