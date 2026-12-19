@@ -302,3 +302,27 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
         assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
         [release] = finishes
         assert release.args[1:] == (reserve.args[-1], False)
+
+
+# --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "word"), [(None, "English"), ("en", "English"), ("tr", "Turkish")]
+)
+def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word):
+    s = session()
+    body = {"key": str(uuid4())} | ({"language": language} if language else {})
+
+    assert s.run(body=body).json()["outcome"] == "ok"
+    system = s.parts.llm.calls[-1]["messages"][0]
+    assert system["role"] == "system"
+    assert system["content"].endswith(f"Write each reason in {word}.")
+
+
+def test_a_language_that_the_platform_does_not_have_is_refused(session):
+    s = session()
+    response = s.run(body={"key": str(uuid4()), "language": "de"})
+
+    assert response.status_code == 422 and error_code(response) == "validation_failed"
+    assert s.allowance.reserve_calls == [] and s.no_ai_call

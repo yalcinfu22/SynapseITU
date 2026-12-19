@@ -49,7 +49,7 @@ async def run_ai_search(
     The alternative flows of UC-07 return 200. An in-progress or settled request key returns 409.
     """
     try:
-        result = await service.run(str(student.id), str(body.key))
+        result = await service.run(str(student.id), str(body.key), language=body.language)
     except ReservationAlreadyClaimed as err:
         raise ApiError(
             409, "ai_search_request_already_claimed", "This search request has already started."
