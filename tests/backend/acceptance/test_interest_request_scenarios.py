@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from user_directory_fakes import KnownUsers, known
 
 from app.applications.interest_service import InterestRequestService
 from app.applications.repository import InMemoryInterestRequestRepository
@@ -16,8 +17,8 @@ from app.opportunities.service import OpportunityService
 
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
 ITU = uuid4()
-OWNER = CurrentUser(id=uuid4(), role="owner", verified=True)
-STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
+OWNER = known(CurrentUser(id=uuid4(), role="owner", verified=True))
+STUDENT = known(CurrentUser(id=uuid4(), role="student", verified=True))
 
 
 @pytest.fixture
@@ -26,7 +27,10 @@ async def world():
         InMemoryOpportunityRepository(institutions=[ITU]), clock=lambda: NOW
     )
     interest = InterestRequestService(
-        InMemoryInterestRequestRepository(), opportunities, clock=lambda: NOW
+        InMemoryInterestRequestRepository(),
+        opportunities,
+        directory=KnownUsers(),
+        clock=lambda: NOW,
     )
     form = OpportunityCreate(
         title="RA",
