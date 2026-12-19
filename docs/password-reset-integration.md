@@ -19,7 +19,7 @@ queue or mount account deletion.
    new password, verify old credentials are rejected, and confirm the link cannot be reused.
    The backend integration test uses a mailer double; real browser and SMTP acceptance are
    separate. Run it against a disposable PostgreSQL database:
-   `cd backend; SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest ../tests/backend/integration/test_password_reset_flow.py`.
+   `cd backend; SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest -c pyproject.toml ../tests/backend/integration/test_password_reset_flow.py`.
 
 ## Delivery and safety
 
