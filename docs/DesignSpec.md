@@ -24,6 +24,7 @@
 | 1.1 | 2026-12-20 | Furkan Yalçın | 4.4.3 Detailed design; 4.7 Use case design coverage | Added | The sequence diagram of UC-06 (search), and the matrix that gives the diagram of each use case, UC-01 to UC-25. |
 | 1.1 | 2026-12-20 | Furkan Yalçın | 4.8 Data flow diagrams | Added | The DFDs of Requirements Analysis v1.1 (Level 0, Level 1, Level 2 for P4 Search and match), changed where the detailed design is different, with the list of the changes. |
 | 1.1 | 2026-12-20 | Yavuz Selim Yağlıca | 2.3, 3.2, 4.3, 4.3.4, 5.5, 6.2, 7.2, 9.1 (Opportunities, Applications, Boards, Knowledge search) | Updated, added | The status of the four parts is the state of `dev` on 2026-12-20: backend, PostgreSQL migrations `002`–`006` and pages built and merged. 4.3.4 names the event ports that replace the outbox events of v1.0 (credits through `BoardCreditEvents`, #201). 6.2 adds the endpoint tables of applications and interest requests, boards and the knowledge search. |
+| 1.1 | 2026-12-20 | Amr Naweel Zuhdi Taweel (AI-assisted) | 2.3, 3, 4.6, 4.7, 6.2, 8, 9, 10 | Updated, added | Reconciled database migrations, scheduled university import, mounted admin reports, credit and allowance integration; added UC-24 sequence and updated shared dependencies against dev `4b3486e`. Pending integrations remain identified. |
 
 ## How we write this document
 
@@ -162,11 +163,11 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 | Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | `app/candidate_ranking` | service and API in review (#117); page planned |
 | Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards`, `app/knowledge_search` | 2026-12-20: boards built (#70, #71), knowledge search built (#111); pages built (#169, #170) |
 | Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools`, `app/chatbot` | tools built (#59); flow, API and page in review (#92, #93, #95) |
-| Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | `app/credits` | in review (#88) |
+| Credits | Credit ledger and monthly AI limit (WBS-11.1) | Amr | `app/credits` | 2026-12-20: ledger, allowance, rewards, boosts and paid CV runs built (#88, #172, #201, #202, #189); chatbot integration #217 and notification handoff #180 in review |
 | Notifications | In-app notifications (WBS-12.1) | Najib | `app/notifications` | delivery and inbox services built (#86); rest planned |
-| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | separate service; job | 13.1 built (#40); 13.2 in review (#63) |
+| University data | Dummy university service and data agent (WBS-13.1, 13.2) | Amr | `app/dummy_university`, `app/university_import` | 2026-12-20: source service, importer, scheduled demo and admin status built (#40, #63, #215, #213); failure notification draft #224 |
 | AI foundation | LLM gateway, embedding client, usage records (WBS-14.5) | Ahmed Said | `app/ai` | built (#39); tool calls in review (#92); tracing planned |
-| Database | Schema design and baseline (WBS-14.7, 14.3) | Amr | `docs/database-design/` | design built (#41); baseline built (#49, #62) |
+| Database | Schema design and migrations (WBS-14.7, 14.3) | Amr | `docs/database-design/`, `backend/migrations/` | 2026-12-20: one migration chain through `cv_adaptations`; see Section 3 |
 | UI shell | Layout, design system, TR and EN texts (WBS-14.4) | Ahmet Yusuf | `frontend/` | in review (#102) |
 | CI/CD | Lint and tests in CI, branch protection, deployment workflow (WBS-14.2) | Furkan | `.github/workflows/` | built |
 | Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose built (#45); restore drill built (#98); staging and production planned |
@@ -187,7 +188,7 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 | CMP-09 | Candidate ranking | 4.5.2 | 4.5.3 |
 | CMP-10 | Boards and knowledge search | 4.3.2 | 4.3.3 |
 | CMP-11 | Chatbot | 4.5.2 (conversation flow); 4.4.2 (tools) | 4.5.3; 4.4.3 |
-| CMP-12 | Credits | 4.6 (the AI allowance) | 4.6 (state diagram of a run reservation) |
+| CMP-12 | Credits | 4.6 (allowance, rewards and paid runs) | 4.6 (reservation states and UC-24); 4.7.1 (UC-16) |
 | CMP-13 | Notifications | None yet | 4.6 (flowchart of the delivery) |
 | CMP-14 | University data | 4.6 | 4.6 |
 | CMP-15 | AI foundation | None yet; Sections 5.2 and 5.3 give the classes in text | 5.1 (flowchart) |
@@ -263,7 +264,7 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 
 ### 3.1 Executable foundation (WBS-14.3)
 
-Status on 2026-12-06: built (revision `001`).
+Status on 2026-12-20: merged schema in `dev` at `4b3486e` (head `cv_adaptations`).
 
 PostgreSQL stores structured application data. Alembic tracks schema changes in one revision chain. Revision `001` enables pgvector and creates the baseline tables in `dev` ([#49](https://github.com/yalcinfu22/SynapseITU/pull/49), [#62](https://github.com/yalcinfu22/SynapseITU/pull/62)).
 
@@ -274,11 +275,20 @@ PostgreSQL stores structured application data. Alembic tracks schema changes in 
 | Opportunities | `opportunities.id`, institution FK, optional owner FK | Titles contain text. Deadlines are timezone-aware. Status is draft, open, closed or archived. |
 | Opportunity retrieval | `opportunity_embeddings` keyed by opportunity and model | Each 1,024-dimensional vector belongs to a model and content hash. Keyword search uses a GIN index on the opportunity's generated search document. |
 
-The agreed sequence after `001` is `002`–`006` (WBS-5.1, WBS-9.1 and WBS-6.1), followed by catalogue revision `007` (#63, `down_revision = "006"`) and credit revisions `008`–`009` (#88). Revision `008` follows `007`.
+The executable chain follows the Alembic `down_revision` values, not the numerical order of filenames:
+
+```text
+001 -> 002 -> 003 -> 004 -> 005 -> 006 -> 007 -> 010
+    -> auth_sessions -> verification_jobs -> 008 -> 009
+    -> hidden_opportunities -> 011 -> 012 -> admin_settings
+    -> cv_profiles -> cv_summary_jobs -> password_reset_jobs -> cv_adaptations
+```
+
+Revision `008` follows `verification_jobs`, not `007`. The catalogue remains revision `007` and the two credit revisions are `008` and `009`. The one-head regression in `tests/backend/unit/test_migration_chain.py` checks the chain. New revisions must be rebased onto the actual head before merge; branches #217, #224 and #179 must coordinate their schema changes. #218 reuses the existing verification schema.
 
 ### 3.2 Feature schemas (WBS-14.7)
 
-Status on 2026-12-09.
+Status on 2026-12-20, at `dev` commit `4b3486e`. Schema presence does not imply runtime activation or release acceptance.
 
 | Area | Main data structures and constraints | Status |
 |---|---|---|
@@ -287,9 +297,15 @@ Status on 2026-12-09.
 | Votes, answers, membership and reports | `post_votes` permits one vote per user and post. A composite FK in `accepted_answers` requires a reply to the same question. `memberships` records scoped membership. `reports` permits one open report per reporter and target. | 2026-12-20: `004` merged ([#71](https://github.com/yalcinfu22/SynapseITU/pull/71)). |
 | Applications and history | `applications` permits one application per student and opportunity. `application_events.seq` orders changes. | 2026-12-20: `005` merged ([#73](https://github.com/yalcinfu22/SynapseITU/pull/73)). |
 | Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | 2026-12-20: `006` merged ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
-| University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search (FR-65–FR-69). | `007` in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). |
-| Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw (FR-56–FR-60, FR-72). | `008`–`009` in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). |
-| Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract built ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
+| University catalogue | `import_sources`, `university_records`, `university_record_links`, `import_runs` and `import_source_runs` retain identity, typed links, provenance and outcomes. Archived records are excluded from active search. | `007` merged (#63); scheduled demo and report integration merged (#215, #213). |
+| Credits and AI usage | `ai_monthly_usage`, `ai_allowance_reservations` use student/UTC month capacity and request claims. `credit_accounts`, `credit_transactions`, `credit_entries`, `credit_reward_events`, `credit_question_boosts`, `credit_cv_runs`, `credit_notification_outbox` support balanced, idempotent transfers, rewards and escrow. | `008`–`009` merged (#88, #172); live board and CV wiring (#201, #202, #189). |
+| Notifications | `outbox_events`, `notification_preferences`, `notification_receipts`, `notifications` provide durable intents, preference checks and recipient/event deduplication. | `011` merged; inbox and preferences mounted (#199). Producer/worker integration #174, deadlines/boosts #180 and interest notices #226 remain separate candidates at the snapshot. |
+| Search | Post full-text/vector search (`010`) and student-scoped `hidden_opportunities`. | Merged. |
+| Authentication and verification | `auth_sessions`, `auth_tokens`, `verification_jobs`, `password_reset_jobs`; verification cutover `012` uses shared delivery schema. | Merged; manual verification #218 reuses existing schema. |
+| Administration | `app_settings`, append-only `admin_audit_events`. | `admin_settings` merged. |
+| Private CV lifecycle | `cv_documents`, `cv_summaries`, `cv_file_intents`, `cv_summary_dispatch_intents`; versioned consent, fenced summary work and private storage cleanup. | `cv_profiles`, `cv_summary_jobs` merged; #205, #225 integrate and correct runtime. |
+| CV adaptation | `cv_adaptations`, `cv_suggestions`, `cv_adaptor_claims`; owner-scoped decisions, durable claim, recovery and credit settlement. | `cv_adaptations` merged (#189); activation opt-in. |
+| Chat and account erasure | Persistent conversation/receipt schema and erasure integration remain proposed. | #217 and #179 are not merged; no new migration is claimed here. |
 
 The [schema design and relationship diagrams](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/schema-design.md) give the remaining tables and links. The [data contract](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/data-contract.md) defines transaction boundaries, status history and per-domain deletion rules. The [migration plan](https://github.com/yalcinfu22/SynapseITU/blob/dev/docs/database-design/migration-plan.md) defines review and upgrade checks. Confirm each new revision against the current chain before merging it.
 
@@ -1700,32 +1716,48 @@ Each part has one job: the chatbot runs a conversation and the ranking orders ap
 
 #### University data agent (WBS-13.2)
 
-**Responsibility.** The Data Agent keeps programmes, labs and positions current and preserves provenance (FR-65–FR-69, UC-18, UC-25). Status on 2026-12-06: in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). The integration smoke test covers live MIT import through local Ollama.
+**Responsibility.** The agent keeps programmes, labs and positions current and preserves provenance (FR-65–FR-69, UC-18, UC-25). At `dev` on 2026-12-20: catalogue and importer #63, mounted reporting #213, and scheduled demo #215 are merged. Failure notification #224 remains a draft, not delivered on dev.
 
 ```mermaid
 classDiagram
-    ImportAgent --> ImportSource : reads enabled sources
-    ImportAgent --> CatalogueStore : stores validated snapshots
-    CatalogueStore --> UniversityRecord : persists records and links
-    ImportAgent --> ImportRun : records outcomes
+    class Catalogue
+    class UniversityRecord
+    class CatalogueResult
+    class ImportStatusReader
+    Catalogue o-- UniversityRecord : validated snapshot
+    Catalogue ..> CatalogueResult : sync_catalogue result
+    ImportStatusReader ..> ImportRunSummary : reads report
+    ImportRunDetail --|> ImportRunSummary
+    ImportRunDetail o-- ImportSourceResult
 ```
 
-**Detailed design.** PR #63 runs the agent in its own Compose service, `university-agent`, with `python -m app.university_import.agent --interval-seconds 3600` by default. The shared deployment decision is tracked in Section 10.2 (O1). A PostgreSQL advisory lock prevents overlapping runs. The Dummy University adapter reads all three catalogue endpoints, validates ownership and links, then stores parents before positions in one transaction. Only a complete, authoritative catalogue can archive missing records. The MIT adapter asks the LLM gateway to select a numbered passage and stores the selected source text with its URL.
+The importer is function-based (`agent.run_agent`, `run_all`, `run_source`, `postgres.sync_catalogue`); the class diagram shows its actual data types and report adapter.
+
+**Detailed design.** The separate Compose service `university-agent` uses the `university-agent` profile and `python -m app.university_import.agent --interval-seconds 86400` by default. `UNIVERSITY_IMPORT_INTERVAL_SECONDS` controls the delay after each run; omitting the CLI interval runs once. Demo sources are explicitly registered with `app.university_import.demo_sources`; registration is idempotent and rejects conflicting operator settings. The independent `dummy-university` service uses profile `university`; the MIT public-page source is opt-in.
+
+A PostgreSQL advisory lock prevents overlapping runs; interrupted run rows are marked failed when the next run acquires the lock. The Dummy University adapter reads all three catalogue endpoints and validates links. Complete authoritative snapshots permit archival; partial or invalid snapshots cannot overwrite or archive good data. Public-page extraction selects source evidence and preserves its URL. The source transaction writes valid records and outcomes. Active records are queried by keyword through the catalogue, not university embeddings.
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     participant Agent
     participant Source
     participant DB as PostgreSQL
-    Agent->>DB: Acquire run lock and read sources
-    Agent->>Source: Fetch catalogue
-    Agent->>Agent: Validate the complete snapshot
-    alt Valid snapshot
-        Agent->>DB: Upsert, archive and record source success
-    else Fetch or validation fails
-        Agent->>Agent: Retry with bounded backoff
-        Agent->>DB: Record exhausted attempts
+    Agent->>DB: Acquire advisory lock; recover interrupted runs
+    alt Lock unavailable
+        DB-->>Agent: Skip overlapping run
+    else Lock acquired
+        Agent->>DB: Start run and read enabled sources
+        loop Each source
+            Agent->>Source: Fetch and validate snapshot
+            alt Valid complete snapshot
+                Agent->>DB: Transactional upsert/archive; record success
+            else Failure
+                Agent->>Agent: Retry with exponential backoff
+                Agent->>DB: On exhaustion record failure; preserve data
+            end
+        end
+        Agent->>DB: Finalize succeeded, partial or failed; unlock
+        Note over Agent,DB: #224 proposes a transactional admin failure notice
     end
 ```
 
@@ -1733,17 +1765,17 @@ sequenceDiagram
 
 | Direction | Interface | Consumer or dependency |
 |---|---|---|
-| Uses | HTTP catalogue and public page | WBS-13.1 and configured university sources |
-| Provides | Active records, typed links and source URLs | Chatbot tools (4.4). The adapter strips email addresses and phone numbers from text and caps descriptions at 300 characters before forwarding them (NFR-07). |
-| Provides | Import run status | Admin routes (6.2, FR-69) |
+| Uses | HTTP catalogue and public pages | WBS-13.1 and configured sources |
+| Provides | Active typed records, links and source URLs | Chatbot catalogue-store adapter; chatbot runtime #217 remains separate |
+| Provides | Import run/source detail | Mounted administrator-only routes and `/administration/university-import` (#213, FR-69) |
 
-**Errors.** A source gets one initial attempt and up to three retries (NFR-18). Exhaustion keeps stored records and the last success timestamp intact and does not stop the other sources. The smoke test in #63 covers repeat imports, update and archival, chatbot reads, and an HTTP 503 during a partial snapshot.
+**Errors.** Each source receives one initial attempt and up to three retries, with configurable initial delay (default one second, doubling). Exhaustion preserves good records and the last success timestamp, logs a bounded reason, and does not stop other sources. No enabled sources yields a failed run. Report-read failures return a sanitized 503 without mutating records. The import run is reported in the dashboard; proactive failure notices are in #224.
 
-**Coupling and cohesion.** The worker owns ingestion and provenance. Shared authentication, the API connection dependency, and the mounted chatbot store are integration points.
+**Verification and coupling.** `test_university_scheduled_demo.py` and `smoke_university_demo_compose.sh` cover repeat imports and isolated source failure on PostgreSQL; `test_university_import_admin_runtime.py` covers mounted admin reads. #215 uses synthetic public-page data in acceptance; this is not a claim of current live MIT/Ollama acceptance. The agent owns ingestion and provenance, while the API has a read-only report adapter.
 
 #### Credits and AI allowance (WBS-11.1)
 
-**Responsibility.** AI features share a monthly allowance (FR-59). The credit ledger records rewards, boosts and confirmed paid CV Adaptor runs (FR-56–FR-60, FR-72, UC-16, UC-24). Status on 2026-12-06: allowance and ledger in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). PostgreSQL tests cover concurrent reservations and credit spending. Shared app wiring is planned.
+**Responsibility.** AI features share a monthly allowance (FR-59). The credit ledger records rewards, boosts and confirmed paid CV Adaptor runs (FR-56–FR-60, FR-72; UC-16, UC-24). In `dev` on 2026-12-20: PostgreSQL allowance and ledger (#88, #172), board rewards (#201), boosts and settlement (#202), settings integration and paid CV Adaptor (#189) are built. Chatbot allowance integration #217 remains a candidate, and boost notification handoff #180 is not yet activated.
 
 ```mermaid
 classDiagram
@@ -1751,37 +1783,95 @@ classDiagram
         reserve(student_id, feature, key)
         settle(reservation)
         release(reservation)
+        options(student_id)
     }
     InMemoryAllowance ..|> Allowance
     PostgresAllowance ..|> Allowance
-    AISearch ..> Allowance : feature ai_search
-    ChatService ..> Allowance : feature chatbot
-    CVRunCredits --> PostgresCredits : uses policy and ledger
+    AISearchService ..> Allowance
+    ChatService ..> Allowance : proposed runtime #217
+    CVRunCredits --> PostgresCredits : reserve and finish
+    QuestionBoosts --> PostgresCredits : boost and settle
+    BoardCreditEvents --> PostgresCredits : source transaction
+    ProfileCreditReward --> PostgresCredits : completion reward
+    PostgresRunStore --> CVRunCredits : transaction
+    PostgresCredits ..> CreditSettings : configured policy
 ```
 
-**Detailed design.** The PostgreSQL reservation operation checks used and reserved runs while updating the student's month row. Repeated reservation keys reuse the active or settled reservation. Settlement moves one reserved run to used. Release returns capacity. The credit posting transaction updates account balances and inserts two balanced entries. Paid CV runs reserve funds only after cost confirmation and settle or refund on completion.
+**Detailed design.** The PostgreSQL reservation function updates the student's UTC-month row atomically. Reserved and settled runs occupy capacity; a released reservation returns capacity. Duplicate active/settled keys raise a claim conflict rather than permitting another AI invocation. The allowance adapter and CV runner read persisted settings. The ledger uses two balanced entries per movement and prohibits overdrawing non-treasury accounts. Reward keys preserve the original award on replay even if settings change.
+
+Board and profile rewards are transaction-bound and idempotent; defaults are 2 credits per upvote, 5 per accepted answer, 10 once on profile completion and 1 per verified post. A question boost holds credits in escrow (minimum 5); acceptance pays the eligible answerer. Closing without acceptance selects the most-upvoted eligible answer, breaking ties by creation time and stable answer ID, or refunds the asker when no eligible answer exists. A positive boost payout writes a durable credit outbox event; #180 is the proposed delivery bridge.
+
+A normal CV Adaptor run reserves one of the monthly runs (initial limit 10). Only when the quota is exhausted may a verified student explicitly confirm the current extra-run cost (initially 10 credits). The paid path transfers funds to escrow; success charges once to treasury, failure refunds the original account. The CV runtime associates the durable claim and reservation, and persists the validated adaptation with settlement in one transaction. Interrupted claims use lease recovery. Feature switches, consent, authorization, capacity and cost are revalidated before admission. Generation is opt-in (#189); tests with mocked AI are not production provider acceptance.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Reserved : Run capacity available
-    Reserved --> Settled : Successful AI result
-    Reserved --> Released : Fallback, failure or cancellation
+    [*] --> Reserved : Monthly capacity or confirmed credit hold
+    Reserved --> Settled : Valid result and commit
+    Reserved --> Released : Failure or cancellation
     Settled --> [*]
     Released --> [*]
 ```
+
+**UC-24 — Redeem credits for an extra CV Adaptor run.** This sequence complements the general UC-04 flow in Section 4.2.3.
+
+```mermaid
+sequenceDiagram
+    actor Student
+    participant UI as Opportunity page
+    participant API as CvAdaptor API
+    participant Run as PostgresRunStore
+    participant C as CVRunCredits
+    participant AI as LLMGateway
+    Student->>UI: Request adaptation
+    UI->>API: POST /cv-adaptations/preflight
+    API-->>UI: Allowance, balance, current cost
+    alt Ordinary allowance available
+        Note over UI,API: Use normal UC-04; no paid credit charge
+    else Allowance exhausted
+        alt Insufficient balance or student declines
+            UI-->>Student: Explain cost; no AI call or charge
+        else Student confirms current cost
+            UI->>API: POST /cv-adaptations (key, confirmed_cost)
+            API->>Run: Recheck current context, switch, price and claim
+            Run->>C: Reserve quota first; otherwise hold confirmed credits
+            alt Admission rejected
+                Run-->>API: No reservation or dispatch
+                API-->>UI: Explain rejection
+            else Admitted
+                Run-->>API: Durable claim
+                API->>Run: Authorize dispatch again
+                alt Dispatch authorized
+                    API->>AI: Request grounded adaptation
+                else Dispatch denied
+                    Note over API,Run: No provider call
+                end
+                alt Valid result and current claim
+                    API->>Run: Persist result and settle atomically
+                    Run->>C: Finish success once
+                    API-->>UI: Adaptation; reload credit balance
+                else Failure or stale context
+                    API->>Run: Abort / reconcile claim
+                    Run->>C: Release quota or refund escrow
+                    API-->>UI: Error; no final charge
+                end
+            end
+        end
+    end
+```
+
+If the monthly allowance becomes available after preflight, the authoritative admission uses it instead of charging credits. Replays cannot cause a second charge. The reservation status is independent of suggestion acceptance; the successful generation settles the run, not the export.
 
 **Interfaces.**
 
 | Direction | Interface | Consumer or dependency |
 |---|---|---|
-| Provides | `Allowance.reserve`, `settle`, `release` | One adapter serves AI Search (4.4, `ai_search`) and the planned chatbot integration (4.5, `chatbot`). |
-| Uses | Credit policy and feature switches | WBS-2.2 ([#84](https://github.com/yalcinfu22/SynapseITU/pull/84)) |
-| Uses | Vote, post, acceptance and profile events | Community and profile modules |
-| Provides | Question settlement outbox event | Notification delivery (WBS-12.1). The handoff is planned (O7). |
+| Provides | `Allowance.reserve`, `settle`, `release`, `options` | AI Search (4.4); candidate chatbot #217 |
+| Provides | `CVRunCredits.reserve_in_transaction`, `finish_in_transaction` | Integrated CV Adaptor (#189) |
+| Uses | Persisted credit policy and feature switches | WBS-2.2 |
+| Uses | Vote, post, acceptance and profile events | Board and profile modules |
+| Provides | Question settlement outbox event | Notification bridge proposed in #180 (O7) |
 
-**Errors.** An exhausted allowance returns no reservation. The ledger refuses overdrafts and conflicting reuses of a credit event key. Failed or cancelled work releases its allowance or refunds the paid hold.
-
-**Coupling and cohesion.** Policy reading, credit posting and feature execution use separate interfaces. Recovery of abandoned reservations needs the feature runner's durable result.
+**Errors and verification.** Exhaustion, insufficient balance, stale price, duplicate claims and disabled features fail closed; failed runs release capacity or refund paid holds. `test_postgres_allowance.py`, `test_board_credits_runtime.py`, `test_question_boosts_runtime.py`, `test_profile_runtime_integration.py`, `test_cv_adaptor_runtime.py` and `test_cv_adaptor_storage.py` cover the corresponding boundaries. Release evidence still requires the integrated configuration and live provider/browser acceptance.
 
 #### Notifications (WBS-12.1)
 
@@ -1849,10 +1939,10 @@ This section is Section 3.2.1 of the course template. The table gives, for each 
 | UC-21 | Manage Student Profile and Completeness | FR-17, FR-18 | CMP-03, CMP-12 | Sequence: 4.2.3, "Profile management" |
 | UC-22 | Manage Users and Account Status | FR-10, FR-12 | CMP-02, CMP-01 | Sequence: 4.7.1 |
 | UC-23 | Review Administrative Audit Log | FR-13 | CMP-02 | Sequence: 4.7.1 |
-| UC-24 | Redeem Credits for an Extra CV Adaptor Run | FR-59, FR-60 | CMP-12, CMP-03 | None of its own yet. The sequence of 4.2.3, "CV Adaptor", has the allowance and the credits; the state diagram of a run reservation is in 4.6 |
+| UC-24 | Redeem Credits for an Extra CV Adaptor Run | FR-24, FR-59, FR-60 | CMP-12, CMP-03, CMP-15 | Sequence: 4.6, "UC-24 — Redeem credits for an extra CV Adaptor run"; ordinary CV flow: 4.2.3 |
 | UC-25 | Review University Data Synchronization Failures | FR-69 | CMP-02, CMP-14 | Sequence: 4.7.1 |
 
-Of the 25 use cases, 23 have a sequence diagram: 11 from version 1.0, UC-06 added in 4.4.3, and 11 added in 4.7.1. For UC-13 and UC-17 the diagram shows the part that is in `dev`, and the text names the rest. UC-20 and UC-24 have no sequence diagram of their own yet.
+Of the 25 use cases, 24 now have a sequence diagram: the original 23 and UC-24 in 4.6. For UC-13 and UC-17 the diagram shows the part that is in `dev`, and the text names the rest. UC-20 has no sequence diagram of its own yet; #179 remains unmounted.
 
 The contingent use cases UC-26 to UC-28 are not in the Requirements Analysis v1.1 and have no design here.
 
@@ -2703,21 +2793,26 @@ The chatbot tools (WBS-10.3) have no HTTP endpoint: the conversation flow calls 
 
 #### Data Agent and credit options (WBS-13.2 and WBS-11.1)
 
-Status on 2026-12-06: the import status routes are in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)) and shared app mounting is planned. The credit options route is in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)).
+Status on 2026-12-20: import report routes mounted in `dev` (#213) when database and authentication are configured. Credit allowance and boost routes are mounted with PostgreSQL (#172, #202). Paid adaptation delegates to the merged CV Adaptor runtime (#189; opt-in).
 
-| Endpoint | Access and request | 200 response | Current errors |
+| Endpoint | Access and request | Success response | Current errors |
 |---|---|---|---|
-| `GET /admin/university-import/runs` | Active admin. Optional `limit` from 1 to 100, default 20. | Array of runs, newest first, with timestamps, outcome and successful and failed source counts. | 401 login required, 403 forbidden, 422 invalid limit, 503 store unavailable. |
-| `GET /admin/university-import/runs/{run_id}` | Active admin. `run_id` is a UUID. | Run summary and per-source status, source URL, attempts, counts and last successful sync. | 401 login required, 403 forbidden, 404 unknown run, 422 invalid UUID, 503 store unavailable. |
-| `GET /credits/ai-allowance` | Active, verified student. Uses identity from the shared login. | `remaining_runs`, `credit_balance`, `extra_cv_adaptor_run_cost`, `can_buy_extra_cv_adaptor_run`. | 401 login required, 403 forbidden or unverified, 503 credit options unavailable. |
+| `GET /admin/university-import/runs` | Active admin; `limit` 1–100, default 20. | 200 array of `ImportRunSummary`, newest first; timestamps, outcome, successful and failed source counts. | 401, 403, 422, 503 |
+| `GET /admin/university-import/runs/{run_id}` | Active admin; UUID. | 200 `ImportRunDetail`: summary and per-source URL, status, timestamps, attempts, counts, error reason and last success. | 401, 403, 404, 422, 503 |
+| `GET /credits/ai-allowance` | Active verified student. | 200 `remaining_runs`, `credit_balance`, `extra_cv_adaptor_run_cost`, `can_buy_extra_cv_adaptor_run`. | 401, 403, 503 |
+| `GET /credits/questions/{question_id}` | Verified asker; UUID. | 200 `BoostStatus` (question ID, closed, held credits, balance, minimum boost). | 401, 403, 404, 409, 422, 503 |
+| `POST /credits/questions/{question_id}/boost` | Verified asker; UUID `request_id` and positive integer `amount`; configured minimum and balance enforced. | 200 updated `BoostStatus`. | 401, 403, 404, 409, 422, 503 |
+| `POST /credits/questions/{question_id}/close` | Verified asker; UUID. | 200 updated `BoostStatus` after settlement. | 401, 403, 404, 409, 422, 503 |
 
-The table describes the route code in the cited branches. The import router's error envelopes and list response still need review against ADR-0004 and verification in the shared app's generated OpenAPI once mounted.
+The import routes return `Cache-Control: no-store` and sanitized `import_status_unavailable` on report failure. They are read-only (FR-69). The boost routes also return no-store. Paid CV generation uses `POST /cv-adaptations/preflight` (200) and `POST /cv-adaptations` (201 on success), with `opportunity_id`, stable UUID `key` and optional `confirmed_cost`. A preflight is read-only; admission and settlement belong to the CV runtime. See UC-24 in 4.6.
+
+Source: `backend/app/university_import/admin_api.py`, `backend/app/credits/api.py`, `backend/app/credits/boost_api.py`, `backend/app/cv_adaptor/api.py`, and composition in `backend/app/main.py`. These routes and declared responses were checked in source at `4b3486e`; live generated OpenAPI and final integrated acceptance remain to be verified.
 
 #### Access, administration and notifications (WBS-1.1, 2.2, 12.1)
 
 The merged current-user guards in [#54](https://github.com/yalcinfu22/SynapseITU/pull/54) are internal dependencies. The local authentication integration prepares registration, session and recovery routers for review. These routers are unmounted in the shared app and are not deployed. [#84](https://github.com/yalcinfu22/SynapseITU/pull/84) and [#86](https://github.com/yalcinfu22/SynapseITU/pull/86) expose service and repository contracts. Endpoint tables for these modules remain pending integration and generated OpenAPI from the mounted app.
 
-Amr owns the import-status endpoints in [#63](https://github.com/yalcinfu22/SynapseITU/pull/63) (WBS-13.2, FR-69, UC-25). They remain unmounted in the shared app. See the Data Agent and credit options subsection above. WBS-2.2 owns the Admin UI integration with that router.
+Amr owns WBS-13.2 import-status endpoints (FR-69, UC-25). #213 connects the shared application and admin dashboard; see the Data Agent and credit options subsection above.
 
 #### Profiles and CV documents (WBS-3.1, WBS-4.2)
 
@@ -2761,7 +2856,7 @@ Each assessment refers to an opportunity requirement and gives its status (`met`
 
 Each suggestion has an ID, validated change content and decision (`pending`, `accepted`, `rejected`).
 
-The credit options endpoint of WBS-11.1, currently in review (#88), supplies the remaining runs and extra-run cost.
+The credit options endpoint of WBS-11.1 is mounted (#172). It supplies remaining runs and extra-run cost; authoritative paid admission and settlement are described in 4.6 and 6.2 (Data Agent and credit options).
 
 The exact export format and validated suggestion operations will be confirmed before implementation. Export never overwrites the original PDF.
 
@@ -3053,12 +3148,18 @@ flowchart LR
     BE -->|"SMTP"| MP
     BE -->|"LLM and embeddings"| OL["Ollama<br/>on the host, or the ollama service"]
     MG["migrate<br/>tools profile"] --> DB
+    UA["university-agent<br/>optional profile"] --> DB
+    UA --> DU["dummy-university<br/>optional profile"]
+    UA --> OL
+    UA --> PUB["Configured public university pages"]
 ```
 
 | Service | Image | Port on the computer | Data | Starts after |
 |---|---|---|---|---|
 | `db` | `pgvector/pgvector:0.8.7-pg17` | 5432, local address only | volume `db-data` | — |
 | `migrate` | migrations image; only with `--profile tools` or `run` | — | — | `db` healthy |
+| `university-agent` | extends migrations image; `university-agent` profile | — | catalogue and reports in DB | `db` healthy; migrate and register sources first |
+| `dummy-university` | backend runtime; `university` profile | 8001 loopback by default | synthetic source data | — |
 | `backend` | backend `runtime` | 8000 | — | `db` healthy, `mailpit` |
 | `frontend` | frontend `runner` | 3000 | — | `backend` healthy |
 | `mailpit` | `axllent/mailpit:v1.33.1` | 8025 | volume `mail-data` | — |
@@ -3082,7 +3183,7 @@ flowchart LR
 
 ### 8.6 Database migrations
 
-The `migrate` service runs Alembic: `docker compose run --rm migrate upgrade head` applies the missing revisions in order (#49). Each module adds its revision to the one chain (WBS-14.7 plan). On a new computer, the developer runs it once after the first `up`.
+The `migrate` service runs Alembic: `docker compose run --rm migrate upgrade head` applies the missing revisions in order (#49). Each module adds its revision to the one chain (WBS-14.7 plan). Section 3.1 records the exact current head and predecessor chain. Apply migrations before starting schema-dependent services or registering university sources; verify a single head after integration.
 
 ### 8.7 Backups
 
@@ -3090,7 +3191,7 @@ Planned (NFR-20). A daily `pg_dump` of the `db` service in the custom format, ke
 
 ### 8.8 Background jobs
 
-Proposal for open point O1: a `worker` service that runs the backend image with a second start command. It runs the data agent every 24 hours (FR-66), the notification jobs and the retries (NFR-18). The owners of 12.1 and 13.2 confirm it.
+University import (FR-66): the separate opt-in `university-agent` Compose service runs one import then waits 86,400 seconds by default; see 4.6 and #215. The dummy source is a separate service and source registration is explicit. Other notification/background worker activation and operational recovery remain the responsibility of their module owners (O1).
 
 ## 9. Traceability
 
@@ -3128,10 +3229,10 @@ Status on 2026-12-09.
 | FR-27, FR-46 to FR-51 | UC-12, UC-13 | Boards, `app/boards` (9.1, Yavuz) | `b/unit/test_board_service.py`, `test_board_api.py`, `test_board_reactions.py`, `test_board_credit_events.py`; `b/acceptance/test_board_scenarios.py`, `test_board_reaction_scenarios.py`; `b/integration/test_board_storage.py`, `test_board_reaction_storage.py`, `test_board_credits_runtime.py`; `f/board-pages.test.tsx` | 2026-12-20: built (#70, #71, #169); credits (#201) |
 | FR-52 | UC-14 | Knowledge search, `app/knowledge_search` (10.1, Yavuz) | `b/unit/test_knowledge_search_service.py`, `test_knowledge_search_api.py`; `b/acceptance/test_knowledge_search_scenarios.py`; `b/integration/test_knowledge_search_storage.py`; `f/knowledge-search.test.tsx` | 2026-12-20: built (#111, #170) |
 | FR-53, FR-54 | UC-15 | Chatbot: tools `app/chatbot_tools` (10.3, Furkan); conversation flow, API and page (10.3, Ahmed Said) | `b/unit/test_chatbot_tools.py`, `test_redaction.py`; test files in #93 and #95 (not reviewed): `b/unit/test_chatbot_service.py`, `test_chatbot_api.py`, `f/chat-page.test.tsx` | tools built; flow, API and page in review (#92, #93, #95) |
-| FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-24 | Credits and the monthly AI limit (11.1, Amr) | test files in #88 (not reviewed): `b/unit/test_credit_allowance.py`, `test_credit_allowance_api.py`, `test_credit_ledger.py`; `b/integration/test_postgres_allowance.py` | in review (#88) |
+| FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-21, UC-24 | Credits and monthly AI limit (11.1, Amr) | `b/unit/test_credit_allowance.py`, `test_credit_ledger.py`; `b/integration/test_postgres_allowance.py`, `test_board_credits_runtime.py`, `test_question_boosts_runtime.py`, `test_profile_runtime_integration.py`, `test_cv_adaptor_runtime.py`, `test_cv_adaptor_storage.py` | 2026-12-20: built (#88, #172, #201, #202, #189); live AI acceptance, #217 and #180 remain pending |
 | FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | `b/unit/test_notifications.py` | delivery and inbox services built; rest planned |
 | FR-65 | UC-18 | Dummy university service, `app/dummy_university` (13.1, Amr), separate service | `b/unit/test_dummy_university.py` | built |
-| FR-66 to FR-69 | UC-18, UC-25 | Data agent, `app/university_import` (13.2, Amr) | test files in #63 (not reviewed): `b/unit/test_university_agent.py`, `test_university_program_import.py`, `test_university_import_admin_api.py` | in review (#63) |
+| FR-66 to FR-69 | UC-18, UC-25 | Data agent, `app/university_import` (13.2, Amr) | `b/unit/test_university_agent.py`, `test_university_program_import.py`, `test_university_import_admin_api.py`; `b/integration/test_university_scheduled_demo.py`, `test_university_import_admin_runtime.py`, `smoke_university_demo_compose.sh` | 2026-12-20: importer, schedule and dashboard built (#63, #215, #213); FR-68 proactive notice #224 pending; live public-source acceptance not claimed |
 
 The contingent requirements FR-20, FR-28, FR-29, FR-34, FR-44, FR-45, FR-55 and FR-64 (WBS-3.2, 5.2, 5.3, 6.2, 8.5, 8.8, 10.2, 12.2) are not in a sprint. They have no component in this document.
 
@@ -3148,7 +3249,7 @@ Section 2.8 gives the design means for each quality. This table adds the compone
 | 08 to 12 Performance | Each module; measured in 15.5 | load test and traces (15.5) | planned |
 | 13 to 16 Usability, language | UI shell (14.4, Ahmet Yusuf); each page | `f/search-page.test.tsx`: Turkish and English texts; test files in #102 (not reviewed): `f/app-shell.test.tsx`, `language-provider.test.tsx`, `language-switcher.test.tsx`, `ui-components.test.tsx`, `confirm-dialog.test.tsx`; measurements in 15.5 | the two search pages built; UI shell in review (#102); rest planned |
 | 17 Fallbacks and timeouts | `app/ai` (14.5, Ahmed Said); each AI feature (R5) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; other features planned |
-| 18 Job retries | Notifications (12.1), data agent (13.2), e-mail (1.2) | planned | planned |
+| 18 Job retries | Notifications (12.1), data agent (13.2), e-mail (1.2) | `b/unit/test_university_agent.py`; `b/integration/test_university_scheduled_demo.py` | 2026-12-20: data-agent retries built (#63, #215); other delivery evidence tracked by its owners |
 | 19 One error format | `app/errors.py` (5.1, Yavuz; ADR-0004) | `b/unit/test_errors.py` | built |
 | 20, 21 Backups, availability | Deployment (14.6) | `b/integration/smoke_database_restore.sh` (restore drill); uptime monitor planned | restore drill built; rest planned |
 | 22 Schema check of LLM output | `app/ai` (14.5); each AI feature (R7) | `b/unit/test_ai_llm.py`, `test_ai_search_ranking.py` | gateway and 8.2 built; 4.2 in review (#65) |
@@ -3181,16 +3282,16 @@ NFR-28 belongs to the contingent WBS-6.2 and is not in v1.0.
 
 | # | Question | Owner | Reason |
 |---|---|---|---|
-| O1 | Where do the background jobs run (data agent, notification jobs, retries)? For example, the backend image with a second start command, or inside the API process. | Amr, Najib, Ahmed Said | The Plan has background work (WBS-13.2, 12.1; NFR-18), and Section 8 must show where it runs. |
+| O1 | Partly resolved: university import runs in dedicated opt-in Compose service (#215, 4.6, 8.8). Notification jobs and operational recovery remain open with their owners. | Amr, Najib, Ahmed Said | WBS-13.2 and NFR-18; keep the import scheduler independent of API lifecycle. |
 | O2 | Do the log lines (and, if agreed, the error body) carry one request id? | Yavuz, Ahmed Said | NFR-19 asks for errors that are logged without personal data. One id for each request lets us join the lines of one request. |
 | O3 | Which text does a page show for a suspended account (403 `account_suspended`)? Until a decision, each page shows the unified error text. | Ahmet Yusuf, Najib | The text is the same on every page, so it belongs to the UI shell (WBS-14.4) and the Auth system (WBS-1.1). |
 | O4 | The CV consent text of WBS-3.1: it must name DeepInfra and the processing in the US, and ADR-0001 asks for the approval of the TA for the changed name. Who writes the text, and when do we ask the TA? | Ahmet Yusuf, Ahmed Said | FR-19 of the Requirements Analysis: the consent names every external service that receives CV data. ADR-0001 lists the two actions (the name, and the transfer abroad under KVKK). |
 | O5 | One function removes contact data from texts for AI providers in `app/redaction.py` (WBS-8.2, 10.3), and the CV summary has its own function in PR #65. Do we keep one shared function, and where? | Furkan, Ahmet Yusuf | NFR-07 asks for one rule for all AI inputs. Two functions can remove different things. |
 | O6 | Sections 2.6, 5.4 and 8.1: local Ollama and no cloud servers are the proposal #43; the approved Plan has cloud servers. Ahmed Said writes in #43 (2026-12-09) that the TA approved a local system, with the time measurements on the demo computer. The Plan, ADR-0001, ADR-0002 and Section 8 do not have this change yet. The default model setting (Qwen3.5 4B) differs from ADR-0001 (Qwen3.5 9B, hosted provider). Which model do the demo and the final NFR-26 measurement use, and when are the Plan and the ADRs updated? | Ahmed Said, the team | The Plan and ADR-0001 are the approved sources until they are updated. The NFR-26 run of 2026-12-08 used the 9B model on a local Ollama server (#51). |
-| O7 | How does the credit settlement outbox map to the notification worker's event identity and transaction boundary? | Amr, Najib | Credit events and notification delivery must use a consistent deduplication key. |
+| O7 | #180 proposes a transaction-bound handoff from positive boost settlement to shared notification delivery. Agree stable event identity, reward-only disposition and worker activation; not merged at the snapshot. | Amr, Najib | Ensure deduplication and no duplicate or unsupported payout notice. |
 | O8 | Closed. All sections of the outline are in v1.0 of this document: 4.2 and 7 came with PR #100, and 4.5, 5 and 8 came with PR #89. | Ahmed Said, Ahmet Yusuf | The date for the sections was 3 December. The row stays so that the numbers of the other open points do not change. |
 | O9 | 4.1 and 6.2 (access) describe local code that is not in `dev` or in an open PR (b20d7c6, 0db754c, 9f0d7e1); by D1 this part is planned. The status words of 4.1.1 for the local parts are the author's. When does this code come as a PR? The draft PRs #103 and #105 of 2026-12-08 have the registration service and the authentication pages; a draft PR is not in review. | Najib | D1: built means in `dev`, in review means in an open PR. The release can show only these two sources. |
 | O10 | Does a chatbot conversation use one AI run, with up to 20 questions, or does each question use one? | Amr, Najib, Ahmed Said | FR-59 counts AI runs; the data contract lists `chatbot` as a feature but not the unit. One run for each question would end the monthly limit after 10 questions. |
 | O11 | Does the demo computer meet the timeouts of NFR-17 (12 s, 4 s) with local models? If not, we ask the TA to change NFR-17 in #43. | Ahmed Said | Local models without a GPU are slower than a hosted provider (#43). |
 | O12 | Discovery (4.2.3, 6.2, 7.5). (1) Section 2.2 draws the call from the backend to the discovery service; 4.2.3 and 6.2 let the page call the discovery API in a separate request. Which path do we build, and how does the service know the student? (2) FR-42 says that the page hides the discovery section when the service is off; 4.2.3 and 7.5 show a notice. | Ahmet Yusuf, Furkan; Najib and Ahmed Said for the identity | FR-42 asks this document to fix the API contract. The discovery table of 6.2 is that contract in v1.0; the two points are open. |
-| O13 | The routes and schemas of profiles, CV documents and the CV Adaptor in 6.2 are proposals. The draft PR #114 of 2026-12-09 has code for profiles and CV documents; a draft PR is not in review. Open with their owners: the reward and the settlement of a paid run (WBS-11.1), the language fields of the profile for the eligibility rules (WBS-7.1), the export format and the cleanup of private files. | Ahmet Yusuf; Amr, Furkan | The open decisions of PR #100. D6 applies to these tables when the routers are in `dev` or in review. |
+| O13 | Profile/CV Adaptor runtime now merged (#181, #189); profile reward and paid-run settlement use shared credits. Live provider acceptance, language fields, approved export format and private-file erasure coordination remain open. | Ahmet Yusuf; Amr, Furkan | Reconcile the proposed API tables with mounted routers and #179. |
