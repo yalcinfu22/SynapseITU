@@ -28,7 +28,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <section key={`${user.id}:${user.sessionGeneration}`} className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
           <nav aria-label={t.administration} className="flex gap-x-6 overflow-x-auto border-b border-[var(--border)] px-5 sm:px-6">
             {([["/administration", t.dashboard], ["/administration/users", t.users], ["/administration/moderation", t.moderation],
-              ["/administration/settings", t.settings], ["/administration/audit", t.audit]] as const).map(([href, label]) =>
+              ["/administration/settings", t.settings], ["/administration/audit", t.audit], ["/administration/university-import", t.importStatus]] as const).map(([href, label]) =>
               <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}
                 className={`inline-flex min-h-12 shrink-0 items-center text-sm font-semibold ${pathname === href ? "text-[var(--foreground)] shadow-[inset_0_-3px_0_var(--primary)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"}`}>{label}</Link>)}
           </nav>
@@ -45,5 +45,6 @@ export function Dashboard() {
       <li><Link href="/administration/moderation">{t.moderation}</Link></li>
       <li><Link href="/administration/settings">{t.settings}</Link></li>
       <li><Link href="/administration/audit">{t.audit}</Link></li>
+      <li><Link href="/administration/university-import">{t.importStatus}</Link></li>
     </ul></section>;
 }
