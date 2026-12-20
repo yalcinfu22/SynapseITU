@@ -23,6 +23,7 @@
 | 1.1 | 2026-12-20 | Furkan Yalçın | Cover Page; Change Log; 1.5 How to read this document; 2.3 Sub-systems | Added, updated | Changes for the course template of 19 December: this change log, the map from the template to our sections, and one component ID (CMP-##) for each sub-system. |
 | 1.1 | 2026-12-20 | Furkan Yalçın | 4.4.3 Detailed design; 4.7 Use case design coverage | Added | The sequence diagram of UC-06 (search), and the matrix that gives the diagram of each use case, UC-01 to UC-25. |
 | 1.1 | 2026-12-20 | Furkan Yalçın | 4.8 Data flow diagrams | Added | The DFDs of Requirements Analysis v1.1 (Level 0, Level 1, Level 2 for P4 Search and match), changed where the detailed design is different, with the list of the changes. |
+| 1.1 | 2026-12-20 | Yavuz Selim Yağlıca | 2.3, 3.2, 4.3, 4.3.4, 5.5, 6.2, 7.2, 9.1 (Opportunities, Applications, Boards, Knowledge search) | Updated, added | The status of the four parts is the state of `dev` on 2026-12-20: backend, PostgreSQL migrations `002`–`006` and pages built and merged. 4.3.4 names the event ports that replace the outbox events of v1.0 (credits through `BoardCreditEvents`, #201). 6.2 adds the endpoint tables of applications and interest requests, boards and the knowledge search. |
 
 ## How we write this document
 
@@ -153,13 +154,13 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 | Access and verification | Accounts, log-in, roles, institutional e-mail (WBS-1.1, 1.2) | Najib; Ahmed Said (1.2) | `app/auth`, `app/mailer.py` | current-user dependency built (#54); password hashing and the shared mailer built (#77, #96); tokens in review (#80); rest planned |
 | Administration | Users, reports, AI switches and limits, audit log (WBS-2.2) | Najib | `app/admin` | settings and AI switch services built (#84); rest planned |
 | Profiles and CV | Profile, CV summary, CV Adaptor (WBS-3.1, 4.2, 4.1) | Ahmet Yusuf | `app/cv_summary` | CV summary in review (#65); rest planned |
-| Opportunities | Opportunities and their requirements (WBS-5.1) | Yavuz | `app/opportunities` | built (#54); PostgreSQL store in review (#68) |
-| Applications | Applications and interest requests (WBS-6.1) | Yavuz | `app/applications` | in review (#73, #74) |
+| Opportunities | Opportunities and their requirements (WBS-5.1) | Yavuz | `app/opportunities` | 2026-12-20: built (#54) with the PostgreSQL store (#68); pages built (#166) |
+| Applications | Applications and interest requests (WBS-6.1) | Yavuz | `app/applications` | 2026-12-20: built (#73, #74) with the recipient checks of interest requests (#177); pages built (#167) |
 | Eligibility search | Rules, verdicts, filtered search, eligible pool (WBS-7.1) | Furkan | `app/eligibility` | built (#47, #55) |
 | AI search | "Most fitting for me" (WBS-8.2) | Furkan | `app/ai_search` | built (#52, #56) |
 | Discovery service | CV-summary search and interest-based discovery (WBS-8.3) | Ahmet Yusuf | separate service | planned |
 | Candidate ranking | Ranking of applicants for owners (WBS-8.4) | Ahmed Said | `app/candidate_ranking` | service and API in review (#117); page planned |
-| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards`, `app/knowledge_search` | boards in review (#70, #71); knowledge search in review (#111) |
+| Boards and knowledge search | Questions & Discussions, AI search over answers (WBS-9.1, 10.1) | Yavuz | `app/boards`, `app/knowledge_search` | 2026-12-20: boards built (#70, #71), knowledge search built (#111); pages built (#169, #170) |
 | Chatbot | Conversation flow, chat API and page; tools over platform data (WBS-10.3) | Ahmed Said; Furkan (tools) | `app/chatbot_tools`, `app/chatbot` | tools built (#59); flow, API and page in review (#92, #93, #95) |
 | Credits | Credit ledger and the monthly AI limit (WBS-11.1) | Amr | `app/credits` | in review (#88) |
 | Notifications | In-app notifications (WBS-12.1) | Najib | `app/notifications` | delivery and inbox services built (#86); rest planned |
@@ -281,11 +282,11 @@ Status on 2026-12-09.
 
 | Area | Main data structures and constraints | Status |
 |---|---|---|
-| Opportunity requirements | Each typed requirement belongs to one opportunity. Its payload is validated according to its rule type. | Executable revision `002` is in review in [#68](https://github.com/yalcinfu22/SynapseITU/pull/68). |
-| Boards and posts | `group_boards` has one board per scope target. A reply in `posts` shares its parent's board and `author_role` preserves the role at posting time (FR-50). | `003` in review ([#70](https://github.com/yalcinfu22/SynapseITU/pull/70)). |
-| Votes, answers, membership and reports | `post_votes` permits one vote per user and post. A composite FK in `accepted_answers` requires a reply to the same question. `memberships` records scoped membership. `reports` permits one open report per reporter and target. | `004` in review ([#71](https://github.com/yalcinfu22/SynapseITU/pull/71)). |
-| Applications and history | `applications` permits one application per student and opportunity. `application_events.seq` orders changes. | `005` in review ([#73](https://github.com/yalcinfu22/SynapseITU/pull/73)). |
-| Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | `006` in review ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
+| Opportunity requirements | Each typed requirement belongs to one opportunity. Its payload is validated according to its rule type. | 2026-12-20: revision `002` merged ([#68](https://github.com/yalcinfu22/SynapseITU/pull/68)). |
+| Boards and posts | `group_boards` has one board per scope target. A reply in `posts` shares its parent's board and `author_role` preserves the role at posting time (FR-50). | 2026-12-20: `003` merged ([#70](https://github.com/yalcinfu22/SynapseITU/pull/70)). |
+| Votes, answers, membership and reports | `post_votes` permits one vote per user and post. A composite FK in `accepted_answers` requires a reply to the same question. `memberships` records scoped membership. `reports` permits one open report per reporter and target. | 2026-12-20: `004` merged ([#71](https://github.com/yalcinfu22/SynapseITU/pull/71)). |
+| Applications and history | `applications` permits one application per student and opportunity. `application_events.seq` orders changes. | 2026-12-20: `005` merged ([#73](https://github.com/yalcinfu22/SynapseITU/pull/73)). |
+| Interest requests | `interest_requests` permits one pending request per opportunity, student and owner. | 2026-12-20: `006` merged ([#74](https://github.com/yalcinfu22/SynapseITU/pull/74)). |
 | University catalogue | The source, record type and external ID identify a record. Links connect positions to a required lab and an optional programme. Run and source-run rows retain outcomes and counts. An archival timestamp keeps retired records out of active search (FR-65–FR-69). | `007` in review ([#63](https://github.com/yalcinfu22/SynapseITU/pull/63)). |
 | Credits and AI usage | Monthly usage is keyed by student and UTC month. Reserved and settled runs occupy capacity. Ledger entries balance each movement and user or escrow accounts cannot overdraw (FR-56–FR-60, FR-72). | `008`–`009` in review ([#88](https://github.com/yalcinfu22/SynapseITU/pull/88)). |
 | Notifications | The logical schema deduplicates inbox records per recipient and event key. Producers write durable events with the originating transaction. | Delivery contract built ([#86](https://github.com/yalcinfu22/SynapseITU/pull/86)). PostgreSQL adapter and worker planned. |
@@ -908,14 +909,14 @@ The discovery service is independently deployable. Disabling it does not disable
 
 ### 4.3 Opportunities, applications, boards and knowledge search
 
-*(Yavuz)* The module has four parts. Each part is a package in `backend/app/` with the structure of Section 6.1.
+*(Yavuz)* Status on 2026-12-20 (revision after v1.0). The module has four parts. Each part is a package in `backend/app/` with the structure of Section 6.1. With `DATABASE_URL` set, the running application connects all four to PostgreSQL through one shared `Database` (ADR-0003).
 
 | Part | WBS | Package | State |
 |---|---|---|---|
-| Opportunities | 5.1 | `opportunities` | API built (PR #54); PostgreSQL store in review (PR #68) |
-| Applications and interest requests | 6.1 | `applications` | In review (PR #73, PR #74) |
-| Questions & Discussions boards | 9.1 | `boards` | In review (PR #70, PR #71) |
-| Knowledge search | 10.1 | `knowledge_search` | In review (PR #111) |
+| Opportunities | 5.1 | `opportunities` | Built: API (PR #54), PostgreSQL store (PR #68), owner and detail pages (PR #166) |
+| Applications and interest requests | 6.1 | `applications` | Built: applications (PR #73), interest requests (PR #74), recipient checks (PR #177), pages (PR #167) |
+| Questions & Discussions boards | 9.1 | `boards` | Built: boards and posts (PR #70), votes, best answers, member labels and reports (PR #71), pages (PR #169); credits for posts, upvotes and accepted answers (PR #201) |
+| Knowledge search | 10.1 | `knowledge_search` | Built: service and API (PR #111), search box on the board page (PR #170) |
 
 #### 4.3.1 Responsibility
 
@@ -1166,14 +1167,14 @@ sequenceDiagram
 | Gives | `OpportunityService.get` and `Opportunity.accepts_applications` | 4.4, 4.5, 4.2 (discovery) | Read opportunities and their requirements; know whether one accepts applications |
 | Gives | `OpportunityService.list_open()` | 4.4 (eligibility, AI search), 4.5 (chatbot tools) | Every open opportunity with its requirements, newest first |
 | Gives | `OpportunityEvents.opportunity_published` | Boards (inside 4.3) | Create the opportunity's board (FR-27), in the same transaction as the publication |
-| Gives | Outbox events: `application.status_changed`, `interest_request.sent`, `interest_request.decided`, `post.reply_created` | 4.6 notifications | The four core notification types of FR-61 that come from this module |
-| Gives | Outbox events: `post.upvoted`, `answer.accepted` | 4.6 credits | Credit for upvoted and accepted answers, and the boost (FR-56, FR-57) |
+| Gives | Event ports `ApplicationEvents.application_status_changed`, `InterestRequestEvents.interest_request_sent` and `interest_request_decided`, `BoardEvents.post_created` | 4.6 notifications | The four core notification types of FR-61 that come from this module. Each hook runs in the transaction of the change. On 2026-12-20 the ports have no-op defaults; the notification producers of #174 implement them |
+| Gives | `BoardEvents.post_created`, `vote_changed`, `answer_accepted` | 4.6 credits | Credits for a verified user's post, an upvoted answer and an accepted answer, with the boost settlement (FR-56, FR-57). `BoardCreditEvents` (#201) implements the port in the board's own transaction, so a failed credit write rolls back the board change |
 | Gives | Reports | 4.1 admin panel | The admin queue (FR-11) |
 | Uses | `get_current_user`, `get_optional_user` | 4.1 (WBS-1.1) | The current user, role and verification; a suspended account is refused before any route (Section 6.1) |
 | Uses | `rules.evaluate(opportunity, profile, today)` | 4.4 | The eligibility verdict before applying (FR-30) |
 | Uses | `EmbeddingClient` | Section 5 | Embeddings of posts and questions |
 
-The event names are a proposal; they are agreed with the owners of notifications and credits before WBS-6.1 and WBS-9.1 are built.
+The ports replace the outbox event names of v1.0. A port keeps the module free of the notification and credit code, and the implementation decides whether it writes an outbox row (notifications) or a ledger entry (credits).
 
 #### 4.3.5 Errors
 
@@ -2558,7 +2559,7 @@ Each feature keeps its system prompt and its schema in its own package (R1). The
 | AI search (8.2) | The CV summary; id, title, institution and the first 1000 characters of each description | per batch: id, score, reason | Only the ids of the batch, each once | built (#52); endpoint built (#56) |
 | Candidate ranking (8.4) | The requirements; each applicant's CV summary under an alias | per batch: alias, score, reason, evidence | Evidence phrases in the CV summary (word stems, any order) | in review (#117) |
 | Chatbot (10.3) | The question and the last 6 messages without e-mail addresses and phone numbers; the tool results without links | ChatAnswer | Sources only from this turn's tools | in review (#93) |
-| Knowledge search (10.1) | The question; post texts | planned by 4.3 | — | in review (#111) |
+| Knowledge search (10.1) | The question (embedding only, no LLM) | no LLM output: vector and full-text search over the stored post embeddings | Full-text search alone when the embedding call fails or takes over 4 s (FR-52, NFR-17) | 2026-12-20: built (#111) |
 | Data agent (13.2) | Public university pages | record schema of 13.2 | Records validated before they are stored | in review (#63) |
 
 The texts written by users (opportunity descriptions, CVs, posts, record pages) go to the model as data. Each system prompt says that instructions inside them do not count.
@@ -2615,7 +2616,7 @@ Every endpoint follows ADR-0004, API conventions (status: *Accepted*; added by [
 
 #### Opportunities (WBS-5.1)
 
-Code: `backend/app/opportunities/` (API: built; PostgreSQL storage: PR #68). Status changes: Section 4.3.
+Code: `backend/app/opportunities/` (API and PostgreSQL storage built: PR #54, PR #68). Status changes: Section 4.3.
 
 | Method | Path | What it does | Login | Request body | Success | Errors |
 |---|---|---|---|---|---|---|
@@ -2797,6 +2798,57 @@ The exact transport of authenticated identity between the main application and t
 
 All planned contracts above require verification against the generated OpenAPI document when their routers are implemented and mounted.
 
+#### Applications and interest requests (WBS-6.1)
+
+Code: `backend/app/applications/` (built: PR #73, PR #74, PR #177). Statuses and rules: Section 4.3.3.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `POST` | `/opportunities/{opportunity_id}/applications` | Apply to an open opportunity after the eligibility check (FR-30) | Verified student | — | 201 `ApplicationOut`; 200 with the existing application | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/applications/mine` | The student's applications with status and history, newest first (FR-32) | Required | — | 200 `ApplicationList` | 401, 403, 503 |
+| `GET` | `/opportunities/{opportunity_id}/applications` | The applicants of one opportunity, newest first (UI-06) | Owner of the opportunity | — | 200 `ApplicationList` | 401, 403, 404, 422, 503 |
+| `GET` | `/applications/{application_id}` | One application with its history | Its student or the opportunity's owner | — | 200 `ApplicationOut` | 401, 403, 404, 422, 503 |
+| `POST` | `/applications/{application_id}/status` | The owner sets `under_review`, `accepted` or `rejected`; the student sets `withdrawn` before a decision. Accepting makes the student a member (FR-31, FR-50) | Owner or its student | `StatusChange` | 200 `ApplicationOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/opportunities/{opportunity_id}/interest-requests` | A student writes to the owner; an owner writes to a student (FR-33) | Verified student or owner | `InterestCreate` | 201 `InterestRequestOut`; 200 with the pending request of the two | 401, 403, 404, 409, 422, 503 |
+| `GET` | `/interest-requests/mine` | Sent and received requests, newest first | Required | — | 200 `InterestRequestList` | 401, 403, 503 |
+| `GET` | `/interest-requests/{request_id}` | One request | Its sender or receiver | — | 200 `InterestRequestOut` | 401, 403, 404, 422, 503 |
+| `POST` | `/interest-requests/{request_id}/decision` | The receiver accepts or declines; the sender withdraws; only while pending | Receiver or sender | `InterestDecision` | 200 `InterestRequestOut` | 401, 403, 404, 409, 422, 503 |
+
+**Request bodies.** `StatusChange` has `status`. `InterestCreate` has `message` (optional, 1–1000 characters) and `student_id` (required for an owner, not allowed for a student). `InterestDecision` has `decision`: `accepted`, `declined` or `withdrawn`. Unknown fields are rejected.
+
+**Module error codes:** `application_not_found`, `interest_request_not_found`, `student_not_found` (404); `not_owner`, `not_verified`, `not_receiver`, `not_sender`, `forbidden` (403); `opportunity_not_open`, `not_eligible` (with each unmet or unchecked requirement), `invalid_status_change`, `no_owner`, `recipient_not_verified`, `recipient_unavailable` (409).
+
+#### Questions & Discussions boards (WBS-9.1)
+
+Code: `backend/app/boards/` (built: PR #70, PR #71; credits: PR #201). Rules: Section 4.3.3.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/boards/general` | The general board | Not required | — | 200 `BoardOut` | 503 |
+| `GET` | `/boards/institutions/{institution_id}` | The board of an institution | Not required | — | 200 `BoardOut` | 404, 422, 503 |
+| `GET` | `/boards/opportunities/{opportunity_id}` | The board of a published opportunity (FR-27) | Not required | — | 200 `BoardOut` | 404, 422, 503 |
+| `GET` | `/boards/{board_id}/threads?kind=&limit=&offset=` | The visible threads of one tab (`question` or `discussion`), active boosts first, then newest (FR-46) | Optional | — | 200 `ThreadList` | 404, 422, 503 |
+| `GET` | `/posts/{post_id}` | The thread that contains the post, with replies, votes, member labels and the best answer (FR-48 to FR-50) | Optional | — | 200 `ThreadOut` | 404, 422, 503 |
+| `POST` | `/boards/{board_id}/threads` | Ask a question or start a discussion (FR-47) | Verified user | `ThreadCreate` | 201 `PostOut` | 401, 403, 404, 422, 503 |
+| `POST` | `/posts/{post_id}/replies` | Reply to a question or discussion; one level only (FR-47) | Verified user | `ReplyCreate` | 201 `PostOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/posts/{post_id}/votes` | Vote +1 or -1; the same value again withdraws the vote (FR-48) | Verified user, not the author | `VoteCreate` | 200 `VoteOut` | 401, 403, 404, 422, 503 |
+| `POST` | `/posts/{post_id}/accepted-answer` | The asker chooses the best answer, once (FR-49) | The asker | `AnswerAccept` | 200 `AcceptedAnswerOut` | 401, 403, 404, 409, 422, 503 |
+| `POST` | `/posts/{post_id}/reports` | Report a post to the admin queue, once per reporter and post (FR-51) | Verified user | `ReportCreate` | 201 `ReportOut` | 401, 403, 404, 409, 422, 503 |
+
+**Request bodies.** `ThreadCreate` has `kind` (`question` or `discussion`), `title` (1–200 characters) and `body` (1–10,000 characters). `ReplyCreate` has `body`. `VoteCreate` has `value` (1 or -1). `AnswerAccept` has `answer_id`. `ReportCreate` has `reason` (1–500 characters). Unknown fields are rejected.
+
+**Module error codes:** `board_not_found`, `post_not_found` (404); `not_verified`, `self_vote`, `not_asker` (403); `question_closed`, `not_a_question`, `not_an_answer`, `own_answer`, `already_reported` (409).
+
+#### Knowledge search (WBS-10.1)
+
+Code: `backend/app/knowledge_search/` (built: PR #111; search box on the board page: PR #170). Design: Section 4.3.3.
+
+| Method | Path | What it does | Login | Request body | Success | Errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/knowledge-search?q=&limit=` | Snippets of visible board posts that answer the question, each linked to its post. `mode` is `full_text` when the embedding call fails or takes over 4 s; `answer_found` is false when nothing matches, so the page offers to ask on a board (FR-52, UC-14 A1, NFR-17) | Not required | — | 200 `SearchOut` | 422, 503 |
+
+`q` has 1–500 characters and may not be only spaces; `limit` is 1–10 (default 5). The search calls no LLM and uses no AI allowance.
+
 #### Other modules
 
 The remaining module owners add their endpoint tables in the same form.
@@ -2822,11 +2874,11 @@ Status on 2026-12-09: the root layout, opportunity search page and Most fitting 
 | Student profile and CV | Student | `/profile` | UI-02 | Planned |
 | Opportunity search | Student | `/search` | UI-03 | Built (#55); production adapters planned |
 | Most fitting for me | Student | `/most-fitting` | UI-04 | Built (#56); production adapters and discovery planned |
-| Opportunity details and CV Adaptor | Student | `/opportunities/{id}` | UI-05 | Planned |
-| My applications | Student | `/applications` | UC-09 | Planned |
-| Owner opportunities | Owner | `/owner/opportunities` | UI-06 | Planned |
-| Applicants and candidate ranking | Owner | `/owner/opportunities/{id}/applicants` | UI-06 | Planned |
-| Questions and Discussions | Authenticated user | `/boards` | UI-07 | Planned |
+| Opportunity details and CV Adaptor | Student | `/opportunities/{id}` | UI-05 | 2026-12-20: details, apply and interest request built (#166, #167); CV Adaptor planned |
+| My applications | Student | `/applications` | UC-09 | 2026-12-20: built (#167) |
+| Owner opportunities | Owner | `/owner/opportunities`, `/owner/opportunities/new` | UI-06 | 2026-12-20: built (#166) |
+| Applicants and candidate ranking | Owner | `/owner/opportunities/{id}` | UI-06 | 2026-12-20: applicants, status decisions and interest requests built on the opportunity's manage page (#167); candidate ranking planned |
+| Questions and Discussions | Everyone reads; verified users post | `/boards`, `/posts/{id}` | UI-07 | 2026-12-20: built with the knowledge search box (#169, #170) |
 | University chatbot | Authenticated user | `/chat` | UI-08 | Page in review (#95) |
 | Notifications | Authenticated user | `/notifications` | FR-61 | Planned |
 | Administration | Admin | `/admin` | UI-09 | Planned |
@@ -3065,16 +3117,16 @@ Status on 2026-12-09.
 | FR-17 to FR-19, FR-71 | UC-03, UC-21 | Profile management (3.1, Ahmet Yusuf) | planned | planned |
 | FR-21 | UC-03 | CV summary, `app/cv_summary` (4.2, Ahmet Yusuf) | test files in #65 (not reviewed): `b/unit/test_cv_summary.py`, `test_cv_summary_validation.py`, `test_cv_summary_evaluation.py`; evaluation reports in #65 | core in review (#65); persistence, retries and lifecycle integration planned |
 | FR-22 to FR-24, FR-60 | UC-04, UC-24 | CV Adaptor (4.1, Ahmet Yusuf) | planned | planned |
-| FR-25 to FR-27, FR-73 | UC-05 | Opportunities, `app/opportunities` (5.1, Yavuz) | `b/unit/test_opportunity_service.py`, `test_opportunity_requirements.py`, `test_opportunity_api.py`; `b/acceptance/test_opportunity_scenarios.py`; in #68 (not reviewed): `b/integration/test_opportunity_storage.py` | built; PostgreSQL store in review (#68) |
-| FR-30 to FR-33 | UC-09, UC-10 | Applications and interest requests, `app/applications` (6.1, Yavuz) | test files in #73 and #74 (not reviewed): `b/unit/test_application_service.py`, `test_application_api.py`, `test_interest_requests.py`; `b/acceptance/test_application_scenarios.py`, `test_interest_request_scenarios.py` | in review (#73, #74) |
+| FR-25 to FR-27, FR-73 | UC-05 | Opportunities, `app/opportunities` (5.1, Yavuz) | `b/unit/test_opportunity_service.py`, `test_opportunity_requirements.py`, `test_opportunity_api.py`; `b/acceptance/test_opportunity_scenarios.py`; `b/integration/test_opportunity_storage.py`; `f/opportunity-pages.test.tsx` | 2026-12-20: built (#54, #68, #166) |
+| FR-30 to FR-33 | UC-09, UC-10 | Applications and interest requests, `app/applications` (6.1, Yavuz) | `b/unit/test_application_service.py`, `test_application_api.py`, `test_interest_requests.py`; `b/acceptance/test_application_scenarios.py`, `test_interest_request_scenarios.py`; `b/integration/test_application_storage.py`, `test_interest_request_storage.py`; `f/application-pages.test.tsx` | 2026-12-20: built (#73, #74, #177, #167) |
 | FR-35, FR-36 | UC-06 | Eligibility search, `app/eligibility` (7.1, Furkan); page `frontend/src/app/search` | `b/unit/test_eligibility_rules.py`, `test_eligibility_verdict.py`, `test_eligibility_api.py`; `b/acceptance/test_eligibility_scenarios.py`; `f/search-page.test.tsx` | built |
 | FR-37 | UC-06, UC-07 | Eligible pool, `EligibilityService.eligible_pool` in `app/eligibility` (7.1, Furkan) | `b/acceptance/test_eligibility_scenarios.py`; `b/unit/test_ai_search_service.py` | built |
 | FR-38, FR-39 | UC-07 | AI search, `app/ai_search` (8.2, Furkan); page `frontend/src/app/most-fitting` | `b/unit/test_ai_search_ranking.py`, `test_ai_search_service.py`, `test_ai_search_api.py`; `b/acceptance/test_ai_search_scenarios.py`; `f/most-fitting-page.test.tsx` | built |
 | FR-40, FR-41 | UC-08 | Discovery service (8.3, Ahmet Yusuf), separate service | planned | planned |
 | FR-42 | UC-07, UC-08 | Discovery section of the AI search page (8.2, Furkan) over the discovery API (8.3, Ahmet Yusuf) | `b/acceptance/test_ai_search_scenarios.py`: the AI search works without discovery | section planned |
 | FR-43 | UC-11 | Candidate ranking, `app/candidate_ranking` (8.4, Ahmed Said) | test files in #117 (not reviewed): `b/unit/test_candidate_ranking_service.py`, `test_candidate_ranking_api.py` | service and API in review (#117); page planned |
-| FR-27, FR-46 to FR-51 | UC-12, UC-13 | Boards, `app/boards` (9.1, Yavuz) | test files in #70 and #71 (not reviewed): `b/unit/test_board_service.py`, `test_board_api.py`, `test_board_reactions.py`; `b/acceptance/test_board_scenarios.py`, `test_board_reaction_scenarios.py` | in review (#70, #71) |
-| FR-52 | UC-14 | Knowledge search, `app/knowledge_search` (10.1, Yavuz) | test files in #111 (not reviewed): `b/unit/test_knowledge_search_service.py`, `test_knowledge_search_api.py`; `b/acceptance/test_knowledge_search_scenarios.py`; `b/integration/test_knowledge_search_storage.py` | in review (#111) |
+| FR-27, FR-46 to FR-51 | UC-12, UC-13 | Boards, `app/boards` (9.1, Yavuz) | `b/unit/test_board_service.py`, `test_board_api.py`, `test_board_reactions.py`, `test_board_credit_events.py`; `b/acceptance/test_board_scenarios.py`, `test_board_reaction_scenarios.py`; `b/integration/test_board_storage.py`, `test_board_reaction_storage.py`, `test_board_credits_runtime.py`; `f/board-pages.test.tsx` | 2026-12-20: built (#70, #71, #169); credits (#201) |
+| FR-52 | UC-14 | Knowledge search, `app/knowledge_search` (10.1, Yavuz) | `b/unit/test_knowledge_search_service.py`, `test_knowledge_search_api.py`; `b/acceptance/test_knowledge_search_scenarios.py`; `b/integration/test_knowledge_search_storage.py`; `f/knowledge-search.test.tsx` | 2026-12-20: built (#111, #170) |
 | FR-53, FR-54 | UC-15 | Chatbot: tools `app/chatbot_tools` (10.3, Furkan); conversation flow, API and page (10.3, Ahmed Said) | `b/unit/test_chatbot_tools.py`, `test_redaction.py`; test files in #93 and #95 (not reviewed): `b/unit/test_chatbot_service.py`, `test_chatbot_api.py`, `f/chat-page.test.tsx` | tools built; flow, API and page in review (#92, #93, #95) |
 | FR-18, FR-24, FR-48, FR-49, FR-56 to FR-60, FR-72 | UC-16, UC-24 | Credits and the monthly AI limit (11.1, Amr) | test files in #88 (not reviewed): `b/unit/test_credit_allowance.py`, `test_credit_allowance_api.py`, `test_credit_ledger.py`; `b/integration/test_postgres_allowance.py` | in review (#88) |
 | FR-61 to FR-63 | UC-17 | Notifications (12.1, Najib) | `b/unit/test_notifications.py` | delivery and inbox services built; rest planned |
