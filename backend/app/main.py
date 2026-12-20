@@ -39,6 +39,7 @@ from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
+from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
 from app.discovery.http_boundary import DiscoveryCacheMiddleware
@@ -66,6 +67,8 @@ from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.university_import.admin_api import create_admin_import_router
+from app.university_import.admin_runtime import ImportStatusReader
 from app.verification.api import router as verification_router
 
 
@@ -85,6 +88,7 @@ def create_app(
     cv_generator: CvSummaryGenerator | None = None,
     cv_extractor: PdfTextExtractor | None = None,
     run_profile_workers: bool = True,
+    cv_summary_config: CvSummaryConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
@@ -104,6 +108,12 @@ def create_app(
         and profile_config.database_url != make_url(async_database_url(database_url))
     ):
         raise ValueError("profile and application runtime must use the same database")
+    if cv_summary_config is not None:
+        if profile_config is None:
+            raise ValueError("CV summary requires the private profile runtime")
+        if cv_switches is not None or cv_generator is not None:
+            raise ValueError("Choose configured CV summary or injected adapters, not both")
+        cv_summary_config.validate_profile(profile_config)
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -120,6 +130,7 @@ def create_app(
                             generator=cv_generator,
                             extractor=cv_extractor,
                             run_workers=run_profile_workers,
+                            cv_summary_config=cv_summary_config,
                         )
                     )
                 jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
@@ -218,6 +229,11 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
+
+        async def import_status_connection() -> ImportStatusReader:
+            return ImportStatusReader(engine)
+
+        app.include_router(create_admin_import_router(import_status_connection))
         app.include_router(create_admin_router(session_factory(engine)))
     if discovery_gateway is not None:
         app.add_middleware(DiscoveryCacheMiddleware)
@@ -246,5 +262,6 @@ app = create_app(
     mailer=mailer_from_env(),
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
+    cv_summary_config=CvSummaryConfig.from_env(),
     discovery_gateway=DiscoveryGateway.from_env(),
 )
