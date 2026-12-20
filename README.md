@@ -214,16 +214,34 @@ State of `dev` at `8efaed1` (20 December 2026), read from `backend/app/main.py` 
 | Hide and show (`POST /eligibility/opportunities/{id}/hide`, `.../show`) | Stored in PostgreSQL. Need a login as a verified student. |
 | `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until an administrator sets it to true (`PATCH /admin/settings/ai_feature.ai_search`). The ranker can have its own model settings (`AI_SEARCH_LLM_*`), and `AI_SEARCH_KEEP_WARM_SECONDS` keeps the embedding model loaded. Needs a login as a verified student. |
 | `GET /credits/ai-allowance` | With a database, answers from the stored monthly allowance and credit balance. |
-| `/profiles/me`, `/profiles/me/cv` and the CV summary | The routers are mounted. They work when the profile runtime is on (`SYNAPSEITU_PROFILES_ENABLED=1` with its settings); otherwise they answer 503 `not_configured`. |
+| `/profiles/me`, `/profiles/me/cv` and the CV summary | The routers are mounted. They work when the profile runtime is on (`SYNAPSEITU_PROFILES_ENABLED=1` with its settings, see `docs/student-profile-integration.md`); otherwise they answer 503 `not_configured`. Nothing in `dev` starts the CV summary worker: the worker starts only when `create_app` gets `cv_switches` and `cv_generator` (`backend/app/profiles/runtime.py`), and `backend/app/main.py` gives neither. So the summary of an uploaded CV stays `pending`, and with its switch on, Most Fitting answers `no_cv_summary` for every real student. An open PR connects the worker. |
 | Notifications | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/notifications`, `/notifications/unread-count`, `/notifications/{id}/read` and `/notifications/preferences` are mounted (#199). They need a login. No part of the application sends a notification event yet, so the inbox stays empty. |
 | Administration (WBS-2.2) | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/admin/users`, `/admin/settings` and `/admin/audit-events` are mounted (#200). They need a login as an administrator. `python -m app.admin.grant <e-mail>` makes a registered and verified account an administrator (#196, see the module). |
 | Discovery (WBS-8.3) | `POST /discovery/search` and `POST /discovery/interests` are in a separate application (`app.discovery.main:app`, #126), not in `backend/app/main.py`. That application has no login service and no Discovery service: a request answers 401 without a token and 503 `not_configured` with one. |
 | CV Adaptor (WBS-4.1) | The core service is in `backend/app/cv_adaptor/` (#124). No route uses it yet. |
 | `/opportunities/...`, boards, boosts, applications, interest requests, knowledge search | Connected to PostgreSQL when `DATABASE_URL` is set; they need a login. |
-| Candidate ranking, chat | Need a login. |
+| Chat (`/chat/...`) and candidate ranking | The routes are mounted, but no service is connected: each chat route answers 503 `not_configured` to a verified student (`backend/app/chatbot/api.py`), and the candidate ranking answers 503 `not_configured` to a verified owner. The `/chat` page also sends no login with its requests. |
 | Pages | `/` (for a student, the dashboard of #198: it reads `/profiles/me`, `/credits/ai-allowance` and `/notifications/unread-count`), `/login`, `/register`, `/verify`, `/profile`, `/search`, `/most-fitting`, `/chat`, `/account`, `/inbox`, `/administration`, the owner, application, board and post pages and the others under `frontend/src/app`. |
 
 The tests do not depend on this state: they give each route an in-memory store or a test database.
+
+### First run with real accounts
+
+The order of a first run with Compose, real accounts and no SQL.
+
+Before you start:
+
+- Set `AUTH_SIGNING_KEY` in `.env` (see `.env.example`). Without it, the application has no login.
+- The frontend of Compose is a production build, and it does not log in on `http://localhost:3000`. Use the development frontend on the host, as step 5 of `docs/student-profile-integration.md` shows.
+- The application has no setting for an SMTP user name or password (`mailer_from_env` in `backend/app/auth/runtime.py`). So the verification mail needs a mail server that takes mail with no login: in Compose, Mailpit (http://localhost:8025).
+
+1. **Tables.** `docker compose run --rm --build migrate upgrade head`.
+2. **Allow-list (operator).** Add the e-mail domain of the institution: `docker compose run --rm --no-deps --entrypoint /app/backend/.venv/bin/python backend -m app.verification.allow_list "<institution>" <domain>`. Without it, the link of the verification mail answers 403 `domain_not_allowed`, and the account stays read-only.
+3. **Register and verify.** Register on `/register` as a student or an owner, then open the link of the mail in Mailpit. Do this for the future administrator, the owner and the student.
+4. **First administrator (operator).** `docker compose run --rm --no-deps --entrypoint /app/backend/.venv/bin/python backend -m app.admin.grant <e-mail>`. The account must be registered and verified.
+5. **Switches (administrator).** In `/administration/settings`, turn on the AI features to use, for example `ai_search` for Most Fitting. A switch that is not stored is off.
+6. **Opportunity (owner).** On `/owner/opportunities/new`, fill the form and publish. A published opportunity is open at once.
+7. **Student.** Turn on the profile runtime (`compose.profile-demo.yml` and a private CV folder, see `docs/student-profile-integration.md`). On `/profile`, fill the profile and upload the CV. `/search` then shows the open opportunities and whether the student meets their requirements. On `dev`, `/most-fitting` answers `no_cv_summary`, because the CV summary stays `pending` (see the table above).
 
 ## Local Docker check: verify the shared test environment
 
