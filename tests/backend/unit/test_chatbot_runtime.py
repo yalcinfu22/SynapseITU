@@ -17,7 +17,7 @@ def test_chat_defaults_off():
     [
         replace(AISettings(), llm_base_url="https://external.example/v1"),
         replace(AISettings(), llm_api_key="secret"),
-        replace(AISettings(), llm_timeout_s=60),
+        replace(AISettings(), llm_timeout_s=91),
         replace(AISettings(), llm_max_retries=3),
     ],
 )
@@ -53,3 +53,29 @@ async def test_successful_receipts_are_scoped_to_request_content():
     assert await store.receipt(student, conversation, "Hello", key) == result
     with pytest.raises(ApiError, match="new request key"):
         await store.receipt(student, conversation, "Changed", key)
+
+
+def test_local_compose_host_and_long_timeout():
+    config = ChatRuntimeConfig.from_env(
+        {
+            "SYNAPSEITU_CHATBOT_ENABLED": "1",
+            "LLM_BASE_URL": "http://host.docker.internal:11434/v1",
+            "LLM_TIMEOUT_SECONDS": "90",
+        }
+    )
+    assert config.settings.llm_timeout_s == 90
+
+
+def test_hosted_requires_explicit_approval_and_model():
+    env = {
+        "SYNAPSEITU_CHATBOT_ENABLED": "1",
+        "SYNAPSEITU_CHATBOT_PROVIDER": "anthropic",
+        "SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL": "claude-test",
+        "ANTHROPIC_API_KEY": "test-key",
+    }
+    with pytest.raises(ValueError, match="Invalid chatbot"):
+        ChatRuntimeConfig.from_env(env)
+    config = ChatRuntimeConfig.from_env({**env, "SYNAPSEITU_CHATBOT_HOSTED_APPROVED": "1"})
+    assert config.settings.llm_base_url == "https://api.anthropic.com/v1/messages"
+    assert config.settings.llm_model == "claude-test"
+    assert "test-key" not in repr(config)

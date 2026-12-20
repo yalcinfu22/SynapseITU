@@ -9,7 +9,7 @@ import math
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import asyncpg
 import httpx
@@ -20,6 +20,7 @@ from app.admin.service import SettingsReader
 from app.ai import AISettings, LLMGateway
 from app.ai.llm import OpenAICompatibleChatBackend
 from app.ai_search.ports import ReservationAlreadyClaimed
+from app.chatbot.anthropic import ANTHROPIC_URL, AnthropicChatBackend
 from app.chatbot.postgres import PostgresConversationStore, parse_id
 from app.chatbot.service import ChatService, ChatUnavailable, ConversationNotFound, Outcome
 from app.chatbot_tools.ports import RecordLink, UniversityRecord
@@ -37,18 +38,37 @@ class ChatRuntimeConfig:
     settings: AISettings
     transport: httpx.MockTransport | None = field(default=None, repr=False)
 
+    provider: str = "local"
+    hosted_approved: bool = False
+
     def __post_init__(self):
+        local = (
+            self.provider == "local"
+            and self.settings.llm_base_url
+            in (
+                "http://127.0.0.1:11434/v1",
+                "http://localhost:11434/v1",
+                "http://host.docker.internal:11434/v1",
+            )
+            and not self.settings.llm_api_key
+        )
+        hosted = (
+            self.provider == "anthropic"
+            and self.hosted_approved
+            and self.settings.llm_base_url == ANTHROPIC_URL
+            and bool(self.settings.llm_api_key.strip())
+        )
         if (
-            self.settings.llm_base_url
-            not in ("http://127.0.0.1:11434/v1", "http://localhost:11434/v1")
-            or self.settings.llm_api_key
+            not (local or hosted)
             or not self.settings.llm_model.strip()
             or not math.isfinite(self.settings.llm_timeout_s)
-            or not 0 < self.settings.llm_timeout_s <= 12
+            or not 0 < self.settings.llm_timeout_s <= 90
             or not 0 <= self.settings.llm_max_retries <= 2
             or (self.transport is not None and type(self.transport) is not httpx.MockTransport)
         ):
-            raise ValueError("Chatbot requires an approved local model and bounded settings.")
+            raise ValueError(
+                "Chatbot requires an approved local or hosted model and bounded settings."
+            )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
@@ -59,9 +79,19 @@ class ChatRuntimeConfig:
         if enabled != "1":
             raise ValueError("SYNAPSEITU_CHATBOT_ENABLED must be 0 or 1.")
         try:
-            return cls(AISettings.from_env(env))
+            settings = AISettings.from_env(env)
+            provider = env.get("SYNAPSEITU_CHATBOT_PROVIDER", "local")
+            approved = env.get("SYNAPSEITU_CHATBOT_HOSTED_APPROVED", "0") == "1"
+            if provider == "anthropic":
+                settings = replace(
+                    settings,
+                    llm_base_url=ANTHROPIC_URL,
+                    llm_model=env.get("SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL", ""),
+                    llm_api_key=env.get("ANTHROPIC_API_KEY", ""),
+                )
+            return cls(settings, provider=provider, hosted_approved=approved)
         except (ValueError, TypeError, OverflowError):
-            raise ValueError("Invalid local chatbot configuration.") from None
+            raise ValueError("Invalid chatbot configuration.") from None
 
 
 class PostgresChat:
@@ -71,7 +101,9 @@ class PostgresChat:
         self.gateway = gateway
 
     @asynccontextmanager
-    async def service(self, student_id: str) -> AsyncIterator[ChatService]:
+    async def service(
+        self, student_id: str, *, read_only: bool = False
+    ) -> AsyncIterator[ChatService]:
         try:
             async with self.database.transaction():
                 session = self.database.session()
@@ -81,8 +113,11 @@ class PostgresChat:
                 driver = raw.driver_connection
                 # Recheck live authorization and serialize all turns of this student across
                 # workers before touching quota. NOWAIT rejects concurrent attempts.
+                query = "SELECT role,verified_at,suspended_at FROM users WHERE id=$1"
+                if not read_only:
+                    query += " FOR UPDATE NOWAIT"
                 row = await driver.fetchrow(
-                    "SELECT role,verified_at,suspended_at FROM users WHERE id=$1 FOR UPDATE NOWAIT",
+                    query,
                     parse_id(student_id),
                 )
                 if (
@@ -104,7 +139,6 @@ class PostgresChat:
                     store=PostgresConversationStore(driver),
                     switch=settings,
                     allowance=allowance,
-                    turn_timeout_s=45,
                 )
         except asyncpg.LockNotAvailableError as err:
             raise ApiError(
@@ -125,7 +159,7 @@ class PostgresChat:
             return await chat.start(student_id)
 
     async def history(self, student_id: str, conversation_id: str):
-        async with self.service(student_id) as chat:
+        async with self.service(student_id, read_only=True) as chat:
             return await chat.history(student_id, conversation_id)
 
     async def send(self, student_id: str, conversation_id: str | None, question: str, key: str):
@@ -164,8 +198,13 @@ async def open_chat_runtime(config: ChatRuntimeConfig, database: Database, oppor
     async with httpx.AsyncClient(
         trust_env=False, follow_redirects=False, transport=config.transport
     ) as client:
+        backend = (
+            AnthropicChatBackend(config.settings, client=client)
+            if config.provider == "anthropic"
+            else OpenAICompatibleChatBackend(config.settings, client=client)
+        )
         gateway = LLMGateway(
-            OpenAICompatibleChatBackend(config.settings, client=client),
+            backend,
             timeout_s=config.settings.llm_timeout_s,
             max_retries=config.settings.llm_max_retries,
         )
