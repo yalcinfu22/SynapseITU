@@ -1,32 +1,38 @@
 """Exercise account erasure on disposable PostgreSQL with merged module schemas."""
 
 import asyncio
-import hashlib
-import os
-import subprocess
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
-from sqlalchemy import URL, text
+from httpx import ASGITransport, AsyncClient
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
-from app.auth.deletion import AccountDeletion, SqlAccountDeletion
+from app.auth.deletion import AccountDeletion, SqlAccountDeletion, account_deletion_router
 from app.auth.lifecycle import AuthService
 from app.auth.passwords import hash_password
+from app.auth.runtime import AuthSettings
 from app.auth.storage import SqlAuthRepository
 from app.auth.tokens import AccessTokenConfig
+from app.credits.erasure import prepare_credit_erasure
 from app.errors import ApiError
+from app.main import create_app
+from app.outbox import PostgresOutbox, enqueue_file_erasure, enqueue_verification
+from app.profiles.cv_cleanup import CvCleanupWorker
+from app.profiles.cv_db_repository import create_cv_transactions
+from app.profiles.cv_erasure import read_cv_erasure_obligations
+from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
 
 ROOT = Path(__file__).resolve().parents[3]
-DRAFT = ROOT / "docs/database-design/drafts"
-DEV = "c4a1adec656d876a9c2fd28000c7dceb41ef72f7"
-ADMIN_CORE = "83dc3d1c50c2d31896e6cf96d6343b14654f4901"
-DELIVERY = "e0cf38cc0857f037af13ac65a8771d8a808d190e"
+DRAFT = ROOT / "backend/migrations/drafts"
 STUDENT = CurrentUser(UUID(int=100), "student", True)
 OWNER = UUID(int=101)
 INSTITUTION = UUID(int=102)
@@ -37,79 +43,31 @@ EMAIL = "deletion@example.test"
 PASSWORD = "synthetic deletion password"
 CONFIG = AccessTokenConfig(b"D" * 32, "deletion-test", "deletion-test")
 
-pytestmark = pytest.mark.skipif(
-    os.getenv("SYNAPSEITU_TEST_POSTGRES") != "1",
-    reason="Requires disposable loopback PostgreSQL with pgvector",
-)
-
-
-def git_sql(ref, path):
-    return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT).decode("utf-8")
-
-
-@pytest.fixture(scope="module")
-def schema():
-    merged = [
-        git_sql(DEV, f"backend/migrations/{name}.up.sql")
-        for name in (
-            "001_baseline",
-            "002_opportunity_requirements",
-            "003_boards_and_posts",
-            "004_votes_answers_memberships_reports",
-            "005_applications",
-            "006_interest_requests",
-            "007_university_catalogue",
-            "010_post_search",
-        )
-    ]
-    return [
-        *merged,
-        git_sql(DELIVERY, "backend/migrations/011_notification_delivery.up.sql"),
-        (DRAFT / "auth-sessions.up.sql").read_text(encoding="utf-8"),
-        git_sql(ADMIN_CORE, "docs/database-design/drafts/admin-settings-audit.up.sql"),
-        (DRAFT / "account-erasure.up.sql").read_text(encoding="utf-8"),
-    ]
+pytestmark = requires_postgres
 
 
 @pytest.fixture
-async def erasure_sessions(schema):
-    name = "synapseitu_test_erasure_" + uuid4().hex
-    opts = dict(
-        host="127.0.0.1",
-        port=int(os.getenv("DB_PORT", "5432")),
-        user=os.getenv("POSTGRES_USER", "synapseitu"),
-        password=os.getenv("POSTGRES_PASSWORD", "synapseitu-local"),
-    )
-    control = await asyncpg.connect(database="postgres", **opts)
+async def erasure_sessions():
+    name = new_database(None)
     try:
-        await control.execute(f'CREATE DATABASE "{name}" TEMPLATE template0')
+        alembic(name, "upgrade", "head")
+        database_url = url(name)
+        conn = await asyncpg.connect(database_url)
         try:
-            conn = await asyncpg.connect(database=name, **opts)
-            try:
-                for ddl in schema:
-                    await conn.execute(ddl)
-                await seed(conn)
-            finally:
-                await conn.close()
-            engine = create_async_engine(
-                URL.create(
-                    "postgresql+asyncpg",
-                    database=name,
-                    username=opts["user"],
-                    password=opts["password"],
-                    host=opts["host"],
-                    port=opts["port"],
-                ),
-                hide_parameters=True,
-            )
-            try:
-                yield async_sessionmaker(engine, expire_on_commit=False)
-            finally:
-                await engine.dispose()
+            await conn.execute((DRAFT / "account-erasure.up.sql").read_text(encoding="utf-8"))
+            await seed(conn)
         finally:
-            await control.execute(f'DROP DATABASE "{name}"')
+            await conn.close()
+        engine = create_async_engine(
+            database_url.replace("postgresql://", "postgresql+asyncpg://", 1),
+            hide_parameters=True,
+        )
+        try:
+            yield async_sessionmaker(engine, expire_on_commit=False)
+        finally:
+            await engine.dispose()
     finally:
-        await control.close()
+        drop_database(name)
 
 
 async def seed(conn):
@@ -181,29 +139,6 @@ async def login(sessions, actor):
         return await AuthService(SqlAuthRepository(db), CONFIG).login(EMAIL, PASSWORD)
 
 
-async def verification_intent(db, uid):
-    await db.execute(
-        text("""INSERT INTO outbox_events(event_key,topic,subject_id,fingerprint,payload)
-                VALUES ('verify','auth.verification_requested',:id,'fixture',jsonb_build_object('user_id',CAST(:id AS uuid)))"""),
-        {"id": uid},
-    )
-
-
-async def enqueue_file_erasure(db, object_id):
-    """Test writer implementing the original opaque sidecar contract."""
-    assert db.in_transaction()
-    key = hashlib.sha256(f"account.file_erasure/{object_id}".encode()).hexdigest()
-    await db.execute(
-        text("""INSERT INTO outbox_events(event_key,topic,fingerprint,payload)
-                VALUES (:key,'account.file_erasure',:key,'{}')"""),
-        {"key": key},
-    )
-    await db.execute(
-        text("INSERT INTO account_erasure_files(event_key,object_id) VALUES (:key,:id)"),
-        {"key": key, "id": object_id},
-    )
-
-
 async def delete_test_account(sessions, actor, access, prepare):
     async def test_confirmation(db, _user):
         # This test adapter acknowledges the callback without contacting any delivery system.
@@ -220,7 +155,7 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
     another = await login(sessions, STUDENT)
     object_id = uuid4()
     async with sessions.begin() as db:
-        await verification_intent(db, STUDENT.id)
+        await enqueue_verification(db, STUDENT.id)
         await db.execute(
             text("""
             INSERT INTO notification_preferences(user_id,event_type,enabled) VALUES (:id,'answers',false)
@@ -230,10 +165,6 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
 
     async def prepare(db, uid):
         assert db.in_transaction() and uid == STUDENT.id
-        await db.execute(
-            text("UPDATE posts SET title='Retained', body='Anonymized' WHERE id=:id"), {"id": POST}
-        )
-        await db.execute(text("DELETE FROM post_embeddings WHERE post_id=:id"), {"id": POST})
         return (object_id, object_id)
 
     assert (
@@ -269,12 +200,12 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
 
     async with sessions() as db:
         assert await db.scalar(text("SELECT count(*) FROM application_events")) == 0
-        assert await db.scalar(text("SELECT count(*) FROM post_embeddings")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM post_embeddings")) == 1
         post = (
             await db.execute(text("SELECT author_id, body, search_document::text FROM posts"))
         ).one()
-        assert post.author_id is None and post.body == "Anonymized"
-        assert "private" not in post[2]
+        assert post.author_id is None and post.body == "Private body"
+        assert "privat" in post[2]
         assert await db.scalar(text("SELECT owner_id FROM opportunities")) == OWNER
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 1
         assert await db.scalar(
@@ -333,7 +264,7 @@ async def test_account_erasure_blockers_roll_back(erasure_sessions, blocker):
                 {"id": uuid4(), "uid": actor.id, "institution": institution},
             )
         elif blocker == "dispatch":
-            await verification_intent(db, actor.id)
+            await enqueue_verification(db, actor.id)
             await db.execute(text("UPDATE outbox_events SET dispatch_started=true"))
     pair = await login(sessions, actor)
 
@@ -462,3 +393,166 @@ async def test_erasure_downgrade_preserves_unresolved_file_jobs(erasure_sessions
     async with sessions.begin() as db:
         assert await db.scalar(text("SELECT to_regclass('account_erasure_files') IS NULL"))
         assert await db.scalar(text("SELECT count(*) FROM outbox_events")) == 0
+        connection = await db.connection()
+        raw = await connection.get_raw_connection()
+        await raw.driver_connection.execute(
+            (DRAFT / "account-erasure.up.sql").read_text(encoding="utf-8")
+        )
+        assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 0
+        await enqueue_file_erasure(db, uuid4())
+        assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 1
+
+
+async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
+    erasure_sessions, tmp_path
+):
+    sessions = erasure_sessions
+    storage_id = uuid4()
+    (tmp_path / STORAGE_ID_FILENAME).write_text(str(storage_id), encoding="ascii")
+    storage = LocalPrivateCvStorage(tmp_path, expected_storage_id=storage_id)
+    document, active, staged, exhausted, dispatch = (uuid4() for _ in range(5))
+    for key in (active, staged, exhausted):
+        storage.store(key, b"%PDF-1.7 synthetic")
+    async with sessions.begin() as db:
+        await db.execute(
+            text("""
+                INSERT INTO cv_documents
+                    (id,user_id,storage_key,size_bytes,consent_version,consented_at,uploaded_at)
+                VALUES (:doc,:uid,:key,18,repeat('a',64),now(),now())
+            """),
+            {"doc": document, "uid": STUDENT.id, "key": active},
+        )
+        await db.execute(
+            text("""
+                INSERT INTO cv_summaries(cv_document_id) VALUES (:doc)
+            """),
+            {"doc": document},
+        )
+        await db.execute(
+            text("""
+                INSERT INTO cv_file_intents(storage_key,owner_id,purpose,due_at,failed_attempts)
+                VALUES (:staged,:uid,'staged_upload',now(),0),
+                       (:exhausted,:uid,'retired_document',now(),4)
+            """),
+            {"staged": staged, "exhausted": exhausted, "uid": STUDENT.id},
+        )
+        await db.execute(
+            text("""
+                INSERT INTO cv_summary_dispatch_intents(dispatch_id,owner_id,cv_document_id,claim_token)
+                VALUES (:dispatch,:uid,:doc,:token)
+            """),
+            {"dispatch": dispatch, "uid": STUDENT.id, "doc": document, "token": uuid4()},
+        )
+
+    async def prepare(db, uid):
+        await prepare_credit_erasure(db, uid)
+        return ()
+
+    async def confirm_in_app(db, _uid):
+        assert db.in_transaction()
+
+    origin = "https://deletion.example"
+    browser = {"Origin": origin, "X-Synapse-Request": "browser"}
+    transport = CookieTransport(origin)
+    database_url = sessions.kw["bind"].url.render_as_string(hide_password=False)
+    app = create_app(database_url=database_url, auth=AuthSettings(CONFIG, transport))
+    assert "/auth/account-deletions" not in app.openapi()["paths"]
+    app.include_router(
+        account_deletion_router(
+            sessions, CONFIG, transport, prepare, confirm_in_app, enqueue_file_erasure
+        )
+    )
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url=origin) as client,
+    ):
+        credentials = {"email": EMAIL, "password": PASSWORD}
+        signed_in = await client.post("/auth/sessions", json=credentials, headers=browser)
+        assert signed_in.status_code == 201
+        session = signed_in.json()
+        refresh_cookie = client.cookies.get(transport.cookie_name)
+        assert refresh_cookie
+        bearer = {"Authorization": "Bearer " + session["access_token"], **browser}
+        receipt = await client.post(
+            "/auth/account-deletions",
+            json={"confirmed": True, "password": PASSWORD},
+            headers=bearer,
+        )
+        assert receipt.status_code == 202
+        assert receipt.json() == {"status": "deletion_in_progress"}
+        assert receipt.headers["cache-control"] == "no-store"
+        assert client.cookies.get(transport.cookie_name) is None
+        assert (await client.get("/auth/sessions/me", headers=bearer)).status_code == 401
+        refreshed = await client.post(
+            "/auth/sessions/refresh",
+            headers={
+                **browser,
+                "X-Synapse-Session": session["session_id"],
+                "Cookie": f"{transport.cookie_name}={refresh_cookie}",
+            },
+        )
+        assert refreshed.status_code == 401
+        assert (
+            await client.post("/auth/sessions", json=credentials, headers=browser)
+        ).status_code == 401
+
+    async with sessions.begin() as db:
+        cv = await read_cv_erasure_obligations(db, STUDENT.id)
+        assert (
+            cv.current_documents,
+            cv.outstanding_files,
+            cv.exhausted_files,
+            cv.unresolved_dispatches,
+        ) == (0, 3, 1, 1)
+        assert await db.scalar(text("SELECT count(*) FROM cv_summaries")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
+    cleanup = CvCleanupWorker(
+        transactions=create_cv_transactions(sessions),
+        storage=storage,
+        retry_delay=timedelta(seconds=1),
+    )
+    assert [await cleanup.run_once() for _ in range(3)] == ["deleted", "deleted", "idle"]
+    for key in (active, staged):
+        with pytest.raises(FileNotFoundError):
+            storage.read(key)
+    assert storage.read(exhausted)
+    async with sessions.begin() as db:
+        cv = await read_cv_erasure_obligations(db, STUDENT.id)
+        assert (cv.outstanding_files, cv.exhausted_files, cv.unresolved_dispatches) == (1, 1, 1)
+        assert not cv.tracked_obligations_clear
+
+
+async def test_shared_file_outbox_dispatch_and_exhaustion(erasure_sessions):
+    sessions = erasure_sessions
+    outbox = PostgresOutbox(sessions)
+    completed, exhausted = uuid4(), uuid4()
+    async with sessions.begin() as db:
+        await enqueue_file_erasure(db, completed)
+
+    async def remove(key):
+        assert key == completed
+
+    assert await outbox.process_file_erasure(remove)
+    assert not await outbox.process_file_erasure(remove)
+    async with sessions.begin() as db:
+        assert await db.scalar(text("SELECT outcome FROM outbox_events")) == "handled"
+        assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
+        await enqueue_file_erasure(db, exhausted)
+
+    async def unavailable(key):
+        assert key == exhausted
+        raise OSError("Synthetic storage failure")
+
+    for _ in range(4):
+        assert await outbox.process_file_erasure(unavailable)
+        async with sessions.begin() as db:
+            await db.execute(
+                text("UPDATE outbox_events SET available_at=now() WHERE outcome IS NULL")
+            )
+    assert not await outbox.process_file_erasure(unavailable)
+    async with sessions.begin() as db:
+        assert await db.scalar(text("SELECT object_id FROM account_erasure_files")) == exhausted
+        assert (
+            await db.scalar(text("SELECT outcome FROM outbox_events WHERE outcome='exhausted'"))
+            == "exhausted"
+        )

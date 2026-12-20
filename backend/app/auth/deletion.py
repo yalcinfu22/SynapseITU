@@ -23,6 +23,7 @@ from app.auth.tokens import (
     validate_access_token,
 )
 from app.errors import ApiError, error_responses
+from app.profiles.cv_erasure import read_cv_erasure_obligations
 
 DeletionStatus = Literal["deleted", "deletion_in_progress"]
 
@@ -209,7 +210,12 @@ class SqlAccountDeletion:
             text("INSERT INTO account_erasure_log (id, occurred_at) VALUES (:id, :at)"),
             {"id": uuid4(), "at": locked_at},
         )
-        return "deletion_in_progress" if objects else "deleted"
+        # CV document cascades populate the existing recovery journal. Its worker
+        # owns these files, including staged uploads and previously retired files.
+        if objects:
+            return "deletion_in_progress"
+        cv = await read_cv_erasure_obligations(self.db, uid)
+        return "deleted" if cv.tracked_obligations_clear else "deletion_in_progress"
 
 
 class DeletionBody(AuthBody):
@@ -232,7 +238,9 @@ def account_deletion_router(
         "",
         status_code=201,
         responses=error_responses(401, 403, 409, 422, 503)
-        | {202: {"description": "Database erasure committed; external file cleanup is pending."}},
+        | {
+            202: {"description": "Database erasure committed; external erasure obligations remain."}
+        },
     )
     async def delete_account(
         data: DeletionBody,

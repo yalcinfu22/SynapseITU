@@ -1,5 +1,6 @@
 """Transactional delivery queue. Producers supply their own open SQLAlchemy transaction."""
 
+import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
@@ -21,6 +22,7 @@ from app.notifications.events import (
 from app.notifications.service import DEFAULT_ENABLED
 from app.notifications.storage import record_delivery
 
+FILE_ERASURE_TOPIC = "account.file_erasure"
 VERIFICATION_TOPIC = "auth.verification_requested"
 DELIVERY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
 
@@ -65,7 +67,7 @@ def _storage_boundary[**P, R](operation: Callable[P, Awaitable[R]]) -> Callable[
 @_storage_boundary
 async def _insert(
     db: AsyncSession, topic: str, identity: str, payload: str, *, subject: UUID | None = None
-) -> None:
+) -> str:
     if not db.in_transaction():
         raise RuntimeError("Enqueue requires the producer transaction.")
     key = _digest(f"{topic}/{identity}")
@@ -99,6 +101,7 @@ async def _insert(
         )
         if original != fingerprint:
             raise ValueError("Conflicting payload for an existing delivery identity.")
+    return key
 
 
 async def enqueue_notification(db: AsyncSession, topic: str, payload: str | bytes) -> None:
@@ -123,6 +126,20 @@ async def enqueue_verification(db: AsyncSession, user_id: UUID) -> None:
         str(uuid4()),
         json.dumps({"user_id": str(user_id)}, separators=(",", ":")),
         subject=user_id,
+    )
+
+
+async def enqueue_file_erasure(db: AsyncSession, object_id: UUID) -> None:
+    """Queue an immutable non-CV file identity without retaining its owner."""
+    key = await _insert(db, FILE_ERASURE_TOPIC, str(object_id), "{}")
+    await db.execute(
+        text("""
+            INSERT INTO account_erasure_files(event_key,object_id)
+            SELECT event_key,:object FROM outbox_events
+            WHERE event_key=:key AND outcome IS NULL
+            ON CONFLICT (event_key) DO NOTHING
+        """),
+        {"key": key, "object": object_id},
     )
 
 
@@ -278,6 +295,47 @@ class PostgresOutbox:
                 {"key": claim.event_key, "token": claim.claim_id},
             )
         )
+
+    @_storage_boundary
+    async def process_file_erasure(
+        self, remove_if_present: Callable[[UUID], Awaitable[None]]
+    ) -> bool:
+        """Run one idempotent removal. Preserve unresolved targets after exhaustion."""
+        claim = await self._claim((FILE_ERASURE_TOPIC,))
+        if claim is None:
+            return False
+        params = {"key": claim.event_key}
+        async with self.sessions.begin() as db:
+            if not await self._owned(db, claim):
+                return True
+            object_id = await db.scalar(
+                text("SELECT object_id FROM account_erasure_files WHERE event_key=:key"), params
+            )
+        if object_id is None:
+            raise OutboxUnavailable("File erasure target is unavailable.")
+        try:
+            await asyncio.wait_for(remove_if_present(object_id), timeout=30)
+        except FileNotFoundError:
+            pass
+        except (OSError, TimeoutError):
+            async with self.sessions.begin() as db:
+                if await self._owned(db, claim):
+                    await db.execute(
+                        text("""
+                            UPDATE outbox_events
+                            SET claim_id=NULL,available_at=clock_timestamp()+interval '30 seconds'
+                            WHERE event_key=:key
+                        """),
+                        params,
+                    )
+            return True
+        async with self.sessions.begin() as db:
+            if await self._owned(db, claim):
+                await db.execute(
+                    text("DELETE FROM account_erasure_files WHERE event_key=:key"), params
+                )
+                await self._finish(db, claim.event_key, "handled")
+        return True
 
     @_storage_boundary
     async def process_notification(self, topics: Sequence[str]) -> bool:

@@ -1,12 +1,11 @@
-"""Account-deletion credit policy on #172's schema and ledger implementation."""
+"""Account-deletion credit policy on the current migrated credit schema."""
 
 import asyncio
-import subprocess
-from pathlib import Path
-from types import ModuleType
 from uuid import uuid4
 
+import asyncpg
 import pytest
+from postgres import requires_postgres
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from test_account_erasure_storage import (
@@ -17,58 +16,25 @@ from test_account_erasure_storage import (
     login,
 )
 from test_account_erasure_storage import erasure_sessions as erasure_sessions
-from test_account_erasure_storage import (
-    pytestmark as deletion_postgres,
-)
-from test_account_erasure_storage import schema as schema
 
 from app.auth.deletion import AccountDeletion, SqlAccountDeletion
+from app.credits import ledger
 from app.credits.erasure import prepare_credit_erasure
 from app.errors import ApiError
 
-ROOT = Path(__file__).resolve().parents[3]
-CREDITS = "283c1c23902615999a7fca8ea8a534ce504713c3"
 UID = STUDENT.id
-LEDGER = "synthetic_credit_ledger"
-pytestmark = deletion_postgres
-
-
-def credit_source(path):
-    return subprocess.check_output(["git", "show", f"{CREDITS}:{path}"], cwd=ROOT).decode("utf-8")
+pytestmark = requires_postgres
 
 
 @pytest.fixture
-def ledger(monkeypatch):
-    import sys
-
-    module = ModuleType(LEDGER)
-    monkeypatch.setitem(sys.modules, LEDGER, module)
-    path = "backend/app/credits/ledger.py"
-    exec(compile(credit_source(path), path, "exec"), module.__dict__)
-    return module
-
-
-@pytest.fixture(scope="module")
-def credit_schema():
-    return [
-        credit_source(f"backend/migrations/{name}.up.sql")
-        for name in ("credit_allowance", "credit_ledger")
-    ]
+def credits(erasure_sessions):
+    return erasure_sessions
 
 
 async def driver(db):
     await db.execute(text("SELECT 1"))
     bind = await db.connection()
     return (await bind.get_raw_connection()).driver_connection
-
-
-@pytest.fixture
-async def credits(erasure_sessions, credit_schema):
-    async with erasure_sessions.begin() as db:
-        connection = await driver(db)
-        for ddl in credit_schema:
-            await connection.execute(ddl)
-    return erasure_sessions
 
 
 async def read(sessions, statement, **params):
@@ -86,7 +52,7 @@ async def erase(sessions):
     return await delete_test_account(sessions, STUDENT, pair.access_token, prepare)
 
 
-async def seed_settled(db, ledger):
+async def seed_settled(db):
     connection = await driver(db)
     account = await ledger.user_account(connection, UID)
     escrow = await ledger.escrow_account(connection, f"question:{uuid4()}")
@@ -127,9 +93,9 @@ async def seed_settled(db, ledger):
     return account, escrow
 
 
-async def test_settled_erasure_keeps_the_balanced_ledger_without_user_mapping(credits, ledger):
+async def test_settled_erasure_keeps_the_balanced_ledger_without_user_mapping(credits):
     async with credits.begin() as db:
-        account, escrow = await seed_settled(db, ledger)
+        account, escrow = await seed_settled(db)
     async with credits() as db:
         before = (
             await db.execute(text("SELECT * FROM credit_entries ORDER BY event_key,account_key"))
@@ -182,7 +148,7 @@ async def test_settled_erasure_keeps_the_balanced_ledger_without_user_mapping(cr
         "account_key",
     ],
 )
-async def test_credit_blockers_leave_the_user_and_ledger_intact(credits, ledger, blocker):
+async def test_credit_blockers_leave_the_user_and_ledger_intact(credits, blocker):
     async with credits.begin() as db:
         connection = await driver(db)
         account = await ledger.user_account(connection, UID)
@@ -251,9 +217,9 @@ async def test_credit_blockers_leave_the_user_and_ledger_intact(credits, ledger,
     assert await read(credits, "SELECT count(*) FROM account_erasure_log") == 0
 
 
-async def test_confirmation_failure_rolls_back_credit_detachment_and_cleanup(credits, ledger):
+async def test_confirmation_failure_rolls_back_credit_detachment_and_cleanup(credits):
     async with credits.begin() as db:
-        account, _ = await seed_settled(db, ledger)
+        account, _ = await seed_settled(db)
     pair = await login(credits, STUDENT)
 
     async def deny(db, user_id):
@@ -280,7 +246,7 @@ async def test_confirmation_failure_rolls_back_credit_detachment_and_cleanup(cre
     assert await read(credits, "SELECT count(*) FROM account_erasure_log") == 0
 
 
-async def test_inflight_ledger_credit_cannot_be_erased(credits, ledger):
+async def test_inflight_ledger_credit_cannot_be_erased(credits):
     async with credits.begin() as db:
         account = await ledger.user_account(await driver(db), UID)
     pair = await login(credits, STUDENT)
@@ -334,3 +300,33 @@ async def test_concurrent_quota_writer_cannot_reserve_after_erasure(credits):
             await db.execute(statement, params)
     assert denied.value.orig.sqlstate == "23503"
     assert await read(credits, "SELECT count(*) FROM ai_allowance_reservations") == 0
+
+
+async def test_late_credit_post_cannot_use_detached_account(credits):
+    async with credits.begin() as db:
+        account = await ledger.user_account(await driver(db), UID)
+    transfer = ledger.Transfer("late-award", "award", "treasury", account, 5)
+    pair = await login(credits, STUDENT)
+    prepared, release = asyncio.Event(), asyncio.Event()
+
+    async def pause(db, user_id):
+        await prepare_credit_erasure(db, user_id)
+        prepared.set()
+        await release.wait()
+        return ()
+
+    deletion = asyncio.create_task(delete_test_account(credits, STUDENT, pair.access_token, pause))
+    try:
+        await asyncio.wait_for(prepared.wait(), timeout=5)
+        with pytest.raises(asyncpg.LockNotAvailableError) as blocked:
+            async with credits.begin() as db:
+                await db.execute(text("SET LOCAL lock_timeout='300ms'"))
+                await ledger.post_transfer(await driver(db), transfer)
+        assert blocked.value.sqlstate == "55P03"
+    finally:
+        release.set()
+    assert await asyncio.wait_for(deletion, timeout=5) == "deleted"
+    with pytest.raises(ledger.CreditError, match="no longer active"):
+        async with credits.begin() as db:
+            await ledger.post_transfer(await driver(db), transfer)
+    assert await read(credits, "SELECT count(*) FROM credit_transactions") == 0

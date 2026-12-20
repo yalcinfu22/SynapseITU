@@ -45,19 +45,30 @@ async def escrow_account(connection, key: str) -> str:
 
 async def post_transfer(connection, transfer: Transfer) -> bool:
     """Post inside the caller's transaction. Reusing a key cannot change the transfer."""
+    entries = {transfer.source: -transfer.amount, transfer.target: transfer.amount}
+    accounts = await connection.fetch(
+        "SELECT key, kind, user_id, balance FROM credit_accounts WHERE key = ANY($1::text[]) "
+        "ORDER BY key FOR UPDATE",
+        list(entries),
+    )
+    if len(accounts) != 2:
+        raise CreditError("Credit account not found")
+    detached = any(account["kind"] == "user" and account["user_id"] is None for account in accounts)
     created = await connection.fetchval(
-        "INSERT INTO credit_transactions (event_key, kind) VALUES ($1, $2) "
+        "INSERT INTO credit_transactions (event_key, kind) SELECT $1, $2 WHERE NOT $3 "
         "ON CONFLICT DO NOTHING RETURNING event_key",
         transfer.event_key,
         transfer.kind,
+        detached,
     )
-    entries = {transfer.source: -transfer.amount, transfer.target: transfer.amount}
     if created is None:
         rows = await connection.fetch(
             "SELECT e.account_key, e.amount, t.kind FROM credit_entries AS e "
             "JOIN credit_transactions AS t USING (event_key) WHERE event_key = $1",
             transfer.event_key,
         )
+        if not rows and detached:
+            raise CreditError("Credit account is no longer active")
         if (
             not rows
             or rows[0]["kind"] != transfer.kind
@@ -66,13 +77,6 @@ async def post_transfer(connection, transfer: Transfer) -> bool:
             raise CreditError("The credit event key already belongs to another transfer")
         return False
 
-    accounts = await connection.fetch(
-        "SELECT key, kind, balance FROM credit_accounts WHERE key = ANY($1::text[]) "
-        "ORDER BY key FOR UPDATE",
-        list(entries),
-    )
-    if len(accounts) != 2:
-        raise CreditError("Credit account not found")
     for account in accounts:
         if account["kind"] != "treasury" and account["balance"] + entries[account["key"]] < 0:
             raise InsufficientCredits("The account has insufficient credits")
