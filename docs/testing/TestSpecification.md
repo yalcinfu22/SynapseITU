@@ -130,9 +130,11 @@ result of each case stays pending.
   (NFR-22) only.
 - **Connected in `dev`.** `GET /eligibility/opportunities` reads PostgreSQL
   (#194), so E04 and E05 are no longer blocked by wiring for this route.
-  `POST /ai-search/runs` is built in the running application (#185), but its
-  stored switch is off by default, and the admin routes that set it are not
-  mounted yet (#200). MC-03 and MC-04 have no measured value yet.
+  `POST /ai-search/runs` is built in the running application (#185). Its
+  stored switch is off by default. Since #200 an administrator can set it
+  (`PATCH /admin/settings/ai_feature.ai_search`), and
+  `python -m app.admin.grant` makes a verified account an administrator
+  (#196). MC-03 and MC-04 have no measured value yet.
 - **Chatbot tools.** The tool tests call the tools directly.
   `tests/backend/unit/test_chatbot_with_real_tools.py` (#161) runs the chat
   flow with the real tools and a scripted model. No test uses a real model.

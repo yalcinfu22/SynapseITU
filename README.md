@@ -202,7 +202,7 @@ From `backend/`, `uv run --locked uvicorn app.main:app` starts the API on http:/
 
 ### What works today
 
-State of `dev` at `b8e59b4` (19 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
+State of `dev` at `8efaed1` (20 December 2026), read from `backend/app/main.py` and the routers it includes. Change this table in the pull request that connects a route.
 
 | Part | State |
 | --- | --- |
@@ -212,14 +212,16 @@ State of `dev` at `b8e59b4` (19 December 2026), read from `backend/app/main.py` 
 | Institutions and domains | `python -m app.verification.allow_list "<institution>" <domain>` adds a domain to the allow-list (in Compose: in the backend image, see the module). Without a row, a verified student stays read-only. |
 | `GET /eligibility/opportunities` (WBS-7.1) | Reads PostgreSQL: the open opportunities and the student profile. The `institution` filter finds a part of the name, in any case. Needs a login as a student. |
 | Hide and show (`POST /eligibility/opportunities/{id}/hide`, `.../show`) | Stored in PostgreSQL. Need a login as a verified student. |
-| `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until it is set to true. The ranker can have its own model settings (`AI_SEARCH_LLM_*`), and `AI_SEARCH_KEEP_WARM_SECONDS` keeps the embedding model loaded. Needs a login as a verified student. |
+| `POST /ai-search/runs` (WBS-8.2) | With a database the application builds the AI search from the real parts (#185). The stored switch `ai_feature.ai_search` in `app_settings` is off by default, so a run answers 200 with the outcome `switch_off` until an administrator sets it to true (`PATCH /admin/settings/ai_feature.ai_search`). The ranker can have its own model settings (`AI_SEARCH_LLM_*`), and `AI_SEARCH_KEEP_WARM_SECONDS` keeps the embedding model loaded. Needs a login as a verified student. |
 | `GET /credits/ai-allowance` | With a database, answers from the stored monthly allowance and credit balance. |
 | `/profiles/me`, `/profiles/me/cv` and the CV summary | The routers are mounted. They work when the profile runtime is on (`SYNAPSEITU_PROFILES_ENABLED=1` with its settings); otherwise they answer 503 `not_configured`. |
-| Notifications | `create_notification_router` exists, but `create_app` does not include it: `/notifications/...` answers 404. The frontend calls `/notifications/unread-count`. |
-| Administration (WBS-2.2) | The module of #134 is in `dev`, but its routes are not mounted yet (#200): `/admin/...` answers 404. |
+| Notifications | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/notifications`, `/notifications/unread-count`, `/notifications/{id}/read` and `/notifications/preferences` are mounted (#199). They need a login. No part of the application sends a notification event yet, so the inbox stays empty. |
+| Administration (WBS-2.2) | With `DATABASE_URL` and `AUTH_SIGNING_KEY` set, `/admin/users`, `/admin/settings` and `/admin/audit-events` are mounted (#200). They need a login as an administrator. `python -m app.admin.grant <e-mail>` makes a registered and verified account an administrator (#196, see the module). |
+| Discovery (WBS-8.3) | `POST /discovery/search` and `POST /discovery/interests` are in a separate application (`app.discovery.main:app`, #126), not in `backend/app/main.py`. That application has no login service and no Discovery service: a request answers 401 without a token and 503 `not_configured` with one. |
+| CV Adaptor (WBS-4.1) | The core service is in `backend/app/cv_adaptor/` (#124). No route uses it yet. |
 | `/opportunities/...`, boards, boosts, applications, interest requests, knowledge search | Connected to PostgreSQL when `DATABASE_URL` is set; they need a login. |
 | Candidate ranking, chat | Need a login. |
-| Pages | `/login`, `/register`, `/verify`, `/profile`, `/search`, `/most-fitting`, `/chat`, `/account`, the owner, application, board and post pages and the others under `frontend/src/app`. |
+| Pages | `/` (for a student, the dashboard of #198: it reads `/profiles/me`, `/credits/ai-allowance` and `/notifications/unread-count`), `/login`, `/register`, `/verify`, `/profile`, `/search`, `/most-fitting`, `/chat`, `/account`, `/inbox`, `/administration`, the owner, application, board and post pages and the others under `frontend/src/app`. |
 
 The tests do not depend on this state: they give each route an in-memory store or a test database.
 
