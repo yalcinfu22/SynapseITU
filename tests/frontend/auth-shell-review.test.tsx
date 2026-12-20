@@ -39,7 +39,7 @@ it("exposes the implemented visitor links and reacts to restored and invalidated
   const restored = new Promise<User>(resolve => { finish = resolve; });
   session.get.mockReturnValue(restored);
   renderShell(<AccountView />);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
   expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/login");
   expect(screen.getByRole("link", { name: "Register" }).getAttribute("href")).toBe("/register");
   expect(screen.queryByRole("link", { name: "Most fitting for me" })).toBeNull();
@@ -58,7 +58,7 @@ it("keeps verified-student navigation hidden for unverified or suspended identit
   ]) {
     session.get.mockResolvedValue(user);
     const view = renderShell(<AccountView />);
-    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    fireEvent.click(screen.getByRole("button", { name: "EN English" }));
     await act(async () => {});
     expect(screen.queryByRole("link", { name: "Most fitting for me" })).toBeNull();
     view.unmount();
@@ -92,14 +92,14 @@ it("retains one skip destination on the account page and protected fallback", as
 
 it("translates a rendered credential error while preserving fields and single submission", async () => {
   renderShell(<AuthForm mode="login" />);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
   await act(async () => {});
   expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "student@example.edu" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "synthetic password" } });
   fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
   expect((await screen.findByRole("alert")).textContent).toContain("Check your email");
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(document.documentElement.lang).toBe("tr");
   expect(screen.getByRole("heading", { name: "Giriş yap" })).toBeTruthy();
   expect(screen.getByDisplayValue("student@example.edu")).toBeTruthy();
@@ -109,25 +109,25 @@ it("translates a rendered credential error while preserving fields and single su
 
 it("translates validation and recovery acknowledgement without submitting twice", async () => {
   const register = renderShell(<AuthForm mode="register" />);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Synthetic student" } });
   fireEvent.change(screen.getByLabelText("Institutional email"), { target: { value: "student@example.edu" } });
   fireEvent.change(screen.getByLabelText("Password (at least 10 characters)"), { target: { value: "short" } });
   fireEvent.submit(screen.getByRole("button", { name: "Create your account" }).closest("form")!);
   expect(screen.getByRole("alert").textContent).toBe(authTexts.en.shortPassword);
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByRole("alert").textContent).toBe(authTexts.tr.shortPassword);
   expect(screen.getByDisplayValue("student@example.edu")).toBeTruthy();
   register.unmount();
 
   renderShell(<AuthForm mode="forgot-password" />);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "student@example.edu" } });
   fireEvent.submit(screen.getByRole("button", { name: "Reset your password" }).closest("form")!);
   expect(await screen.findByText(authTexts.en.forgotComplete)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByText(authTexts.tr.forgotComplete)).toBeTruthy();
   expect(session.requestReset).toHaveBeenCalledExactlyOnceWith("student@example.edu");
 });
