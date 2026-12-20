@@ -12,6 +12,7 @@ import { useLanguage } from "@/i18n/language-provider";
 import { texts, type BoardTexts } from "@/i18n/resources/boards";
 import { ApiRequestError } from "@/lib/api";
 import { report, vote, type Post } from "@/lib/boards";
+import { formatDateTime } from "@/lib/format-date";
 
 const TEXTAREA =
   "min-h-11 w-full min-w-0 rounded-lg border border-[var(--input-border)] bg-[var(--surface)] px-3 py-2 text-sm";
@@ -35,7 +36,7 @@ export function PostMeta({ post }: { post: Post }) {
       )}
       {post.owner_answer && <StatusBadge tone="warning">{t.ownerAnswer}</StatusBadge>}
       {post.accepted && <StatusBadge tone="success">{t.bestAnswer}</StatusBadge>}
-      <span>· {new Date(post.created_at).toLocaleString(language)}</span>
+      <span>· {formatDateTime(post.created_at, language)}</span>
     </div>
   );
 }

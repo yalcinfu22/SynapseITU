@@ -127,6 +127,7 @@ class PostOut(BaseModel):
 class ThreadSummaryOut(BaseModel):
     thread: PostOut
     reply_count: int
+    boost_credits: int = 0
 
     @classmethod
     def of(cls, summary: ThreadSummary) -> "ThreadSummaryOut":
@@ -138,6 +139,7 @@ class ThreadSummaryOut(BaseModel):
                 member_label=summary.member_label,
             ),
             reply_count=summary.reply_count,
+            boost_credits=summary.boost_credits,
         )
 
 
