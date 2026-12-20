@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import asyncpg
 import httpx
-from app.university_import.demo_sources import register_sources
 from postgres import add_user, drop_database, new_database, requires_postgres, url
 
 from app.ai.llm import LLMGateway
@@ -15,6 +14,7 @@ from app.db import create_engine, session_factory
 from app.dummy_university.main import create_app
 from app.outbox import PostgresOutbox
 from app.university_import import agent
+from app.university_import.demo_sources import register_sources
 from app.university_import.failure_notifications import TOPICS
 
 pytestmark = requires_postgres
