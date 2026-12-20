@@ -68,6 +68,8 @@ from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.university_import.admin_api import create_admin_import_router
+from app.university_import.admin_runtime import ImportStatusReader
 from app.verification.api import router as verification_router
 
 
@@ -230,6 +232,11 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
+
+        async def import_status_connection() -> ImportStatusReader:
+            return ImportStatusReader(engine)
+
+        app.include_router(create_admin_import_router(import_status_connection))
         sessions = session_factory(engine)
         app.include_router(create_admin_router(sessions))
         if moderation_enabled:
