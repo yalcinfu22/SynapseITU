@@ -14,7 +14,6 @@ from test_admin_runtime import ORIGIN, account, login
 from test_application_storage import published
 
 from app import delivery_worker
-from app.applications.interest_service import NoInterestRequestEvents
 from app.applications.service import NoApplicationEvents
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
@@ -31,6 +30,7 @@ from app.notifications.events import (
     delivery_for,
 )
 from app.notifications.models import DeliveryOutcome, NotificationCursor
+from app.notifications.producers import InterestNotifications
 from app.notifications.storage import PostgresNotifications
 from app.outbox import OutboxUnavailable, PostgresOutbox, enqueue_notification
 
@@ -307,7 +307,7 @@ async def test_composed_producers_deliver_to_application_owner_and_question_auth
             AccessTokenConfig(b"n" * 32, "delivery", "delivery"), CookieTransport(ORIGIN)
         ),
     )
-    assert isinstance(app.state.interest_request_service.events, NoInterestRequestEvents)
+    assert isinstance(app.state.interest_request_service.events, InterestNotifications)
 
     async with (
         app.router.lifespan_context(app),
