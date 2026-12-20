@@ -162,13 +162,11 @@ classDiagram
         datetime resolved_at
     }
     class AdminAuditEvent {
-        <<proposed>>
         UUID id
         string action
         datetime occurred_at
     }
     class AppSetting {
-        <<proposed>>
         string key
         json value
         datetime updated_at
@@ -660,7 +658,7 @@ CMP-15 and CMP-20 have no class diagram yet. CMP-16 to CMP-19 are not components
 | UC-24 | Redeem Credits for an Extra CV Adaptor Run | FR-24, FR-59, FR-60 | CMP-12, CMP-03, CMP-15 | 3.2.25 |
 | UC-25 | Review University Data Synchronization Failures | FR-69 | CMP-02, CMP-14 | 3.2.26 |
 
-Of the 25 use cases, 24 have a sequence diagram.
+All 25 use cases have a sequence diagram, including the proposed account deletion design.
 
 #### 3.2.2 UC-01 — Register and Verify E-mail
 
@@ -1248,7 +1246,7 @@ sequenceDiagram
     API-->>PG: the notification, now read
 ```
 
-The diagram shows the inbox. `NotificationService.deliver(event)` makes one notification for one event; in `dev` no module calls it yet.
+The diagram shows the inbox. Integrated events trigger background notification delivery with preference checks and duplicate prevention.
 
 #### 3.2.19 UC-18 — Update University Data
 
