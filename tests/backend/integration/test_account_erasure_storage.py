@@ -1,19 +1,21 @@
 """Exercise account erasure on disposable PostgreSQL with merged module schemas."""
 
 import asyncio
+import json
 from dataclasses import replace
-from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
 from postgres import alembic, drop_database, new_database, requires_postgres, url
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_cv_summary_runtime_integration import synthetic_pdf
 
+from app.ai import AISettings
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
 from app.auth.deletion import AccountDeletion, SqlAccountDeletion, account_deletion_router
@@ -23,13 +25,17 @@ from app.auth.runtime import AuthSettings
 from app.auth.storage import SqlAuthRepository
 from app.auth.tokens import AccessTokenConfig
 from app.credits.erasure import prepare_credit_erasure
+from app.credits.ledger import Transfer, post_transfer, user_account
+from app.credits.profile_runtime import bind_profile_reward
+from app.cv_summary.local_backend import LOCAL_CV_BASE_URL
+from app.cv_summary.runtime import CvSummaryConfig
 from app.errors import ApiError
 from app.main import create_app
 from app.outbox import PostgresOutbox, enqueue_file_erasure, enqueue_verification
-from app.profiles.cv_cleanup import CvCleanupWorker
-from app.profiles.cv_db_repository import create_cv_transactions
+from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_erasure import read_cv_erasure_obligations
 from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
+from app.profiles.runtime_config import ProfileRuntimeConfig
 
 ROOT = Path(__file__).resolve().parents[3]
 DRAFT = ROOT / "backend/migrations/drafts"
@@ -403,30 +409,23 @@ async def test_erasure_downgrade_preserves_unresolved_file_jobs(erasure_sessions
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 1
 
 
-async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
+async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
     erasure_sessions, tmp_path
 ):
     sessions = erasure_sessions
-    storage_id = uuid4()
-    (tmp_path / STORAGE_ID_FILENAME).write_text(str(storage_id), encoding="ascii")
-    storage = LocalPrivateCvStorage(tmp_path, expected_storage_id=storage_id)
-    document, active, staged, exhausted, dispatch = (uuid4() for _ in range(5))
-    for key in (active, staged, exhausted):
+    storage_id, staged, exhausted = (uuid4() for _ in range(3))
+    root = tmp_path / "private-cvs"
+    root.mkdir(mode=0o700)
+    (root / STORAGE_ID_FILENAME).write_text(str(storage_id), encoding="ascii")
+    storage = LocalPrivateCvStorage(root, expected_storage_id=storage_id)
+    for key in (staged, exhausted):
         storage.store(key, b"%PDF-1.7 synthetic")
     async with sessions.begin() as db:
         await db.execute(
             text("""
-                INSERT INTO cv_documents
-                    (id,user_id,storage_key,size_bytes,consent_version,consented_at,uploaded_at)
-                VALUES (:doc,:uid,:key,18,repeat('a',64),now(),now())
-            """),
-            {"doc": document, "uid": STUDENT.id, "key": active},
-        )
-        await db.execute(
-            text("""
-                INSERT INTO cv_summaries(cv_document_id) VALUES (:doc)
-            """),
-            {"doc": document},
+                INSERT INTO app_settings(key,value,updated_at)
+                VALUES ('ai_feature.cv_summary','true',now())
+            """)
         )
         await db.execute(
             text("""
@@ -436,13 +435,63 @@ async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
             """),
             {"staged": staged, "exhausted": exhausted, "uid": STUDENT.id},
         )
-        await db.execute(
-            text("""
-                INSERT INTO cv_summary_dispatch_intents(dispatch_id,owner_id,cv_document_id,claim_token)
-                VALUES (:dispatch,:uid,:doc,:token)
-            """),
-            {"dispatch": dispatch, "uid": STUDENT.id, "doc": document, "token": uuid4()},
+        connection = (await (await db.connection()).get_raw_connection()).driver_connection
+        account = await user_account(connection, STUDENT.id)
+        award = Transfer("opaque-award", "verified_post", "treasury", account, 5)
+        assert await post_transfer(connection, award)
+        assert await post_transfer(
+            connection, Transfer("opaque-charge", "cv_charge", account, "treasury", 5)
         )
+        entries = (
+            await db.execute(text("SELECT * FROM credit_entries ORDER BY event_key,account_key"))
+        ).all()
+
+    dispatched, release_provider = asyncio.Event(), asyncio.Event()
+    provider_calls = 0
+
+    async def provider(request):
+        nonlocal provider_calls
+        assert str(request.url) == LOCAL_CV_BASE_URL + "/chat/completions"
+        assert json.loads(request.content)["messages"][-1]["content"] == "Skills: Python"
+        provider_calls += 1
+        if provider_calls == 1:
+            return Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": '{"skills":["Python"],"interests":[]}'}}]
+                },
+            )
+        assert provider_calls == 2
+        dispatched.set()
+        await release_provider.wait()
+        # A lost response leaves a real dispatch receipt for authorized reconciliation.
+        raise ReadError("Synthetic lost provider response", request=request)
+
+    consent = CvConsentPolicy(revision="account-erasure-acceptance", external_services=())
+    profile_config = ProfileRuntimeConfig(
+        database_url=sessions.kw["bind"].url,
+        storage_root=root,
+        storage_id=storage_id,
+        consent_policy=consent,
+    )
+    summary_config = CvSummaryConfig(
+        AISettings(llm_base_url=LOCAL_CV_BASE_URL, llm_timeout_s=30),
+        transport=MockTransport(provider),
+    )
+
+    async def upload(client, headers):
+        response = await client.post(
+            "/profiles/me/cv",
+            headers=headers,
+            files={"file": ("synthetic.pdf", synthetic_pdf(), "application/pdf")},
+            data={"accepted": "true", "consent_version": consent.version},
+        )
+        assert response.status_code == 201, response.text
+        async with sessions() as db:
+            return await db.scalar(
+                text("SELECT storage_key FROM cv_documents WHERE id=:id"),
+                {"id": UUID(response.json()["id"])},
+            )
 
     async def prepare(db, uid):
         await prepare_credit_erasure(db, uid)
@@ -454,8 +503,14 @@ async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
     origin = "https://deletion.example"
     browser = {"Origin": origin, "X-Synapse-Request": "browser"}
     transport = CookieTransport(origin)
-    database_url = sessions.kw["bind"].url.render_as_string(hide_password=False)
-    app = create_app(database_url=database_url, auth=AuthSettings(CONFIG, transport))
+    app = create_app(
+        database_url=profile_config.database_url.render_as_string(hide_password=False),
+        auth=AuthSettings(CONFIG, transport),
+        profile_config=profile_config,
+        profile_reward_factory=bind_profile_reward,
+        cv_summary_config=summary_config,
+        run_profile_workers=False,
+    )
     assert "/auth/account-deletions" not in app.openapi()["paths"]
     app.include_router(
         account_deletion_router(
@@ -473,11 +528,44 @@ async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
         refresh_cookie = client.cookies.get(transport.cookie_name)
         assert refresh_cookie
         bearer = {"Authorization": "Bearer " + session["access_token"], **browser}
-        receipt = await client.post(
-            "/auth/account-deletions",
-            json={"confirmed": True, "password": PASSWORD},
-            headers=bearer,
-        )
+
+        profile = await client.patch("/profiles/me", json={"skills": ["Python"]}, headers=bearer)
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["skills"] == ["Python"]
+        assert not profile.json()["completeness"]["qualifies_for_reward"]
+        retired = await upload(client, bearer)
+        runtime = app.state.profile_runtime
+        assert runtime.summary_worker is not None
+        assert await runtime.summary_worker.run_once() == "ready"
+        summary = await client.get("/profiles/me/cv/summary", headers=bearer)
+        assert summary.json() == {
+            "status": "ready",
+            "summary": {"skills": ["Python"], "interests": []},
+        }
+        ready_summaries = app.state.ai_search_service.summaries
+        assert json.loads(await ready_summaries.text(str(STUDENT.id))) == summary.json()["summary"]
+
+        active = await upload(client, bearer)
+        assert active != retired and await ready_summaries.text(str(STUDENT.id)) is None
+        assert storage.read(active) == storage.read(retired) == synthetic_pdf()
+        dispatch = asyncio.create_task(runtime.summary_worker.run_once())
+        try:
+            await asyncio.wait_for(dispatched.wait(), timeout=5)
+            async with sessions.begin() as db:
+                assert (
+                    await read_cv_erasure_obligations(db, STUDENT.id)
+                ).unresolved_dispatches == 1
+            receipt = await client.post(
+                "/auth/account-deletions",
+                json={"confirmed": True, "password": PASSWORD},
+                headers=bearer,
+            )
+        finally:
+            release_provider.set()
+            outcome = await asyncio.wait_for(dispatch, timeout=10)
+
+        assert outcome == "stale" and provider_calls == 2
+        assert await ready_summaries.text(str(STUDENT.id)) is None
         assert receipt.status_code == 202
         assert receipt.json() == {"status": "deletion_in_progress"}
         assert receipt.headers["cache-control"] == "no-store"
@@ -496,23 +584,38 @@ async def test_deletion_http_receipt_revokes_sessions_and_preserves_cv_cleanup(
             await client.post("/auth/sessions", json=credentials, headers=browser)
         ).status_code == 401
 
-    async with sessions.begin() as db:
-        cv = await read_cv_erasure_obligations(db, STUDENT.id)
-        assert (
-            cv.current_documents,
-            cv.outstanding_files,
-            cv.exhausted_files,
-            cv.unresolved_dispatches,
-        ) == (0, 3, 1, 1)
-        assert await db.scalar(text("SELECT count(*) FROM cv_summaries")) == 0
-        assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
-    cleanup = CvCleanupWorker(
-        transactions=create_cv_transactions(sessions),
-        storage=storage,
-        retry_delay=timedelta(seconds=1),
-    )
-    assert [await cleanup.run_once() for _ in range(3)] == ["deleted", "deleted", "idle"]
-    for key in (active, staged):
+        async with sessions.begin() as db:
+            cv = await read_cv_erasure_obligations(db, STUDENT.id)
+            assert (
+                cv.account_present,
+                cv.current_documents,
+                cv.outstanding_files,
+                cv.exhausted_files,
+                cv.unresolved_dispatches,
+            ) == (False, 0, 4, 1, 1)
+            assert await db.scalar(text("SELECT count(*) FROM student_profiles")) == 0
+            assert await db.scalar(text("SELECT count(*) FROM cv_summaries")) == 0
+            assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
+            connection = (await (await db.connection()).get_raw_connection()).driver_connection
+            assert not await post_transfer(connection, award)
+            assert (
+                await db.execute(
+                    text("SELECT * FROM credit_entries ORDER BY event_key,account_key")
+                )
+            ).all() == entries
+            detached = await db.scalar(
+                text("SELECT user_id IS NULL AND balance=0 FROM credit_accounts WHERE key=:key"),
+                {"key": account},
+            )
+            assert detached is True
+
+        assert [await runtime.cleanup_worker.run_once() for _ in range(4)] == [
+            "deleted",
+            "deleted",
+            "deleted",
+            "idle",
+        ]
+    for key in (active, retired, staged):
         with pytest.raises(FileNotFoundError):
             storage.read(key)
     assert storage.read(exhausted)

@@ -1,15 +1,14 @@
 # Account erasure review آ· FR-09
 
 The self-service route is unmounted. The review tests apply the current Alembic chain
-and then the erasure SQL in `backend/migrations/drafts`. Both drafts reuse the shared
-outbox from revision `011`. The database owner must approve the final Alembic position
-once the merge order with #197 is known.
+and then the unnumbered erasure SQL in `backend/migrations/drafts`. Both drafts reuse
+the shared outbox from revision `011`. The database owner must approve the final Alembic
+position after the policy and merge order with #197 are agreed.
 
 FR-09 and UC-20 require explicit confirmation and the current password. The isolated
-acceptance flow uses an in-app receipt with only the status, held on the page before
-returning to the start page. It sends no email and persists no address for confirmation.
-The existing injected confirmation adapter remains required until the notification owner
-confirms the N-05 workflow and timing.
+HTTP acceptance flow returns only the receipt status and persists no address for
+confirmation. The notification owner still needs to approve the N-05 in-app workflow
+and timing. The router requires the confirmation adapter before activation.
 
 ## Deletion and ownership matrix
 
@@ -49,15 +48,29 @@ rare risk as non-blocking for this release. No lock-order change is included her
   UUID in a sidecar, uses the existing claim fence and four-attempt budget, and clears the sidecar
   only after a current claim confirms removal. The draft downgrade refuses unresolved targets.
   No production storage adapter or dispatcher is configured for other file stores.
-- Settled credit accounts can detach under the same transaction. The ledger rejects new transfers
-  through detached keys. Identifying immutable history still blocks deletion pending Amr's
-  approved retention strategy. Unsettled quotas, charges, boosts and payouts also block.
+- Settled opaque credit accounts can detach under the same transaction. The ledger rejects new
+  transfers through detached keys and accepts an exact historical replay without posting again.
+  Identifying immutable history, including profile and upvote reward keys containing a user UUID,
+  blocks deletion until the credits owner approves a retention or anonymization strategy.
+  Unsettled quotas, charges, boosts and payouts also block.
 - The shared outbox handles recipient-bound notices and active verification dispatch. The
   notifications owner still owns indirect or stale destinations, in-flight acknowledgement,
   and the final N-05 receipt policy. #197 stores reset intents without a subject. The auth owner
   must confirm the treatment of a Mailpit/SMTP send already in progress when the account is erased.
-- Preserve the admin audit restriction and the opportunity owner block. Confirm private storage
-  identity and provider reconciliation in the intended deployment before enabling the route.
+- Preserve the admin audit restriction and the opportunity owner block. Confirm the deployed
+  private storage identity and the reconciliation path for uncertain CV Summary dispatches.
+  The adaptation, chat and notification owners still need to confirm that their final
+  storage, erasure adapters and retention rules are covered.
 
-A PostgreSQL acceptance test mounts the router in an isolated app and exercises the receipt,
-credential revocation, data cascades and cleanup against a disposable identity-bound CV directory.
+## Combined acceptance
+
+The PostgreSQL acceptance test applies the current `cv_summary_jobs` Alembic head and the
+unnumbered erasure SQL. It mounts deletion only in the test app, which uses the merged #205
+profile and CV Summary runtime, an identity-bound private directory, and an offline model.
+
+The test patches the profile, uploads a PDF, reads the ready summary, and replaces the CV.
+It deletes the account while the replacement summary request is in flight. After the simulated
+lost response, the worker cannot retry or publish the stale result. The dispatch receipt and
+exhausted cleanup intent remain for reconciliation. The runtime cleanup worker removes the
+retired, current and staged files. The test also verifies password and session revocation,
+preservation of balanced ledger entries, and idempotent replay after detachment.
