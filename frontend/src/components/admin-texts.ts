@@ -1,5 +1,6 @@
 export const en = {
   administration: "Administration", dashboard: "Dashboard", users: "Users", settings: "AI and credit settings",
+  importStatus: "University data imports",
   audit: "Audit history", language: "Language", loading: "Loading…", denied: "Administrator access is required.",
   login: "Sign in", empty: "No results found.", loadError: "Could not load this page. Please try again.",
   uncertain: "The update could not be confirmed. Reload current data and review before submitting again.",
@@ -48,6 +49,7 @@ export const en = {
 
 export const tr: typeof en = {
   administration: "Yönetim", dashboard: "Genel bakış", users: "Kullanıcılar", settings: "YZ ve kredi ayarları",
+  importStatus: "Üniversite veri aktarımları",
   audit: "Denetim geçmişi", language: "Dil", loading: "Yükleniyor…", denied: "Yönetici erişimi gerekiyor.",
   login: "Giriş yap", empty: "Sonuç bulunamadı.", loadError: "Sayfa yüklenemedi. Lütfen tekrar deneyin.",
   uncertain: "Güncelleme doğrulanamadı. Yeniden göndermeden önce güncel veriyi yükleyip inceleyin.",

@@ -63,7 +63,7 @@ def test_with_settings_and_a_database_the_session_routes_are_mounted():
     assert app.state.auth_service_factory is not None
     # Registration writes its verification job to the outbox of the same database.
     assert "/auth/registrations" in paths(app)
-    # Password reset needs its own mail delivery, which is not connected: not mounted.
+    # Password reset needs its own explicit delivery key.
     assert not any(path.startswith("/auth/password-resets") for path in paths(app))
     # Settings with no database cannot serve a login.
     with pytest.raises(ValueError):
@@ -105,3 +105,32 @@ def test_with_no_mailer_an_account_cannot_be_made_and_login_still_works():
     assert "/auth/registrations" not in paths(app) and paths(app) >= SESSION_PATHS
     assert mailer_from_env({}) is None
     assert mailer_from_env({"SMTP_HOST": "mailpit", "SMTP_PORT": "1025"}) is not None
+
+
+def test_password_reset_needs_a_separate_key_and_a_mailer():
+    reset_paths = {"/auth/password-resets", "/auth/password-resets/complete"}
+    for key in ("short", KEY):
+        with pytest.raises(ValueError):
+            AuthSettings.from_env({**ENV, "AUTH_RESET_DELIVERY_KEY": key})
+    auth = AuthSettings.from_env({**ENV, "AUTH_RESET_DELIVERY_KEY": "r" * 32})
+    assert "r" * 32 not in repr(auth)
+    assert not (paths(create_app(database_url=DATABASE, auth=auth)) & reset_paths)
+    app = create_app(database_url=DATABASE, auth=auth, mailer=Outgoing())
+    assert reset_paths <= paths(app)
+    assert app.state.reset_delivery_worker is not None
+
+
+async def test_password_reset_email_uses_a_fragment():
+    from app.auth.recovery import ResetDelivery
+    from app.auth.reset_delivery import send_reset_mail
+
+    class Capture:
+        async def send(self, to: str, subject: str, text: str) -> None:
+            assert to == "student@example.edu"
+            assert "password reset" in subject
+            assert "https://synapse.example/reset-password#token=" + "x" * 43 in text
+            assert "?token=" not in text
+
+    await send_reset_mail(
+        Capture(), "https://synapse.example", ResetDelivery("student@example.edu", "x" * 43)
+    )
