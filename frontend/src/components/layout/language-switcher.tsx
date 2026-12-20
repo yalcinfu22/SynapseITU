@@ -24,7 +24,7 @@ export function LanguageSwitcher() {
     <div
       role="group"
       aria-label={t.language}
-      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] p-1"
+      className="inline-flex items-center rounded-full border border-gold/60 p-0.5"
     >
       {OPTIONS.map((option) => (
         <button
@@ -34,10 +34,10 @@ export function LanguageSwitcher() {
           aria-label={option.name}
           aria-pressed={language === option.value}
           onClick={() => selectLanguage(option.value)}
-          className={`min-h-9 min-w-10 rounded-md px-3 py-1 text-sm font-medium transition-colors ${
+          className={`min-h-9 min-w-10 rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-colors ${
             language === option.value
-              ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-              : "text-[var(--muted)] hover:bg-[var(--surface-hover)]"
+              ? "bg-gold text-navy"
+              : "text-nav hover:text-white"
           }`}
         >
           {option.label}

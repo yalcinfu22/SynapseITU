@@ -29,6 +29,7 @@ import {
   type Opportunity,
   type OpportunityInput,
 } from "@/lib/opportunities";
+import { formatDateTime } from "@/lib/format-date";
 
 const CONFIRM: Partial<Record<Action, "close" | "archive">> = { close: "close", archive: "archive" };
 
@@ -94,7 +95,7 @@ function Manage({ id }: { id: string }) {
           <StatusBadge tone={STATUS_TONE[opportunity.status]}>{t.status[opportunity.status]}</StatusBadge>
         </div>
         <p className="mt-1 text-sm text-[var(--muted)]">
-          {[institution?.name, `${t.deadlineLabel}: ${new Date(opportunity.deadline).toLocaleString(language)}`]
+          {[institution?.name, `${t.deadlineLabel}: ${formatDateTime(opportunity.deadline, language)}`]
             .filter(Boolean)
             .join(" · ")}
         </p>
