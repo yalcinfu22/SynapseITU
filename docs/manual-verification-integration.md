@@ -50,3 +50,42 @@ acceptance separately, including recovery after SMTP comes back and verifying
 a normal link after an exhausted attempt. Never use real student data in tests.
 
 This candidate does not claim a complete E01 or E03 release pass.
+
+### Review follow-up and remaining release gates
+
+The PostgreSQL suite now also forces an audit INSERT failure (the entire
+decision must roll back and remain retryable), races an ordinary valid link
+against manual approval, deletes an account with a pending request through the
+actual database foreign key, and checks that denial permits normal resend and
+verification after SMTP recovery. The CI backend job explicitly enables these
+five scenarios against a disposable pgvector PostgreSQL service.
+The deletion assertion tests the database contract, not the as-yet-unmounted
+#179 account-erasure HTTP endpoint.
+
+Lock ordering for #174/#179: manual decisions take the administration advisory
+lock, active administrator row, then target account row before modifying tokens
+and outbox references. Ordinary verification takes the target account row before
+token and outbox rows; account erasure must also lock the account before removing
+dependent rows. The outbox subject FK uses ON DELETE SET NULL, so a deleted
+pending account disappears from the queue. No new personal proof or raw token
+retention is introduced. Ahmed and Najib must confirm proof and pending-request
+retention policy, including whether a denial should remain non-suspending, before
+release.
+
+Browser/real SMTP acceptance (still required, using a disposable environment):
+
+1. Register and log in as a synthetic student with an allowed institutional
+   domain. Use a separately authenticated administrator session.
+2. Stop the SMTP service; let the delivery worker exhaust its confirmed failed
+   submissions (accelerate retry schedules only in the disposable test database).
+3. Confirm the student remains unverified, the request is visible only to an
+   active admin, and the approval confirmation explicitly requires independent
+   identity checking. Deny one test account and approve another.
+4. Reload the student session, verify the approved student's permitted access,
+   and check the administrative audit entries and empty queue. Confirm the denied
+   account remains unverified.
+5. Restore SMTP, request a fresh link as the denied student after cooldown,
+   receive the real email in Mailpit, follow the link, and confirm verified
+   access. Recheck the queue and audit history.
+6. Record the exact head SHA, observed browser results and relevant CI run URL;
+   do not treat mocked transport or component tests as this acceptance pass.

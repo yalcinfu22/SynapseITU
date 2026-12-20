@@ -217,3 +217,17 @@ it.each([true, false])("confirms an audited manual verification decision (%s)", 
   await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/verification-requests/"+request.request_id,{approved,confirmed:true,identity_checked:approved}));
   await screen.findByText("Update saved.");
 });
+
+it("refreshes the manual verification queue when another decision wins", async () => {
+  const request = {request_id:"a".repeat(64),user_id:target.id,name:target.name,email:target.email,failed_at:"2026-12-19T10:00:00Z"};
+  state.get.mockResolvedValueOnce({items:[request]}).mockResolvedValue({items:[]});
+  state.patch.mockRejectedValueOnce(new ApiRequestError(409,"verification_request_closed"));
+  renderAdmin(<AdminVerification/>);
+  await screen.findByText(target.email);
+  fireEvent.click(screen.getByRole("button",{name:"Approve verification"}));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Confirm change"}));
+  await screen.findByText("No results found.");
+  expect(screen.getByRole("alert").textContent).toMatch(/Reload and review/);
+  expect(screen.queryByText(target.email)).toBeNull();
+  expect(state.patch).toHaveBeenCalledTimes(1);
+});
