@@ -595,7 +595,41 @@ classDiagram
     PostgresCredits ..> CreditSettings : configured policy
 ```
 
-CMP-13, CMP-15 and CMP-20 have no class diagram yet. CMP-16 to CMP-19 are not components of classes.
+**CMP-13: notifications.** The notification service delivers in-app events, manages recipient preferences and provides authenticated inbox access. The repository handles persistent storage and duplicate prevention.
+
+```mermaid
+classDiagram
+    class NotificationService {
+        deliver(event)
+        list_inbox(actor, limit, after)
+        unread_count(actor)
+        mark_read(actor, notification_id)
+        open_notification(actor, notification_id)
+        get_preferences(actor)
+        set_preference(actor, category, enabled)
+    }
+    class NotificationRepository {
+        deliver_once(delivery)
+        list_inbox(recipient, limit, after)
+        count_unread(recipient)
+        mark_read(recipient, notification_id, time)
+        read_preferences(recipient)
+        save_preference(recipient, category, enabled)
+    }
+    class Notification
+    class NotificationEvent
+    class NotificationPreference
+    class CurrentUser
+
+    NotificationService --> NotificationRepository
+    PostgresNotifications ..|> NotificationRepository
+    NotificationService ..> NotificationEvent
+    NotificationService ..> CurrentUser
+    NotificationRepository ..> Notification
+    NotificationRepository ..> NotificationPreference
+```
+
+CMP-15 and CMP-20 have no class diagram yet. CMP-16 to CMP-19 are not components of classes.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
@@ -622,7 +656,7 @@ CMP-13, CMP-15 and CMP-20 have no class diagram yet. CMP-16 to CMP-19 are not co
 | UC-17 | Receive In-App Notifications | FR-61 to FR-63 | CMP-13 | 3.2.18 |
 | UC-18 | Update University Data | FR-65 to FR-68 | CMP-14, CMP-15 | 3.2.19 |
 | UC-19 | Configure AI Limit and Feature Switches | FR-12, FR-14, FR-15 | CMP-02 | 3.2.20 |
-| UC-20 | Delete Account | FR-09, FR-61 | CMP-01, CMP-03 | None yet (3.2.21) |
+| UC-20 | Delete Account | FR-09, FR-61 | CMP-01, CMP-03 | 3.2.21 (Proposed) |
 | UC-21 | Manage Student Profile and Completeness | FR-17, FR-18 | CMP-03, CMP-12 | 3.2.22 |
 | UC-22 | Manage Users and Account Status | FR-10, FR-12 | CMP-02, CMP-01 | 3.2.23 |
 | UC-23 | Review Administrative Audit Log | FR-13 | CMP-02 | 3.2.24 |
@@ -1277,7 +1311,39 @@ A change writes the setting and one audit event in one transaction, and the next
 
 #### 3.2.21 UC-20 — Delete Account
 
-No sequence diagram yet: `dev` has no route for the deletion of an account.
+Proposed design. The deletion route remains unmounted pending integration and owner-approved erasure policies.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Account Settings
+    participant API as Deletion API
+    participant S as Deletion Service
+    participant DB as PostgreSQL
+
+    User->>UI: Request account deletion
+    UI->>User: Request confirmation and password
+    User->>UI: Confirm deletion
+    UI->>API: Submit confirmation and password
+    API->>S: Validate authenticated account
+    S->>DB: Lock account and recheck credentials
+    S->>DB: Check erasure constraints
+
+    alt Invalid credentials or deletion blocked
+        DB-->>S: Reject and roll back
+        S-->>API: Deletion rejected
+        API-->>UI: Display error
+    else Deletion permitted
+        S->>DB: Erase or anonymize personal data
+        S->>DB: Revoke sessions and credentials
+        S->>DB: Record anonymous receipt and cleanup intents
+        S->>DB: Commit transaction
+        S-->>API: Deletion outcome
+        API-->>UI: Show receipt and clear session
+    end
+```
+
+Physical file cleanup and unresolved external dispatch obligations remain subject to asynchronous reconciliation and approved retention policies.
 
 #### 3.2.22 UC-21 — Manage Student Profile and Completeness
 
