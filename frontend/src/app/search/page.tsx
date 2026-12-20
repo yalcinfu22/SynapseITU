@@ -16,7 +16,7 @@ import {
   type SearchItem,
   type SearchQuery,
 } from "@/lib/eligibility";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, formatDateTime } from "@/lib/format-date";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
 import { commonTexts } from "@/i18n/resources/common";
@@ -195,10 +195,16 @@ function Result({
 
         {o.institution && <p className="text-sm">{o.institution}</p>}
 
-        {o.deadline && (
+        {/* The instant, in the time zone of the browser, as on the opportunity's page. The
+            day alone (`deadline`) is the UTC day: only for an answer with no instant. */}
+        {(o.closes_at || o.deadline) && (
           <p className="text-[0.8125rem] text-[var(--muted)]">
             {t.deadline}:{" "}
-            <time dateTime={o.deadline}>{formatDate(o.deadline, language)}</time>
+            {o.closes_at ? (
+              <time dateTime={o.closes_at}>{formatDateTime(o.closes_at, language)}</time>
+            ) : (
+              <time dateTime={o.deadline ?? ""}>{formatDate(o.deadline ?? "", language)}</time>
+            )}
           </p>
         )}
 
