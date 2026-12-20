@@ -600,29 +600,26 @@ classDiagram
 ```mermaid
 classDiagram
     class NotificationService {
-        deliver(event)
-        list_inbox(actor, limit, after)
-        unread_count(actor)
-        mark_read(actor, notification_id)
-        open_notification(actor, notification_id)
-        get_preferences(actor)
-        set_preference(actor, category, enabled)
+        +deliver(event)
+        +list_inbox(actor, limit, after)
+        +unread_count(actor)
+        +mark_read(actor, notification_id)
+        +open_notification(actor, notification_id)
+        +get_preferences(actor)
+        +set_preference(actor, category, enabled)
     }
+
     class NotificationRepository {
-        deliver_once(delivery)
-        list_inbox(recipient, limit, after)
-        count_unread(recipient)
-        mark_read(recipient, notification_id, time)
-        read_preferences(recipient)
-        save_preference(recipient, category, enabled)
+        +deliver_once(delivery, default_enabled)
+        +list_inbox(recipient, limit, after)
+        +count_unread(recipient)
+        +mark_read(recipient, notification_id, at)
+        +read_preferences(recipient)
+        +save_preference(recipient, category, enabled)
     }
-    class Notification
-    class NotificationEvent
-    class NotificationPreference
-    class CurrentUser
 
     NotificationService --> NotificationRepository
-    PostgresNotifications ..|> NotificationRepository
+    NotificationRepository <|.. PostgresNotifications
     NotificationService ..> NotificationEvent
     NotificationService ..> CurrentUser
     NotificationRepository ..> Notification
