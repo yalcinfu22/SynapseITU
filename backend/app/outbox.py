@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.db import AsyncSession
 from app.notifications.events import (
+    DeadlineEvent,
     InvalidNotificationEvent,
     delivery_for,
     parse_event,
@@ -22,7 +23,14 @@ from app.notifications.service import DEFAULT_ENABLED
 from app.notifications.storage import record_delivery
 
 VERIFICATION_TOPIC = "auth.verification_requested"
-DELIVERY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
+DELIVERY_TOPICS = (
+    "application.status_changed",
+    "board.answer_created",
+    "interest.changed",
+    "deadline.approaching",
+    "boost.settled",
+)
+type DeadlineCheck = Callable[[AsyncSession, DeadlineEvent], Awaitable[bool]]
 
 
 async def require_delivery_schema(engine: AsyncEngine) -> None:
@@ -105,6 +113,8 @@ async def enqueue_notification(db: AsyncSession, topic: str, payload: str | byte
     if topic not in DELIVERY_TOPICS:
         raise ValueError("Unsupported notification topic.")
     event = parse_event(topic, payload)
+    if isinstance(event, DeadlineEvent):
+        event = event.model_copy(update={"deadline_at": event.deadline_at.astimezone(UTC)})
     delivery = delivery_for(event, datetime.now(UTC))
     await _insert(
         db,
@@ -311,7 +321,14 @@ class PostgresOutbox:
         )
 
     @_storage_boundary
-    async def process_notification(self, topics: Sequence[str]) -> bool:
+    async def process_notification(
+        self,
+        topics: Sequence[str],
+        *,
+        deadline_check: DeadlineCheck | None = None,
+    ) -> bool:
+        if deadline_check is None:
+            topics = tuple(topic for topic in topics if topic != "deadline.approaching")
         if not topics:
             return False
         claim = await self.claim(topics)
@@ -332,6 +349,11 @@ class PostgresOutbox:
                 return False
             if event is None:
                 outcome = "invalid_payload"
+            elif isinstance(event, DeadlineEvent) and (
+                deadline_check is None or not await deadline_check(db, event)
+            ):
+                # The occurrence is obsolete. Complete it without a visible notice.
+                outcome = "handled"
             else:
                 delivery = delivery_for(event, datetime.now(UTC))
                 outcome = (await record_delivery(db, delivery, DEFAULT_ENABLED)).value
