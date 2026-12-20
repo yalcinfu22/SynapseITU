@@ -30,6 +30,7 @@ import {
 import { texts as mostFittingTexts } from "@/i18n/resources/most-fitting";
 import { texts as opportunityTexts } from "@/i18n/resources/opportunities";
 import { texts } from "@/i18n/resources/search";
+import { formatDateTime } from "@/lib/format-date";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
@@ -339,6 +340,56 @@ describe("a requirement that the profile has no field for (FR-36)", () => {
       expect(own.ask).toContain(opportunityTexts[language].boardLink);
     },
   );
+});
+
+// The server gives the instant of a deadline (`closes_at`). `deadline` is its calendar day in
+// UTC, which is the day before for a deadline from 00:00 to 02:59 in Istanbul.
+describe("the deadline in the time of the student", () => {
+  const INSTANT = "2026-12-19T22:00:00Z"; // 20 December 01:00 in Istanbul
+  const REACT = {
+    ...item("react", "React assistant", "eligible"),
+    opportunity: {
+      id: "react", title: "React assistant", description: "d", institution: "ITU",
+      deadline: "2026-12-19", closes_at: INSTANT,
+    },
+  };
+
+  async function shown(zone: string): Promise<HTMLElement> {
+    vi.stubEnv("TZ", zone);
+    answer(() => json(200, { items: [REACT, VISION], hint: null }));
+    await open();
+    search();
+    return result(REACT.opportunity.title);
+  }
+
+  it.each([
+    ["Europe/Istanbul", "20 Aralık 2026 01:00"],
+    ["UTC", "19 Aralık 2026 22:00"],
+    ["America/New_York", "19 Aralık 2026 17:00"],
+  ])("shows the day and the time of the instant in %s", async (zone, text) => {
+    const react = await shown(zone);
+    expect(within(react).getByText(text)).toBeTruthy();
+  });
+
+  it("does not show the UTC day to a student in Istanbul", async () => {
+    const react = await shown("Europe/Istanbul");
+    expect(within(react).queryByText("19 Aralık", { exact: false })).toBeNull();
+  });
+
+  it("marks the text with the instant, and shows it as the opportunity's page does", async () => {
+    const react = await shown("Europe/Istanbul");
+    const time = react.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(INSTANT);
+    expect(time?.textContent).toBe(formatDateTime(INSTANT, DEFAULT_LANGUAGE));
+  });
+
+  it("shows the day as before when the answer has no instant", async () => {
+    await shown("Europe/Istanbul");
+    const vision = await result(VISION.opportunity.title);
+    const time = vision.querySelector("time");
+    expect(time?.textContent).toBe("31 Aralık 2026");
+    expect(time?.getAttribute("datetime")).toBe("2026-12-31");
+  });
 });
 
 describe("page states", () => {

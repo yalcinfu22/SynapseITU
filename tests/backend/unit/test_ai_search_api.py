@@ -177,6 +177,7 @@ def test_an_llm_ranking_returns_the_ranked_eligible_opportunities(session):
             "description": "PyTorch models for MRI segmentation.",
             "institution": "ITU",
             "deadline": None,
+            "closes_at": None,
         },
         "reason": "Fits vision.",
         "missing_plus": [
