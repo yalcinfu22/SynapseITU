@@ -34,16 +34,21 @@ For each eligible recipient, propose enqueueing when 0 < deadline minus current 
 
 Apply the current Alembic head, then set
 `SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables
-transaction-bound application and question-answer producers. The flag defaults to disabled.
+transaction-bound application, question-answer and interest-request producers. The flag
+defaults to disabled.
 Startup checks the delivery tables from [revision 011](../backend/migrations/versions/011_notification_delivery.py)
 before serving with the producers or processing jobs.
 
 Run `docker compose --profile notifications up notification-worker`, or
 `python -m app.delivery_worker --once` from the backend environment to run one bounded pass. The
 worker uses `DATABASE_URL` and `SYNAPSEITU_NOTIFICATION_INTERVAL` (default 30 seconds, 1–3600).
-It consumes only `application.status_changed` and `board.answer_created`. Interest requests,
-deadline reminders and paid boost notifications remain separate integrations. The existing
-authenticated inbox serves the affected recipient. Linked destinations enforce their own access rules.
+It consumes `application.status_changed`, `board.answer_created` and `interest.changed`.
+Interest requests reuse the participant checks from #109/#177 and the transaction-bound
+user directory from #173. New requests and withdrawals notify the receiver. Acceptance
+and decline notify the initiator. The `interest_requests` preference applies at delivery
+time, and a terminal receipt prevents replay after a preference change. Deadline reminders
+and paid boosts remain separate integrations. The authenticated inbox serves the affected
+recipient, and the interest-request endpoint checks participant access.
 
 Producers enqueue validated IDs and enum values in their source transaction. The worker commits a
 five-minute `SKIP LOCKED` lease, then locks the recipient before checking claim ownership and

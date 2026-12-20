@@ -51,7 +51,11 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
-from app.notifications.producers import ApplicationNotifications, BoardNotifications
+from app.notifications.producers import (
+    ApplicationNotifications,
+    BoardNotifications,
+    InterestNotifications,
+)
 from app.notifications.service import NotificationService
 from app.notifications.storage import PostgresNotifications
 from app.opportunities.api import institutions_router
@@ -197,6 +201,7 @@ def create_app(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(

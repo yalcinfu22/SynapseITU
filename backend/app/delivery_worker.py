@@ -12,7 +12,7 @@ from app.db import create_engine, session_factory
 from app.outbox import PostgresOutbox, require_delivery_schema
 
 ENABLE_ENV = "SYNAPSEITU_NOTIFICATION_DELIVERY"
-READY_TOPICS = ("application.status_changed", "board.answer_created")
+READY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
 MAX_EVENTS_PER_PASS = 100
 
 
