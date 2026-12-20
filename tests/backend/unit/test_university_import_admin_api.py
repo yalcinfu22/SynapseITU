@@ -70,6 +70,7 @@ def test_admin_can_list_recent_runs(run_summary):
     response = client.get(RUNS_URL, params={"limit": 5})
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     assert response.json()[0]["failed_sources"] == 1
     assert response.json()[0]["succeeded_sources"] == 1
     assert connection.fetch.await_args.args[1:] == (5,)
