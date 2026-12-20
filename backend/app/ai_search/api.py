@@ -9,6 +9,7 @@ from app.ai_search.schemas import RunIn, RunOut
 from app.ai_search.service import AISearchService
 from app.auth.current_user import CurrentUser
 from app.eligibility.api import require_student
+from app.eligibility.service import ProfileNotFound
 from app.errors import ApiError, error_responses
 
 router = APIRouter(prefix="/ai-search", tags=["ai-search"])
@@ -49,12 +50,12 @@ async def run_ai_search(
     The alternative flows of UC-07 return 200. An in-progress or settled request key returns 409.
     """
     try:
-        result = await service.run(str(student.id), str(body.key))
+        result = await service.run(str(student.id), str(body.key), language=body.language)
     except ReservationAlreadyClaimed as err:
         raise ApiError(
             409, "ai_search_request_already_claimed", "This search request has already started."
         ) from err
-    except LookupError as err:
+    except ProfileNotFound as err:
         # The service has already released the reservation.
         raise ApiError(404, "profile_not_found", "Complete your profile first.") from err
     return RunOut.of(result)

@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "password_reset_jobs"
-down_revision = "009"
+down_revision = "cv_summary_jobs"
 branch_labels = None
 depends_on = None
 

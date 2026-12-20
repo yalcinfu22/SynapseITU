@@ -6,9 +6,7 @@ queue or mount account deletion.
 
 ## Deployment
 
-1. Coordinate the named password_reset_jobs revision with #174 (planned 011) and the draft
-   #181 integration. The current dev head is 009; the merge order must preserve one Alembic
-   head. Do not merge two migrations that both follow 009.
+1. Apply password_reset_jobs after cv_summary_jobs, preserving a single Alembic head.
 2. Apply the reviewed migration on a disposable database first. Configure a dedicated secret
    AUTH_RESET_DELIVERY_KEY (at least 32 bytes, not the signing key) using deployment secrets.
    For example, generate it with Python secrets.token_urlsafe(48). Keep it stable across
@@ -16,7 +14,8 @@ queue or mount account deletion.
 3. Existing auth and SMTP settings must be present. Recovery is not mounted if the delivery
    key or mailer is missing. Use the existing HTTPS same-origin or supported local mode.
 4. Test with a synthetic account and Mailpit. Request reset, open the fragment link, submit a
-   new password, verify old credentials are rejected, and confirm the link cannot be reused.
+   new password, verify old credentials and pre-reset sessions are rejected, and confirm the
+   link cannot be reused.
    The backend integration test uses a mailer double; real browser and SMTP acceptance are
    separate. Run it against a disposable PostgreSQL database:
    `cd backend; SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest -c pyproject.toml ../tests/backend/integration/test_password_reset_flow.py`.
