@@ -108,10 +108,21 @@ async def moderation_db():
         drop_database(name)
 
 
-async def sql(sessions, statement):
+async def sql(sessions, statement, **params):
     async with sessions.begin() as db:
-        rows = await db.execute(text(statement))
+        rows = await db.execute(text(statement), params)
         return rows.scalar() if rows.returns_rows else None
+
+
+async def assert_resolution_has_no_effect(db, report_id):
+    assert await sql(
+        db,
+        "SELECT status='open' AND resolved_at IS NULL FROM reports WHERE id=:id",
+        id=report_id,
+    )
+    assert await sql(db, "SELECT visibility FROM posts WHERE id=:id", id=REPLY) == "visible"
+    for table in ("admin_audit_events", "outbox_events", "notification_receipts", "notifications"):
+        assert await sql(db, f"SELECT count(*) FROM {table}") == 0
 
 
 def email(actor):
@@ -263,16 +274,27 @@ async def test_concurrent_conflicts_and_membership_invariant(moderation_db):
 
 async def test_rolls_back_when_enqueue_fails_and_keeps_audit_immutable(moderation_db):
     db = moderation_db
-    token = await access(db)
+    origin = "https://moderation.example"
+    app = create_app(
+        database_url=db.kw["bind"].url.render_as_string(hide_password=False),
+        auth=AuthSettings(CONFIG, CookieTransport(origin)),
+        moderation_enabled=True,
+    )
+    admin = {"Authorization": "Bearer " + await access(db)}
     await sql(db, "ALTER TABLE outbox_events ADD CHECK (topic <> 'moderation.outcome')")
-    with pytest.raises(ApiError) as failure:
-        await resolve(db, token, REPORT, "hide")
-    assert failure.value.code == "moderation_unavailable"
-    assert failure.value.__context__ is None
-    assert await sql(db, "SELECT count(*) FROM admin_audit_events") == 0
-    assert await sql(db, f"SELECT status FROM reports WHERE id='{REPORT}'") == "open"
-    assert await sql(db, f"SELECT visibility FROM posts WHERE id='{REPLY}'") == "visible"
-    await resolve(db, token, REPORT, "dismiss")
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url=origin) as client,
+    ):
+        path = f"/admin/reports/{REPORT}/resolution"
+        failed = await client.patch(path, headers=admin, json={"confirmed": True, "action": "hide"})
+        assert failed.status_code == 503
+        assert failed.json()["error"]["code"] == "moderation_unavailable"
+        await assert_resolution_has_no_effect(db, REPORT)
+        dismissed = await client.patch(
+            path, headers=admin, json={"confirmed": True, "action": "dismiss"}
+        )
+        assert dismissed.status_code == 200
     with pytest.raises(DBAPIError):
         await sql(db, "UPDATE admin_audit_events SET details='{}'")
 
@@ -322,6 +344,7 @@ async def test_mounted_report_resolution_reaches_only_subject_inbox(moderation_d
     assert {
         "/admin/reports",
         "/admin/users",
+        "/admin/settings",
         "/admin/audit-events",
         "/notifications",
     } <= routes.keys()
@@ -347,6 +370,7 @@ async def test_mounted_report_resolution_reaches_only_subject_inbox(moderation_d
         assert (
             await client.patch(path, json={**body, "confirmed": False}, headers=admin)
         ).status_code == 422
+        await assert_resolution_has_no_effect(db, UUID(report_id))
         assert (await client.patch(path, json=body, headers=admin)).status_code == 200
         assert (await client.patch(path, json=body, headers=admin)).status_code == 409
 
@@ -366,6 +390,12 @@ async def test_mounted_report_resolution_reaches_only_subject_inbox(moderation_d
         assert (
             await client.put(f"/notifications/{notice['id']}/read", headers=reporter)
         ).status_code == 404
+        assert (await client.get("/notifications/unread-count", headers=subject)).json() == {
+            "count": 1
+        }
+        assert (
+            await client.put(f"/notifications/{notice['id']}/read", headers=subject)
+        ).status_code == 200
 
     assert await sql(db, "SELECT count(*) FROM admin_audit_events") == 1
     assert await sql(db, "SELECT count(*) FROM notification_receipts WHERE outcome='created'") == 1
