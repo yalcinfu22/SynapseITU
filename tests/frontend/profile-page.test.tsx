@@ -1159,6 +1159,24 @@ describe("summary presentation", () => {
     ).toHaveLength(2);
   });
 
+  it.each(["unsupported", "exhausted"] as const)(
+    "explains terminal summary state %s without pretending it is pending or ready",
+    async (status) => {
+      currentDocument = { ...INITIAL_CV };
+      summaryResult = { status, summary: null };
+
+      renderPage();
+
+      expect(await screen.findByText(t.summaryUnavailable)).toBeTruthy();
+      expect(screen.getByText(
+        status === "unsupported" ? t.unsupportedSummaryHint : t.exhaustedSummaryHint,
+      )).toBeTruthy();
+      expect(screen.queryByText(t.pending)).toBeNull();
+      expect(screen.queryByText(t.ready)).toBeNull();
+      expect(requests("POST", CV_URL)).toHaveLength(0);
+    },
+  );
+
   it("renders a legitimately empty ready summary", async () => {
     currentDocument = { ...INITIAL_CV };
 

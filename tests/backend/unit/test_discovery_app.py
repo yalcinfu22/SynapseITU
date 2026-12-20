@@ -266,6 +266,7 @@ def test_discovery_has_its_own_openapi_contract():
     schema = response.json()
 
     assert set(schema["paths"]) == {
+        "/discovery/availability",
         "/health",
         SEARCH_URL,
         INTERESTS_URL,

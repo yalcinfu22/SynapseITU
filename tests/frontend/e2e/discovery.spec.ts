@@ -37,7 +37,7 @@ for (const width of [375, 1366]) {
       () => document.documentElement.scrollWidth <= innerWidth,
     )).toBe(true);
 
-    await page.getByRole("button", { name: "English" }).click();
+    await page.getByRole("button", { name: "EN English" }).click();
 
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(main.getByText("Log in to see this page.")).toBeVisible();
@@ -50,7 +50,7 @@ for (const width of [375, 1366]) {
       () => document.documentElement.scrollWidth <= innerWidth,
     )).toBe(true);
 
-    await page.getByRole("button", { name: "Türkçe" }).click();
+    await page.getByRole("button", { name: "TR Türkçe" }).click();
 
     await expect(page.locator("html")).toHaveAttribute("lang", "tr");
 

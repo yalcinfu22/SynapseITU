@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/verification";
 import { ApiRequestError } from "@/lib/api";
-import { resendVerification, verifyEmail } from "@/lib/verification";
+import { verifyEmail } from "@/lib/verification";
+import { useAuth } from "@/components/auth-provider";
 
 type Result =
   | "checking"
@@ -37,6 +38,7 @@ function resendRefused(err: unknown): ResendState {
 export function VerifyView({ token }: { token: string | null }) {
   const { language } = useLanguage();
   const t = texts[language];
+  const { request, ready } = useAuth();
   const [result, setResult] = useState<Result>(token ? "checking" : "invalid");
   const [resend, setResend] = useState<ResendState>("idle");
   const sent = useRef(false); // a link works once: send it once, also in React's strict mode
@@ -52,7 +54,7 @@ export function VerifyView({ token }: { token: string | null }) {
   async function askForNewLink() {
     setResend("sending");
     try {
-      await resendVerification();
+      await request("/auth/verification/resend", { method: "POST" });
       setResend("resent");
     } catch (err) {
       setResend(resendRefused(err));
@@ -72,7 +74,7 @@ export function VerifyView({ token }: { token: string | null }) {
             <button
               type="button"
               onClick={() => void askForNewLink()}
-              disabled={resend === "sending"}
+              disabled={!ready || resend === "sending"}
               className="self-start rounded bg-gray-900 px-4 py-1 text-white disabled:opacity-50"
             >
               {resend === "sending" ? t.sending : t.resend}

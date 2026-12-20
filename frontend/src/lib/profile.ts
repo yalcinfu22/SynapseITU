@@ -73,6 +73,8 @@ export interface CvSummary {
 
 export type CvSummaryResult =
   | { status: "pending"; summary: null }
+  | { status: "unsupported"; summary: null }
+  | { status: "exhausted"; summary: null }
   | { status: "ready"; summary: CvSummary };
 
 export interface ProfileFieldError {
