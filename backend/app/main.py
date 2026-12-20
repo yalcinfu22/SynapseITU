@@ -40,6 +40,7 @@ from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
+from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
@@ -84,6 +85,7 @@ def create_app(
     cv_generator: CvSummaryGenerator | None = None,
     cv_extractor: PdfTextExtractor | None = None,
     run_profile_workers: bool = True,
+    cv_summary_config: CvSummaryConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
@@ -105,6 +107,12 @@ def create_app(
         database_url is None or opportunity_service is not None or board_service is not None
     ):
         raise ValueError("Chatbot requires the real PostgreSQL opportunity runtime")
+    if cv_summary_config is not None:
+        if profile_config is None:
+            raise ValueError("CV summary requires the private profile runtime")
+        if cv_switches is not None or cv_generator is not None:
+            raise ValueError("Choose configured CV summary or injected adapters, not both")
+        cv_summary_config.validate_profile(profile_config)
     engine = create_engine(database_url) if database_url else None
 
     @asynccontextmanager
@@ -121,6 +129,7 @@ def create_app(
                             generator=cv_generator,
                             extractor=cv_extractor,
                             run_workers=run_profile_workers,
+                            cv_summary_config=cv_summary_config,
                         )
                     )
                 if chat_config is not None:
@@ -251,4 +260,5 @@ app = create_app(
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
     chat_config=ChatRuntimeConfig.from_env(),
+    cv_summary_config=CvSummaryConfig.from_env(),
 )
