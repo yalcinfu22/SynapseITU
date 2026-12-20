@@ -1,0 +1,38 @@
+name: University import acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/university-demo.yml'
+      - 'compose.yml'
+      - '.env.example'
+      - 'backend/app/university_import/**'
+      - 'backend/app/dummy_university/**'
+      - 'backend/app/ai/**'
+      - 'backend/migrations/**'
+      - 'backend/Dockerfile'
+      - 'backend/pyproject.toml'
+      - 'backend/uv.lock'
+      - 'tests/backend/integration/**'
+      - 'tests/backend/unit/test_university*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: university-demo-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: UC-18 PostgreSQL and Compose startup
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build backend test image
+        run: docker build -f backend/Dockerfile --target test -t synapseitu-backend:test .
+      - name: Verify startup and non-skipped integration regression
+        run: bash tests/backend/integration/smoke_university_demo_compose.sh
