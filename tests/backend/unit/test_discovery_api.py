@@ -502,6 +502,7 @@ def test_openapi_matches_discovery_contract():
     paths = response.json()["paths"]
 
     assert set(paths) == {
+        "/discovery/availability",
         SEARCH_URL,
         INTERESTS_URL,
     }

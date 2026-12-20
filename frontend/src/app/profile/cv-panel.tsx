@@ -617,6 +617,16 @@ export function CvPanel({
                     {t.refresh}
                   </Button>
                 </div>
+              ) : summary.status === "unsupported" || summary.status === "exhausted" ? (
+                <div role="status" className="flex flex-col items-start gap-3">
+                  <StatusBadge tone="warning">
+                    {t.summaryUnavailable}
+                  </StatusBadge>
+
+                  <p className="text-sm text-[var(--muted)]">
+                    {summary.status === "unsupported" ? t.unsupportedSummaryHint : t.exhaustedSummaryHint}
+                  </p>
+                </div>
               ) : (
                 <div className="flex flex-col items-start gap-4">
                   <StatusBadge tone="success">

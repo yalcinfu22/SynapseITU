@@ -31,7 +31,7 @@ export function LanguageSwitcher() {
           key={option.value}
           type="button"
           lang={option.value}
-          aria-label={option.name}
+          aria-label={`${option.label} ${option.name}`}
           aria-pressed={language === option.value}
           onClick={() => selectLanguage(option.value)}
           className={`min-h-9 min-w-10 rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-colors ${
