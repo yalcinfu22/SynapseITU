@@ -433,6 +433,7 @@ The proposed administration records map to `reports` (Report), `admin_audit_even
 Refresh transaction in the unpublished authentication integration. The deployment transport and ordinary logout policy still require approval.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     participant Client
     participant Auth as Auth service
@@ -617,6 +618,7 @@ A verified student edits education, skills, projects, interests and preferences.
 Completeness is the number of valid, populated sections divided by five. The initial reward is 10 credits when at least four sections are complete, including education and skills. A stable user-scoped event key prevents duplicate rewards.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Student
     participant UI as Profile page
@@ -655,6 +657,7 @@ The original PDF is stored privately. The database records its storage key, size
 A replacement creates a new CV document identity. The previous document, summary and dependent personal data are removed according to the data contract. Background results for an old document cannot update the replacement.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Student
     participant UI as Profile page
@@ -695,6 +698,7 @@ The grounding check retains supported phrases, removes duplicates, handles Turki
 The gateway has one immediate retry for retryable failures. An AI failure gives a `pending` result. A valid result gives `ready`, including a legitimate empty summary.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 115, "actorMargin": 14, "messageMargin": 6, "boxMargin": 4}}}%%
 sequenceDiagram
     participant Job as Summary job
     participant Switch as FeatureSwitch
@@ -748,6 +752,7 @@ The student accepts or rejects each suggestion. Export uses only accepted change
 
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 135, "actorMargin": 22, "messageMargin": 4, "boxMargin": 2}}}%%
 sequenceDiagram
     actor Student
     participant UI as Opportunity page
@@ -813,6 +818,7 @@ When no interests are stored, interest discovery asks the student to add interes
 
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 115, "actorMargin": 14, "messageMargin": 6, "boxMargin": 4}}}%%
 sequenceDiagram
     actor Student
     participant UI as Most fitting page
@@ -1052,6 +1058,7 @@ An action from any other status returns 409 `invalid_status_change`. An archived
 **Publishing and the board (FR-27).** The opportunity and its board are written in one transaction (WBS-14.7), so an open opportunity always has a board.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Owner
     participant API as opportunities/api.py
@@ -1089,6 +1096,7 @@ stateDiagram-v2
 **Applying (FR-30).** The AI never applies for a student; only the student's own request creates an application.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Student
     participant AS as ApplicationService
@@ -1134,6 +1142,7 @@ sequenceDiagram
 - *Searching.* The question is embedded with a 4 s timeout (MC-12). The service takes the closest visible posts by vector similarity and the best full-text matches, and merges the two lists. Each snippet is a short excerpt of a post with a link that opens the post inside its board. If nothing is relevant, the page shows "no answer found" and offers to post the question.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor User
     participant KS as KnowledgeSearchService
@@ -1317,7 +1326,7 @@ flowchart TD
 **One search (UC-06, FR-35, FR-36).** The page sends the keywords and the filters. The service reads the profile and the open opportunities once, and gives each opportunity that stays its verdict.
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as Student
     participant PG as Search page
@@ -1358,6 +1367,7 @@ sequenceDiagram
 **One AI search run (UC-07).** The page sends a new key for each run, and its language (`tr` or `en`); the reasons are in that language (NFR-16). A key that is in work or settled gives 409. The service reserves one run before the work, settles it only after an LLM ranking, and releases it in every other case, so a fallback does not use a run (FR-59, data contract of WBS-14.7).
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 115, "actorMargin": 14, "messageMargin": 6, "boxMargin": 4}}}%%
 sequenceDiagram
     actor Student
     participant API as ai_search/api.py
@@ -1414,6 +1424,7 @@ The page runs the search when it opens, shows the missing plus requirements of e
 **One tool call (FR-53, FR-54).** The conversation flow (Section 4.5) gives the tool definitions to the LLM and calls `ChatbotTools.call(name, arguments)` for each tool call of the LLM.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     participant F as Conversation flow (4.5)
     participant T as ChatbotTools
@@ -1577,6 +1588,7 @@ classDiagram
 **One chat turn (UC-15).** The page sends the question with a new key. A conversation uses one AI run for up to 20 questions (open point O10). The run is reserved on a question while the conversation has no counted run, and it counts when an answer comes. So a conversation whose first turn failed reserves again on its next question (FR-59).
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Student
     participant API as chatbot/api.py
@@ -1621,6 +1633,7 @@ sequenceDiagram
 **Candidate ranking (UC-11).** The owner opens the applicants of one opportunity and selects "Rank with AI".
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor Owner
     participant R as CandidateRankingService
@@ -1699,6 +1712,7 @@ classDiagram
 **Detailed design.** PR #63 runs the agent in its own Compose service, `university-agent`, with `python -m app.university_import.agent --interval-seconds 3600` by default. The shared deployment decision is tracked in Section 10.2 (O1). A PostgreSQL advisory lock prevents overlapping runs. The Dummy University adapter reads all three catalogue endpoints, validates ownership and links, then stores parents before positions in one transaction. Only a complete, authoritative catalogue can archive missing records. The MIT adapter asks the LLM gateway to select a numbered passage and stores the selected source text with its URL.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     participant Agent
     participant Source
@@ -1848,7 +1862,7 @@ Version 1.0 had no sequence diagram for the use cases below. Each diagram shows 
 ##### UC-01 Register and Verify E-mail (CMP-01, Section 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor V as Visitor
     participant PG as Pages
@@ -1878,7 +1892,7 @@ sequenceDiagram
 ##### UC-02 Log In, Log Out and Reset Password (CMP-01, Section 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as User
     participant PG as Pages
@@ -1909,7 +1923,7 @@ sequenceDiagram
 ##### UC-10 Send and Answer Interest Requests (CMP-05, Section 4.3)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor A as Sender
     actor B as Receiver
@@ -1939,7 +1953,7 @@ sequenceDiagram
 ##### UC-12 Ask, Answer and Vote on a Board (CMP-10, Section 4.3)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as Verified user
     participant API as Boards API
@@ -1969,7 +1983,7 @@ sequenceDiagram
 ##### UC-13 Report and Moderate a Post (CMP-10, CMP-02, Sections 4.3 and 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as Verified user
     participant API as Boards API
@@ -1994,7 +2008,7 @@ sequenceDiagram
 ##### UC-16 Boost a Question and Award Credits (CMP-12, CMP-10, Section 4.6)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as Asker
     participant API as Credits API
@@ -2022,7 +2036,7 @@ sequenceDiagram
 ##### UC-17 Receive In-App Notifications (CMP-13, Section 4.6)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor U as Student or Owner
     participant PG as Inbox page
@@ -2048,7 +2062,7 @@ sequenceDiagram
 ##### UC-19 Configure AI Limit and Feature Switches (CMP-02, Section 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor A as Admin
     participant PG as Settings page
@@ -2076,7 +2090,7 @@ sequenceDiagram
 ##### UC-22 Manage Users and Account Status (CMP-02, CMP-01, Section 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor A as Admin
     participant PG as Users page
@@ -2104,7 +2118,7 @@ sequenceDiagram
 ##### UC-23 Review Administrative Audit Log (CMP-02, Section 4.1)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor A as Admin
     participant PG as Audit page
@@ -2127,7 +2141,7 @@ sequenceDiagram
 ##### UC-25 Review University Data Synchronization Failures (CMP-02, CMP-14, Section 4.6)
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+%%{init: {"sequence": {"wrap": true, "width": 110, "actorMargin": 12, "messageMargin": 26}}}%%
 sequenceDiagram
     actor A as Admin
     participant PG as University import page
@@ -2210,9 +2224,9 @@ flowchart LR
 
 #### 4.8.2 Level 1: main processes
 
-Part 1a shows the flows between the processes and the external entities, and between two processes. Part 1b shows the flows between the processes and the data stores.
+Part 1a shows the processes and the external entities. Part 1b shows the processes and their main data stores. Each part has a table with the flows that the drawing leaves out.
 
-**Part 1a: external entities and processes.** The four people of Level 0 are one node here, "Users"; the table after the diagram says which person uses which process.
+**Part 1a: external entities and processes.** The four people of Level 0 are one node here, "Users", and the LLM provider and the Embedding provider are one node, "AI providers". The tables after the diagram give the processes of each person and the flows that are not drawn.
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
@@ -2222,16 +2236,14 @@ flowchart LR
     P1(["P1 Manage<br/>accounts"])
     P2(["P2 Manage profiles<br/>and CVs"])
     P3(["P3 Manage opportunities<br/>and applications"])
+    P4(["P4 Search<br/>and match"])
     P5(["P5 Run boards and<br/>knowledge search"])
     P6(["P6 Answer chat<br/>questions"])
+    P7(["P7 Manage credits<br/>and notifications"])
     P9(["P9 Administer<br/>platform"])
     P8(["P8 Import<br/>university data"])
-    P4(["P4 Search<br/>and match"])
-    P7(["P7 Manage credits<br/>and notifications"])
     M["E-mail<br/>service"]
-    L["LLM<br/>provider"]
-    E["Embedding<br/>provider"]
-    T["Tracing service<br/>planned"]
+    AI["AI providers<br/>LLM, embedding"]
     US <-->|"account"| P1
     US <-->|"profile, CV"| P2
     US <-->|"opportunities"| P3
@@ -2241,16 +2253,12 @@ flowchart LR
     US <-->|"credits"| P7
     US <-->|"admin"| P9
     U <-->|"records"| P8
-    P3 <-->|"verdict"| P4
-    P2 & P3 & P5 -->|"events"| P7
     P1 -->|"e-mails"| M
-    P2 <-->|"prompts"| L
-    P4 <-->|"prompts"| L
-    P6 <-->|"prompts"| L
-    P8 <-->|"page text"| L
-    P4 <-->|"texts"| E
-    P5 <-->|"texts"| E
-    P2 & P4 & P5 & P6 & P8 -.-> T
+    P2 <-->|"prompts"| AI
+    P4 <-->|"prompts, texts"| AI
+    P5 <-->|"texts"| AI
+    P6 <-->|"prompts"| AI
+    P8 <-->|"page text"| AI
 ```
 
 | Person | Processes that the person uses |
@@ -2260,53 +2268,51 @@ flowchart LR
 | Opportunity Owner | P1, P3 (opportunities, decisions), P4 (candidate ranking), P5, P7 |
 | Admin | P1, P9 |
 
-**Part 1b: processes and data stores.**
+| Flow that part 1a does not draw | Data |
+|---|---|
+| P3 and P4 | The student and the opportunity of an application to P4; the eligibility verdict to P3 |
+| P2, P3 and P5 to P7 | Reward and notification events |
+| P2, P4, P6 and P8 with the LLM provider | Prompts; structured answers |
+| P4 and P5 with the Embedding provider | Texts; vectors |
+| P2, P4, P5, P6 and P8 to the Tracing service (planned) | Masked traces |
+
+**Part 1b: processes and their main data stores.** The drawing has one arrow from each process to the store that it owns. The table after it lists every read and every write, also the ones that are not drawn.
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
 flowchart LR
-    D1[("D1 Users and<br/>audit log")]
-    D2[("D2 Profiles<br/>and CVs")]
-    D3[("D3 Opportunities<br/>and applications")]
-    D4[("D4 Posts")]
-    D5[("D5 Credits, AI<br/>usage, settings")]
-    D6[("D6 Notifications")]
-    D7[("D7 University<br/>records")]
-    D8[("D8 Vector<br/>index")]
-    D9[("D9 Chat<br/>conversations")]
     P1(["P1 Manage<br/>accounts"])
+    P9(["P9 Administer<br/>platform"])
     P2(["P2 Manage profiles<br/>and CVs"])
     P3(["P3 Manage opportunities<br/>and applications"])
     P4(["P4 Search<br/>and match"])
     P5(["P5 Run boards and<br/>knowledge search"])
-    P6(["P6 Answer chat<br/>questions"])
     P7(["P7 Manage credits<br/>and notifications"])
     P8(["P8 Import<br/>university data"])
-    P9(["P9 Administer<br/>platform"])
-    D1 <--> P1
-    D1 <-->|"users, audit"| P9
-    D2 <--> P2
-    D2 -->|"profiles, summaries"| P4
-    D3 -->|"requirements"| P2
-    D3 <--> P3
-    D3 <-->|"hidden marks"| P4
-    D3 -->|"opportunities"| P6
-    D4 <--> P5
-    D4 <-->|"reports"| P9
-    D5 <-->|"runs, credits"| P2
-    D5 <-->|"run reservation"| P4
-    D5 <-->|"run reservation"| P6
-    D5 <--> P7
-    D5 <-->|"settings"| P9
-    D6 <--> P7
-    D7 <--> P8
-    D7 -->|"records"| P6
-    D7 -->|"import outcomes"| P9
-    D8 <--> P5
-    D9 <--> P6
+    P6(["P6 Answer chat<br/>questions"])
+    D1[("D1 Users and<br/>audit log")]
+    D2[("D2 Profiles<br/>and CVs")]
+    D3[("D3 Opportunities<br/>and applications")]
+    D4[("D4 Posts")]
+    D8[("D8 Vector<br/>index")]
+    D5[("D5 Credits, AI<br/>usage, settings")]
+    D6[("D6 Notifications")]
+    D7[("D7 University<br/>records")]
+    D9[("D9 Chat<br/>conversations")]
+    P1 <--> D1
+    P9 <--> D1
+    P2 <--> D2
+    P3 <--> D3
+    P4 <--> D3
+    P5 <--> D4
+    P5 <--> D8
+    P7 <--> D5
+    P7 <--> D6
+    P8 <--> D7
+    P6 <--> D9
 ```
 
-An arrow of part 1b with no label carries all the data of the store. The table gives each flow of part 1b.
+Every read and write of part 1b:
 
 | Process | Reads from | Writes to |
 |---|---|---|
@@ -2338,8 +2344,8 @@ An arrow of part 1b with no label carries all the data of the store. The table g
 - *Stores.* All stores are tables of the one PostgreSQL database (Section 3). D1: users, sessions and the audit log. D2: profiles, private CVs and CV summaries. D3: opportunities with their requirements, applications, interest requests and the hidden marks of the students. D4: boards, posts, votes and reports. D5: credit accounts, the monthly AI usage and the settings (switches and limits). D6: notifications and preferences. D7: university records and import runs. D8: the vectors of the posts. D9: chat conversations and their messages.
 - *A flow between two processes.* P3 asks P4 for the verdict when a student applies: the application check uses the same rule and the same profile read as the search (Section 4.3.3, "Applying"). P2, P3 and P5 send reward and notification events to P7 (Section 4.6).
 - *AI runs.* P4 and P6 reserve one run in D5 before the work and settle it only after a good answer; a failure releases it (FR-59, Section 4.6).
-- *Masked traces.* The five dashed arrows of part 1a are the planned flow to the tracing service from each process that calls a model.
-- *Balance with Level 0.* The flow of a person in Level 0 is the sum of the flows of "Users" to the processes of that person in the table of part 1a. The flows to the LLM provider come from P2, P4, P6 and P8; the flows to the Embedding provider from P4 and P5; the e-mails from P1; the source requests from P8. No store has a flow to an external entity.
+- *Masked traces.* Each process that calls a model (P2, P4, P5, P6, P8) has the planned flow to the tracing service. The drawing leaves these five flows out; the table of part 1a has them.
+- *Balance with Level 0.* The flow of a person in Level 0 is the sum of the flows of "Users" to the processes of that person in the table of part 1a. The flows of "AI providers" are the flows of the LLM provider (from P2, P4, P6 and P8) and of the Embedding provider (from P4 and P5); the e-mails come from P1 and the source requests from P8. No store has a flow to an external entity.
 - **Changes from the Requirements Analysis:** rows 2 to 6 and 12 to 14 of the table in 4.8.4.
 
 #### 4.8.3 Level 2: P4 Search and match
@@ -2479,7 +2485,7 @@ flowchart LR
 | 11 | Level 2: P4.7 | Removed: flow "usage record" to D5 | The candidate ranking reads its switch and reserves no run of a student | FR-43; CMP-09 |
 | 12 | Level 1: D3 and D8 notes | Modified: D3 also has the hidden marks; D8 has only the vectors of the posts | Rows 3, 4 and 13 | CMP-06, CMP-10, CMP-14 |
 | 13 | Level 1: P8 | Removed: flow "texts / vectors" between P8 and the Embedding provider, and the flow from P8 to D8. Modified: the flow between P8 and D7 has two heads | The data agent stores the records with a full-text index in D7 and reads the stored records to find the ones that a source no longer has. No part makes vectors of university records; the chat tools search them by keywords (Section 4.4) | FR-65 to FR-68; CMP-14 |
-| 14 | Level 1 and 2: form of the diagrams | Modified: Level 1 is in two parts and Level 2 in three; two nodes have one arrow with a short label; the four people are one node in part 1a | Each part is readable on one page. The tables give the full data of each flow, and the table of part 1a gives the processes of each person | — |
+| 14 | Level 1 and 2: form of the diagrams | Modified: Level 1 is in two parts and Level 2 in three; two nodes have one arrow with a short label. In part 1a the four people are one node and the two AI providers are one node. Part 1b draws only the main store of each process | Each part is readable on one page. The tables give every flow with its full data, also the flows that a drawing leaves out | — |
 
 The processes P1, P2, P5, P7 and P9, and all external entities, are the same as in the Requirements Analysis.
 
