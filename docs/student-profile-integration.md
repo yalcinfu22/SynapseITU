@@ -50,14 +50,18 @@ The remaining release gates and privacy defaults still apply.
 - On dev the registered chain follows `010` -> `auth_sessions` ->
   `verification_jobs` -> `008` -> `009` -> `hidden_opportunities` ->
   `011` -> `012` -> `admin_settings` -> `cv_profiles` ->
-  `cv_summary_jobs`. The one-head regression is
+  `cv_summary_jobs` -> `password_reset_jobs` (dev inspected 2026-12-20).
+  The one-head regression is
   [test_migration_chain.py](../tests/backend/unit/test_migration_chain.py).
   Coordinate any later account-erasure or CV Adaptor migrations with their
   owners; do not apply unnumbered drafts manually.
 - Credit allowance options and the real profile reward are wired to storage.
-  CV Summary generation remains disabled by default pending the single
-  approved local-only runtime integration (#64/#205/#190), and account-level
-  erasure remains #76/#179. CV Adaptor is tracked separately in #120/#189.
+  The selected local-only CV Summary runtime #205 is merged; #190 is
+  closed as superseded. Generation remains disabled by default, and #64/#225
+  require final consent/recipient and synthetic-data acceptance. See
+  [the local CV Summary guide](profile-management.md#independent-local-cv-summary-activation-wbs-42).
+  Account-level erasure remains #76/#179. CV Adaptor is tracked separately
+  in #120/#189.
 - The tests include a disposable PostgreSQL profile-to-application and reward
   idempotency test and bearer CV transport tests. The earlier contributor
   acceptance covers the authenticated profile/CV flow, but final integrated

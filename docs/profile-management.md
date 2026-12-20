@@ -723,7 +723,7 @@ The combined local regression baseline is 953 passing backend
 tests and 106 passing frontend tests, with six additional
 skipped backend tests.
 
-## 10. Integration and delivery status — 2026-12-19
+## 10. Integration and delivery status — 2026-12-20
 
 The profile/private CV feature is integrated in dev through the merged
 [#181](https://github.com/yalcinfu22/SynapseITU/pull/181) and
@@ -758,7 +758,7 @@ physical cleanup passed, and role/account isolation and TR/EN responsive
 behavior were verified. No real student data, mocked API or provider calls
 were used in that assembled acceptance.
 
-Current dev inspected at `8efaed1b55f7bfccdf218485c242941a6c0c65e9`. Its
+Previously inspected dev revision `8efaed1b55f7bfccdf218485c242941a6c0c65e9`. Its
 [security scans](https://github.com/yalcinfu22/SynapseITU/actions/runs/50501411293)
 passed. The subsequently synchronized Discovery frontend PR #136,
 head `289e5905b253667e4a2402b26bae36390849c417`, includes this dev tree
@@ -771,16 +771,24 @@ is not fresh real-PostgreSQL or authenticated Profile browser acceptance on
 the final release revision; the earlier assembled verification predates the
 new shared UI redesign.
 
+Source-status checkpoint on 2026-12-20 at dev
+`f9963ddd498f94268c12cfe6dbca5725d8640124`: #136 is merged and the
+selected CV Summary runtime #205 is merged; the overlapping draft #190
+was closed without merging. The current migration head is
+`password_reset_jobs`. #225 (unsupported/exhausted summary feedback) and
+#189 (CV Adaptor) remain under review. These are source/PR status facts,
+not new deployed or synthetic-data acceptance results.
+
 ### WBS-15.3 scoped security evidence
 
 | Review item | Evidence and remaining gate |
 | --- | --- |
 | Shared guards and ownership | [test_profile_api.py](../tests/backend/unit/test_profile_api.py), [test_cv_api.py](../tests/backend/unit/test_cv_api.py) and [test_cv_upload_api.py](../tests/backend/unit/test_cv_upload_api.py) exercise verified-student, arbitrary-identity, unavailable service and denial paths. Profile GET/PATCH are no-store. No new credential flow introduced in this documentation update. |
 | Input, database and file handling | Structured validation, bound SQL, 10 MB PDF limit, opaque storage UUIDs, restrictive storage identity, no public PDF endpoint; tests linked above. Validate actual HTTPS, CORS, logs, storage permissions and backup/retention in the deployed environment. |
-| Consent and AI recipients | Versioned consent, minimized evidence, output validation, local-only recipient enforcement and durable dispatch receipts are implemented at the worker boundary with synthetic tests. Production CV Summary is not enabled; choose #205/#190 with the team, approve the consent revision/recipient and verify deployed tracing/retention. |
+| Consent and AI recipients | Versioned consent, minimized evidence, output validation, local-only recipient enforcement and durable dispatch receipts are implemented at the worker boundary with synthetic tests. The selected CV Summary runtime #205 is merged; #190 is closed as superseded. Processing is disabled by default. Approve the consent revision/recipient and verify deployed tracing/retention before activation. |
 | Erasure and retention | Explicit CV deletion and cleanup are verified. Internal `read_cv_erasure_obligations` tracks file and dispatch obligations, not provider-side deletion or backups. #76/#179 must combine these with password confirmation, shared outbox, credit retention and authorized reconciliation before activation. |
 | Reviews, migrations and CI | #182 approval, one-head regression and linked CI/security results above. General dependency and passive public-surface scans do not establish protected-route acceptance or zero findings on the final release candidate. |
-| Admin audit actions | No admin write is introduced by the profile module documentation correction. Admin feature-switch/audit behavior belongs to WBS-2.2; the actual summary worker switch wiring remains #64/#205. |
+| Admin audit actions | No admin write is introduced by the profile module documentation correction. Admin feature-switch/audit behavior belongs to WBS-2.2; the summary worker switch wiring was integrated in #205; final #64 acceptance remains open. |
 
 ### Remaining before closing #113
 
@@ -791,9 +799,10 @@ new shared UI redesign.
   CV file cleanup, dispatch receipts, derived data, credit retention and the
   shared outbox. Do not claim complete erasure merely from a 204 CV delete or
   a successful cascade test.
-- Coordinate the single CV Summary runtime integration (#64, #205/#190) and
-  the consented CV Adaptor workflow (#120/#189), including real admin switch,
-  approved local recipient and independent evaluation/acceptance.
+- Verify the selected CV Summary runtime (#64/#205), including #225 and
+  approved local recipient/consent, and the consented CV Adaptor workflow
+  (#120/#189). Confirm the real admin switch and independent
+  synthetic-data evaluation/acceptance before enabling either feature.
 - Complete release-candidate security/privacy and deployment acceptance;
   preserve private storage provisioning, retention and operational recovery.
 
@@ -949,3 +958,47 @@ AI usage (WBS-16.5): ChatGPT GPT-6.2 assisted with regression design,
 the scoped bilingual attribution correction and documentation.
 The contributor executed and inspected local verification, including
 the disposable PostgreSQL tests. Exact token usage was not recorded.
+
+### Independent local CV-summary activation (WBS-4.2)
+
+The existing profile CV-summary panel and Most Fitting runtime consume the
+current ready summary. This opt-in composition starts the existing summary
+worker without depending on the separate CV Adaptor integration. It does not
+change the private CV upload API, the database schema, the AI allowance, or
+the ranking provider configuration.
+
+For an approved synthetic-data demo, use the existing profile-runtime
+provisioning steps above, migrate the database to head, and start the backend
+and trusted local model in the same network namespace. In the backend process:
+
+```sh
+export SYNAPSEITU_CV_SUMMARY_ENABLED=1
+export LLM_BASE_URL=http://127.0.0.1:11434/v1
+export SYNAPSEITU_CV_EXTERNAL_SERVICES='[]'
+```
+
+Use a new, agreed consent revision for the local-only policy and obtain the
+student's explicit consent before uploading or processing a CV. Do not
+reuse consent associated with different recipients. The model URL must be
+exactly the trusted loopback endpoint; the ordinary Compose host alias or
+external AI endpoints are deliberately rejected. This setting remains off
+by default. Enable the persisted `ai_feature.cv_summary` switch through the
+approved administration/provisioning process. Without the switch the worker
+does not dispatch. The configured private storage and general application
+database must refer to the same deployed database.
+
+After uploading a synthetic PDF, open the profile CV panel and refresh its
+summary until ready. Most Fitting then reads the same current, validated
+summary if AI search is enabled and eligible opportunities are present. The
+AI search feature retains its own allowance and provider policies; enabling
+CV summary does not automatically authorize another AI recipient. Test with
+synthetic data only until deployment/consent decisions and browser acceptance
+are confirmed. Account erasure, CV Adaptor and candidate ranking remain
+separate integration work.
+
+[#205](https://github.com/yalcinfu22/SynapseITU/pull/205) integrates the
+selected runtime on dev. The original stacked draft
+[#190](https://github.com/yalcinfu22/SynapseITU/pull/190) is closed as
+superseded; its implementation and earlier evidence remain traceable.
+[#225](https://github.com/yalcinfu22/SynapseITU/pull/225) tracks the
+unsupported/exhausted summary feedback follow-up; its acceptance is pending.

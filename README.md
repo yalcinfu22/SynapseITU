@@ -176,6 +176,16 @@ docker compose down -v        # stop and delete the data
 | Mailpit (caught e-mails) | http://localhost:8025 |
 | PostgreSQL | `localhost:5432`, user and password from `.env` |
 
+**University data demo (UC-18).** After migrations, start the independent Dummy University API and explicitly register its import source:
+
+```bash
+docker compose --profile university up -d --build --wait dummy-university
+docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
+docker compose up -d --build university-agent
+```
+
+See [university data import](docs/university-program-import.md) for optional public-page setup, one-off runs and retry settings. The dummy source needs no AI model.
+
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
 
 The Most Fitting ranker can use its own model server, apart from `LLM_*`: set `AI_SEARCH_LLM_BASE_URL`, `AI_SEARCH_LLM_MODEL` and, if the server needs it, `AI_SEARCH_LLM_API_KEY` (see `backend/.env.example`). The ranker gets only the student's CV summary (the lists of skills and interests) and the texts of the eligible opportunities, and it sends these to that model and to the embedding model. It does not get the CV, the profile or the account of the student, so it cannot send them. The summary has no name and no contact data for two reasons: the summary worker of the profile module stores only terms of its fixed list (`backend/app/profiles/cv_summary_evidence.py`), and the ranker removes e-mail addresses and phone numbers from each text before it sends it (`backend/app/redaction.py`). The ranker itself does not check a summary for names. The CV summary and the other AI features stay on `LLM_*`.
