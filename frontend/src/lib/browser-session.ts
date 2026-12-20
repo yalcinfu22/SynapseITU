@@ -11,19 +11,22 @@ const AI_SEARCH_TIMEOUT_MS = 150_000;
 
 type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
 
-/** JSON-only bearer requests. Cookie-changing auth operations use their dedicated methods. */
+/** Bearer feature requests. Multipart upload and deletion are restricted to the CV endpoint. */
 export type AuthenticatedRequestOptions =
-  | { method?: "GET" }
-  | { method: "POST"; body?: object; timeoutMs?: number };
+  | { method?: "GET"; signal?: AbortSignal }
+  | { method: "POST" | "PATCH"; body?: object; timeoutMs?: number; signal?: AbortSignal }
+  | { method: "DELETE"; signal?: AbortSignal };
 
-async function check(response: Response): Promise<void> {
+/** Auth forms show errors only for their own fields. Feature requests (``request``) keep
+ * every field name, so a form such as the opportunity form can mark each invalid field. */
+async function check(response: Response, allFields = false): Promise<void> {
   if (response.ok) return;
   const body = await response.json().catch(() => null);
   const { code, fields } = parseErrorBody(body);
   throw new ApiRequestError(
     response.status,
     code,
-    fields.filter((name) => ["name", "email", "password", "role"].includes(name)),
+    allFields ? fields : fields.filter((name) => ["name", "email", "password", "role"].includes(name)),
   );
 }
 
@@ -184,9 +187,11 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   // Release the Web Lock after dispatch so a long AI request cannot block logout.
   // Its response is still fenced against account changes and is never replayed.
   async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
-    accept?: (result: T) => void): Promise<T> {
+    accept?: (result: T) => void, method: "POST" | "PATCH" | "DELETE" = "POST",
+    allFields = false, signal?: AbortSignal): Promise<T> {
     const url = resolveApiPath(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const multipart = body instanceof FormData;
+    const payload = body === undefined || multipart ? body as FormData | undefined : JSON.stringify(body);
     const marker = reconcile();
     const expected = bound();
     const started = generation;
@@ -202,10 +207,10 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       const credential = access;
       if (!credential) throw new ApiRequestError(401, "not_authenticated");
       const pending = fetch(url.href, {
-        method: "POST",
+        method,
         headers: {
           Accept: "application/json",
-          ...(payload !== undefined && { "Content-Type": "application/json" }),
+          ...(payload !== undefined && !multipart && { "Content-Type": "application/json" }),
           Authorization: `Bearer ${credential}`,
           "X-Synapse-Request": "browser",
         },
@@ -214,7 +219,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         redirect: "error",
         referrerPolicy: "no-referrer",
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       }).then((response) => ({ response }), (error: unknown) => ({ error }));
       // Return the pending request without awaiting it under the lock.
       return { pending, credential };
@@ -225,7 +230,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       assertCurrent();
       if ("error" in received) throw received.error;
       const { response } = received;
-      await check(response);
+      await check(response, allFields);
       const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
       assertCurrent();
       accept?.(result);
@@ -306,10 +311,15 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         publish();
       });
     },
-    async runAiSearch(key: string, accept: (result: RunResult) => void): Promise<void> {
-      await postJson<RunResult>("/ai-search/runs", { key }, AI_SEARCH_TIMEOUT_MS, accept);
+    async runAiSearch(
+      key: string,
+      accept: (result: RunResult) => void,
+      language: "tr" | "en" = "en",
+    ): Promise<void> {
+      // The reasons of the ranking come in the language of the page.
+      await postJson<RunResult>("/ai-search/runs", { key, language }, AI_SEARCH_TIMEOUT_MS, accept);
     },
-    async get<T>(path: string): Promise<T> {
+    async get<T>(path: string, signal?: AbortSignal): Promise<T> {
       const url = resolveApiPath(path);
       const marker = reconcile();
       if (!access) throw new ApiRequestError(401, "not_authenticated");
@@ -318,7 +328,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         if (reconcile() !== marker || bound() !== expected) throw changed();
         if (!access) throw new ApiRequestError(401, "not_authenticated");
         const read = () => fetch(url.href, {
-          signal: AbortSignal.timeout(15_000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
           headers: { Accept: "application/json", Authorization: `Bearer ${access}` },
           credentials: "omit",
           redirect: "error",
@@ -370,18 +380,27 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   return {
     ...client,
     async request<T>(path: string, options: AuthenticatedRequestOptions = {}): Promise<T> {
-      if (!options.method || options.method === "GET") return client.get<T>(path);
-      if (options.method !== "POST") throw new Error("Unsupported authenticated request method.");
+      if (!options.method || options.method === "GET") return client.get<T>(path, options.signal);
+      if (options.method !== "POST" && options.method !== "PATCH" && options.method !== "DELETE") {
+        throw new Error("Unsupported authenticated request method.");
+      }
       const route = resolveApiPath(path).pathname.slice(apiPrefix.length);
       // Never route cookie-changing or public credential endpoints through this bearer helper.
       if (route.startsWith("/auth/") && route !== "/auth/verification/resend") {
         throw new Error("Use the dedicated authentication method.");
       }
+      if (options.method === "DELETE") {
+        if (route !== "/profiles/me/cv") throw new Error("Unsupported authenticated deletion.");
+        return postJson<T>(path, undefined, 15_000, undefined, "DELETE", true, options.signal);
+      }
+      if (options.body instanceof FormData && (options.method !== "POST" || route !== "/profiles/me/cv")) {
+        throw new Error("Unsupported multipart request.");
+      }
       const timeout = options.timeoutMs ?? 15_000;
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > AI_SEARCH_TIMEOUT_MS) {
         throw new Error("Invalid authenticated request timeout.");
       }
-      return postJson<T>(path, options.body, timeout);
+      return postJson<T>(path, options.body, timeout, undefined, options.method, true, options.signal);
     },
   };
 }
