@@ -23,6 +23,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
 | `backend/app/eligibility/` | Eligibility engine and filtered search (WBS-7.1). |
+| `backend/app/profiles/` | Student profiles and private CV lifecycle (WBS-3.1). See [module documentation](docs/profile-management.md) and [opt-in synthetic-data demo](docs/student-profile-integration.md). |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
