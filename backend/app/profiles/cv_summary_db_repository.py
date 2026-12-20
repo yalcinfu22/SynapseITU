@@ -18,11 +18,26 @@ from app.profiles.cv_summary_repository import (
 from app.profiles.db_repository import SqlProfileRepository
 from app.profiles.service import ProfileAccessDenied
 
+# Positive infinity represents a deterministic rejection: the unchanged
+# document has no eligible retry. Keep the persisted pending/ready contract
+# and derive public terminal states without changing the migration chain.
 _GET_CURRENT = text(
     """
     SELECT
         document.consent_version,
-        summary.status,
+        CASE
+            WHEN summary.status = 'pending'
+                AND summary.next_attempt_at = 'infinity'::timestamptz
+                THEN 'unsupported'
+            WHEN summary.status = 'pending'
+                AND summary.attempt_count >= :max_attempts
+                AND (
+                    summary.claim_token IS NULL
+                    OR summary.lease_until <= clock_timestamp()
+                )
+                THEN 'exhausted'
+            ELSE summary.status
+        END AS status,
         summary.summary
     FROM cv_documents AS document
     JOIN cv_summaries AS summary
@@ -167,14 +182,17 @@ _FINISH = text(
     """
     UPDATE cv_summaries AS summary
     SET
-        status = :status,
+        status = CASE WHEN :status = 'unsupported' THEN 'pending' ELSE :status END,
         summary = CAST(:payload AS jsonb),
         claim_token = NULL,
         lease_until = NULL,
-        next_attempt_at = clock_timestamp()
-            + make_interval(
-                secs => CAST(:retry_seconds AS double precision)
-            ),
+        next_attempt_at = CASE
+            WHEN :status = 'unsupported' THEN 'infinity'::timestamptz
+            ELSE clock_timestamp()
+                + make_interval(
+                    secs => CAST(:retry_seconds AS double precision)
+                )
+        END,
         updated_at = clock_timestamp()
     FROM cv_documents AS document
     WHERE summary.cv_document_id = document.id
@@ -231,7 +249,7 @@ class SqlCvSummaryRepository:
 
         result = await self._session.execute(
             _GET_CURRENT,
-            {"user_id": user_id},
+            {"user_id": user_id, "max_attempts": MAX_SUMMARY_ATTEMPTS},
         )
 
         row = result.mappings().one_or_none()
@@ -377,6 +395,9 @@ class SqlCvSummaryRepository:
         result = CvSummaryResult.model_validate(
             result.model_dump(),
         )
+
+        if result.status == "exhausted":
+            raise ValueError("Exhausted is a derived summary state.")
 
         # Maintain the lifecycle's student-first mutation lock order.
         # Account deletion and CV replacement also lock this row.

@@ -139,7 +139,7 @@ describe("student dashboard", () => {
     render(view());
     expect(await screen.findByText("75%")).toBeTruthy();
     const count = state.request.mock.calls.filter(([path]) => path === "/profiles/me").length;
-    fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+    fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
     expect(screen.getByRole("heading", { name: "Öğrenci paneli" })).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
     expect(state.request.mock.calls.filter(([path]) => path === "/profiles/me")).toHaveLength(count);

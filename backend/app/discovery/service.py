@@ -180,6 +180,10 @@ class DiscoveryService:
 
         return enabled
 
+    async def available(self) -> bool:
+        """Check the current switch without reading any personal data."""
+        return await self._is_enabled()
+
     async def search(
         self,
         student_id: str,
