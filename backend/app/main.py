@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.ai_usage import UsageReader, create_ai_usage_router
 from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
@@ -86,6 +87,7 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    ai_usage_reader: UsageReader | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
@@ -205,6 +207,7 @@ def create_app(
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.include_router(create_ai_usage_router(ai_usage_reader))
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
