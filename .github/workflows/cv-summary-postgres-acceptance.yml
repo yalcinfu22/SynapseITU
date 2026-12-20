@@ -1,0 +1,39 @@
+name: CV summary PostgreSQL acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'backend/**'
+      - 'tests/backend/integration/test_cv_summary*.py'
+      - '.github/workflows/cv-summary-postgres-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: cv-summary-acceptance
+      SYNAPSEITU_TEST_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.6'
+      - name: Install pinned uv
+        run: python -m pip install uv==0.13.0
+      - name: Start isolated Compose database
+        run: docker compose up -d --wait db
+      - name: Run CV summary PostgreSQL acceptance
+        working-directory: backend
+        run: >-
+          uv run --locked --all-groups python -m pytest -c pyproject.toml -q
+          ../tests/backend/integration/test_cv_summary_integration.py
+          ../tests/backend/integration/test_cv_summary_runtime_integration.py
+      - name: Dispose isolated Compose database
+        if: always()
+        run: docker compose down -v
