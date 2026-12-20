@@ -22,7 +22,12 @@ from app.notifications.service import DEFAULT_ENABLED
 from app.notifications.storage import record_delivery
 
 VERIFICATION_TOPIC = "auth.verification_requested"
-DELIVERY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
+DELIVERY_TOPICS = (
+    "application.status_changed",
+    "board.answer_created",
+    "interest.changed",
+    "moderation.outcome",
+)
 
 
 async def require_delivery_schema(engine: AsyncEngine) -> None:

@@ -1,26 +1,25 @@
 # WBS-2.2 moderation backend
 
-This branch stacks on [PR #134](https://github.com/yalcinfu22/SynapseITU/pull/134), which supplies the active-admin guard, request-scoped PostgreSQL store and audit writes. It also inherits the session persistence contract from [PR #133](https://github.com/yalcinfu22/SynapseITU/pull/133). Review the moderation-only diff against #134.
+This PR targets `dev` and uses the authentication and administration schemas already in
+its Alembic chain. The reports router is independent of #200's users, settings and audit
+routes. Set `SYNAPSEITU_MODERATION=enabled` after applying the migrations and configuring
+authentication and PostgreSQL. Startup checks the shared delivery schema before starting
+the moderation worker. The setting defaults to disabled.
 
-The unmounted router matches #106: `GET /admin/reports`, `GET /admin/reports/{id}` and
-`PATCH /admin/reports/{id}/resolution`. List requests use the status and target filters and paired
-`after_created_at` / `after_id` cursor. Resolution requires strict confirmation. Queue items
-omit the reporter's identity, and details expose only the report context and bounded moderation history.
+The router supplies the existing #106 contract for the report queue, report details and
+confirmed resolution. Queue items omit the reporter's identity. Details require active
+administrator access and expose bounded context and moderation history.
 
-Resolution uses the shared admin-membership advisory lock, then locks the actor, report, target post
-and subject as applicable. It rechecks the current access credential under those locks. Visibility
-changes, report closure, suspension and credential revocation where applicable, append-only audit,
-and a required notification intent commit or roll back together. Hide and warn fail closed without an
-injected `moderation.outcome` writer. The writer must enqueue in the supplied session without
-committing or performing delivery. Runtime mounting awaits the reviewed auth/admin migrations and
-the moderation-topic outbox handoff. The production queue and worker in #174 need to support the
-topic, and the recipient-facing destination needs its own authorization.
+Resolution takes the shared admin membership lock, locks the actor, report, post and
+subject as applicable, and rechecks the live credential. Report closure, visibility,
+suspension and credential revocation where applicable, audit, and notification enqueue
+commit in the same transaction. Hide and warn fail closed without the writer.
 
-The PostgreSQL tests seed disposable databases with the merged board SQL from dev, then apply the
-existing auth, admin-audit, and shared-delivery drafts. If the board files are absent on the stacked
-base, the fixture reads their exact merged versions from Git. The test writer exercises the outbox
-transaction contract without adding a production dependency on #174.
+The producer and worker use the shared outbox from #174, already present in `dev` as
+revision `011`. The worker handles only `moderation.outcome` and uses the shared claim
+fence and inbox delivery logic. The notice goes to the affected user through the existing
+recipient-only inbox, with no link to the administrator report details.
 
-When a post is hidden or removed, other open reports on that post remain in the queue.
-Administrators should dismiss those remaining reports after reviewing their context; attempting
-another hide on an already hidden or removed post returns `invalid_post_visibility`.
+After a post is hidden or removed, other open reports on the same post remain in the
+queue. Administrators can review and dismiss those reports. Attempting another hide on
+an already hidden or removed post returns `invalid_post_visibility`.

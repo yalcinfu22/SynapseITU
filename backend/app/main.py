@@ -13,6 +13,8 @@ from fastapi import FastAPI
 from sqlalchemy import make_url
 
 from app.admin.api import create_admin_router
+from app.admin.moderation_api import moderation_router
+from app.admin.moderation_delivery import deliver_moderation_notices
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -55,6 +57,7 @@ from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.outbox import PostgresOutbox, enqueue_notification, require_delivery_schema
 from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
@@ -77,6 +80,7 @@ def create_app(
     database_url: str | None = None,
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
+    moderation_enabled: bool = False,
     profile_config: ProfileRuntimeConfig | None = None,
     profile_reward_factory: RewardFactory | None = None,
     cv_switches: FeatureSwitch | None = None,
@@ -91,6 +95,8 @@ def create_app(
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
     repositories."""
+    if moderation_enabled and (auth is None or not database_url):
+        raise ValueError("Moderation requires authentication and PostgreSQL.")
     if auth is not None and not database_url:
         raise ValueError("the session routes need a database")
     if (
@@ -105,6 +111,8 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         jobs = []
         try:
+            if moderation_enabled and engine is not None:
+                await require_delivery_schema(engine)
             async with AsyncExitStack() as stack:
                 if profile_config is not None:
                     app.state.profile_runtime = await stack.enter_async_context(
@@ -213,7 +221,12 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
-        app.include_router(create_admin_router(session_factory(engine)))
+        sessions = session_factory(engine)
+        app.include_router(create_admin_router(sessions))
+        if moderation_enabled:
+            queue = PostgresOutbox(sessions)
+            app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
+            app.state.background_jobs.append(lambda: deliver_moderation_notices(queue))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
@@ -236,6 +249,7 @@ app = create_app(
     database_url=os.environ.get("DATABASE_URL"),
     auth=AuthSettings.from_env(),
     mailer=mailer_from_env(),
+    moderation_enabled=os.environ.get("SYNAPSEITU_MODERATION") == "enabled",
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
 )

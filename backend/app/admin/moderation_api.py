@@ -1,4 +1,4 @@
-"""Review-only moderation endpoints using the administration router and access guard."""
+"""Moderation endpoints using the administration router and access guard."""
 
 from typing import Annotated, Literal
 from uuid import UUID
