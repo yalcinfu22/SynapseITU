@@ -15,6 +15,7 @@ from app.auth.current_user import CurrentUser, authenticate
 from app.cv_adaptor.execution import RequestIdentity, RunClaim
 from app.cv_adaptor.runtime import CvAdaptorConfig
 from app.cv_summary.local_backend import LOCAL_CV_BASE_URL
+from app.cv_summary.runtime import CvSummaryConfig
 from app.db import async_database_url
 from app.main import create_app
 from app.profiles.cv_consent import CvConsentPolicy
@@ -57,18 +58,20 @@ def synthetic_pdf() -> bytes:
     return bytes(document)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def database():
     name = new_database("head")
 
     try:
-        alembic(name, "downgrade", "cv_summary_jobs")
+        alembic(name, "downgrade", "password_reset_jobs")
 
         rows = query(
             name,
-            "SELECT to_regclass('cv_adaptations') IS NULL AS removed",
+            """SELECT to_regclass('cv_adaptations') IS NULL AS removed,
+                      to_regclass('password_reset_jobs') IS NOT NULL AS password_reset_present""",
         )
         assert rows[0]["removed"]
+        assert rows[0]["password_reset_present"]
 
         alembic(name, "upgrade", "head")
         yield name
@@ -76,7 +79,8 @@ def database():
         drop_database(name)
 
 
-async def test_mounted_cv_adaptor_workflow(database, tmp_path):
+@pytest.mark.parametrize("with_summary", [False, True], ids=["adaptor-only", "combined"])
+async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
     connection = await asyncpg.connect(url(database))
 
     student_id = uuid4()
@@ -138,6 +142,26 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
         transport=httpx.MockTransport(provider),
     )
 
+    summary_calls = []
+
+    def summary_provider(request):
+        assert str(request.url) == LOCAL_CV_BASE_URL + "/chat/completions"
+        summary_calls.append(json.loads(request.content)["messages"])
+        result = {"skills": ["Python"], "interests": []}
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(result)}}]},
+        )
+
+    summary_ai = (
+        CvSummaryConfig(
+            AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+            transport=httpx.MockTransport(summary_provider),
+        )
+        if with_summary
+        else None
+    )
+
     try:
         await connection.execute(
             """
@@ -188,11 +212,13 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
             """
         )
+        await connection.execute("DELETE FROM app_settings WHERE key = 'ai_feature.cv_summary'")
 
         application = create_app(
             database_url=url(database),
             profile_config=config,
             cv_adaptor_config=ai,
+            cv_summary_config=summary_ai,
             cv_extractor=PypdfTextExtractor(),
         )
 
@@ -215,6 +241,16 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
                 base_url="http://test",
             ) as client,
         ):
+            profile_runtime = application.state.profile_runtime
+            runtime = profile_runtime.cv_adaptor
+            assert runtime is not None and runtime.backend is not None
+            adaptor_backend = runtime.backend
+            summary_worker = profile_runtime.summary_worker
+            assert (summary_worker is not None) == with_summary
+            summary_backend = (
+                summary_worker._generator.gateway.backend if summary_worker is not None else None
+            )
+
             upload = await client.post(
                 "/profiles/me/cv",
                 files={"file": ("synthetic.pdf", pdf, "application/pdf")},
@@ -224,6 +260,13 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
                 },
             )
             assert upload.status_code == 201, upload.text
+
+            if summary_worker is not None:
+                assert await summary_worker.run_once() == "disabled"
+                assert not summary_calls
+                pending = await client.get("/profiles/me/cv/summary")
+                assert pending.status_code == 200, pending.text
+                assert pending.json() == {"status": "pending", "summary": None}
 
             preflight = await client.post("/cv-adaptations/preflight", json=request)
             assert preflight.status_code == 200, preflight.text
@@ -240,6 +283,46 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
             assert replay.status_code == 201
             assert replay.json() == result.json()
             assert len(calls) == 1
+
+            # Ordinary-run retries must not consume another quota or charge credits.
+            runs = await connection.fetch(
+                "SELECT state, cost FROM credit_cv_runs WHERE user_id = $1",
+                student_id,
+            )
+            assert [dict(run) for run in runs] == [{"state": "succeeded", "cost": 0}]
+            assert (
+                await connection.fetchval(
+                    "SELECT used_count FROM ai_monthly_usage WHERE user_id = $1",
+                    student_id,
+                )
+                == 1
+            )
+
+            if with_summary:
+                # The summary switch is independent of the already working adaptor.
+                assert not summary_calls
+                await connection.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES ('ai_feature.cv_summary', 'true'::jsonb, now())
+                    """
+                )
+                async with asyncio.timeout(10):
+                    for _ in range(100):
+                        ready = await client.get("/profiles/me/cv/summary")
+                        assert ready.status_code == 200, ready.text
+                        if ready.json()["status"] == "ready":
+                            break
+                        await asyncio.sleep(0.1)
+                    else:
+                        pytest.fail("Summary worker did not publish a ready result")
+                assert ready.json() == {
+                    "status": "ready",
+                    "summary": {"skills": ["Python"], "interests": []},
+                }
+                assert len(summary_calls) == 1
+                assert summary_calls[0][-1]["content"] == "Skills: Python"
+                assert len(calls) == 1
 
             resource = f"/cv-adaptations/{adaptation_id}"
 
@@ -258,8 +341,6 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
             assert adapted.status_code == 200
             assert adapted.headers["content-type"].startswith("text/html")
             assert adapted.headers["cache-control"] == "no-store"
-
-            runtime = application.state.profile_runtime.cv_adaptor
 
             outstanding = await runtime.store.admit(
                 RequestIdentity(student_id, uuid4(), opportunity_id),
@@ -296,7 +377,26 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path):
 
             assert len(calls) == 1
 
+            if with_summary:
+                await connection.execute(
+                    """UPDATE app_settings SET value = 'false'::jsonb
+                       WHERE key = 'ai_feature.cv_adaptor'"""
+                )
+                disabled = await client.post(
+                    "/cv-adaptations/preflight",
+                    json={**request, "key": str(uuid4())},
+                )
+                assert disabled.status_code == 200, disabled.text
+                assert disabled.json()["outcome"] == "switch_off"
+                still_ready = await client.get("/profiles/me/cv/summary")
+                assert still_ready.status_code == 200, still_ready.text
+                assert still_ready.json() == ready.json()
+                assert len(summary_calls) == 1
+
         assert application.state.profile_runtime is None
+        assert adaptor_backend.client.is_closed
+        if summary_backend is not None:
+            assert summary_backend.client.is_closed
 
     finally:
         await connection.close()
