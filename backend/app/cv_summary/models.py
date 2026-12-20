@@ -15,11 +15,11 @@ class CvSummary(BaseModel):
 class CvSummaryResult(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    status: Literal["ready", "pending"]
+    status: Literal["ready", "pending", "unsupported", "exhausted"]
     summary: CvSummary | None = None
 
     @model_validator(mode="after")
     def check_state(self) -> Self:
         if (self.status == "ready") != (self.summary is not None):
-            raise ValueError("ready requires a summary; pending requires no summary")
+            raise ValueError("ready requires a summary; other states require no summary")
         return self

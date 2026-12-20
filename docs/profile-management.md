@@ -265,7 +265,23 @@ or:
 An empty ready summary is a valid successful result.
 
 A pending summary may represent queued work, disabled processing,
-an obsolete policy, a failed attempt or an exhausted retry budget.
+an obsolete policy or a failed attempt with retries remaining. The API also
+returns `{"status":"unsupported","summary":null}` when the current immutable CV
+has no safely attributable, supported evidence, and
+`{"status":"exhausted","summary":null}` when the retry budget is spent and
+no live final claim remains. Neither terminal state is a ready summary or
+a source for AI search. The bilingual client explains the result and allows
+the student to replace the CV; a replacement creates a fresh pending job.
+
+Unsupported evidence is not dispatched or retried. Persistence retains the
+existing pending/ready SQL constraint and represents the absence of a next
+scheduled attempt with PostgreSQL's positive-infinity timestamp. The read
+query maps that schedule to unsupported; it also recognizes historical
+exhausted jobs. No migration or unrelated consent/recipient change is needed.
+The selector still denies ambiguous ownership or negated qualifications
+across the document. Only exact, neutral non-qualification metadata lines
+(e.g. "References: not available") are excluded from the unsafe-context scan;
+they never enter the model payload.
 
 The summary reader exposes ready, consent-compatible summaries to
 the existing AI search port. It does not expose the original PDF.
@@ -841,9 +857,10 @@ regressions were added. Six new selector cases reproduced the defect
 before implementation; two additional cases preserved existing
 denial behavior. Exact Turkish Unicode inputs were verified.
 
-The worker tests establish that rejected evidence does not reach the
-synthetic generator, the summary remains pending, and existing
-retry scheduling and attempt accounting are preserved.
+The worker tests at that historical checkpoint established that rejected
+evidence did not reach the synthetic generator. The UC-03 follow-up now
+reports unsupported evidence immediately without retrying it; transient
+provider/extraction errors retain the bounded retry schedule.
 
 ### Verification
 
