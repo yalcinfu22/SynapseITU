@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -35,7 +36,9 @@ from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
+from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.question_boosts import QuestionBoosts
 from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
@@ -46,6 +49,9 @@ from app.knowledge_search.api import router as knowledge_search_router
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
+from app.notifications.api import create_notification_router
+from app.notifications.service import NotificationService
+from app.notifications.storage import PostgresNotifications
 from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -141,6 +147,7 @@ def create_app(
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
+    app.state.question_boosts = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -148,6 +155,7 @@ def create_app(
         # OpportunityEvents, and reads opportunities back for the owner's answers.
         database = Database(engine)
         board_repository = SqlBoardRepository(database)
+        app.state.question_boosts = QuestionBoosts(database, board_repository)
         board_service = BoardService(
             board_repository, events=BoardCreditEvents(database, board_repository)
         )
@@ -203,6 +211,10 @@ def create_app(
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
 
+    if engine is not None and auth is not None:
+        notifications = NotificationService(PostgresNotifications(session_factory(engine)))
+        app.include_router(create_notification_router(notifications))
+
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
         """Liveness endpoint for container health checks and the uptime monitor (MC-14)."""
@@ -210,6 +222,7 @@ def create_app(
 
     if auth is not None and engine is not None:
         mount_sessions(app, engine, auth, mailer)
+        app.include_router(create_admin_router(session_factory(engine)))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
@@ -217,6 +230,7 @@ def create_app(
     app.include_router(eligibility_router)
     app.include_router(ai_search_router)
     app.include_router(credits_router)
+    app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
     app.include_router(cv_summary_router)
