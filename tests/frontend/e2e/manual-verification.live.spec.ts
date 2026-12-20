@@ -13,20 +13,31 @@ function sql(query: string) {
   ], { encoding: "utf8" }).trim();
 }
 
+// Next.js may retain a hidden Suspense shell with a second copy of the page.
+// Target the accessible, visible form and wait for session restoration before
+// filling it, rather than selecting duplicate document-wide IDs.
+async function authForm(page: Page) {
+  const form = page.getByRole("main").locator("form:visible");
+  await expect(form.locator("button[type=submit]")).toBeEnabled();
+  return form;
+}
+
 async function register(page: Page, email: string, name: string) {
   await page.goto("/register");
-  await page.locator("#auth-name").fill(name);
-  await page.locator("#auth-email").fill(email);
-  await page.locator("#auth-password").fill(password);
-  await page.locator("main form button[type=submit]").click();
-  await expect(page.getByText(/Hesabınız doğrulama bekliyor/)).toBeVisible();
+  const form = await authForm(page);
+  await form.locator('input[name="name"]').fill(name);
+  await form.locator('input[name="email"]').fill(email);
+  await form.locator('input[name="password"]').fill(password);
+  await form.locator("button[type=submit]").click();
+  await expect(page.getByRole("main").getByText(/Hesabınız doğrulama bekliyor/)).toBeVisible();
 }
 
 async function login(page: Page, email: string, admin = false) {
   await page.goto("/login");
-  await page.locator("#auth-email").fill(email);
-  await page.locator("#auth-password").fill(password);
-  await page.locator("main form button[type=submit]").click();
+  const form = await authForm(page);
+  await form.locator('input[name="email"]').fill(email);
+  await form.locator('input[name="password"]').fill(password);
+  await form.locator("button[type=submit]").click();
   await expect(page).toHaveURL(admin ? /\/administration$/ : /localhost:3000\/$/);
 }
 
@@ -68,7 +79,7 @@ test("real SMTP outage, administrator approval/denial, Mailpit recovery and veri
     }, { timeout: 90_000, intervals: [1000] }).toBe("2");
 
     await denied.goto("/administration/verification");
-    await expect(denied.getByText("Yönetici erişimi gerekiyor.")).toBeVisible();
+    await expect(denied.getByRole("main").getByText("Yönetici erişimi gerekiyor.")).toBeVisible();
     await login(admin, "admin@uc01.example.edu", true);
     await admin.goto("/administration/verification");
     const approveRow = admin.getByRole("listitem").filter({ hasText: approvedEmail });
@@ -85,7 +96,7 @@ test("real SMTP outage, administrator approval/denial, Mailpit recovery and veri
     await denyRow.getByRole("button", { name: "Doğrulamayı reddet" }).click();
     await expect(dialog.getByText(/doğrulanmamış kalır/)).toBeVisible();
     await dialog.getByRole("button", { name: "Değişikliği onayla" }).click();
-    await expect(admin.getByText("Sonuç bulunamadı.")).toBeVisible();
+    await expect(admin.getByRole("main").getByText("Sonuç bulunamadı.")).toBeVisible();
     await admin.goto("/administration/audit");
     await expect(admin.getByRole("heading", { name: "Doğrulama onaylandı" })).toBeVisible();
     await expect(admin.getByRole("heading", { name: "Doğrulama reddedildi" })).toBeVisible();
@@ -100,7 +111,7 @@ test("real SMTP outage, administrator approval/denial, Mailpit recovery and veri
     // Advance only the resend cooldown of the synthetic denied account.
     sql("UPDATE auth_tokens SET issued_at=clock_timestamp()-interval '2 minutes' WHERE purpose='verify' AND user_id=(SELECT id FROM users WHERE email='deny@uc01.example.edu')");
     await denied.getByRole("button", { name: "Yeni doğrulama e-postası iste" }).click();
-    await expect(denied.getByText("Yeni doğrulama e-postası sıraya alındı.")).toBeVisible();
+    await expect(denied.getByRole("main").getByText("Yeni doğrulama e-postası sıraya alındı.")).toBeVisible();
 
     let link: string | undefined;
     await expect.poll(async () => {
@@ -113,10 +124,10 @@ test("real SMTP outage, administrator approval/denial, Mailpit recovery and veri
     }, { timeout: 30_000 }).toBe(true);
     if (!link) throw new Error("Mailpit did not contain a verification link");
     await denied.goto(link);
-    await expect(denied.getByText(/E-posta adresiniz doğrulandı/)).toBeVisible();
+    await expect(denied.getByRole("main").getByText(/E-posta adresiniz doğrulandı/)).toBeVisible();
     await account(denied, true);
     await admin.goto("/administration/verification");
-    await expect(admin.getByText("Sonuç bulunamadı.")).toBeVisible();
+    await expect(admin.getByRole("main").getByText("Sonuç bulunamadı.")).toBeVisible();
     expect(sql("SELECT count(*) FROM users WHERE email IN ('approve@uc01.example.edu','deny@uc01.example.edu') AND verified_at IS NOT NULL")).toBe("2");
     expect(sql("SELECT count(*) FROM admin_audit_events WHERE action IN ('verification.approve','verification.deny')")).toBe("2");
   } finally {
