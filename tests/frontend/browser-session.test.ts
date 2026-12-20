@@ -739,6 +739,42 @@ it("sends CV multipart and delete with bearer auth and no replay or cookie", asy
   await expect(session.request("/other", { method: "POST", body: form })).rejects.toThrow();
 });
 
+it("does not refresh or dispatch a pre-cancelled Discovery request", async () => {
+  const { fetcher } = browser();
+  const client = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await client.login("student@example.edu", "synthetic password");
+  const controller = new AbortController();
+  controller.abort();
+  await expect(client.request("/discovery/search", {
+    method: "POST", body: { limit: 10 }, signal: controller.signal,
+  })).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  client.dispose();
+});
+
+it("does not dispatch Discovery if cancelled while refreshing credentials", async () => {
+  const { fetcher } = browser();
+  const client = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await client.login("student@example.edu", "synthetic password");
+  let finish!: (value: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+  const controller = new AbortController();
+  const pending = client.request("/discovery/search", {
+    method: "POST", body: { limit: 10 }, signal: controller.signal,
+  });
+  const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  controller.abort();
+  finish(pair());
+  await rejected;
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    origin + "/auth/sessions", origin + "/auth/sessions/refresh",
+  ]);
+  client.dispose();
+});
+
 it.each([
   ["application/pdf", "original-cv.pdf"],
   ["text/html; charset=utf-8", "adapted-cv.html"],

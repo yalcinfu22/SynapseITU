@@ -518,8 +518,9 @@ detail will be removed from arbitrary CV text or model responses.
 
 Before deployment:
 
-- Connect real authentication and reactive session handling.
-- Confirm credential transport, CORS and CSRF protection.
+- Verify the integrated authoritative authentication and reactive browser-session
+  flow in the agreed deployment, including session retirement.
+- Confirm deployed HTTPS, credential transport, CORS and CSRF protection.
 - Confirm all actual external recipients and tracing configuration.
 - Review SQL and AI client logging configuration.
 - Establish operational recovery for exhausted cleanup jobs.
@@ -722,28 +723,98 @@ The combined local regression baseline is 953 passing backend
 tests and 106 passing frontend tests, with six additional
 skipped backend tests.
 
-## 10. Integration and delivery status
+## 10. Integration and delivery status — 2026-12-20
 
-The primary profile and CV implementation has automated verification.
+The profile/private CV feature is integrated in dev through the merged
+[#181](https://github.com/yalcinfu22/SynapseITU/pull/181) and
+[#182](https://github.com/yalcinfu22/SynapseITU/pull/182). The original
+[#114](https://github.com/yalcinfu22/SynapseITU/pull/114) was closed as
+superseded, not merged separately. Its implementation, review and earlier
+test evidence remain traceable. The authenticated profile page, opt-in
+private CV runtime, transactional profile credit reward and eligibility
+read adapter are present. See [the integrated runtime guide](student-profile-integration.md)
+for configuration and the current migration chain.
 
-The feature is not yet production-ready.
+### Acceptance and evidence
 
-Outstanding integration dependencies:
+| Scope | Evidence and status |
+| --- | --- |
+| Structured profile, completeness, reward and eligibility | Real profile/credit integration and persisted application eligibility: [test_application_storage.py](../tests/backend/integration/test_application_storage.py), [test_profile_storage.py](../tests/backend/integration/test_profile_storage.py), [test_profile_completeness.py](../tests/backend/unit/test_profile_completeness.py). |
+| Transactional reward | Repeated qualifying saves award 10 credits once in the assembled acceptance. [test_postgres_allowance.py](../tests/backend/integration/test_postgres_allowance.py) covers rollback and idempotence; the full concurrent qualifying-save and below-threshold/recompletion acceptance combination remains to be explicitly verified. |
+| Consent and private PDF lifecycle | [test_cv_service.py](../tests/backend/unit/test_cv_service.py), [test_cv_upload_api.py](../tests/backend/unit/test_cv_upload_api.py), [test_private_cv_storage.py](../tests/backend/unit/test_private_cv_storage.py), [test_cv_db_repository.py](../tests/backend/integration/test_cv_db_repository.py), [test_cv_persistence.py](../tests/backend/integration/test_cv_persistence.py). |
+| Recoverable cleanup and retired summary fencing | [test_cv_cleanup.py](../tests/backend/unit/test_cv_cleanup.py), [test_cv_summary_integration.py](../tests/backend/integration/test_cv_summary_integration.py), [test_profile_runtime_integration.py](../tests/backend/integration/test_profile_runtime_integration.py). Explicit CV deletion is implemented; coordinated full-account deletion is separate. |
+| Bilingual frontend | [profile-page.test.tsx](../tests/frontend/profile-page.test.tsx) and [profile-api.test.ts](../tests/frontend/profile-api.test.ts) cover editing, validation, consent, identity boundaries and language switching. Repeat the authenticated responsive/keyboard/skip-link walkthrough on the final redesigned release candidate. |
+| Migration and review | [test_migration_chain.py](../tests/backend/unit/test_migration_chain.py) checks one head; [#182 teammate approval](https://github.com/yalcinfu22/SynapseITU/pull/182#pullrequestreview-6418059745). Account-erasure migration and outbox coordination are still separate. |
 
-- WBS-1.1: authentication, session handling and account erasure.
-- WBS-11.1: real transactional and idempotent reward adapter.
-- WBS-2.2: administration feature-switch integration.
-- WBS-4.2: reviewed summary dependency and live runtime construction.
-- WBS-14.4: reviewed shared UI shell dependency.
-- Coordinated Alembic registration and migration-chain testing.
-- Live AI provider and consent-policy compatibility.
-- Staging accessibility, performance and complete end-to-end tests.
+Contributor-executed verification recorded in
+[#113](https://github.com/yalcinfu22/SynapseITU/issues/113#issuecomment-7866269134):
+872 focused profile backend tests passed with seven Windows-specific skips
+at `45c2445`; 25 assembled authenticated browser/PostgreSQL checkpoints
+passed at `b1a80574e4aec8923a3dfd4a2087105d46fd825c` using six synthetic
+accounts and generated PDFs. All five sections persisted, completeness
+reached 100%, repeated saves produced exactly one 10-credit reward event,
+invalid replacements preserved the original PDF, replacement/deletion and
+physical cleanup passed, and role/account isolation and TR/EN responsive
+behavior were verified. No real student data, mocked API or provider calls
+were used in that assembled acceptance.
 
-PR #65 and PR #102 were imported locally as dependencies.
-Their normal team review and merge processes remain separate.
+Previously inspected dev revision `8efaed1b55f7bfccdf218485c242941a6c0c65e9`. Its
+[security scans](https://github.com/yalcinfu22/SynapseITU/actions/runs/50501411293)
+passed. The subsequently synchronized Discovery frontend PR #136,
+head `289e5905b253667e4a2402b26bae36390849c417`, includes this dev tree
+and has green [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/50529829169)
+(2,715 backend passes, 354 skips, two warnings; 493 frontend passes including
+27 profile-page and 13 profile-API tests; Chromium smoke and production
+image builds passed) and [security scans](https://github.com/yalcinfu22/SynapseITU/actions/runs/50529829186).
+The standard backend Docker suite skips opt-in PostgreSQL cases. That run
+is not fresh real-PostgreSQL or authenticated Profile browser acceptance on
+the final release revision; the earlier assembled verification predates the
+new shared UI redesign.
 
-Do not merge this feature into dev until the required dependencies,
-migration sequence and production integration have been reviewed.
+Source-status checkpoint on 2026-12-20 at dev
+`f9963ddd498f94268c12cfe6dbca5725d8640124`: #136 is merged and the
+selected CV Summary runtime #205 is merged; the overlapping draft #190
+was closed without merging. The current migration head is
+`password_reset_jobs`. #225 (unsupported/exhausted summary feedback) and
+#189 (CV Adaptor) remain under review. These are source/PR status facts,
+not new deployed or synthetic-data acceptance results.
+
+### WBS-15.3 scoped security evidence
+
+| Review item | Evidence and remaining gate |
+| --- | --- |
+| Shared guards and ownership | [test_profile_api.py](../tests/backend/unit/test_profile_api.py), [test_cv_api.py](../tests/backend/unit/test_cv_api.py) and [test_cv_upload_api.py](../tests/backend/unit/test_cv_upload_api.py) exercise verified-student, arbitrary-identity, unavailable service and denial paths. Profile GET/PATCH are no-store. No new credential flow introduced in this documentation update. |
+| Input, database and file handling | Structured validation, bound SQL, 10 MB PDF limit, opaque storage UUIDs, restrictive storage identity, no public PDF endpoint; tests linked above. Validate actual HTTPS, CORS, logs, storage permissions and backup/retention in the deployed environment. |
+| Consent and AI recipients | Versioned consent, minimized evidence, output validation, local-only recipient enforcement and durable dispatch receipts are implemented at the worker boundary with synthetic tests. The selected CV Summary runtime #205 is merged; #190 is closed as superseded. Processing is disabled by default. Approve the consent revision/recipient and verify deployed tracing/retention before activation. |
+| Erasure and retention | Explicit CV deletion and cleanup are verified. Internal `read_cv_erasure_obligations` tracks file and dispatch obligations, not provider-side deletion or backups. #76/#179 must combine these with password confirmation, shared outbox, credit retention and authorized reconciliation before activation. |
+| Reviews, migrations and CI | #182 approval, one-head regression and linked CI/security results above. General dependency and passive public-surface scans do not establish protected-route acceptance or zero findings on the final release candidate. |
+| Admin audit actions | No admin write is introduced by the profile module documentation correction. Admin feature-switch/audit behavior belongs to WBS-2.2; the summary worker switch wiring was integrated in #205; final #64 acceptance remains open. |
+
+### Remaining before closing #113
+
+- Finish the explicit concurrent/recompletion reward acceptance and final
+  integrated synthetic-data Profile regression, including responsive
+  accessibility, keyboard and skip-link checks.
+- Coordinate #76/#179 for password-confirmed account erasure with outstanding
+  CV file cleanup, dispatch receipts, derived data, credit retention and the
+  shared outbox. Do not claim complete erasure merely from a 204 CV delete or
+  a successful cascade test.
+- Verify the selected CV Summary runtime (#64/#205), including #225 and
+  approved local recipient/consent, and the consented CV Adaptor workflow
+  (#120/#189). Confirm the real admin switch and independent
+  synthetic-data evaluation/acceptance before enabling either feature.
+- Complete release-candidate security/privacy and deployment acceptance;
+  preserve private storage provisioning, retention and operational recovery.
+
+The Profile runtime remains an explicit opt-in on ordinary Compose;
+summary processing is separately disabled by default. Do not use real
+student CV data to establish acceptance. Keep #113 open until the applicable
+gates are agreed and verified.
+
+This status update is an AI-assisted review of merged source, GitHub
+checks and the contributor's prior verification records. It does not claim
+a new local test execution or production sign-off. The earlier evidence
+sections are historical and apply only to their stated revisions.
 
 ## 11. Review correction evidence — 2026-12-11
 
@@ -925,5 +996,9 @@ synthetic data only until deployment/consent decisions and browser acceptance
 are confirmed. Account erasure, CV Adaptor and candidate ranking remain
 separate integration work.
 
-This isolates the runtime wiring from #190 on current dev; reconcile the
-original stacked branch rather than merging overlapping implementations.
+[#205](https://github.com/yalcinfu22/SynapseITU/pull/205) integrates the
+selected runtime on dev. The original stacked draft
+[#190](https://github.com/yalcinfu22/SynapseITU/pull/190) is closed as
+superseded; its implementation and earlier evidence remain traceable.
+[#225](https://github.com/yalcinfu22/SynapseITU/pull/225) tracks the
+unsupported/exhausted summary feedback follow-up; its acceptance is pending.
