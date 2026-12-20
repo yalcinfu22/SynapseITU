@@ -304,7 +304,8 @@ class LooseGateway:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    async def call_with_tools(self, messages, tools, schema, *, feature):
+    async def call_with_tools(self, messages, tools, schema, *, feature, before_attempt):
+        await before_attempt()
         usage = Usage(feature, "llm", "fake", 0, 0, 1, 0.0, True)
         return ToolStep(None, [ToolCall("c1", self.name, {}, "{}")], usage)
 
@@ -343,6 +344,34 @@ async def test_switching_off_during_a_turn_stops_the_next_ai_call():
     result = await ask(w)
     assert result.outcome is Outcome.SWITCH_OFF
     assert result.conversation_id
+    assert len(w.llm.calls) == 1
+    assert w.allowance.released == ["reservation-1"]
+
+
+async def test_switching_off_before_first_dispatch_makes_no_provider_call():
+    w = world([NOT_IN_DATA])
+    append = w.store.append
+
+    async def save_question(conversation_id, message):
+        await append(conversation_id, message)
+        w.switch.on = False
+
+    w.store.append = save_question
+    assert (await ask(w)).outcome is Outcome.SWITCH_OFF
+    assert not w.llm.calls
+    assert w.allowance.released == ["reservation-1"]
+
+
+async def test_switching_off_after_provider_error_stops_tool_gateway_retry():
+    w = world([AIProviderError("retryable", retryable=True), NOT_IN_DATA])
+    complete = w.llm.complete_with_tools
+
+    async def disable_then_error(messages, tools, schema):
+        w.switch.on = False
+        return await complete(messages, tools, schema)
+
+    w.llm.complete_with_tools = disable_then_error
+    assert (await ask(w)).outcome is Outcome.SWITCH_OFF
     assert len(w.llm.calls) == 1
     assert w.allowance.released == ["reservation-1"]
 

@@ -1,17 +1,26 @@
 """PostgreSQL storage of the knowledge search (WBS-10.1): migration 010 and the SQL repository.
 How to run: see test_opportunity_storage.py."""
 
+import asyncio
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from ai_search_fakes import FakeSwitch
 from fastapi.testclient import TestClient
 from postgres import add_user, alembic, drop_database, new_database, query, requires_postgres, url
 
+from app.admin.service import AdminSettingsService
+from app.admin.storage import AdminStore
 from app.ai.embeddings import EmbeddingBatch, EmbeddingClient
+from app.ai_search.runtime import build_ai_search, keep_embedding_warm
+from app.auth.current_user import CurrentUser
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.models import Board, Post
-from app.db import Database, create_engine
+from app.db import Database, create_engine, session_factory
+from app.knowledge_search import indexer
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.models import content_hash, indexed_text
 from app.knowledge_search.service import KnowledgeSearchService
@@ -60,7 +69,9 @@ def database_(engine):
 @pytest.fixture
 def service(database_):
     client = EmbeddingClient(TopicEmbedder(), on_usage=lambda usage: None)
-    return KnowledgeSearchService(SqlKnowledgeSearchRepository(database_), client)
+    return KnowledgeSearchService(
+        SqlKnowledgeSearchRepository(database_), client, switch=FakeSwitch()
+    )
 
 
 @pytest.fixture
@@ -267,6 +278,7 @@ async def test_an_embedding_is_not_saved_against_a_changed_post(database, databa
     service = KnowledgeSearchService(
         SqlKnowledgeSearchRepository(database_),
         EmbeddingClient(embedder, on_usage=lambda usage: None),
+        switch=FakeSwitch(),
     )
     assert await service.index_pending() == 1  # the question; the answer changed meanwhile
     assert stored(database, answer.id) == []
@@ -287,6 +299,7 @@ async def test_contact_data_is_removed_before_the_provider_on_postgresql(
     service = KnowledgeSearchService(
         SqlKnowledgeSearchRepository(database_),
         EmbeddingClient(embedder, on_usage=lambda usage: None),
+        switch=FakeSwitch(),
     )
     await service.index_all()
     await service.search("deadline? write to zeynep.test@example.com")
@@ -296,3 +309,72 @@ async def test_contact_data_is_removed_before_the_provider_on_postgresql(
     assert row["content_hash"] == content_hash(
         indexed_text(question.title, "Mail ali.test@example.com or call 0532 123 45 67.")
     )
+
+
+@pytest.fixture
+def admin_settings(database, engine):
+    admin = CurrentUser(uuid4(), "admin", True)
+    add_user(database, admin.id, role="admin")
+    sessions = session_factory(engine)
+
+    async def update(feature, enabled):
+        async with sessions() as session:
+            await AdminSettingsService(AdminStore(session)).set_setting(
+                admin, f"ai_feature.{feature}", enabled
+            )
+
+    return update
+
+
+async def test_persisted_switch_controls_runtime_search_and_indexer_without_restart(
+    database, thread, admin_settings, monkeypatch
+):
+    _, question, answer = thread
+    embedder = Recording()
+    client = EmbeddingClient(embedder, on_usage=lambda usage: None)
+    monkeypatch.setattr("app.main.build_embedding_client", lambda: client)
+    monkeypatch.setattr(indexer, "build_embedding_client", lambda: client)
+    app = create_app(database_url=url(database), ai_ranker=MagicMock())
+    async with app.router.lifespan_context(app):
+        search = app.state.knowledge_search_service
+        assert await indexer.run(url(database), 32) == 0
+        lexical = await search.search("Application January")
+        assert lexical.mode == "full_text"
+        assert {question.id, answer.id} <= {item.post_id for item in lexical.snippets}
+        assert not embedder.calls
+
+        await admin_settings("knowledge_search", True)
+        assert await indexer.run(url(database), 32) == 2
+        hybrid = await search.search("deadline")
+        assert hybrid.mode == "hybrid" and answer.id in {item.post_id for item in hybrid.snippets}
+        calls = len(embedder.calls)
+
+        await admin_settings("knowledge_search", False)
+        query(database, "UPDATE posts SET body='New January deadline' WHERE id=$1", answer.id)
+        assert await indexer.run(url(database), 32) == 0
+        assert (await search.search("January")).mode == "full_text"
+        assert len(embedder.calls) == calls
+
+        await admin_settings("knowledge_search", True)
+        assert await indexer.run(url(database), 32) == 1
+        assert (await search.search("January")).mode == "hybrid"
+
+
+async def test_warm_up_uses_live_persisted_ai_search_setting(engine, admin_settings):
+    state = SimpleNamespace(background_jobs=[], profile_runtime=None)
+    search = build_ai_search(state, session_factory(engine), MagicMock(), ranker=MagicMock())
+    embedder = Recording()
+    client = EmbeddingClient(embedder, on_usage=lambda usage: None)
+    ticks = iter([True, False, None])
+    snapshots = []
+
+    async def advance(_interval):
+        snapshots.append(len(embedder.calls))
+        enabled = next(ticks)
+        if enabled is None:
+            raise asyncio.CancelledError
+        await admin_settings("ai_search", enabled)
+
+    with pytest.raises(asyncio.CancelledError):
+        await keep_embedding_warm(client, 30, search.switch, sleep=advance)
+    assert snapshots == [0, 1, 1]

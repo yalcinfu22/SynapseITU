@@ -170,6 +170,7 @@ class LLMGateway:
         schema: type[T],
         *,
         feature: str,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
     ) -> ToolStep[T]:
         """One step: the tool calls that the model asks for, or its validated final answer."""
 
@@ -185,6 +186,7 @@ class LLMGateway:
             parse,
             schema,
             feature,
+            before_attempt=before_attempt,
         )
         return ToolStep(output, calls, usage)
 

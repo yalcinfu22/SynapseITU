@@ -28,8 +28,9 @@ from app.admin.service import SettingsReader
 from app.ai import build_embedding_client, build_llm_gateway
 from app.ai.config import AISettings
 from app.ai.embeddings import EmbeddingClient, OpenAICompatibleEmbeddingBackend
+from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
-from app.ai_search.ranking import Ranker
+from app.ai_search.ranking import FEATURE, Ranker
 from app.credits.profile_runtime import AllowanceQueries, SettingsSnapshots
 from app.credits.service import PostgresCredits
 from app.eligibility.service import EligibilityService
@@ -146,6 +147,7 @@ def warm_embedding_client(settings: AISettings | None = None) -> EmbeddingClient
 async def keep_embedding_warm(
     embedder: Any,
     interval_s: float,
+    switch: FeatureSwitch,
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:
@@ -163,7 +165,9 @@ async def keep_embedding_warm(
     while True:
         started = time.perf_counter()
         try:
-            await embedder.embed([WARM_UP_TEXT], kind="document", feature="ai_search_warm_up")
+            enabled = await switch.is_on(FEATURE) is True
+            if enabled:
+                await embedder.embed([WARM_UP_TEXT], kind="document", feature="ai_search_warm_up")
         except Exception as error:  # noqa: BLE001 - a background loop must not end at an error
             if warm is not False:
                 logger.warning(
@@ -173,11 +177,11 @@ async def keep_embedding_warm(
                 )
             warm = False
         else:
-            if warm is not True:
+            if enabled and warm is not True:
                 logger.info(
                     "ai_search embedding model is warm (%.1f s)", time.perf_counter() - started
                 )
-            warm = True
+            warm = True if enabled else None
         await sleep(interval_s)
 
 
@@ -206,6 +210,7 @@ def build_ai_search(
     ranker: Ranker | None = None,
 ) -> PostgresAISearch:
     """``state`` is ``app.state``. Tests give a ``ranker`` with scripted models."""
+    settings = SettingsReader(SettingsSnapshots(sessions))
     if ranker is None:
         models = ranker_settings()
         # The host and the model only: an address can carry a key.
@@ -214,15 +219,14 @@ def build_ai_search(
             models.llm_model,
             httpx.URL(models.llm_base_url).host,
         )
-        ranker = Ranker(build_embedding_client(), build_llm_gateway(models))
+        ranker = Ranker(build_embedding_client(), build_llm_gateway(models), switch=settings)
         interval = keep_warm_seconds()
         jobs = getattr(state, "background_jobs", None)
         if interval is not None and jobs is not None:
             # Only the embedding model. A hosted ranker needs no warm-up and each request
             # to it costs; a local chat model is not kept loaded by this loop.
             client = warm_embedding_client()
-            jobs.append(lambda: keep_embedding_warm(client, interval))
-    settings = SettingsReader(SettingsSnapshots(sessions))
+            jobs.append(lambda: keep_embedding_warm(client, interval, settings))
     queries = AllowanceQueries(sessions)
     credits = PostgresCredits(queries, settings)
     return PostgresAISearch(

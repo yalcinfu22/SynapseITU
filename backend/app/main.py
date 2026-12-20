@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from sqlalchemy import make_url
 
 from app.admin.api import create_admin_router
+from app.admin.service import SettingsReader
 from app.ai import build_embedding_client
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
@@ -37,7 +38,7 @@ from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
-from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.profile_runtime import SettingsSnapshots, bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.eligibility.api import router as eligibility_router
@@ -174,7 +175,9 @@ def create_app(
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
-            SqlKnowledgeSearchRepository(database), build_embedding_client()
+            SqlKnowledgeSearchRepository(database),
+            build_embedding_client(),
+            switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
