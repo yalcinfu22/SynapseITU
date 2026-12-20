@@ -18,8 +18,9 @@ them at the embedding client of the Ranker, so the number is what the Ranker did
 guess. The report gives the times of the requests with and without such texts apart.
 
 The run uses the model settings of the Most Fitting ranker of the application
-(``AI_SEARCH_LLM_*`` when the application has them, else ``LLM_*``), and the report names the
-model, the host and the timeout of each server. The script does not start the keep-warm loop
+(``AI_SEARCH_LLM_*`` when ``AI_SEARCH_LLM_BASE_URL`` is set, else ``LLM_*``). The report names
+the settings that it used, the model, the host and the timeout of each server, and the
+reasoning effort and the temperature of the LLM. The script does not start the keep-warm loop
 of the application: with a cold embedding model, the first request also has the load time.
 
 Usage (settings as in backend/.env.example; the report names the timeouts of the run)::
@@ -32,6 +33,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import platform
 import time
 from collections import Counter
@@ -45,6 +47,7 @@ import httpx
 
 from app.ai import AISettings, build_embedding_client, build_llm_gateway
 from app.ai_search.ranking import Ranker
+from app.ai_search.runtime import RANKER_PREFIX, ranker_settings
 from app.eligibility.models import Opportunity
 from evaluation.baselines import Doc
 from evaluation.harness import load
@@ -170,7 +173,9 @@ def to_markdown(report: dict) -> str:
         [
             f"### Ranking time of the AI search — {report['requests']} requests"
             " (component evidence, not MC-04)",
-            f"LLM `{s.get('llm_model')}` at `{s.get('llm_host')}`, "
+            f"LLM `{s.get('llm_model')}` at `{s.get('llm_host')}` (`{s.get('llm_settings')}`), "
+            f"reasoning effort {s.get('llm_reasoning_effort')}, "
+            f"temperature {none_or(s.get('llm_temperature'))}, "
             f"timeout {s.get('llm_timeout_s')} s; "
             f"embedding `{s.get('embedding_model')}` at `{s.get('embedding_host')}`, "
             f"timeout {s.get('embedding_timeout_s')} s",
@@ -191,14 +196,32 @@ def to_markdown(report: dict) -> str:
     )
 
 
+def none_or(value: object) -> object:
+    return "none" if value is None else value
+
+
 def model_settings(env: Mapping[str, str] | None = None) -> AISettings:
     """The model settings of the Most Fitting ranker of the application: its own settings
-    (``AI_SEARCH_LLM_*``) when the application has them, else the ``LLM_*`` settings."""
-    try:
-        from app.ai_search.runtime import ranker_settings
-    except ImportError:
-        return AISettings.from_env(env)
+    (``AI_SEARCH_LLM_*``) when ``AI_SEARCH_LLM_BASE_URL`` is set, else the ``LLM_*`` settings."""
     return ranker_settings(env)
+
+
+def settings_report(settings: AISettings, env: Mapping[str, str] | None = None) -> dict:
+    """The settings of the run for the report. A key and a full address are never in it."""
+    env = os.environ if env is None else env
+    own = bool(env.get(RANKER_PREFIX + "BASE_URL", "").strip())
+    return {
+        "llm_settings": RANKER_PREFIX + "*" if own else "LLM_*",
+        "llm_model": settings.llm_model,
+        "llm_host": host_of(settings.llm_base_url),
+        "llm_timeout_s": settings.llm_timeout_s,
+        "llm_max_retries": settings.llm_max_retries,
+        "llm_reasoning_effort": settings.llm_reasoning_effort,
+        "llm_temperature": settings.llm_temperature,
+        "embedding_model": settings.embedding_model,
+        "embedding_host": host_of(settings.embedding_base_url),
+        "embedding_timeout_s": settings.embedding_timeout_s,
+    }
 
 
 def host_of(base_url: str) -> str:
@@ -221,15 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     ranker = Ranker(build_embedding_client(settings), build_llm_gateway(settings))
     samples = asyncio.run(measure_sets(args.data, ranker))
     report = summarize(samples)
-    report["settings"] = {
-        "llm_model": settings.llm_model,
-        "llm_host": host_of(settings.llm_base_url),
-        "llm_timeout_s": settings.llm_timeout_s,
-        "llm_max_retries": settings.llm_max_retries,
-        "embedding_model": settings.embedding_model,
-        "embedding_host": host_of(settings.embedding_base_url),
-        "embedding_timeout_s": settings.embedding_timeout_s,
-    }
+    report["settings"] = settings_report(settings)
     report["target_s"] = TARGET_S
     report["run"] = {
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
