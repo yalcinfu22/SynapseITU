@@ -207,9 +207,17 @@ The router in `app.university_import.admin_api` provides these read-only routes:
   failure reason, source link, last successful update and record counts.
 
 The router uses the shared current-user dependency and ADR-0004 error
-format. Mount it with `create_admin_import_router(get_connection)` when the
-request-scoped PostgreSQL dependency is available. Only active admins can
-read these routes.
+format. The running application mounts it when authentication and PostgreSQL
+are configured, using the existing SQLAlchemy engine pool. Only active admins
+can read these routes. The **University data imports** item in Administration
+opens `/administration/university-import`: recent runs, success/failure counts,
+source details and last successful update. Reports are read-only. Refresh to
+load the latest status. An internal Compose source URL may only be reachable
+inside that network; the report preserves the source's configured address.
+
+For the UC-25 / E07 authorization and real-database integration regression, run
+`SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest ../tests/backend/integration/test_university_import_admin_runtime.py`
+from `backend/` after starting the test database.
 
 ## Chatbot catalogue reads (WBS-10.3)
 
