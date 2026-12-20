@@ -55,15 +55,38 @@ async def test_successful_receipts_are_scoped_to_request_content():
         await store.receipt(student, conversation, "Changed", key)
 
 
-def test_local_compose_host_and_long_timeout():
+@pytest.mark.parametrize("host", ["host.docker.internal", "ollama"])
+def test_local_compose_host_and_long_timeout(host):
     config = ChatRuntimeConfig.from_env(
         {
             "SYNAPSEITU_CHATBOT_ENABLED": "1",
-            "LLM_BASE_URL": "http://host.docker.internal:11434/v1",
+            "LLM_BASE_URL": f"http://{host}:11434/v1",
             "LLM_TIMEOUT_SECONDS": "90",
         }
     )
     assert config.settings.llm_timeout_s == 90
+    assert config.turn_timeout_s == 45
+
+
+@pytest.mark.parametrize("timeout", ["0", "46", "nan", "inf", "invalid"])
+def test_chat_turn_budget_rejects_invalid_values(timeout):
+    with pytest.raises(ValueError, match="Invalid chatbot"):
+        ChatRuntimeConfig.from_env(
+            {
+                "SYNAPSEITU_CHATBOT_ENABLED": "1",
+                "SYNAPSEITU_CHATBOT_TURN_TIMEOUT_SECONDS": timeout,
+            }
+        )
+
+
+def test_chat_turn_budget_is_configurable():
+    config = ChatRuntimeConfig.from_env(
+        {
+            "SYNAPSEITU_CHATBOT_ENABLED": "1",
+            "SYNAPSEITU_CHATBOT_TURN_TIMEOUT_SECONDS": "30",
+        }
+    )
+    assert config.turn_timeout_s == 30
 
 
 def test_hosted_requires_explicit_approval_and_model():

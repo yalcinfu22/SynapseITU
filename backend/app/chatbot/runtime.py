@@ -40,6 +40,7 @@ class ChatRuntimeConfig:
 
     provider: str = "local"
     hosted_approved: bool = False
+    turn_timeout_s: float = 45.0
 
     def __post_init__(self):
         local = (
@@ -49,6 +50,7 @@ class ChatRuntimeConfig:
                 "http://127.0.0.1:11434/v1",
                 "http://localhost:11434/v1",
                 "http://host.docker.internal:11434/v1",
+                "http://ollama:11434/v1",
             )
             and not self.settings.llm_api_key
         )
@@ -63,6 +65,8 @@ class ChatRuntimeConfig:
             or not self.settings.llm_model.strip()
             or not math.isfinite(self.settings.llm_timeout_s)
             or not 0 < self.settings.llm_timeout_s <= 90
+            or not math.isfinite(self.turn_timeout_s)
+            or not 0 < self.turn_timeout_s <= 45
             or not 0 <= self.settings.llm_max_retries <= 2
             or (self.transport is not None and type(self.transport) is not httpx.MockTransport)
         ):
@@ -89,16 +93,24 @@ class ChatRuntimeConfig:
                     llm_model=env.get("SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL", ""),
                     llm_api_key=env.get("ANTHROPIC_API_KEY", ""),
                 )
-            return cls(settings, provider=provider, hosted_approved=approved)
+            return cls(
+                settings,
+                provider=provider,
+                hosted_approved=approved,
+                turn_timeout_s=float(env.get("SYNAPSEITU_CHATBOT_TURN_TIMEOUT_SECONDS", "45")),
+            )
         except (ValueError, TypeError, OverflowError):
             raise ValueError("Invalid chatbot configuration.") from None
 
 
 class PostgresChat:
-    def __init__(self, database: Database, opportunities, gateway: LLMGateway):
+    def __init__(
+        self, database: Database, opportunities, gateway: LLMGateway, turn_timeout_s: float
+    ):
         self.database = database
         self.opportunities = opportunities
         self.gateway = gateway
+        self.turn_timeout_s = turn_timeout_s
 
     @asynccontextmanager
     async def service(
@@ -112,10 +124,11 @@ class PostgresChat:
                 raw = await connection.get_raw_connection()
                 driver = raw.driver_connection
                 # Recheck live authorization and serialize all turns of this student across
-                # workers before touching quota. NOWAIT rejects concurrent attempts.
+                # workers before touching quota. NO KEY UPDATE permits unrelated FK inserts;
+                # NOWAIT still rejects concurrent turns and account writes remain serialized.
                 query = "SELECT role,verified_at,suspended_at FROM users WHERE id=$1"
                 if not read_only:
-                    query += " FOR UPDATE NOWAIT"
+                    query += " FOR NO KEY UPDATE NOWAIT"
                 row = await driver.fetchrow(
                     query,
                     parse_id(student_id),
@@ -139,6 +152,7 @@ class PostgresChat:
                     store=PostgresConversationStore(driver),
                     switch=settings,
                     allowance=allowance,
+                    turn_timeout_s=self.turn_timeout_s,
                 )
         except asyncpg.LockNotAvailableError as err:
             raise ApiError(
@@ -208,4 +222,4 @@ async def open_chat_runtime(config: ChatRuntimeConfig, database: Database, oppor
             timeout_s=config.settings.llm_timeout_s,
             max_retries=config.settings.llm_max_retries,
         )
-        yield PostgresChat(database, opportunities, gateway)
+        yield PostgresChat(database, opportunities, gateway, config.turn_timeout_s)

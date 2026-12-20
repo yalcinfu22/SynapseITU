@@ -24,7 +24,8 @@ approved admin provisioning.
 For local Ollama set SYNAPSEITU_CHATBOT_ENABLED=1 and
 SYNAPSEITU_CHATBOT_PROVIDER=local. The exact allowed URLs are
 http://127.0.0.1:11434/v1, http://localhost:11434/v1 and
-http://host.docker.internal:11434/v1 (Compose host alias); no API key.
+http://host.docker.internal:11434/v1 (Compose host alias) and
+http://ollama:11434/v1 (Compose Ollama service); no API key.
 
 To use Claude instead, set these in the ignored root .env (Compose):
 
@@ -47,14 +48,17 @@ must be verified separately.
 
 ## Limits and acceptance
 
-A turn holds a database transaction and student row lock while the bounded
-model call runs (up to 90 seconds per gateway step; the turn budget is
-three gateway steps plus 10 seconds for tools). MC-06 remains a measured
-latency target, not a promise. This serializes per-student requests across workers and
-keeps quota, messages and replay receipts atomic. Concurrent writes receive 409; read-only history does not lock the student row. The tradeoff is connection occupancy and possible delays for other
-account updates; measure concurrency and latency before production, and move
-to a durable leased-turn design if required. Account changes wait for the
-bounded transaction. Source link and no-fabrication checks remain the existing
+The answer/model/tool budget is controlled separately by
+`SYNAPSEITU_CHATBOT_TURN_TIMEOUT_SECONDS` (default and maximum 45 seconds).
+Individual gateway attempts retain the configured timeout up to 90 seconds,
+but are cancelled by the shorter whole-answer budget. This leaves time before
+the browser's 60-second request timeout for database acquisition and settlement;
+under database contention total HTTP latency is not guaranteed. MC-06 remains a
+measured target. `FOR NO KEY UPDATE NOWAIT` serializes student turns and account
+changes while allowing unrelated foreign-key inserts; read-only history takes
+no exclusive row lock. The transaction still occupies a connection until settlement.
+Measure concurrency and latency before production and consider a durable leased-turn design.
+Source link and no-fabrication checks remain the existing
 ChatService behavior, not proof that every textual claim is true. Browser
 history on reload and retention/cleanup policies are outside this candidate.
 Verify real PostgreSQL upgrade/downgrade/re-upgrade, authorization, no-store,

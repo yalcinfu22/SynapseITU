@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import asyncpg
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -144,3 +145,26 @@ def test_chat_migration_round_trip(database):
     assert query(database, "SELECT to_regclass('password_reset_jobs') IS NOT NULL")[0][0]
     alembic(database, "upgrade", "chat_conversations")
     assert query(database, "SELECT to_regclass('chat_turn_receipts') IS NOT NULL")[0][0]
+
+
+async def test_chat_lock_allows_unrelated_fk_insert_but_refuses_concurrent_turn(database):
+    student = person(database, "student")
+    app = create_app(
+        database_url=url(database), chat_config=ChatRuntimeConfig(AISettings(), turn_timeout_s=30)
+    )
+    async with app.router.lifespan_context(app):
+        runtime = app.state.chat_service
+        async with runtime.service(str(student.id)) as chat:
+            assert chat.turn_timeout_s == 30
+            connection = await asyncpg.connect(url(database))
+            try:
+                await connection.execute("SET lock_timeout = '1s'")
+                await connection.execute(
+                    "INSERT INTO conversations(id, student_id) VALUES($1,$2)", uuid4(), student.id
+                )
+                with pytest.raises(asyncpg.LockNotAvailableError):
+                    await connection.fetchrow(
+                        "SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE NOWAIT", student.id
+                    )
+            finally:
+                await connection.close()
