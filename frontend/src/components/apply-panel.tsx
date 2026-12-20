@@ -5,7 +5,7 @@
 // answer: the application (new, or the existing one when applying again, FR-30.3), or the
 // must-have requirements that block it.
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { requirementText } from "@/components/opportunity-requirements";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,13 @@ function InterestForm({ opportunityId }: { opportunityId: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // The submit button is disabled while the request runs, so it loses the focus: the focus
+  // moves to the answer instead of falling to the page.
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (result) resultRef.current?.focus();
+  }, [result]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -84,7 +91,7 @@ function InterestForm({ opportunityId }: { opportunityId: string }) {
         <Button type="submit" variant="secondary" busy={busy}>{t.sendInterest}</Button>
       </div>
       {result && (
-        <p role={result.ok ? "status" : "alert"}
+        <p ref={resultRef} tabIndex={-1} role={result.ok ? "status" : "alert"}
           className={`text-sm ${result.ok ? "text-[var(--success-foreground)]" : "text-[var(--error-foreground)]"}`}>
           {result.text}{" "}
           {result.ok && <Link href="/interest-requests" className={LINK}>{t.interestTitle}</Link>}
@@ -101,6 +108,12 @@ export function ApplyPanel({ opportunity }: { opportunity: Opportunity }) {
   const ot = opportunityTexts[language];
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>({ kind: "idle" });
+
+  // After "Apply" the button is gone or was disabled, so the focus moves to the answer.
+  const resultRef = useRef<HTMLDivElement & HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (result.kind !== "idle") resultRef.current?.focus();
+  }, [result]);
 
   // Drafts are not public, and the owner manages their opportunity on the owner pages.
   if (!ready || opportunity.status === "draft" || (user && user.id === opportunity.owner_id)) {
@@ -145,7 +158,7 @@ export function ApplyPanel({ opportunity }: { opportunity: Opportunity }) {
       ) : (
         <div className="flex flex-col gap-4">
           {result.kind === "done" ? (
-            <div role="status" className="flex flex-col gap-2 text-sm">
+            <div ref={resultRef} tabIndex={-1} role="status" className="flex flex-col gap-2 text-sm">
               <p>{t.applied}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <StatusBadge tone={APPLICATION_TONE[result.application.status]}>
@@ -160,7 +173,7 @@ export function ApplyPanel({ opportunity }: { opportunity: Opportunity }) {
             </div>
           )}
           {result.kind === "not_eligible" && (
-            <div role="alert" className="flex flex-col gap-2 text-sm">
+            <div ref={resultRef} tabIndex={-1} role="alert" className="flex flex-col gap-2 text-sm">
               {result.profile ? (
                 <p>{t.completeProfile}</p>
               ) : (
@@ -178,7 +191,7 @@ export function ApplyPanel({ opportunity }: { opportunity: Opportunity }) {
             </div>
           )}
           {result.kind === "error" && (
-            <p role="alert" className="text-sm text-[var(--error-foreground)]">{result.message}</p>
+            <p ref={resultRef} tabIndex={-1} role="alert" className="text-sm text-[var(--error-foreground)]">{result.message}</p>
           )}
           <InterestForm opportunityId={opportunity.id} />
         </div>

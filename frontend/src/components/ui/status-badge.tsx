@@ -1,5 +1,5 @@
-
 import type { ReactNode } from "react";
+import { Icon, type IconName } from "./icons";
 
 export type StatusTone =
   | "success"
@@ -9,6 +9,8 @@ export type StatusTone =
 
 interface StatusBadgeProps {
   tone?: StatusTone;
+  /** An icon beside the text, so the meaning does not depend on the colour alone. */
+  icon?: IconName;
   children: ReactNode;
 }
 
@@ -25,12 +27,14 @@ const TONES: Record<StatusTone, string> = {
 
 export function StatusBadge({
   tone = "neutral",
+  icon,
   children,
 }: StatusBadgeProps) {
   return (
     <span
-      className={`inline-flex max-w-full items-center rounded-md px-2.5 py-1 text-xs font-medium ${TONES[tone]}`}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full py-1 pr-3 text-xs font-semibold ${icon ? "pl-2" : "pl-3"} ${TONES[tone]}`}
     >
+      {icon && <Icon name={icon} className="size-3.5" />}
       {children}
     </span>
   );
