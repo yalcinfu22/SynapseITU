@@ -1,10 +1,10 @@
-
 import type { ComponentPropsWithoutRef } from "react";
 
 type ButtonVariant =
   | "primary"
   | "secondary"
-  | "danger";
+  | "danger"
+  | "quiet";
 
 interface ButtonProps
   extends ComponentPropsWithoutRef<"button"> {
@@ -14,13 +14,17 @@ interface ButtonProps
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--primary)] text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)]",
+    "border border-[var(--primary)] bg-[var(--primary)] px-5 text-[var(--primary-foreground)] hover:border-[var(--primary-hover)] hover:bg-[var(--primary-hover)]",
 
   secondary:
-    "border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--surface-hover)]",
+    "border border-[var(--primary)] bg-[var(--surface)] px-5 text-[var(--primary)] hover:bg-[var(--selected)]",
 
   danger:
-    "bg-[var(--error-background)] text-[var(--error-foreground)] hover:brightness-95",
+    "border border-[var(--error-foreground)] bg-[var(--surface)] px-5 text-[var(--error-foreground)] hover:bg-[var(--error-background)]",
+
+  /* A quiet action inside a card, without a frame. */
+  quiet:
+    "px-3 text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
 };
 
 export function Button({
@@ -38,7 +42,7 @@ export function Button({
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || props["aria-busy"]}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full py-2 text-[0.95rem] font-semibold transition-colors disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
     >
       {busy && (
         <span

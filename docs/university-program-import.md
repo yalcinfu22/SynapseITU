@@ -31,7 +31,7 @@ start the database and seed API from the repository root:
 
 ```bash
 docker compose up -d --wait db
-DUMMY_UNIVERSITY_SCENARIO=baseline docker compose --profile university up -d --build dummy-university
+DUMMY_UNIVERSITY_SCENARIO=baseline docker compose --profile university up -d --build --wait dummy-university
 curl -fsS http://localhost:8001/programs/prog-cs-msc
 docker compose build migrate
 bash tests/backend/integration/smoke_university_catalogue_import.sh
@@ -57,9 +57,9 @@ For a fresh local demo, register the fictional source explicitly after migration
 
 ```bash
 docker compose run --rm --build migrate upgrade head
-docker compose --profile university up -d --build dummy-university
+docker compose --profile university up -d --build --wait dummy-university
 docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
-docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
+docker compose run --rm --build --entrypoint python university-agent -m app.university_import.agent
 ```
 
 The registration command can be repeated without creating duplicates. It refuses to overwrite
@@ -126,7 +126,7 @@ For a one-off run, override the service's interval argument by invoking the
 module through the tools image:
 
 ```bash
-docker compose run --rm --entrypoint python university-agent -m app.university_import.agent
+docker compose run --rm --build --entrypoint python university-agent -m app.university_import.agent
 ```
 
 The Compose scheduler runs on startup and waits 24 hours (86,400 seconds) after
@@ -165,13 +165,38 @@ test with `SYNAPSEITU_CATALOGUE_ALEMBIC=1` to verify upgrade, downgrade to
 With the local database running, from `backend/`:
 
 ```bash
-SYNAPSEITU_TEST_POSTGRES=1 uv run --locked python -m pytest ../tests/backend/integration/test_university_scheduled_demo.py
+SYNAPSEITU_TEST_POSTGRES=1 uv run --locked --all-groups python -m pytest ../tests/backend/integration/test_university_scheduled_demo.py
 ```
 
 The test uses a disposable migrated database, the actual dummy API via an in-process HTTP
 transport, a synthetic MIT response and scripted LLM output. It checks repeat imports,
 updated/archived records, retry timing, continued processing of the second source and retained
 last-good records. It is not evidence of live MIT/Ollama connectivity.
+
+CI runs this test with PostgreSQL enabled and checks that it reports a pass,
+not a skip. The same CI step exercises migration, real dummy HTTP service
+startup, repeat source registration, a one-off import, and scheduled startup
+using an isolated Compose project. It asserts persisted records and completed
+runs. Live MIT/Ollama and the admin status UI (#213) remain separate acceptance
+gates; neither is claimed by these checks.
+
+### Proposed WBS-2.2 feature-switch handoff (#222)
+
+The existing per-source `enabled` flag controls whether the source is selected.
+The dummy structured-data source does not call an LLM and should remain
+independent of any AI switch. Proposed dedicated persisted key:
+`ai_feature.university_import`, controlling only public-page LLM dispatch.
+A missing, false, invalid or unavailable switch should prevent new LLM calls,
+including retries; an already dispatched request may complete. Preserve the
+last successfully imported records and continue structured imports; agree how
+a disabled public-page attempt is represented in the run status contract.
+
+Ask the administration owner to confirm the key, missing/false semantics,
+initial value and status handling before introducing the coordinated schema,
+settings reader and UI change. Until then public-page registration remains
+explicit opt-in and operators can disable its source; this branch does not
+claim enforcement of a global persisted switch or add a competing migration.
+
 
 ## Admin dashboard API (FR-69)
 

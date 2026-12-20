@@ -54,23 +54,17 @@ export function ConfirmDialog({
         event.preventDefault();
         onCancel();
       }}
-      className="m-auto max-h-[90dvh] w-11/12 max-w-md overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-xl backdrop:bg-black/50"
+      className="dialog-panel"
     >
-      <h2
-        id={titleId}
-        className="text-xl font-semibold"
-      >
+      <h2 id={titleId} className="dialog-head">
         {title}
       </h2>
 
-      <p
-        id={messageId}
-        className="mt-3 leading-relaxed text-[var(--muted)]"
-      >
+      <p id={messageId} className="dialog-body text-[var(--muted)]">
         {message}
       </p>
 
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
+      <div className="dialog-actions">
         <Button
           variant="secondary"
           onClick={onCancel}
