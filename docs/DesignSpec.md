@@ -1140,17 +1140,17 @@ Each part is cohesive: one package for one group of requirements, and its servic
 
 ### 4.4 Eligibility, AI search and chatbot tools
 
-*(Furkan)* Status on 2026-12-09. The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
+*(Furkan)* Status on 2026-12-20 (`dev` at 8efaed1; revision after v1.0). The module has three parts. The conversation flow that calls the chatbot tools is in Section 4.5.
 
 | Part | WBS | Package | Page | Status |
 |---|---|---|---|---|
-| Eligibility search | 7.1 | `eligibility` | `/search` | built (#47, #55) |
-| AI search "Most fitting for me" | 8.2 | `ai_search` | `/most-fitting` | built (#52, #56) |
-| Chatbot tools | 10.3 (tools) | `chatbot_tools` | — | built (#59) |
+| Eligibility search | 7.1 | `eligibility` | `/search` | built (#47, #55); reads PostgreSQL, with hide and show (#194) |
+| AI search "Most fitting for me" | 8.2 | `ai_search` | `/most-fitting` | built (#52, #56); built from the real parts in the running application (#185, #212) |
+| Chatbot tools | 10.3 (tools) | `chatbot_tools` | — | built (#59); the running application does not call them yet (Section 4.5) |
 
 #### 4.4.1 Responsibility
 
-The eligibility part compares a student's profile with the structured requirements of each open opportunity and gives one verdict: eligible, not eligible or cannot be checked, with one reason for each requirement that is not met (FR-35, FR-36). It also gives the eligible pool to the AI search (FR-37). The AI search ranks the eligible pool by the fit with the student's CV summary and gives one reason for each result (FR-38); when an AI call fails, it gives a simpler order and says so (FR-39). The chatbot tools are five read-only functions over the open opportunities and the university records; the LLM of the chatbot reads platform data only through them (FR-53). The module does not store opportunities or profiles (Sections 4.3, 4.2), does not make the CV summary (4.2), does not count AI runs (4.6) and does not run the conversation (4.5).
+The eligibility part compares a student's profile with the structured requirements of each open opportunity and gives one verdict: eligible, not eligible or cannot be checked, with one reason for each requirement that is not met (FR-35, FR-36). It also gives the eligible pool to the AI search (FR-37), and it keeps the opportunities that a student marked as "not interested" (issue #139) out of the search and out of the pool. The AI search ranks the eligible pool by the fit with the student's CV summary and gives one reason for each result (FR-38); when an AI call fails, it gives a simpler order and says so (FR-39). The chatbot tools are five read-only functions over the open opportunities and the university records; the LLM of the chatbot reads platform data only through them (FR-53). The module does not store opportunities or profiles (Sections 4.3, 4.2), does not make the CV summary (4.2), does not count AI runs (4.6) and does not run the conversation (4.5).
 
 #### 4.4.2 Class diagram
 
@@ -1158,13 +1158,24 @@ The eligibility part compares a student's profile with the structured requiremen
 classDiagram
     direction LR
     class EligibilityService {
-        search(student_id, query, filters, eligible_only) SearchResult
+        search(student_id, query, filters, eligible_only, include_hidden) SearchResult
         eligible_pool(student_id) Evaluation[]
+        hidden_eligible_count(student_id) int
+        hide(student_id, opportunity_id)
+        show(student_id, opportunity_id)
+        hidden_list(student_id) HiddenItem[]
     }
     class Store {
         <<port>>
         open_opportunities()
+        opportunity(opportunity_id)
         profile(student_id)
+    }
+    class HiddenOpportunities {
+        <<port>>
+        marks(student_id)
+        hide(student_id, opportunity_id)
+        show(student_id, opportunity_id)
     }
     class Evaluation {
         opportunity
@@ -1175,10 +1186,10 @@ classDiagram
         missing_plus
     }
     class AISearchService {
-        run(student_id, key) Result
+        run(student_id, key, language) Result
     }
     class Ranker {
-        rank(summary, pool) Ranking
+        rank(summary, pool, language) Ranking
     }
     class CvSummaries {
         <<port, 4.2>>
@@ -1217,6 +1228,7 @@ classDiagram
     }
 
     EligibilityService --> Store
+    EligibilityService --> HiddenOpportunities
     EligibilityService ..> Evaluation : rules.evaluate
     AISearchService --> EligibilityService : eligible pool
     AISearchService --> CvSummaries
@@ -1250,9 +1262,17 @@ flowchart TD
 - Plus requirements (`must_have = false`) never change the verdict. The results that are not met are kept as `missing_plus` for the AI search page.
 - Text values are compared in one normal form: the Turkish letters are folded, the case does not matter, and the word order does not matter. A skill is met when all words of the required skill are in one skill of the student. A field of study must have the same words: a wrong "met" would put an opportunity into the eligible pool.
 - A profile entry with an unknown level is not used. A requirement with an invalid threshold gives cannot be checked with the reason `invalid_requirement` and one warning in the log, with no profile data (NFR-19).
-- The search keeps opportunities that share a term with the keywords, most shared terms first, and applies the institution filter. With no result, it returns the hint `relax_filters` (UC-06 A1).
+- The search keeps opportunities that share a term with the keywords, most shared terms first. The institution filter keeps an opportunity when the text of the filter is a part of the institution name, in the same normal form (the case and the Turkish letters do not matter). With no result, it returns the hint `relax_filters` (UC-06 A1).
 
-**One AI search run (UC-07).** The page sends a new key for each run. The service reserves one run before the work, settles it only after an LLM ranking, and releases it in every other case, so a fallback does not use a run (FR-59, data contract of WBS-14.7).
+**Hidden opportunities (issue #139).** A verified student can mark an opportunity as "not interested" and can remove the mark. A mark is one row for the student and the opportunity in the table `hidden_opportunities`. Hide and show are idempotent: a second call changes nothing.
+
+- The search leaves out the marked opportunities. With `include_hidden` it lists them too, and each marked item has `hidden: true`.
+- The eligible pool never has a marked opportunity, so the AI search does not rank it.
+- The hidden list gives the marked opportunities, newest first. A closed opportunity stays in the list.
+- A mark starts no AI run and does not change the allowance (FR-59).
+- When the pool is empty only because of marks, the AI search result has the number of eligible opportunities that are hidden, and the page links to the hidden list.
+
+**One AI search run (UC-07).** The page sends a new key for each run, and its language (`tr` or `en`); the reasons are in that language (NFR-16). A key that is in work or settled gives 409. The service reserves one run before the work, settles it only after an LLM ranking, and releases it in every other case, so a fallback does not use a run (FR-59, data contract of WBS-14.7).
 
 ```mermaid
 sequenceDiagram
@@ -1263,8 +1283,8 @@ sequenceDiagram
     participant ES as EligibilityService
     participant R as Ranker
     participant AI as app/ai (5)
-    Student->>API: POST /ai-search/runs with a key
-    API->>S: run(student_id, key)
+    Student->>API: POST /ai-search/runs with a key and the language
+    API->>S: run(student_id, key, language)
     S->>S: switch on? CV summary ready?
     S->>AL: reserve(student_id, "ai_search", key)
     alt limit reached
@@ -1273,7 +1293,7 @@ sequenceDiagram
         S->>ES: eligible_pool(student_id)
         alt empty pool
             S->>AL: release
-            S-->>Student: outcome empty_pool
+            S-->>Student: outcome empty_pool, with the number of hidden eligible opportunities
         else pool has opportunities
             S->>R: rank(summary, pool)
             R->>AI: embed the CV summary and the new opportunity texts (4 s)
@@ -1301,9 +1321,12 @@ sequenceDiagram
 | Order | By score; equal scores keep the similarity order | The same input gives the same order |
 | What the LLM gets | The CV summary; for each opportunity the id, title, institution and the first 1000 characters of the description. E-mail addresses and phone numbers are removed from these texts before the prompt and before the embedding call. No user record | NFR-07, R6 |
 | Vector cache | Opportunity vectors are kept in memory by model and text hash (at most 5000). The CV summary vector is never kept | NFR-09. NFR-06: no copy of personal data outside the private storage |
-| Fallbacks | LLM fails: similarity order, no reasons. Embedding fails: order by shared terms. The response gives the mode, and the page shows a note | FR-39, NFR-17, R5 |
+| Fallbacks | LLM fails: similarity order, no reasons. Embedding fails: order by shared terms. The response gives the mode, and the page shows a note. Each fallback writes one warning to the log: the stage, the mode, the seconds and the kind of the error (for a provider error or a timeout also the address, the status and the limit), with no text of a student or of the model | FR-39, NFR-17, NFR-19, R5 |
+| Reasons | The last line of the system prompt is the language of the page. The model has the CV summary, not the CV, and the summary is shorter than the CV. So a reason never says that the CV or the student lacks a thing; it can say that the "CV summary" does not show it | NFR-16; a wrong statement about the CV misleads the student |
+| Model server of the ranker | With `AI_SEARCH_LLM_BASE_URL` the ranker has its own model server and model (`AI_SEARCH_LLM_*`). With no such setting it uses `LLM_*` (Section 5). The embedding settings are the shared ones | The ranking model can change with no effect on the other AI features |
+| Warm embedding model | With `AI_SEARCH_KEEP_WARM_SECONDS` (not set or 0: off; a number from 30: on) one background job of the backend sends the fixed text "warm-up" to the embedding server at that interval. A failure does not reach a request | A local model server unloads a model that nobody uses. The first search after that would pass the 4 s limit and fall back (NFR-17) |
 
-The page runs the search when it opens, shows the missing plus requirements of each result, and has a "Run again" button. It keeps a result in the session storage of the tab for 15 minutes, by user, and uses it only on a reload or on "back", so a reload does not use a second run.
+The page runs the search when it opens, shows the missing plus requirements of each result, and has a "Run again" button. It keeps a result in the session storage of the tab for 15 minutes, by user, and uses it only on a reload or on "back", so a reload does not use a second run. After each answer the page reads `GET /credits/ai-allowance` (Section 4.6) and shows the runs that are left and the credits. Each result has a "Not interested" button, which uses the hide route.
 
 **One tool call (FR-53, FR-54).** The conversation flow (Section 4.5) gives the tool definitions to the LLM and calls `ChatbotTools.call(name, arguments)` for each tool call of the LLM.
 
@@ -1348,7 +1371,9 @@ sequenceDiagram
 | Gives | `EligibilityService.eligible_pool(student_id)` | AI search (inside 4.4) | The one way to the eligible pool (FR-37) |
 | Gives | `rules.evaluate(opportunity, profile, today)` | 4.3 applications | The verdict before applying (FR-30) |
 | Gives | `ChatbotTools.definitions` and `call(name, arguments)` | 4.5 chatbot | Fixed read-only tools (FR-53) |
-| Gives | `GET /eligibility/opportunities`, `POST /ai-search/runs` | Frontend | Section 6.2 |
+| Gives | `EligibilityService.hidden_eligible_count(student_id)` | AI search (inside 4.4) | The number for the empty result when all eligible opportunities are hidden |
+| Gives | `GET /eligibility/opportunities`, `GET /eligibility/hidden-opportunities`, `POST /eligibility/opportunities/{id}/hide` and `.../show`, `POST /ai-search/runs` | Frontend | Section 6.2 |
+| Uses | `HiddenOpportunities.marks`, `hide`, `show` | The table `hidden_opportunities` (this module) | The "not interested" marks |
 | Uses | `Store` / `Opportunities`: open opportunities with requirements; the student's profile | 4.3 (WBS-5.1), 4.2 (WBS-3.1) | Input of the rules |
 | Uses | `CvSummaries.text(student_id)` | 4.2 (WBS-4.2) | The ready CV summary |
 | Uses | `FeatureSwitch.is_on("ai_search")` | 4.1 (WBS-2.2) | The admin switch (FR-15) |
@@ -1357,7 +1382,7 @@ sequenceDiagram
 | Uses | `EmbeddingClient`, `LLMGateway` | Section 5 (WBS-14.5) | Every AI call (R4) |
 | Uses | `get_current_user`, `ApiError` | 4.1; Section 6.1 | Current user and error format (R8) |
 
-The discovery section of the AI search page (FR-42) is planned. The adapters of the ports are planned too; until they exist, both endpoints answer 503 `not_configured` (R3).
+In `dev` the ports have adapters: `SqlEligibilityStore` and `SqlHiddenOpportunities` (PostgreSQL), `RuntimeCvSummaries` (the summary reader of 4.2), `SettingsReader` (the switches of 4.1) and the allowance of 4.6. The endpoints answer 503 `not_configured` only when the application has no database (R3). A switch that is not stored is off, so an administrator turns `ai_search` on before the first run. The discovery section of the AI search page (FR-42) is not in `dev`; it is in PR #209.
 
 #### 4.4.5 Errors
 
@@ -1369,6 +1394,9 @@ The discovery section of the AI search page (FR-42) is planned. The adapters of 
 | The profile does not have the data for a requirement | Cannot be checked, reason `missing_profile_data`; the page asks the student to complete the profile |
 | A requirement has an invalid threshold | Cannot be checked, reason `invalid_requirement`; one warning in the log; the search continues |
 | The AI switch is off, no CV summary, the limit is reached, or the pool is empty | 200 with the outcome `switch_off`, `no_cv_summary`, `limit_reached` or `empty_pool`. These are the alternative flows of UC-07, not errors |
+| The page sends a key again while its run is in work or settled | 409 `ai_search_request_already_claimed`; no second run starts |
+| Hide or show by a student who is not verified | 403 `not_verified`. The search and the hidden list do not need verification |
+| Hide with an id that is not a published opportunity | 404 `opportunity_not_found`. Show gives no error when there is no mark |
 | The LLM call fails, times out (12 s) or returns an invalid output | Similarity order with a note; the run is released (FR-39) |
 | The embedding call fails or times out (4 s) | Order by shared terms with a note; the run is released (FR-39) |
 | The LLM calls a tool that does not exist, with invalid arguments, or with an institution that is not in the data | The answer has `error` with `unknown_tool`, `invalid_arguments` or `unknown_institution`, so the LLM can correct the call |
@@ -1853,7 +1881,12 @@ Code: `backend/app/eligibility/`. Design: Section 4.4.
 
 | Method | Path | What it does | Login | Request | Success | Errors |
 |---|---|---|---|---|---|---|
-| `GET` | `/eligibility/opportunities` | Search the open opportunities; each result has its verdict and reasons (FR-35, FR-36) | Student, not suspended (verification not needed) | Query: `q` (at most 200 characters), `institution`, `eligible_only` (default false) | 200 `SearchOut` | 401, 403, 404, 422, 503 |
+| `GET` | `/eligibility/opportunities` | Search the open opportunities; each result has its verdict and reasons (FR-35, FR-36) | Student, not suspended (verification not needed) | Query: `q` (at most 200 characters), `institution`, `eligible_only` (default false), `include_hidden` (default false) | 200 `SearchOut` | 401, 403, 404, 422, 503 |
+| `GET` | `/eligibility/hidden-opportunities` | List the opportunities that the student marked as "not interested", newest first (issue #139) | Student, not suspended | — | 200 `HiddenListOut` | 401, 403, 503 |
+| `POST` | `/eligibility/opportunities/{opportunity_id}/hide` | Mark an opportunity as "not interested". A second call changes nothing | Verified student, not suspended | — | 204 | 401, 403, 404, 422, 503 |
+| `POST` | `/eligibility/opportunities/{opportunity_id}/show` | Remove the mark. No error when there is no mark | Verified student, not suspended | — | 204 | 401, 403, 422, 503 |
+
+The `institution` filter finds a part of the institution name; the case and the Turkish letters do not matter. Hide and show are actions under the resource (ADR-0004, Section 1). `HiddenListOut` has `items`; each item has `opportunity` (an `OpportunityBrief`) and `hidden_at` (the time of the mark).
 
 `SearchOut` has `items` and `hint`. `hint` is `relax_filters` when there is no result, otherwise `null`. Each item is a `SearchItemOut`:
 
@@ -1864,12 +1897,13 @@ Code: `backend/app/eligibility/`. Design: Section 4.4.
 | `blockers` | `not_open`, `deadline_passed`; empty for an opportunity that accepts applications |
 | `unmet` | Must-have requirements that are not met |
 | `cannot_check` | Must-have requirements that cannot be checked |
+| `hidden` | `true` when the student marked the opportunity as "not interested"; only a request with `include_hidden` lists such an item |
 
 Each requirement in `unmet` and `cannot_check` is a `RequirementResult`. It has `requirement_id`, `rule_type`, `threshold`, `status` (`not_met` or `cannot_check`) and `reason`. The page builds the text from these fields in Turkish or English.
 
 **Reason codes:** `degree_too_low`, `field_not_accepted`, `skill_missing`, `language_missing`, `language_too_low`, `grade_too_low` (not met); `grade_scale_differs`, `missing_profile_data`, `invalid_requirement` (cannot be checked).
 
-**Module error codes:** `forbidden` (403: not a student), `profile_not_found` (404), `not_configured` (503).
+**Module error codes:** `forbidden` (403: not a student), `not_verified` (403: hide and show only), `profile_not_found` (404), `opportunity_not_found` (404: hide only), `not_configured` (503).
 
 #### AI search (WBS-8.2)
 
@@ -1877,9 +1911,9 @@ Code: `backend/app/ai_search/`. Design: Section 4.4.
 
 | Method | Path | What it does | Login | Request body | Success | Errors |
 |---|---|---|---|---|---|---|
-| `POST` | `/ai-search/runs` | Run "Most fitting for me" once (FR-38, FR-39) | Verified student, not suspended | `RunIn` | 200 `RunOut` | 401, 403, 404, 422, 503 |
+| `POST` | `/ai-search/runs` | Run "Most fitting for me" once (FR-38, FR-39) | Verified student, not suspended | `RunIn` | 200 `RunOut` | 401, 403, 404, 409, 422, 503 |
 
-`RunIn` has `key`: a UUID that the page makes new for each run. `RunOut` has `outcome`, `mode` and `items`.
+`RunIn` has `key`, a UUID that the page makes new for each run, and `language` (`tr` or `en`, default `en`): the language of the reasons. `RunOut` has `outcome`, `mode`, `items` and `hidden_eligible`.
 
 | `outcome` | Meaning | `mode` and `items` |
 |---|---|---|
@@ -1887,11 +1921,11 @@ Code: `backend/app/ai_search/`. Design: Section 4.4.
 | `switch_off` | An admin turned the feature off (FR-15) | `null`, empty |
 | `no_cv_summary` | The student has no ready CV summary | `null`, empty |
 | `limit_reached` | The monthly limit is reached (FR-59) | `null`, empty |
-| `empty_pool` | The student is eligible for no open opportunity | `null`, empty |
+| `empty_pool` | The student is eligible for no open opportunity that is not hidden | `null`, empty; `hidden_eligible` is the number of eligible opportunities that the student hid (0 with every other outcome) |
 
 Every outcome is a 200: the last four are the alternative flows of UC-07, not errors. Each item has `opportunity` (an `OpportunityBrief`), `reason` (text of the LLM; `null` in a fallback) and `missing_plus` (plus requirements that are not met or cannot be checked, each a `RequirementResult`). Only an `ok` with the mode `llm` uses one run of the monthly limit.
 
-**Module error codes:** `forbidden` and `not_verified` (403), `profile_not_found` (404), `not_configured` (503).
+**Module error codes:** `forbidden` and `not_verified` (403), `profile_not_found` (404), `ai_search_request_already_claimed` (409: the key is in work or settled), `not_configured` (503).
 
 For both endpoints, a suspended account gets 403 `account_suspended` from the current-user dependency before the module runs (Section 6.1).
 
