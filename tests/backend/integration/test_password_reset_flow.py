@@ -154,7 +154,8 @@ def test_retry_reuses_original_link_and_expired_tokens_are_not_sent(database):
 
 
 def test_reset_migration_round_trip(database):
-    alembic(database, "downgrade", "009")
+    alembic(database, "downgrade", "-1")
+    assert query(database, "SELECT version_num FROM alembic_version")[0][0] == "cv_summary_jobs"
     assert query(database, "SELECT to_regclass('password_reset_jobs')")[0][0] is None
     assert query(database, "SELECT email FROM users")[0][0] == EMAIL
     alembic(database, "upgrade", "head")
