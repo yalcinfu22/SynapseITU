@@ -39,6 +39,8 @@ from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
+from app.cv_adaptor.api import create_cv_adaptor_router
+from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
@@ -88,6 +90,7 @@ def create_app(
     cv_generator: CvSummaryGenerator | None = None,
     cv_extractor: PdfTextExtractor | None = None,
     run_profile_workers: bool = True,
+    cv_adaptor_config: CvAdaptorConfig | None = None,
     cv_summary_config: CvSummaryConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
@@ -108,6 +111,8 @@ def create_app(
         and profile_config.database_url != make_url(async_database_url(database_url))
     ):
         raise ValueError("profile and application runtime must use the same database")
+    if cv_adaptor_config is not None and profile_config is None:
+        raise ValueError("CV Adaptor requires the private profile runtime")
     if cv_summary_config is not None:
         if profile_config is None:
             raise ValueError("CV summary requires the private profile runtime")
@@ -130,6 +135,7 @@ def create_app(
                             generator=cv_generator,
                             extractor=cv_extractor,
                             run_workers=run_profile_workers,
+                            cv_adaptor_config=cv_adaptor_config,
                             cv_summary_config=cv_summary_config,
                         )
                     )
@@ -248,6 +254,14 @@ def create_app(
     app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
+    cv_adaptor = RuntimeRoutes(lambda: getattr(app.state.profile_runtime, "cv_adaptor", None))
+    app.include_router(
+        create_cv_adaptor_router(
+            preflight=cv_adaptor,
+            execution=cv_adaptor,
+            records=cv_adaptor,
+        )
+    )
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(verification_router)
@@ -262,6 +276,7 @@ app = create_app(
     mailer=mailer_from_env(),
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
+    cv_adaptor_config=CvAdaptorConfig.from_env(),
     cv_summary_config=CvSummaryConfig.from_env(),
     discovery_gateway=DiscoveryGateway.from_env(),
 )

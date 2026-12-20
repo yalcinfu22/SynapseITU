@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from app.credits.ledger import CreditError, Transfer, escrow_account, post_transfer, user_account
-from app.credits.service import PostgresCredits
+from app.credits.service import CreditSettings, PostgresCredits
 
 
 class PaidRunConfirmationRequired(CreditError):
@@ -29,6 +29,29 @@ class CVRunCredits:
     async def reserve(self, user_id: UUID, request_key: str, *, confirmed_cost: int | None) -> UUID:
         settings = await self.credits.settings()
         async with self.pool.acquire() as connection, connection.transaction():
+            return await self.reserve_in_transaction(
+                connection,
+                user_id,
+                request_key,
+                settings=settings,
+                confirmed_cost=confirmed_cost,
+            )
+
+    async def reserve_in_transaction(
+        self,
+        connection,
+        user_id: UUID,
+        request_key: str,
+        *,
+        settings: CreditSettings,
+        confirmed_cost: int | None,
+    ) -> UUID:
+        """Reserve using the caller's transaction and policy snapshot."""
+
+        if not connection.is_in_transaction():
+            raise CreditError("CV credit reservation requires a transaction")
+
+        async with connection.transaction():
             await connection.fetchval(
                 "SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE", user_id
             )
@@ -76,13 +99,28 @@ class CVRunCredits:
 
     async def finish(self, run_id: UUID, *, succeeded: bool) -> None:
         async with self.pool.acquire() as connection, connection.transaction():
+            await self.finish_in_transaction(connection, run_id, succeeded=succeeded)
+
+    async def finish_in_transaction(
+        self,
+        connection,
+        run_id: UUID,
+        *,
+        succeeded: bool,
+    ) -> str:
+        """Settle inside the caller's transaction and return the actual state."""
+
+        if not connection.is_in_transaction():
+            raise CreditError("CV credit settlement requires a transaction")
+
+        async with connection.transaction():
             row = await connection.fetchrow(
                 "SELECT * FROM credit_cv_runs WHERE id = $1 FOR UPDATE", run_id
             )
             if row is None:
                 raise CreditError("CV Adaptor reservation not found")
             if row["state"] != "reserved":
-                return
+                return row["state"]
             if row["quota_id"] is not None:
                 await connection.fetchval(
                     "SELECT finish_ai_allowance($1, $2)", row["quota_id"], succeeded
@@ -104,6 +142,8 @@ class CVRunCredits:
                 run_id,
                 "succeeded" if succeeded else "failed",
             )
+
+            return "succeeded" if succeeded else "failed"
 
     async def run[T](
         self,
