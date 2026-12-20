@@ -25,8 +25,14 @@ pytestmark = requires_postgres
 CV = "/profiles/me/cv"
 
 
-def synthetic_pdf() -> bytes:
-    stream = b"BT /F1 12 Tf 72 720 Td (Skills: Python) Tj ET"
+def synthetic_pdf(*lines: str) -> bytes:
+    # Use distinct PDF text lines so extraction preserves the metadata and ownership scope.
+    lines = lines or ("Skills: Python",)
+    stream = (
+        b"BT /F1 12 Tf 14 TL 72 720 Td "
+        + b" T* ".join(b"(" + line.encode("ascii") + b") Tj" for line in lines)
+        + b" ET"
+    )
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -108,7 +114,8 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
             database_url=url(database),
             profile_config=profile,
             cv_summary_config=CvSummaryConfig(
-                AISettings(llm_base_url=LOCAL_CV_BASE_URL), transport=httpx.MockTransport(provider)
+                AISettings(llm_base_url=LOCAL_CV_BASE_URL),
+                transport=httpx.MockTransport(provider),
             ),
             cv_extractor=PypdfTextExtractor(),
         )
@@ -128,16 +135,22 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
             assert worker is not None
             backend = worker._generator.gateway.backend
 
-            async def upload():
+            async def upload(*lines: str):
                 response = await client.post(
                     CV,
-                    files={"file": ("synthetic.pdf", synthetic_pdf(), "application/pdf")},
+                    files={
+                        "file": (
+                            "synthetic.pdf",
+                            synthetic_pdf(*lines),
+                            "application/pdf",
+                        )
+                    },
                     data={"accepted": "true", "consent_version": consent.version},
                 )
                 assert response.status_code == 201, response.text
                 return UUID(response.json()["id"])
 
-            first_id = await upload()
+            first_id = await upload("References: not available", "Skills: Python")
             assert await worker.run_once() == "disabled"
             assert not messages
             assert await port.text(str(identity)) is None
@@ -147,7 +160,8 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
             }
             assert (
                 await connection.fetchval(
-                    "SELECT attempt_count FROM cv_summaries WHERE cv_document_id = $1", first_id
+                    "SELECT attempt_count FROM cv_summaries WHERE cv_document_id = $1",
+                    first_id,
                 )
                 == 0
             )
@@ -178,6 +192,35 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
                 await connection.fetchval("SELECT count(*) FROM cv_summary_dispatch_intents") == 0
             )
 
+            unsafe_id = await upload("Skills: Python", "Not my own qualifications.")
+            assert unsafe_id != first_id
+            async with asyncio.timeout(10):
+                while True:
+                    response = await client.get(CV + "/summary")
+                    assert response.status_code == 200, response.text
+                    if response.json()["status"] == "unsupported":
+                        break
+                    await asyncio.sleep(0.05)
+            assert response.json() == {"status": "unsupported", "summary": None}
+            assert len(messages) == 2
+            assert await port.text(str(identity)) is None
+            assert await connection.fetchval(
+                "SELECT next_attempt_at = 'infinity'::timestamptz FROM cv_summaries WHERE cv_document_id=$1",
+                unsafe_id,
+            )
+            assert await worker.run_once() == "idle"
+            recovered_id = await upload("Skills: Python")
+            assert recovered_id != unsafe_id
+            async with asyncio.timeout(10):
+                while True:
+                    response = await client.get(CV + "/summary")
+                    assert response.status_code == 200, response.text
+                    if response.json()["status"] == "ready":
+                        break
+                    await asyncio.sleep(0.05)
+            assert response.json()["summary"] == {"skills": ["Python"], "interests": []}
+            assert len(messages) == 3
+
             await connection.execute(
                 "UPDATE app_settings SET value = 'false'::jsonb WHERE key = 'ai_feature.cv_summary'"
             )
@@ -185,10 +228,11 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
             assert replacement_id != first_id
             assert await port.text(str(identity)) is None
             assert await worker.run_once() == "disabled"
-            assert len(messages) == 2
+            assert len(messages) == 3
             assert (
                 await connection.fetchval(
-                    "SELECT count(*) FROM cv_summaries WHERE cv_document_id = $1", first_id
+                    "SELECT count(*) FROM cv_summaries WHERE cv_document_id = $1",
+                    first_id,
                 )
                 == 0
             )

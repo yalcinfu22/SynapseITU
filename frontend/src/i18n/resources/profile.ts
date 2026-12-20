@@ -94,6 +94,11 @@ const en = {
   pending: "Summary pending",
   pendingHint:
     "The summary is not available yet. Processing may be waiting, disabled or retrying. Refresh to check again.",
+  summaryUnavailable: "Summary unavailable",
+  unsupportedSummaryHint:
+    "Your CV is still stored securely, but no unambiguous supported skills or interests could be extracted. Replace it with a CV containing clear Skills and Interests lists of your own qualifications.",
+  exhaustedSummaryHint:
+    "Automatic summary attempts have ended. Your CV is still stored securely. Try replacing your CV later, or contact support if the problem continues.",
   ready: "Summary ready",
   noSummary: "No CV summary is available.",
   emptySkills: "No skills were identified.",
@@ -220,6 +225,11 @@ const tr: ProfileTexts = {
   pending: "Özet bekleniyor",
   pendingHint:
     "Özet henüz hazır değil. İşleme bekliyor, devre dışı veya yeniden deneniyor olabilir. Durumu kontrol etmek için yenileyin.",
+  summaryUnavailable: "Özet oluşturulamadı",
+  unsupportedSummaryHint:
+    "CV’niz güvenli şekilde saklanıyor, ancak açık ve desteklenen beceri veya ilgi alanları çıkarılamadı. Kendi niteliklerinizi açık Beceri ve İlgi Alanları listeleriyle belirten bir CV yükleyin.",
+  exhaustedSummaryHint:
+    "Otomatik özet denemeleri sona erdi. CV’niz güvenli şekilde saklanıyor. Daha sonra CV’nizi yeniden yükleyin veya sorun devam ederse destekle iletişime geçin.",
   ready: "Özet hazır",
   noSummary: "Kullanılabilir CV özeti bulunmuyor.",
   emptySkills: "Herhangi bir beceri belirlenmedi.",
