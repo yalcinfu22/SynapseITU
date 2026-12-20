@@ -10,9 +10,19 @@
 | **Group name / number** | The Goats |
 | **Group members** | Yavuz Selim Yağlıca — 150220103, Furkan Yalçın — 150220116, Ahmed Said Gülşen — 150220044, Ahmet Yusuf Kurukız — 150240716, Najib Attar — 150220905, Amr Naweel Zuhdi Taweel — 150220937 |
 | **Instructor** | Assoc. Prof. Dr. Ayşe Tosun |
-| **Submission date** | 2026-12-09 |
-| **Document version** | 1.0 |
+| **Submission date** | 2026-12-20 |
+| **Document version** | 1.1 |
 | **Repository** | https://github.com/yalcinfu22/SynapseITU |
+
+## Change Log
+
+| Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
+|---|---|---|---|---|---|
+| 1.0 | 2026-12-09 | The Goats | All | Added | First release (`design-spec-v1.0`). |
+| 1.1 | 2026-12-20 | Furkan Yalçın | 4.4 Eligibility, AI search and chatbot tools; 6.2 Endpoints | Updated | The two sections now agree with the code in `dev`: hide and show of an opportunity, the language of an AI search run, the answer 409 for a request key that is in use, the ranking steps and the stored result of the page. |
+| 1.1 | 2026-12-20 | Furkan Yalçın | Cover Page; Change Log; 1.5 How to read this document; 2.3 Sub-systems | Added, updated | Changes for the course template of 19 December: this change log, the map from the template to our sections, and one component ID (CMP-##) for each sub-system. |
+| 1.1 | 2026-12-20 | Furkan Yalçın | 4.4.3 Detailed design; 4.7 Use case design coverage | Added | The sequence diagram of UC-06 (search), and the matrix that gives the diagram of each use case, UC-01 to UC-25. |
+| 1.1 | 2026-12-20 | Furkan Yalçın | 4.8 Data flow diagrams | Added | The DFDs of Requirements Analysis v1.1 (Level 0, Level 1, Level 2 for P4 Search and match), changed where the detailed design is different, with the list of the changes. |
 
 ## How we write this document
 
@@ -77,6 +87,19 @@ These are the terms that this document uses and the Requirements Specification d
 ### 1.5 How to read this document
 
 Section 2 shows the whole system. Sections 3 to 8 show the parts; the table at the start of this document gives their owners. Section 9 links each requirement to its component and its tests. Section 10 lists the decisions and the open points.
+
+**Map from the course template (19 December) to this document.** The document keeps its section numbers from v1.0, so that the references of the Test Specification stay valid.
+
+| Section of the course template | Section of this document |
+|---|---|
+| Cover Page; Change Log | Cover Page; Change Log |
+| 1 Introduction | 1 |
+| 2.1 System Architecture Diagram: internal and external components, notes, decisions and constraints | 2.1 Context (external components); 2.2 Parts of the system (internal components); 2.4 Architecture rules; 2.6 Deployment; 2.7 Decision records; 2.8 How the main NFRs are met |
+| 2.2 Component (Package) Diagram; component and service responsibilities | 2.5 Module dependencies (diagram); 2.3 Sub-systems (responsibilities and component IDs) |
+| 3.1 Class Diagrams | The part "Class diagram" of each module: 4.1.2, 4.2.2, 4.3.2, 4.4.2, 4.5.2, and 4.6 |
+| 3.2 Sequence or Collaboration Diagrams; 3.2.1 Use Case Design Coverage Matrix | The part "Detailed design" of each module: 4.1.3, 4.2.3, 4.3.3, 4.4.3, 4.5.3, and 4.6; the matrix is 4.7 |
+| 3.3 Data Flow Diagram | 4.8 |
+| Not in the template | 3 Data design; 5 AI pipeline design; 6 API specification; 7 User interface design; 8 Deployment design; 9 Traceability; 10 Decisions and open points |
 
 ## 2. Architectural design
 
@@ -147,6 +170,31 @@ The AI search keeps working when the discovery service is off (FR-42). Where the
 | CI/CD | Lint and tests in CI, branch protection, deployment workflow (WBS-14.2) | Furkan | `.github/workflows/` | built |
 | Deployment | Staging, production, backups (WBS-14.6) | Ahmed Said, Amr | Docker, Compose | Compose built (#45); restore drill built (#98); staging and production planned |
 | Evaluation harness | Matching baselines and metrics (WBS-15.4) | Furkan, Amr | `backend/evaluation/` | built (#28, #60, #52, #87, #97) |
+
+**Component IDs.** Each sub-system of the table above is one component of this document. The IDs follow the order of the table. Sections 4.7 and 4.8 use them.
+
+| Component ID | Sub-system | Class diagram | Behaviour diagrams |
+|---|---|---|---|
+| CMP-01 | Access and verification | 4.1.2 | 4.1.3 |
+| CMP-02 | Administration | 4.1.2 | 4.1.3 (text and tables) |
+| CMP-03 | Profiles and CV | 4.2.2 | 4.2.3 |
+| CMP-04 | Opportunities | 4.3.2 | 4.3.3 |
+| CMP-05 | Applications | 4.3.2 | 4.3.3 |
+| CMP-06 | Eligibility search | 4.4.2 | 4.4.3 |
+| CMP-07 | AI search | 4.4.2 | 4.4.3 |
+| CMP-08 | Discovery service | 4.2.2 | 4.2.3 |
+| CMP-09 | Candidate ranking | 4.5.2 | 4.5.3 |
+| CMP-10 | Boards and knowledge search | 4.3.2 | 4.3.3 |
+| CMP-11 | Chatbot | 4.5.2 (conversation flow); 4.4.2 (tools) | 4.5.3; 4.4.3 |
+| CMP-12 | Credits | 4.6 (the AI allowance) | 4.6 (state diagram of a run reservation) |
+| CMP-13 | Notifications | None yet | 4.6 (flowchart of the delivery) |
+| CMP-14 | University data | 4.6 | 4.6 |
+| CMP-15 | AI foundation | None yet; Sections 5.2 and 5.3 give the classes in text | 5.1 (flowchart) |
+| CMP-16 | Database | Not a component of classes: Section 3 | — |
+| CMP-17 | UI shell | Not a component of classes: Section 7 (7.2 page map) | — |
+| CMP-18 | CI/CD | Not a component of classes: Section 8.5 | — |
+| CMP-19 | Deployment | Not a component of classes: Section 8 (8.3 diagram) | — |
+| CMP-20 | Evaluation harness | None yet; Section 5.8 | — |
 
 ### 2.4 Architecture rules
 
@@ -263,6 +311,8 @@ One section for each module, with this template:
 | 4.4 | Eligibility, AI search and chatbot tools | Furkan |
 | 4.5 | Chatbot and candidate ranking | Ahmed Said |
 | 4.6 | University data agent, credits and notifications | Amr, Najib |
+| 4.7 | Use case design coverage (all modules) | Furkan |
+| 4.8 | Data flow diagrams (all modules) | Furkan |
 
 ### 4.1 Access, roles and administration
 
@@ -1264,6 +1314,39 @@ flowchart TD
 - A profile entry with an unknown level is not used. A requirement with an invalid threshold gives cannot be checked with the reason `invalid_requirement` and one warning in the log, with no profile data (NFR-19).
 - The search keeps opportunities that share a term with the keywords, most shared terms first. The institution filter keeps an opportunity when the text of the filter is a part of the institution name, in the same normal form (the case and the Turkish letters do not matter). With no result, it returns the hint `relax_filters` (UC-06 A1).
 
+**One search (UC-06, FR-35, FR-36).** The page sends the keywords and the filters. The service reads the profile and the open opportunities once, and gives each opportunity that stays its verdict.
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as Student
+    participant PG as Search page
+    participant API as Eligibility API
+    participant ES as EligibilityService
+    participant ST as Store and HiddenOpportunities
+    participant R as Eligibility rules
+    U->>PG: keywords, institution, options
+    PG->>API: GET /eligibility/opportunities
+    API->>ES: search(student, query, filters, eligible_only, include_hidden)
+    ES->>ST: profile(student)
+    alt no profile
+        ES-->>API: ProfileNotFound
+        API-->>PG: 404 profile_not_found
+    else profile exists
+        ES->>ST: open_opportunities() and marks(student)
+        loop each opportunity that stays
+            ES->>R: evaluate(opportunity, profile)
+            R-->>ES: Evaluation with verdict, reasons, missing plus
+        end
+        ES-->>API: SearchResult with items and hint
+        API-->>PG: 200 items with verdict and reasons
+        PG-->>U: list with a verdict on each opportunity
+    end
+```
+
+- *Main flow.* The route accepts only a student (403 `forbidden` for another role). `EligibilityService.search` reads the profile, the open opportunities and the hidden marks of the student. It leaves out the marked opportunities, applies the institution filter and keeps the opportunities that share a term with the keywords (`best_matches`). `evaluate` gives each one a verdict and one reason for each must-have that is not met. With `eligible_only` the answer has only eligible ones. Nothing is written.
+- *Alternative and exception flows.* A student with no profile gets 404 `profile_not_found`, and the page links to the profile page. When no opportunity stays, the answer is an empty list with the hint `relax_filters` (UC-06 A1). A must-have for which the profile has no data gives "cannot be checked" with the reason `missing_profile_data` (UC-06 A2). With `include_hidden` the marked opportunities are in the list too, each with `hidden: true`. An installation with no database connection answers 503 `not_configured`.
+
 **Hidden opportunities (issue #139).** A verified student can mark an opportunity as "not interested" and can remove the mark. A mark is one row for the student and the opportunity in the table `hidden_opportunities`. Hide and show are idempotent: a second call changes nothing.
 
 - The search leaves out the marked opportunities. With `include_hidden` it lists them too, and each marked item has `hidden: true`.
@@ -1719,6 +1802,686 @@ The credit handoff remains [open point O7](#102-open-points). [#88](https://gith
 Core producers cover application status, answers, interest requests and approaching deadlines. Moderation and boost outcomes use the same delivery boundary. Opportunity announcements enter this flow only if WBS-5.2 is selected. WBS-12.2 e-mail copies are contingent. Registration/reset mail remains with WBS-1.1/1.2.
 
 Background-job placement is still Section 10 O1. Queue technology, scheduler, retry timing and recovery operation need agreement with Amr and Ahmed Said. This proposal follows the [WBS-14.7 notification and outbox design](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/schema-design.md) and [deletion contract](https://github.com/yalcinfu22/SynapseITU/blob/43153913d55fb66091a289525ad8657e6ef42711/docs/database-design/data-contract.md).
+
+### 4.7 Use case design coverage
+
+This section is Section 3.2.1 of the course template. The table gives, for each use case of the Requirements Analysis (Section 3.4), its requirements, the components that take part (the IDs of Section 2.3) and the place of its diagram. The diagrams stay in the section of their module, so that each one is next to the classes that it uses.
+
+"Sequence" in the last column is a UML sequence diagram. Where a use case has another kind of diagram, or only text, the column says so.
+
+| Use case ID | Use case name | Related functional requirement IDs | Participating component IDs | Diagram reference |
+|---|---|---|---|---|
+| UC-01 | Register and Verify E-mail | FR-01 to FR-04, FR-70 | CMP-01 | Sequence: 4.7.1 |
+| UC-02 | Log In, Log Out and Reset Password | FR-05 to FR-07 | CMP-01 | Sequence: 4.7.1; the refresh of a session: 4.1.3 |
+| UC-03 | Upload CV and Generate CV Summary | FR-19, FR-21, FR-71 | CMP-03, CMP-15 | Sequence: 4.2.3, "CV upload and lifecycle" and "CV summary" |
+| UC-04 | Adapt CV to an Opportunity | FR-22 to FR-24 | CMP-03, CMP-04, CMP-12, CMP-15 | Sequence: 4.2.3, "CV Adaptor" |
+| UC-05 | Create and Publish an Opportunity | FR-25 to FR-27 | CMP-04, CMP-10 | Sequence: 4.3.3, "Publishing and the board"; state diagram: 4.3.3, "Opportunity status" |
+| UC-06 | Search Eligible Opportunities | FR-35 to FR-37 | CMP-06 | Sequence: 4.4.3, "One search"; flowchart of the verdict: 4.4.3, "Verdict" |
+| UC-07 | Find the Most Fitting Opportunities | FR-37 to FR-39, FR-42 | CMP-07, CMP-06, CMP-03, CMP-12, CMP-15 | Sequence: 4.4.3, "One AI search run" |
+| UC-08 | Discover Opportunities by Interest | FR-40 to FR-42 | CMP-08, CMP-15 | Sequence: 4.2.3, "Discovery service" |
+| UC-09 | Apply to an Opportunity and Track Status | FR-30 to FR-32 | CMP-05, CMP-04, CMP-06 | Sequence: 4.3.3, "Applying"; state diagram: 4.3.3, "Application status" |
+| UC-10 | Send and Answer Interest Requests | FR-33 | CMP-05 | Sequence: 4.7.1; rules in text: 4.3.3, "Interest requests" |
+| UC-11 | Rank Candidates with AI | FR-43 | CMP-09, CMP-05, CMP-03, CMP-15 | Sequence: 4.5.3, "Candidate ranking" |
+| UC-12 | Ask, Answer and Vote on a Board | FR-46 to FR-50 | CMP-10 | Sequence: 4.7.1; rules in text: 4.3.3, "Boards" |
+| UC-13 | Report and Moderate a Post | FR-11, FR-12, FR-51 | CMP-10, CMP-02 | Sequence of the report: 4.7.1. The action of the Admin: text in 4.1.3, no diagram yet |
+| UC-14 | Search Past Answers | FR-52 | CMP-10, CMP-15 | Sequence: 4.3.3, "Knowledge search" |
+| UC-15 | Chat with the University Chatbot | FR-53, FR-54 | CMP-11, CMP-12, CMP-15 | Sequence: 4.5.3, "One chat turn"; 4.4.3, "One tool call" |
+| UC-16 | Boost a Question and Award Credits | FR-56 to FR-58, FR-72 | CMP-12, CMP-10 | Sequence: 4.7.1 |
+| UC-17 | Receive In-App Notifications | FR-61 to FR-63 | CMP-13 | Sequence of the inbox: 4.7.1; flowchart of the delivery: 4.6, "Notifications" |
+| UC-18 | Update University Data | FR-65 to FR-68 | CMP-14, CMP-15 | Sequence: 4.6, "University data agent" |
+| UC-19 | Configure AI Limit and Feature Switches | FR-12, FR-14, FR-15 | CMP-02 | Sequence: 4.7.1 |
+| UC-20 | Delete Account | FR-09, FR-61 | CMP-01, CMP-03 | None yet: `dev` has no route for the deletion of an account on 2026-12-20. Design in text: 4.1.3 (table row "Delete account") |
+| UC-21 | Manage Student Profile and Completeness | FR-17, FR-18 | CMP-03, CMP-12 | Sequence: 4.2.3, "Profile management" |
+| UC-22 | Manage Users and Account Status | FR-10, FR-12 | CMP-02, CMP-01 | Sequence: 4.7.1 |
+| UC-23 | Review Administrative Audit Log | FR-13 | CMP-02 | Sequence: 4.7.1 |
+| UC-24 | Redeem Credits for an Extra CV Adaptor Run | FR-59, FR-60 | CMP-12, CMP-03 | None of its own yet. The sequence of 4.2.3, "CV Adaptor", has the allowance and the credits; the state diagram of a run reservation is in 4.6 |
+| UC-25 | Review University Data Synchronization Failures | FR-69 | CMP-02, CMP-14 | Sequence: 4.7.1 |
+
+Of the 25 use cases, 23 have a sequence diagram: 11 from version 1.0, UC-06 added in 4.4.3, and 11 added in 4.7.1. For UC-13 and UC-17 the diagram shows the part that is in `dev`, and the text names the rest. UC-20 and UC-24 have no sequence diagram of their own yet.
+
+The contingent use cases UC-26 to UC-28 are not in the Requirements Analysis v1.1 and have no design here.
+
+#### 4.7.1 Sequence diagrams added in version 1.1
+
+Version 1.0 had no sequence diagram for the use cases below. Each diagram shows the routes, classes and methods of `dev` on 2026-12-20 (commit 7335d43). The classes are in the class diagram of the module that the heading names. A part of a use case that has no route in `dev` is not drawn; the text below the diagram names it.
+
+##### UC-01 Register and Verify E-mail (CMP-01, Section 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor V as Visitor
+    participant PG as Pages
+    participant API as Auth API
+    participant RS as RegistrationService
+    participant VS as VerificationService
+    participant M as E-mail service
+    V->>PG: name, e-mail, password, role
+    PG->>API: POST /auth/registrations
+    API->>RS: register(name, email, password, role)
+    alt e-mail is taken
+        RS-->>API: 409 registration_conflict
+    else new account
+        RS->>RS: create_pending_registration(account, delivery)
+        API-->>PG: 201
+    end
+    VS->>VS: deliver_due() takes the waiting jobs
+    VS->>M: send(email, link)
+    V->>PG: opens the link
+    PG->>VS: POST /auth/verify with the token
+    VS-->>PG: verified, or 400 token_expired, or 403 domain_not_allowed
+```
+
+- *Main flow.* `RegistrationService.register` checks the role and the e-mail, hashes the password and writes the account and one delivery job in one transaction. A background job calls `VerificationService.deliver_due`, which stores the digest of a new token and sends the link. The verify route needs no log-in: the token is the proof.
+- *Alternative and exception flows.* An e-mail that is taken gives 409 `registration_conflict` (UC-01 A1). A link that is not valid or is expired gives 400 `invalid_token` or `token_expired`; a domain that is not on the allow-list gives 403 `domain_not_allowed`, and the account stays read-only (A2). A logged-in user asks for a new link with `POST /auth/verification/resend`; a second request too soon gives 429 `resend_too_soon`. When the e-mail fails, the job stays and is tried again (E1).
+
+##### UC-02 Log In, Log Out and Reset Password (CMP-01, Section 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as User
+    participant PG as Pages
+    participant API as Auth API
+    participant AS as AuthService
+    participant PR as PasswordRecovery
+    U->>PG: e-mail and password
+    PG->>API: POST /auth/sessions
+    API->>AS: login(email, password)
+    alt wrong e-mail or password
+        AS-->>API: 401 invalid_credentials
+    else account is suspended
+        AS-->>API: 403 account_suspended
+    else valid
+        API-->>PG: access token and refresh credential
+    end
+    PG->>API: DELETE /auth/sessions/current
+    API->>AS: logout(refresh credential)
+    PG->>API: POST /auth/password-resets
+    API->>PR: request(email)
+    PG->>API: POST /auth/password-resets/complete
+    API->>PR: complete(token, password)
+```
+
+- *Main flow.* `AuthService.login` reads the credentials, checks the password hash, locks the account row and opens a session (`credentials`, `lock_account`, `open_session`). The page gets an access token; `POST /auth/sessions/refresh` gives a new pair (the diagram of 4.1.3 shows that transaction). Log-out ends the session of the refresh credential.
+- *Alternative and exception flows.* The answer to a reset request is 202 for each e-mail, so it does not show whether an account exists. `complete` uses the token once, replaces the password and revokes all sessions of the account; a token that is wrong, used or expired gives 422 `invalid_reset`.
+
+##### UC-10 Send and Answer Interest Requests (CMP-05, Section 4.3)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor A as Sender
+    actor B as Receiver
+    participant API as Applications API
+    participant IS as InterestRequestService
+    participant REPO as InterestRequestRepository
+    participant EV as InterestRequestEvents
+    A->>API: POST /opportunities/{opportunity_id}/interest-requests
+    API->>IS: send(user, opportunity_id, data)
+    IS->>REPO: add_if_no_pending(request)
+    alt a pending request exists
+        REPO-->>IS: the stored request
+    else new request
+        IS->>EV: interest_request_sent(request)
+    end
+    API-->>A: the request with status pending
+    B->>API: POST /interest-requests/{request_id}/decision
+    API->>IS: decide(user, request_id, decision)
+    IS->>REPO: get(request_id, for_update), then update(request)
+    IS->>EV: interest_request_decided(request, previous)
+    API-->>B: the request with its new status
+```
+
+- *Main flow.* A verified student or the owner of the opportunity sends a request. The repository adds it only when the pair has no pending one. The receiver accepts or declines with the decision route. The two events are the port for the notifications of UC-17.
+- *Alternative and exception flows.* A pending request of the same pair is given back and no second one is made (UC-10 A1). Only the sender withdraws (403 `not_sender` for another user) and only the receiver answers (403 `not_receiver`) (A2). A user who is not verified gets 403 `not_verified`.
+
+##### UC-12 Ask, Answer and Vote on a Board (CMP-10, Section 4.3)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as Verified user
+    participant API as Boards API
+    participant BS as BoardService
+    participant REPO as Repository
+    participant EV as BoardEvents
+    U->>API: POST /boards/{board_id}/threads
+    API->>BS: create_thread(user, board_id, data)
+    BS->>REPO: add_post(post)
+    BS->>EV: post_created(post)
+    U->>API: POST /posts/{post_id}/votes
+    API->>BS: vote(user, post_id, data)
+    alt own post
+        BS-->>API: 403 self_vote
+    else post of another user
+        BS->>REPO: get_vote, then set_vote or delete_vote
+        BS->>EV: vote_changed(post, voter, previous, current)
+    end
+    U->>API: POST /posts/{post_id}/accepted-answer
+    API->>BS: accept_answer(user, post_id, data)
+    BS->>EV: answer_accepted(question, answer)
+```
+
+- *Main flow.* Each write runs in one repository transaction. A reply uses `POST /posts/{post_id}/replies` (`reply_with_owner_answer`), and the answer of a vote has the new score. `BoardEvents` is the port to the credits (UC-16): a post, a vote and an accepted answer each give one event. Reading a board needs no log-in (`GET /boards/{board_id}/threads`, `GET /posts/{post_id}`).
+- *Alternative and exception flows.* A user who is not verified gets 403 `not_verified` (UC-12 A1). A second vote of the same user replaces the first one, and the same value again removes it (A2). A vote on an own post gives 403 `self_vote` (E1). Only the asker chooses the best answer (403 `not_asker`), and a closed question takes no reply (409 `question_closed`).
+
+##### UC-13 Report and Moderate a Post (CMP-10, CMP-02, Sections 4.3 and 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as Verified user
+    participant API as Boards API
+    participant BS as BoardService
+    participant REPO as Repository
+    participant EV as BoardEvents
+    U->>API: POST /posts/{post_id}/reports with a reason
+    API->>BS: report(user, post_id, data)
+    BS->>REPO: add_report(report)
+    alt the user reported this post before
+        BS-->>API: 409 already_reported
+    else first report
+        BS->>EV: report_created(report)
+        API-->>U: the report
+    end
+```
+
+- *Main flow.* The report is stored with its reason and waits for an Admin (UC-13 steps 1 and 2).
+- *Alternative and exception flows.* A second report of the same user for the same post gives 409 `already_reported` (A1).
+- *Not drawn.* Steps 3 and 4 (the Admin reviews the report, the action is applied, logged and the author is notified) have no route in `dev` on 2026-12-20. Section 4.1.3 gives their design in text.
+
+##### UC-16 Boost a Question and Award Credits (CMP-12, CMP-10, Section 4.6)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as Asker
+    participant API as Credits API
+    participant QB as QuestionBoosts
+    participant CR as PostgresCredits
+    participant BE as BoardCreditEvents
+    U->>API: POST /credits/questions/{question_id}/boost with request_id and amount
+    API->>QB: boost(user, question_id, request_id, amount)
+    QB->>CR: boost_question
+    alt balance is too low
+        QB-->>API: 409 insufficient_credits
+    else credits reserved
+        QB-->>API: BoostStatus
+    end
+    Note over BE: later the asker accepts an answer (UC-12)
+    BE->>CR: settle_question
+    U->>API: POST /credits/questions/{question_id}/close
+    API->>QB: close(user, question_id)
+    QB-->>API: BoostStatus
+```
+
+- *Main flow.* Only the asker of an open question boosts it. `request_id` makes the boost idempotent. When the asker accepts an answer, `BoardCreditEvents.answer_accepted` settles the question in the ledger, and the boost goes to the author of the answer.
+- *Alternative and exception flows.* A balance that is too low gives 409 `insufficient_credits` (UC-16 A1); an amount or a key that the ledger refuses gives 409 `boost_rejected`; a closed question gives 409 `question_closed`. The close route ends a question with no accepted answer (A2, FR-72).
+
+##### UC-17 Receive In-App Notifications (CMP-13, Section 4.6)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor U as Student or Owner
+    participant PG as Inbox page
+    participant API as Notifications API
+    participant NS as NotificationService
+    participant REPO as PostgresNotifications
+    U->>PG: opens the inbox
+    PG->>API: GET /notifications
+    API->>NS: list_inbox(actor, limit, after)
+    NS->>REPO: the notifications of the actor
+    API-->>PG: InboxPage
+    PG->>API: GET /notifications/unread-count
+    U->>PG: opens one notification
+    PG->>API: PUT /notifications/{notification_id}/read
+    API->>NS: mark_read(actor, notification_id)
+    API-->>PG: the notification, now read
+```
+
+- *Main flow.* The diagram shows steps 2 and 3 of UC-17. Step 1 is `NotificationService.deliver(event)`: it makes one notification for one event (`deliver_once`), and it makes none when the user switched the category off (A1). The flowchart of 4.6 shows that delivery.
+- *Alternative and exception flows.* The user reads and changes the categories with `GET /notifications/preferences` and `PUT /notifications/preferences/{category}`.
+- *Not drawn.* In `dev` on 2026-12-20 no module calls `deliver` yet; the connection from the events of the other modules is open point O7.
+
+##### UC-19 Configure AI Limit and Feature Switches (CMP-02, Section 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor A as Admin
+    participant PG as Settings page
+    participant API as Admin API
+    participant SS as AdminSettingsService
+    participant ST as AdminStore
+    A->>PG: opens the settings
+    PG->>API: GET /admin/settings
+    API->>SS: get_settings(actor)
+    A->>PG: changes a switch or a number
+    PG->>API: PATCH /admin/settings/{key}
+    API->>SS: set_setting(actor, key, value)
+    alt unknown key or invalid value
+        SS-->>API: 422 validation_failed
+    else valid
+        SS->>ST: set_with_audit(value, audit)
+        Note over ST: app_settings row and admin_audit_events row, one transaction
+        API-->>PG: 200 Setting
+    end
+```
+
+- *Main flow.* Each route needs an active Admin. A change writes the setting and one audit event in one transaction. Each AI feature reads its switch (`ai_feature.*`) for each request, so the next request follows the new value; a switch that has no row is off.
+- *Alternative and exception flows.* An unknown key gives 422 with the field code `unknown_setting`; a value of the wrong type or range gives `invalid_setting_value` (UC-19 A1). When the write fails, the answer is 503 `settings_unavailable` and the old value stays.
+
+##### UC-22 Manage Users and Account Status (CMP-02, CMP-01, Section 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor A as Admin
+    participant PG as Users page
+    participant API as Admin API
+    participant US as UserManagementService
+    participant ST as AdminStore
+    A->>PG: search text and filters
+    PG->>API: GET /admin/users
+    API->>US: list_users(actor, query)
+    API-->>PG: UsersPage
+    A->>PG: suspend, with confirmation
+    PG->>API: PATCH /admin/users/{user_id}/suspension
+    API->>US: suspend(actor, user_id, confirmed)
+    alt the user is suspended already
+        US-->>API: 409 suspension_unchanged
+    else change
+        US->>ST: update_with_audit(previous, updated, event)
+        API-->>PG: ManagedUser
+    end
+```
+
+- *Main flow.* The Admin searches by text, role, verification and suspension. A change needs `confirmed: true`, and the store writes the user and one audit event together. `PATCH /admin/users/{user_id}/role` changes a role in the same way (`change_role`); `reactivate` ends a suspension.
+- *Alternative and exception flows.* No match gives an empty page (UC-22 A1). The same state again gives 409 `suspension_unchanged` or `role_unchanged`. An Admin cannot suspend or change the own account, and the role `admin` is not given here (409 `admin_provisioning_required`). An unknown user gives 404 `user_not_found`. When the write fails, the old state stays (E1).
+
+##### UC-23 Review Administrative Audit Log (CMP-02, Section 4.1)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor A as Admin
+    participant PG as Audit page
+    participant API as Admin API
+    participant ST as AdminStore
+    A->>PG: filters
+    PG->>API: GET /admin/audit-events
+    API->>ST: audit_events(action, admin_id, target_ref, since, until, before, limit)
+    ST-->>API: rows of admin_audit_events, newest first
+    API-->>PG: AuditPage
+    A->>PG: opens one entry
+    PG->>API: GET /admin/audit-events/{event_id}
+    API->>ST: audit_event(event_id)
+    API-->>PG: AuditRecord
+```
+
+- *Main flow.* The Admin filters by action, Admin, target and time, and gets at most 100 entries for one request; `before` gives the next page. The log is read-only: no route changes or deletes an entry.
+- *Alternative and exception flows.* No match gives an empty list (UC-23 A1). An entry that does not exist gives 404.
+
+##### UC-25 Review University Data Synchronization Failures (CMP-02, CMP-14, Section 4.6)
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 120, "actorMargin": 20, "messageMargin": 28}}}%%
+sequenceDiagram
+    actor A as Admin
+    participant PG as University import page
+    participant API as Import report API
+    participant DB as PostgreSQL
+    A->>PG: opens the page
+    PG->>API: GET /admin/university-import/runs
+    API->>DB: import_runs with the counts of import_source_runs
+    API-->>PG: the recent runs
+    A->>PG: opens one run
+    PG->>API: GET /admin/university-import/runs/{run_id}
+    API->>DB: the run and its rows of import_source_runs
+    alt no such run
+        API-->>PG: 404 not_found
+    else found
+        API-->>PG: the summary and the result of each source
+    end
+```
+
+- *Main flow.* The routes need an Admin and only read: the report of a run does not change the university records.
+- *Alternative and exception flows.* A run that does not exist gives 404 `not_found`. When the report cannot be read, the page shows the common error (UC-25 E1).
+
+### 4.8 Data flow diagrams
+
+This section is Section 3.3 of the course template. It takes the three DFDs of Requirements Analysis v1.1, Section 5.3, and changes them where the detailed design is different. The process numbers (P1 to P9) and the store numbers (D1 to D8) are the numbers of the Requirements Analysis. The table in 4.8.4 lists each change.
+
+How to read the diagrams:
+
+- A rectangle is an external entity. A rounded box is a process (the circle in Level 0 is the whole system). A cylinder is a data store. An arrow is a data flow. A dashed arrow is a planned flow.
+- Two nodes have at most one arrow. An arrow with two heads carries data in both directions. The label is short; the table below each diagram gives the full data in each direction.
+- Level 1 and Level 2 are each drawn in parts, so that each part is readable on one page. The parts of one level show the same processes, and a flow is in one part only.
+
+#### 4.8.1 Level 0: context diagram
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart LR
+    V["Visitor"]
+    S["Student"]
+    O["Opportunity<br/>Owner"]
+    A["Admin"]
+    P0(("0<br/>SynapseITU"))
+    L["LLM provider"]
+    E["Embedding provider"]
+    M["E-mail service"]
+    U["University sources"]
+    T["Tracing service<br/>planned"]
+    V <-->|"reads, queries"| P0
+    S <-->|"requests, results"| P0
+    O <-->|"requests, results"| P0
+    A <-->|"admin requests, reports"| P0
+    P0 <-->|"prompts, answers"| L
+    P0 <-->|"texts, vectors"| E
+    P0 -->|"e-mails"| M
+    P0 <-->|"requests, records"| U
+    P0 -.->|"masked traces"| T
+```
+
+| External entity | Data to the system | Data from the system |
+|---|---|---|
+| Visitor (UT-01) | Registration, board reads, knowledge queries | Account feedback, posts, snippets |
+| Student (UT-02) | Account, profile and CV, searches, hide and show marks, applications, board posts, chat messages, credits and preferences | Feedback, search, discovery and application results, posts, snippets, chat answers, balances, notifications |
+| Opportunity Owner (UT-03) | Account, opportunities and decisions, candidate ranking requests, board posts, credits and preferences | Feedback, applicants, AI ranking, posts, snippets, notifications, balances |
+| Admin (UT-04) | Account, settings, moderation, audit and import queries | Feedback, reports, audit log, import status |
+| LLM provider (UT-05) | Structured answers | Prompts |
+| Embedding provider (UT-06) | Vectors | Texts |
+| Tracing service (UT-07), planned | — | Masked traces |
+| E-mail service (UT-08) | — | Verification and reset e-mails |
+| University sources (UT-09) | Records | Source requests |
+
+**Diagram notes.**
+
+- The whole system is one process. The external entities are the nine user types of the Requirements Analysis, the same as in Section 2.1.
+- *People.* A person sends requests through the pages and gets the results on the pages. Level 1 divides the data of each person over the processes.
+- *LLM provider and Embedding provider.* The system sends a prompt and gets a structured answer, or sends texts and gets vectors. E-mail addresses and phone numbers are removed from each text before it leaves (NFR-07). In the present installation the two providers are model servers that the team runs (ADR-0001, ADR-0002, Section 5.4, open point O6).
+- *E-mail service.* The system sends the verification e-mail and the password reset e-mail. Nothing comes back.
+- *University sources.* The data agent asks the dummy university API and the public university pages for records.
+- *Tracing service.* Planned (Section 5.8). Today each AI call writes one usage line in the application log, with no text of the prompt.
+- **Change from the Requirements Analysis:** one. The flow to the tracing service is dashed, because the service is planned. All other entities and flows are the same, so the system boundary did not change.
+
+#### 4.8.2 Level 1: main processes
+
+Part 1a shows the flows between the processes and the external entities, and between two processes. Part 1b shows the flows between the processes and the data stores.
+
+**Part 1a: external entities and processes.** The four people of Level 0 are one node here, "Users"; the table after the diagram says which person uses which process.
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart LR
+    US["Users<br/>UT-01 to UT-04"]
+    U["University<br/>sources"]
+    P1(["P1 Manage<br/>accounts"])
+    P2(["P2 Manage profiles<br/>and CVs"])
+    P3(["P3 Manage opportunities<br/>and applications"])
+    P5(["P5 Run boards and<br/>knowledge search"])
+    P6(["P6 Answer chat<br/>questions"])
+    P9(["P9 Administer<br/>platform"])
+    P8(["P8 Import<br/>university data"])
+    P4(["P4 Search<br/>and match"])
+    P7(["P7 Manage credits<br/>and notifications"])
+    M["E-mail<br/>service"]
+    L["LLM<br/>provider"]
+    E["Embedding<br/>provider"]
+    T["Tracing service<br/>planned"]
+    US <-->|"account"| P1
+    US <-->|"profile, CV"| P2
+    US <-->|"opportunities"| P3
+    US <-->|"search"| P4
+    US <-->|"boards"| P5
+    US <-->|"chat"| P6
+    US <-->|"credits"| P7
+    US <-->|"admin"| P9
+    U <-->|"records"| P8
+    P3 <-->|"verdict"| P4
+    P2 & P3 & P5 -->|"events"| P7
+    P1 -->|"e-mails"| M
+    P2 <-->|"prompts"| L
+    P4 <-->|"prompts"| L
+    P6 <-->|"prompts"| L
+    P8 <-->|"page text"| L
+    P4 <-->|"texts"| E
+    P5 <-->|"texts"| E
+    P2 & P4 & P5 & P6 & P8 -.-> T
+```
+
+| Person | Processes that the person uses |
+|---|---|
+| Visitor | P1 (registration), P5 (board reads, knowledge queries) |
+| Student | P1, P2, P3 (applications), P4 (searches, marks), P5, P6, P7 |
+| Opportunity Owner | P1, P3 (opportunities, decisions), P4 (candidate ranking), P5, P7 |
+| Admin | P1, P9 |
+
+**Part 1b: processes and data stores.**
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart LR
+    D1[("D1 Users and<br/>audit log")]
+    D2[("D2 Profiles<br/>and CVs")]
+    D3[("D3 Opportunities<br/>and applications")]
+    D4[("D4 Posts")]
+    D5[("D5 Credits, AI<br/>usage, settings")]
+    D6[("D6 Notifications")]
+    D7[("D7 University<br/>records")]
+    D8[("D8 Vector<br/>index")]
+    D9[("D9 Chat<br/>conversations")]
+    P1(["P1 Manage<br/>accounts"])
+    P2(["P2 Manage profiles<br/>and CVs"])
+    P3(["P3 Manage opportunities<br/>and applications"])
+    P4(["P4 Search<br/>and match"])
+    P5(["P5 Run boards and<br/>knowledge search"])
+    P6(["P6 Answer chat<br/>questions"])
+    P7(["P7 Manage credits<br/>and notifications"])
+    P8(["P8 Import<br/>university data"])
+    P9(["P9 Administer<br/>platform"])
+    D1 <--> P1
+    D1 <-->|"users, audit"| P9
+    D2 <--> P2
+    D2 -->|"profiles, summaries"| P4
+    D3 -->|"requirements"| P2
+    D3 <--> P3
+    D3 <-->|"hidden marks"| P4
+    D3 -->|"opportunities"| P6
+    D4 <--> P5
+    D4 <-->|"reports"| P9
+    D5 <-->|"runs, credits"| P2
+    D5 <-->|"run reservation"| P4
+    D5 <-->|"run reservation"| P6
+    D5 <--> P7
+    D5 <-->|"settings"| P9
+    D6 <--> P7
+    D7 <--> P8
+    D7 -->|"records"| P6
+    D7 -->|"import outcomes"| P9
+    D8 <--> P5
+    D9 <--> P6
+```
+
+An arrow of part 1b with no label carries all the data of the store. The table gives each flow of part 1b.
+
+| Process | Reads from | Writes to |
+|---|---|---|
+| P1 | D1: accounts, sessions, tokens | D1: accounts, sessions, tokens |
+| P2 | D2: profile, CV, summary. D3: opportunity requirements. D5: allowance, credits | D2: profile, CV, summary. D5: run reservation, credits |
+| P3 | D3: opportunities, applications, interest requests | D3: opportunities, applications, interest requests |
+| P4 | D2: profiles, summaries. D3: opportunities, applicants, hidden marks. D5: AI settings, allowance | D3: hidden marks. D5: run reservation, settle or release |
+| P5 | D4: posts, votes. D8: post vectors | D4: posts, votes, reports. D8: post vectors |
+| P6 | D3: opportunities. D5: chatbot switch, allowance. D7: university records. D9: conversations | D5: run reservation. D9: conversations |
+| P7 | D5: credit accounts, settings. D6: notifications, preferences | D5: credit accounts. D6: notifications, preferences |
+| P8 | D7: stored records | D7: records, import runs |
+| P9 | D1: users, audit log. D4: reports. D5: settings. D7: import outcomes | D1: user status, audit log. D4: report results. D5: settings |
+
+| Process ID | Process name | Input data flows | Output data flows | Related data stores | Related FR and UC IDs |
+|---|---|---|---|---|---|
+| P1 | Manage accounts | Account requests (registration, log-in, reset, deletion) | Account feedback; verification and reset e-mails | D1 | FR-01 to FR-09, FR-16, FR-70; UC-01, UC-02, UC-20 |
+| P2 | Manage profiles and CVs | Profile, CV; opportunity requirements; structured answers of the LLM | Profile and CV feedback; CV prompts; reward events | D2, D3 (read), D5 | FR-17 to FR-24, FR-60, FR-71; UC-03, UC-04, UC-21, UC-24 |
+| P3 | Manage opportunities and applications | Opportunities, decisions; applications; eligibility verdict | Opportunity feedback, applicants; application status; the student and the opportunity of an application; notification events | D3 | FR-25 to FR-27, FR-30 to FR-33, FR-73; UC-05, UC-09, UC-10 |
+| P4 | Search and match | Searches, hide and show marks; candidate ranking request; profiles, summaries; opportunities, applicants, hidden marks; AI settings and allowance; vectors; structured answers | Search and discovery results, hidden list; AI ranking; eligibility verdict; hidden marks; run reservation, settle or release; texts; ranking prompts | D2 (read), D3, D5 | FR-35 to FR-43, FR-59; UC-06, UC-07, UC-08, UC-11 |
+| P5 | Run boards and knowledge search | Board requests, knowledge queries; vectors | Posts, snippets; texts; reward and notification events | D4, D8 | FR-46 to FR-52; UC-12, UC-13, UC-14 |
+| P6 | Answer chat questions | Chat messages; opportunities; university records; chatbot switch and allowance; structured answers | Answers with links; prompts with tool results; run reservation | D3 (read), D5, D7 (read), D9 | FR-53, FR-54, FR-59; UC-15 |
+| P7 | Manage credits and notifications | Reward and notification events; credits, preferences | Balances, notifications | D5, D6 | FR-56 to FR-63, FR-72; UC-16, UC-17, UC-24 |
+| P8 | Import university data | Records of the sources; structured records of the LLM; stored records | Source requests; page text; new and changed records, import runs | D7 | FR-65 to FR-68; UC-18 |
+| P9 | Administer platform | Settings, moderation and queries; import outcomes | Reports, audit log, import status | D1, D4, D5, D7 (read) | FR-10 to FR-15, FR-51, FR-69; UC-13, UC-19, UC-22, UC-23, UC-25 |
+
+**Diagram notes.**
+
+- *Processes.* Each process is one group of modules of Section 4: P1 and P9 are Section 4.1; P2 is Section 4.2; P3 and P5 are Section 4.3; P4 is Sections 4.4 (eligibility, AI search), 4.2 (discovery) and 4.5 (candidate ranking); P6 is Section 4.5 with the tools of 4.4; P7 and P8 are Section 4.6.
+- *Stores.* All stores are tables of the one PostgreSQL database (Section 3). D1: users, sessions and the audit log. D2: profiles, private CVs and CV summaries. D3: opportunities with their requirements, applications, interest requests and the hidden marks of the students. D4: boards, posts, votes and reports. D5: credit accounts, the monthly AI usage and the settings (switches and limits). D6: notifications and preferences. D7: university records and import runs. D8: the vectors of the posts. D9: chat conversations and their messages.
+- *A flow between two processes.* P3 asks P4 for the verdict when a student applies: the application check uses the same rule and the same profile read as the search (Section 4.3.3, "Applying"). P2, P3 and P5 send reward and notification events to P7 (Section 4.6).
+- *AI runs.* P4 and P6 reserve one run in D5 before the work and settle it only after a good answer; a failure releases it (FR-59, Section 4.6).
+- *Masked traces.* The five dashed arrows of part 1a are the planned flow to the tracing service from each process that calls a model.
+- *Balance with Level 0.* The flow of a person in Level 0 is the sum of the flows of "Users" to the processes of that person in the table of part 1a. The flows to the LLM provider come from P2, P4, P6 and P8; the flows to the Embedding provider from P4 and P5; the e-mails from P1; the source requests from P8. No store has a flow to an external entity.
+- **Changes from the Requirements Analysis:** rows 2 to 6 and 12 to 14 of the table in 4.8.4.
+
+#### 4.8.3 Level 2: P4 Search and match
+
+| Field | Description |
+|---|---|
+| **Parent process ID and name** | P4 Search and match |
+| **Related Project Plan subtask** | T-07 (WBS-7.1 eligibility search), T-08 (WBS-8.2 AI search "Most fitting for me"; WBS-8.3 discovery; WBS-8.4 candidate ranking) |
+| **Related use cases** | UC-06, UC-07, UC-08, UC-11 |
+| **Related functional requirements** | FR-35 to FR-43, FR-59 |
+| **Reason for decomposition** | P4 has the most steps between an input and its output: a fixed rule, a limit on AI runs, two model providers and two fallbacks. The order of these steps decides what a student sees and what counts as a run. |
+
+**Part 2a: the search and the hidden marks (UC-06).**
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart LR
+    S["Student"]
+    P3(["P3 Manage opportunities<br/>and applications"])
+    D2[("D2 Profiles<br/>and CVs")]
+    D3[("D3 Opportunities<br/>and applications")]
+    P40(["P4.0 Search by keywords<br/>and filters"])
+    P48(["P4.8 Keep<br/>hidden marks"])
+    P41(["P4.1 Check<br/>eligibility"])
+    RUN(["P4.2 to P4.5<br/>part 2b"])
+    S -->|"keywords, filters"| P40
+    D3 -->|"opportunities, marks"| P40
+    P40 -->|"matches"| P41
+    D2 -->|"profile"| P41
+    D3 -->|"requirements, marks"| P41
+    P41 -->|"verdicts, reasons"| S
+    P3 <-->|"verdict"| P41
+    P41 <-->|"eligible pool"| RUN
+    S <-->|"mark, hidden list"| P48
+    D3 <-->|"hidden marks"| P48
+```
+
+**Part 2b: one AI search run (UC-07).** The Student and the store D5 are drawn twice, at the start and at the end of the run.
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart TB
+    S1["Student"]
+    D2[("D2 Profiles<br/>and CVs")]
+    D5a[("D5 Credits, AI<br/>usage, settings")]
+    P42(["P4.2 Admit an AI<br/>search run"])
+    P41(["P4.1 Check eligibility<br/>part 2a"])
+    P43(["P4.3 Shortlist<br/>by similarity"])
+    P44(["P4.4 Rank<br/>with LLM"])
+    P45(["P4.5 Validate<br/>and fall back"])
+    E["Embedding<br/>provider"]
+    L["LLM<br/>provider"]
+    T["Tracing service<br/>planned"]
+    S2["Student"]
+    D5b[("D5 Credits, AI<br/>usage, settings")]
+    S1 <-->|"request, refusal"| P42
+    D2 -->|"CV summary"| P42
+    D5a <-->|"run reservation"| P42
+    P42 -->|"admitted run"| P41
+    P42 -->|"CV summary"| P43
+    P41 -->|"eligible pool"| P43
+    P41 -->|"pool"| P45
+    P43 <-->|"texts, vectors"| E
+    P43 -->|"shortlist"| P44
+    P43 -->|"similarity order"| P45
+    P44 <-->|"prompts, scores"| L
+    P44 -->|"scores, reasons"| P45
+    P45 -->|"results"| S2
+    P45 -->|"settle or release"| D5b
+    P43 & P44 -.-> T
+```
+
+**Part 2c: discovery and candidate ranking (UC-08, UC-11).**
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 14, "rankSpacing": 28}}}%%
+flowchart LR
+    S["Student"]
+    O["Opportunity<br/>Owner"]
+    D2[("D2 Profiles<br/>and CVs")]
+    D3[("D3 Opportunities<br/>and applications")]
+    D5[("D5 Credits, AI<br/>usage, settings")]
+    P46(["P4.6 Independent<br/>discovery"])
+    P47(["P4.7 Rank<br/>candidates"])
+    E["Embedding<br/>provider"]
+    L["LLM<br/>provider"]
+    T["Tracing service<br/>planned"]
+    S <-->|"request, results"| P46
+    O <-->|"request, ranking"| P47
+    D2 -->|"summary, interests"| P46
+    D3 -->|"published opportunities"| P46
+    D5 -->|"switch"| P46
+    D2 -->|"CV summaries"| P47
+    D3 -->|"applicants, requirements"| P47
+    D5 -->|"switch"| P47
+    P46 <-->|"texts, vectors"| E
+    P47 <-->|"prompt, ranking"| L
+    P46 & P47 -.-> T
+```
+
+| Subprocess ID | Subprocess name | Input data | Output data | Purpose |
+|---|---|---|---|---|
+| P4.0 | Search by keywords and filters | Keywords, institution filter, the options "eligible only" and "include hidden"; open opportunities; hidden marks | Matching opportunities | Keeps the open opportunities that share a term with the keywords, most shared terms first, and applies the institution filter. Leaves out the marked ones when the student did not ask for them (FR-35). |
+| P4.1 | Check eligibility | Matching opportunities, or all open opportunities for a pool; profile; requirements; hidden marks; the student and the opportunity of an application | Results with verdicts and reasons; eligible pool; verdict for P3 | Gives each opportunity one verdict (eligible, not eligible, cannot be checked) with a reason for each must-have that is not met, by fixed rules with no model (FR-36). The eligible pool has only eligible opportunities that are not marked (FR-37). |
+| P4.2 | Admit an AI search run | AI search request with its key and language; AI search switch; CV summary; allowance | Run reservation; the admitted run; or one of four refusals (switched off, no CV summary, limit reached, key in use) | Checks, in this order: the switch, the CV summary, the monthly allowance. Reserves one run for the key. A key that is in work or settled is refused with 409 (FR-59). |
+| P4.3 | Shortlist by similarity | CV summary; eligible pool; vectors | Texts for the embedding provider (the summary and the opportunity texts); shortlist of at most 20; similarity order or failure | Orders the pool by the similarity of each opportunity text to the CV summary and keeps the first 20 (FR-38). |
+| P4.4 | Rank with LLM | Shortlist; scores and reasons | Prompts in batches of 5; scores and reasons, or failure | Asks the LLM for a score and a reason for each opportunity, 5 opportunities in one prompt, the prompts in parallel. The reason is in the language of the request (FR-38, NFR-16). |
+| P4.5 | Validate and fall back | Scores and reasons, or failure; similarity order, or failure; eligible pool, or empty pool with the number of hidden eligible opportunities | Ranked or fallback results with the mode, the reasons and the missing plus requirements; settle or release of the run | Checks the answer of the LLM against the shortlist. When the LLM fails, gives the similarity order; when the embedding fails, the order by shared terms. Only an LLM ranking settles the run; each other end releases it (FR-39, FR-59). |
+| P4.6 | Independent discovery | Summary search, interest request; summary, interests; published opportunity text, status and links; discovery switch; vectors | Discovery results or availability; texts | Matches the CV summary or the interests against published opportunities, with no eligibility check (FR-40, FR-41). The AI search page works without it (FR-42). Section 4.2. |
+| P4.7 | Rank candidates | Ranking request of the owner for an own opportunity; CV summaries; applicants, requirements; candidate ranking switch; ranking | Prompt; AI ranking, reasons or failure | Ranks the applicants of one opportunity of the owner from CV summaries and requirements. It changes no application status (FR-43). Section 4.5. |
+| P4.8 | Keep hidden marks | Hide or show mark; opportunity; hidden marks | Hidden marks; hidden list | Writes or removes the mark "not interested" of a verified student, and lists the marked opportunities (Section 4.4.3). |
+
+**Diagram notes.**
+
+- *The search (part 2a).* P4.0 and P4.1 work on one read of the open opportunities. The answer has each matching opportunity with its verdict; nothing is stored. P3 gets the verdict of one opportunity for an application.
+- *The AI search (part 2b).* The path is P4.2, P4.1, P4.3, P4.4, P4.5. P4.2 comes first, so a request that is refused reads no opportunity and calls no model. P4.1 gives the eligible pool to P4.3 and also to P4.5, which needs it for the order by shared terms. When the pool is empty, P4.5 answers with the number of eligible opportunities that are hidden, and the run is released.
+- *Vectors.* P4.3 gets the vectors from the embedding provider in the request. It keeps opportunity vectors in a memory cache of the process, by model and text. It never stores the vector of a CV summary (NFR-06). P4 reads no vector from a store.
+- *What leaves the system in P4.3 and P4.4.* The CV summary, and for each opportunity the id, the title, the institution and the first 1,000 characters of the description, each with e-mail addresses and phone numbers removed (Section 5.7).
+- *Stored result.* The page keeps the last result for 15 minutes in the session storage of the browser tab (Section 4.4.3). That is in the browser, so it is not a data store of this diagram.
+- *Discovery and candidate ranking (part 2c)* have other owners. Their flows are the flows of the Requirements Analysis, with the two changes of rows 8 and 11 in 4.8.4.
+- *Balance with Level 1.* The flows that leave the three parts are the flows of P4 in Level 1. Users: searches (P4.0, P4.2, P4.6), marks (P4.8) and ranking requests (P4.7) in; results (P4.1, P4.5, P4.6), refusals (P4.2), the hidden list (P4.8) and the AI ranking (P4.7) out. P3: P4.1. D2: read by P4.1, P4.2, P4.6, P4.7. D3: read by P4.0, P4.1, P4.6, P4.7 and read and written by P4.8. D5: read by P4.2, P4.6, P4.7 and written by P4.2 and P4.5. Embedding provider: P4.3, P4.6. LLM provider: P4.4, P4.7. D8 has no flow, as in Level 1.
+
+#### 4.8.4 DFD updates from Requirements Analysis
+
+| # | Diagram / process affected | Change from Requirements Analysis v1.1, Section 5.3 | Reason for change | Related requirement or design component |
+|---|---|---|---|---|
+| 1 | Level 0, 1, 2: Tracing service | Modified: the flow "masked traces" is dashed (planned) | No tracing service is connected. Each AI call writes one usage line in the application log (Sections 5.2 and 5.8) | NFR-07; CMP-15 |
+| 2 | Level 1: P3 and P4 | Added: flow "student and opportunity / eligibility verdict" | An application is accepted only for an eligible student. P3 uses the rule and the profile read of P4, so the search and the application give the same verdict | FR-30, FR-36; CMP-05, CMP-06 |
+| 3 | Level 1 and 2: P4 and D3 | Added: P4 writes and reads "hidden marks" in D3; the Student's flow has "hide and show marks" and "hidden list" | A student can mark an opportunity as "not interested". The search and the eligible pool leave out the marked ones (Section 4.4.3) | FR-35, FR-37; CMP-06 |
+| 4 | Level 1 and 2: D8 and P4 | Removed: flow "vectors" from D8 to P4 (to P4.3 and P4.6 in Level 2) | The vectors are made in the request by the embedding provider. Opportunity vectors are in a memory cache of the process; the vector of a CV summary is never stored | FR-38, NFR-06; CMP-07, CMP-08 |
+| 5 | Level 1 and 2: P4 and D5 | Modified: the flow "usage" to D5 is now "run reservation, settle or release" | One run is reserved before the work. It counts only when the LLM ranking is given; a fallback or a failure releases it | FR-39, FR-59; CMP-07, CMP-12 |
+| 6 | Level 1: P6 | Removed: flow from D2 to P6. Added: flow between P6 and D5 (switch, allowance, run reservation) and the new store D9 Chat conversations | The chat tools read opportunities and university records by keywords and read no profile. A conversation uses one AI run. The conversations are stored (Section 4.5; PR #217 connects them) | FR-53, FR-54, FR-59; CMP-11 |
+| 7 | Level 2: P4.2 | Modified: the name is "Admit an AI search run"; it reads the CV summary from D2; its output goes to P4.1 and P4.3; one more refusal, "key in use" | The service checks the switch, then the CV summary, then the allowance, and reserves the run for the key of the request before it reads the pool | FR-59; CMP-07 |
+| 8 | Level 2: P4.6 | Removed: flow "opportunity vectors" from D8 | Same reason as row 4 | FR-40, FR-41; CMP-08 |
+| 9 | Level 2: P4.5 | Removed: flow "eligible opportunity text for full-text fallback" from D3. Modified: output to D5 is "settle or release of the run" | The fallback orders the eligible pool that P4.1 already gave, by shared terms, with no second read of D3 | FR-39; CMP-07 |
+| 10 | Level 2: P4.8 | Added: subprocess "Keep hidden marks" | Row 3 | FR-35; CMP-06 |
+| 11 | Level 2: P4.7 | Removed: flow "usage record" to D5 | The candidate ranking reads its switch and reserves no run of a student | FR-43; CMP-09 |
+| 12 | Level 1: D3 and D8 notes | Modified: D3 also has the hidden marks; D8 has only the vectors of the posts | Rows 3, 4 and 13 | CMP-06, CMP-10, CMP-14 |
+| 13 | Level 1: P8 | Removed: flow "texts / vectors" between P8 and the Embedding provider, and the flow from P8 to D8. Modified: the flow between P8 and D7 has two heads | The data agent stores the records with a full-text index in D7 and reads the stored records to find the ones that a source no longer has. No part makes vectors of university records; the chat tools search them by keywords (Section 4.4) | FR-65 to FR-68; CMP-14 |
+| 14 | Level 1 and 2: form of the diagrams | Modified: Level 1 is in two parts and Level 2 in three; two nodes have one arrow with a short label; the four people are one node in part 1a | Each part is readable on one page. The tables give the full data of each flow, and the table of part 1a gives the processes of each person | — |
+
+The processes P1, P2, P5, P7 and P9, and all external entities, are the same as in the Requirements Analysis.
 
 ## 5. AI pipeline design
 
