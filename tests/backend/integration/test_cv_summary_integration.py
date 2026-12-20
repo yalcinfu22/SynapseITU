@@ -486,12 +486,9 @@ async def test_retry_budget_is_durable_and_exhausted(harness):
 
         assert await harness.attempts(document.id) == attempt
 
-        assert (
-            await harness.reader.get(
-                harness.user_id,
-            )
-            == (EXHAUSTED if attempt == MAX_SUMMARY_ATTEMPTS else PENDING)
-        )
+        assert await harness.reader.get(
+            harness.user_id,
+        ) == (EXHAUSTED if attempt == MAX_SUMMARY_ATTEMPTS else PENDING)
 
         # The durable next-attempt time prevents immediate retry.
         assert await harness.worker.run_once() == "idle"
@@ -1235,11 +1232,7 @@ async def test_repeated_pre_generation_disables_do_not_exhaust_budget(
             "Interests: computer engineering\n"
             "Medical information: SYNTHETIC_PRIVATE_MEDICAL_MARKER"
         ),
-        (
-            "References: not available\n"
-            "Skills: Python\n"
-            "Interests: computer engineering"
-        ),
+        ("References: not available\nSkills: Python\nInterests: computer engineering"),
         (
             "Email: private@example.invalid\n"
             "Skills: Python\n"
