@@ -60,14 +60,22 @@ const BADGE_ICON: Record<SearchItem["verdict"], IconName> = {
 const MAIN = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6";
 const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)]";
 
+// Rule types that the profile has no field for. For such a requirement the server answers
+// "missing_profile_data" to every student, and the profile page cannot repair it. Remove a
+// type from this list in the change that gives the profile its field.
+const NO_PROFILE_FIELD: ReadonlySet<string> = new Set(["language"]);
+
+function hasNoProfileField(r: RequirementOut): boolean {
+  return r.reason === "missing_profile_data" && NO_PROFILE_FIELD.has(r.rule_type);
+}
+
 function reasonParts(
   r: RequirementOut,
   t: Texts,
 ): { label: string; detail: string } {
-  const label =
-    t.reasons[r.reason as keyof typeof t.reasons] ??
-    r.reason ??
-    "";
+  const label = hasNoProfileField(r)
+    ? t.noProfileField.reason
+    : (t.reasons[r.reason as keyof typeof t.reasons] ?? r.reason ?? "");
 
   return { label, detail: requirementDetail(r) };
 }
@@ -156,9 +164,11 @@ function Result({
 
   const { opportunity: o } = item;
 
-  // Only missing profile data can be fixed on the profile page.
+  // Only missing profile data can be fixed on the profile page, and only when the profile
+  // has a field for it. For the other case the student gets the effect and a way to ask.
+  const noProfileField = item.cannot_check.some(hasNoProfileField);
   const needsProfile = item.cannot_check.some(
-    (r) => r.reason === "missing_profile_data",
+    (r) => r.reason === "missing_profile_data" && !hasNoProfileField(r),
   );
   const hasReasons =
     item.blockers.length > 0 ||
@@ -232,11 +242,22 @@ function Result({
           </ul>
         )}
 
-        {(needsProfile || (marking && item.hidden)) && (
+        {noProfileField && (
+          <p className="mt-2 text-sm text-[var(--muted)]">{t.noProfileField.note}</p>
+        )}
+
+        {(needsProfile || noProfileField || (marking && item.hidden)) && (
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
             {needsProfile && (
               <Link href="/profile" className="text-action text-sm">
                 {t.completeProfile}
+              </Link>
+            )}
+
+            {noProfileField && (
+              // The board of the opportunity (FR-27), as on the opportunity's page.
+              <Link href={`/boards?opportunity=${o.id}`} className="text-action text-sm">
+                {t.noProfileField.ask}
               </Link>
             )}
 
