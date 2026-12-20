@@ -3,7 +3,7 @@
 The self-service route is unmounted. The review tests apply the current Alembic chain
 and then the unnumbered erasure SQL in `backend/migrations/drafts`. Both drafts reuse
 the shared outbox from revision `011`. The database owner must approve the final Alembic
-position after the policy and merge order with #197 are agreed.
+position after the policy is agreed.
 
 FR-09 and UC-20 require explicit confirmation and the current password. The isolated
 HTTP acceptance flow returns only the receipt status and persists no address for
@@ -64,7 +64,7 @@ rare risk as non-blocking for this release. No lock-order change is included her
 
 ## Combined acceptance
 
-The PostgreSQL acceptance test applies the current `cv_summary_jobs` Alembic head and the
+The PostgreSQL acceptance test applies the current `password_reset_jobs` Alembic head and the
 unnumbered erasure SQL. It mounts deletion only in the test app, which uses the merged #205
 profile and CV Summary runtime, an identity-bound private directory, and an offline model.
 
@@ -74,3 +74,4 @@ lost response, the worker cannot retry or publish the stale result. The dispatch
 exhausted cleanup intent remain for reconciliation. The runtime cleanup worker removes the
 retired, current and staged files. The test also verifies password and session revocation,
 preservation of balanced ledger entries, and idempotent replay after detachment.
+The reset worker clears a queued reset after account deletion without sending mail.

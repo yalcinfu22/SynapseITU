@@ -159,8 +159,8 @@ describe("applying on the opportunity page (FR-30)", () => {
     expect(screen.getByText(t.status.submitted)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.myApplicationsLink }).getAttribute("href")).toBe("/applications");
     expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/applications", { method: "POST" });
-    // The pressed button is gone: the focus moves to the answer.
-    expect(document.activeElement).toBe(screen.getByText(t.applied).closest("[role=status]"));
+    // Focus moves in a React effect after the answer renders.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(t.applied).closest("[role=status]")));
   });
 
   it("names the must-have requirements that block the application", async () => {

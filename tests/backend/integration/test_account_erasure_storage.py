@@ -4,6 +4,7 @@ import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -410,7 +411,7 @@ async def test_erasure_downgrade_preserves_unresolved_file_jobs(erasure_sessions
 
 
 async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
-    erasure_sessions, tmp_path
+    erasure_sessions, tmp_path, monkeypatch
 ):
     sessions = erasure_sessions
     storage_id, staged, exhausted = (uuid4() for _ in range(3))
@@ -503,9 +504,12 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
     origin = "https://deletion.example"
     browser = {"Origin": origin, "X-Synapse-Request": "browser"}
     transport = CookieTransport(origin)
+    mailer = AsyncMock()
+    monkeypatch.setattr("app.auth.runtime.deliver_reset_mails", AsyncMock())
     app = create_app(
         database_url=profile_config.database_url.render_as_string(hide_password=False),
-        auth=AuthSettings(CONFIG, transport),
+        auth=AuthSettings(CONFIG, transport, reset_delivery_key=b"r" * 32),
+        mailer=mailer,
         profile_config=profile_config,
         profile_reward_factory=bind_profile_reward,
         cv_summary_config=summary_config,
@@ -528,6 +532,13 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
         refresh_cookie = client.cookies.get(transport.cookie_name)
         assert refresh_cookie
         bearer = {"Authorization": "Bearer " + session["access_token"], **browser}
+        reset = await client.post("/auth/password-resets", json={"email": EMAIL}, headers=browser)
+        assert reset.status_code == 202
+        async with sessions() as db:
+            assert await db.scalar(text("SELECT count(*) FROM password_reset_jobs")) == 1
+            assert (
+                await db.scalar(text("SELECT count(*) FROM auth_tokens WHERE purpose='reset'")) == 1
+            )
 
         profile = await client.patch("/profiles/me", json={"skills": ["Python"]}, headers=bearer)
         assert profile.status_code == 200, profile.text
@@ -580,6 +591,8 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
             },
         )
         assert refreshed.status_code == 401
+        assert await app.state.reset_delivery_worker.deliver_one()
+        mailer.send.assert_not_awaited()
         assert (
             await client.post("/auth/sessions", json=credentials, headers=browser)
         ).status_code == 401
@@ -594,6 +607,7 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
                 cv.unresolved_dispatches,
             ) == (False, 0, 4, 1, 1)
             assert await db.scalar(text("SELECT count(*) FROM student_profiles")) == 0
+            assert await db.scalar(text("SELECT count(*) FROM password_reset_jobs")) == 0
             assert await db.scalar(text("SELECT count(*) FROM cv_summaries")) == 0
             assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
             connection = (await (await db.connection()).get_raw_connection()).driver_connection
