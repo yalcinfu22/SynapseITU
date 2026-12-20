@@ -35,18 +35,6 @@ PostgreSQL, including semicolons in comments and string literals. The `migrate` 
 the revisions when it is built, so run `docker compose build migrate` after adding or pulling
 a revision.
 
-## Pending shared outbox and notification delivery
-
-Amr confirmed the order on [#174](https://github.com/yalcinfu22/SynapseITU/pull/174):
-`010` knowledge search → `008` and `009` credits/allowance (#172) → `011` shared outbox
-and notification delivery → `012` authentication. The `011` wrapper points to `009` and stays
-in [pending](pending/011_notification_delivery.py) until #172 lands with `009` as the single
-dev head. Then move the wrapper into `versions/` and verify the active chain.
-
-The shared outbox is created by `011` and reused by authentication. Apply the numbered migration
-before enabling delivery. Downgrading `011` drops the outbox, notification history, receipts and
-preferences, so use it on a disposable database for rehearsal.
-
 ## Local database already initialized by the original SQL script
 
 Use this only if you already applied `001_baseline.up.sql` successfully to

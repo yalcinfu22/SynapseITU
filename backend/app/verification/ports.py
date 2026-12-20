@@ -28,7 +28,15 @@ class Outbox(Protocol):
         wait for an Admin are not due."""
         ...
 
+    async def begin_dispatch(self, job_id: str) -> bool:
+        """Fence an external send against expired or superseded claims."""
+        ...
+
     async def done(self, job_id: str) -> None: ...
+
+    async def uncertain(self, job_id: str) -> None:
+        """Record an unknown SMTP result without automatically replaying the send."""
+        ...
 
     async def failed(self, job_id: str, attempts: int, retry_at: datetime | None) -> None:
         """Record a failed send. ``retry_at`` None: no more retries, the account waits for
@@ -58,9 +66,9 @@ class TokenCheck(StrEnum):
 class VerificationTokens(Protocol):
     async def save(
         self, user_id: UUID, digest: str, issued_at: datetime, expires_at: datetime
-    ) -> None:
-        """Store the digest of a new link. Earlier links of the user stay valid until they
-        expire or one of them is used: a mail with an unknown outcome may have arrived."""
+    ) -> bool:
+        """Store a new link only for a still-pending active user; return whether stored.
+        Earlier links stay valid until expiry or successful verification."""
         ...
 
     async def last_issued(self, user_id: UUID) -> datetime | None: ...
@@ -68,9 +76,9 @@ class VerificationTokens(Protocol):
     async def verify(
         self, digest: str, now: datetime, domain_allowed: Callable[[str], bool]
     ) -> TokenCheck:
-        """One transaction (agreed on #76): lock the token by its digest, then
+        """One transaction: lock the account first, then read and lock the token,
 
-        - unknown digest: INVALID
+        - unknown digest or suspended account: INVALID
         - the user is verified already: ALREADY_VERIFIED
         - used token: INVALID; ``now`` at or after its expiry: EXPIRED
         - ``domain_allowed(current e-mail)`` is false: DOMAIN_NOT_ALLOWED (nothing changes)

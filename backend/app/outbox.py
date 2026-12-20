@@ -1,6 +1,7 @@
 """Transactional delivery queue. Producers supply their own open SQLAlchemy transaction."""
 
 import hashlib
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from app.notifications.events import (
 from app.notifications.service import DEFAULT_ENABLED
 from app.notifications.storage import record_delivery
 
+VERIFICATION_TOPIC = "auth.verification_requested"
 DELIVERY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
 
 
@@ -113,12 +115,25 @@ async def enqueue_notification(db: AsyncSession, topic: str, payload: str | byte
     )
 
 
+async def enqueue_verification(db: AsyncSession, user_id: UUID) -> None:
+    """A nonce-keyed, recipient-scoped intent. No raw credential or email in the queue."""
+    await _insert(
+        db,
+        VERIFICATION_TOPIC,
+        str(uuid4()),
+        json.dumps({"user_id": str(user_id)}, separators=(",", ":")),
+        subject=user_id,
+    )
+
+
 @dataclass(frozen=True)
 class Claim:
     event_key: str
     claim_id: UUID
     topic: str
     payload: str = field(repr=False)
+    attempts: int = 0
+    subject_id: UUID | None = field(default=None, repr=False)
 
 
 class PostgresOutbox:
@@ -130,13 +145,20 @@ class PostgresOutbox:
         """Commit one lease before handing off work. An expired final claim is terminal."""
         if any(topic not in DELIVERY_TOPICS for topic in topics):
             raise ValueError("Unsupported notification topic.")
+        return await self._claim(topics)
+
+    @_storage_boundary
+    async def claim_verification(self) -> Claim | None:
+        return await self._claim((VERIFICATION_TOPIC,))
+
+    async def _claim(self, topics: Sequence[str]) -> Claim | None:
         while True:
             async with self.sessions.begin() as db:
                 row = (
                     (
                         await db.execute(
                             text("""
-                    SELECT event_key,topic,payload::text AS body,attempt_count,dispatch_started FROM outbox_events
+                    SELECT event_key,topic,payload::text AS body,attempt_count,dispatch_started,subject_id FROM outbox_events
                     WHERE outcome IS NULL AND available_at <= clock_timestamp() AND topic=ANY(CAST(:topics AS text[]))
                     ORDER BY available_at,event_key LIMIT 1 FOR UPDATE SKIP LOCKED
                 """),
@@ -162,7 +184,75 @@ class PostgresOutbox:
                 """),
                     {"token": token, "key": key},
                 )
-                return Claim(key, token, row["topic"], row["body"])
+                return Claim(
+                    key,
+                    token,
+                    row["topic"],
+                    row["body"],
+                    row["attempt_count"] if row["topic"] == VERIFICATION_TOPIC else 0,
+                    row["subject_id"] if row["topic"] == VERIFICATION_TOPIC else None,
+                )
+
+    @_storage_boundary
+    async def begin_verification_dispatch(self, claim: Claim) -> bool:
+        """Persist the SMTP admission fence before any external send."""
+        async with self.sessions.begin() as db:
+            return bool(
+                await db.scalar(
+                    text("""
+                    UPDATE outbox_events SET dispatch_started=true
+                    WHERE event_key=:key AND claim_id=:token AND topic=:topic
+                      AND outcome IS NULL AND available_at > clock_timestamp()
+                      AND NOT dispatch_started
+                    RETURNING true
+                """),
+                    {"key": claim.event_key, "token": claim.claim_id, "topic": VERIFICATION_TOPIC},
+                )
+            )
+
+    @_storage_boundary
+    async def finish_verification(self, claim: Claim, outcome: str) -> None:
+        if outcome not in {
+            "handled",
+            "recipient_unavailable",
+            "delivery_uncertain",
+            "invalid_payload",
+        }:
+            raise ValueError("Invalid verification outcome.")
+        async with self.sessions.begin() as db:
+            if await self._owns_verification(db, claim):
+                await self._finish(db, claim.event_key, outcome)
+
+    @staticmethod
+    async def _owns_verification(db: AsyncSession, claim: Claim) -> bool:
+        return bool(
+            await db.scalar(
+                text("""
+                SELECT true FROM outbox_events
+                WHERE event_key=:key AND claim_id=:token AND topic=:topic
+                  AND outcome IS NULL AND available_at > clock_timestamp()
+                FOR UPDATE
+            """),
+                {"key": claim.event_key, "token": claim.claim_id, "topic": VERIFICATION_TOPIC},
+            )
+        )
+
+    @_storage_boundary
+    async def retry_verification(self, claim: Claim, retry_at: datetime | None) -> None:
+        """Retry only a confirmed pre-submission failure, retaining the attempt count."""
+        async with self.sessions.begin() as db:
+            if not await self._owns_verification(db, claim):
+                return
+            if retry_at is None:
+                await self._finish(db, claim.event_key, "exhausted")
+                return
+            await db.execute(
+                text("""
+                    UPDATE outbox_events SET claim_id=NULL,dispatch_started=false,available_at=:retry
+                    WHERE event_key=:key
+                """),
+                {"key": claim.event_key, "retry": retry_at},
+            )
 
     @staticmethod
     async def _finish(db: AsyncSession, key: str, outcome: str) -> None:

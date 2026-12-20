@@ -1,6 +1,6 @@
 # In-app notification contracts
 
-WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery adapter uses the shared outbox and notification schema prepared for Alembic revision 011.
+WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery worker uses the shared outbox and notification schema from Alembic revision 011.
 
 ## Producers and proposed categories
 
@@ -32,18 +32,18 @@ For each eligible recipient, propose enqueueing when 0 < deadline minus current 
 
 ## Notification-only delivery runtime
 
-On a database with the reviewed delivery schema installed, set
-`SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables transaction-bound
-application and question-answer producers. The flag defaults to disabled while the delivery DDL is
-staged as [revision 011](../backend/migrations/pending/011_notification_delivery.py). The wrapper will enter the active chain once #172 lands and revision 009 is available. Opt-in startup checks for the four delivery
-tables before installing producer hooks or processing jobs, and fails if any table is missing.
+Apply the current Alembic head, then set
+`SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables
+transaction-bound application and question-answer producers. The flag defaults to disabled.
+Startup checks the delivery tables from [revision 011](../backend/migrations/versions/011_notification_delivery.py)
+before serving with the producers or processing jobs.
 
 Run `docker compose --profile notifications up notification-worker`, or
 `python -m app.delivery_worker --once` from the backend environment to run one bounded pass. The
 worker uses `DATABASE_URL` and `SYNAPSEITU_NOTIFICATION_INTERVAL` (default 30 seconds, 1–3600).
-It consumes only `application.status_changed` and `board.answer_created`. The interest adapter is
-covered in tests and awaits #109 before wiring or dispatch. The inbox HTTP router and destination
-authorization remain part of the authenticated runtime integration.
+It consumes only `application.status_changed` and `board.answer_created`. Interest requests,
+deadline reminders and paid boost notifications remain separate integrations. The existing
+authenticated inbox serves the affected recipient. Linked destinations enforce their own access rules.
 
 Producers enqueue validated IDs and enum values in their source transaction. The worker commits a
 five-minute `SKIP LOCKED` lease, then locks the recipient before checking claim ownership and
@@ -53,4 +53,5 @@ the intent. Terminal outcomes clear the payload. Polling logs report failure typ
 
 For local PostgreSQL coverage, set `SYNAPSEITU_TEST_POSTGRES=1` and run
 `pytest ../tests/backend/integration/test_notification_delivery_storage.py` from `backend`.
-The tests use disposable databases. On a rehearsal chain with 011 active, they use Alembic to apply the schema. On dev, they exercise the same SQL directly.
+The tests apply the actual migrations in disposable databases. The migration round-trip
+checks `hidden_opportunities` → `011` → `hidden_opportunities` → `head`.
