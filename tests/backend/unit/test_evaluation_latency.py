@@ -17,6 +17,7 @@ from evaluation.latency import (
     measure_sets,
     model_settings,
     percentile,
+    settings_report,
     summarize,
     to_markdown,
 )
@@ -199,12 +200,30 @@ async def test_a_document_that_left_the_cache_of_the_ranker_is_counted_again(mak
 def test_the_run_uses_the_model_settings_of_the_ranker_of_the_application():
     shared = {"LLM_BASE_URL": "http://127.0.0.1:11434/v1", "LLM_MODEL": "shared-model"}
     assert model_settings(shared).llm_model == "shared-model"
-    runtime = pytest.importorskip("app.ai_search.runtime")
-    if not hasattr(runtime, "ranker_settings"):
-        pytest.skip("this tree has no AI_SEARCH_LLM_* settings")
     own = {"AI_SEARCH_LLM_BASE_URL": "http://10.0.0.5:8000/v1", "AI_SEARCH_LLM_MODEL": "own"}
     settings = model_settings(shared | own)
     assert (settings.llm_model, settings.llm_base_url) == ("own", "http://10.0.0.5:8000/v1")
+
+
+def test_the_report_names_the_ranker_settings_of_the_run_and_no_key():
+    shared = {"LLM_BASE_URL": "http://127.0.0.1:11434/v1", "LLM_MODEL": "shared-model"}
+    own = {
+        "AI_SEARCH_LLM_BASE_URL": "https://ranker.example.com/v1",
+        "AI_SEARCH_LLM_MODEL": "own-model",
+        "AI_SEARCH_LLM_API_KEY": "secret-key",
+        "AI_SEARCH_LLM_REASONING_EFFORT": "low",
+        "AI_SEARCH_LLM_TEMPERATURE": "",
+    }
+    env = shared | own
+    settings = settings_report(model_settings(env), env)
+    assert settings["llm_settings"] == "AI_SEARCH_LLM_*"
+    assert (settings["llm_model"], settings["llm_host"]) == ("own-model", "ranker.example.com")
+    assert (settings["llm_reasoning_effort"], settings["llm_temperature"]) == ("low", None)
+    assert "secret-key" not in json.dumps(settings)
+    assert settings_report(model_settings(shared), shared)["llm_settings"] == "LLM_*"
+    text = to_markdown(summarize([Sample("q1", 3.0, "llm")]) | {"settings": settings})
+    for part in ("`AI_SEARCH_LLM_*`", "reasoning effort low", "temperature none"):
+        assert part in text
 
 
 def test_the_summary_separates_the_requests_that_embed_documents():
