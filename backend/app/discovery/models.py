@@ -44,6 +44,13 @@ DEFAULT_LIMIT = 10
 MAX_LIMIT = 20
 
 
+class DiscoveryAvailability(BaseModel):
+    """Authenticated availability check without reading personal search sources."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+
+
 class DiscoveryIn(BaseModel):
     """Search parameters; student identity comes from authentication."""
 
