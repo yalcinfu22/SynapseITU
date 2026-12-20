@@ -40,6 +40,11 @@ jobs:
           docker run --rm --network host -e SYNAPSEITU_TEST_POSTGRES=1
           synapseitu-backend:test uv run --locked --all-groups python -m pytest -c pyproject.toml -q
           ../tests/backend/integration/test_password_reset_flow.py
+      - name: Manual verification PostgreSQL acceptance
+        run: >-
+          docker run --rm --network host -e SYNAPSEITU_TEST_POSTGRES=1
+          synapseitu-backend:test uv run --locked --all-groups python -m pytest -c pyproject.toml -q
+          ../tests/backend/integration/test_account_flow.py -k exhausted_delivery
 
   frontend:
     name: Frontend lint, typecheck and tests

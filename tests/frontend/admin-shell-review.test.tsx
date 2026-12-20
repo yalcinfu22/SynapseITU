@@ -27,13 +27,13 @@ function show(child: React.ReactNode) {
   render(<LanguageProvider><AuthProvider><NotificationProvider><CurrentUserShell>
     <AdminShell>{child}</AdminShell>
   </CurrentUserShell></NotificationProvider></AuthProvider></LanguageProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
 }
 
 it("uses the shared language across the administrative shell", async () => {
   show(<Dashboard />);
   await screen.findByText(en.intro);
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByRole("heading", { level: 1, name: tr.administration })).toBeTruthy();
   expect(screen.getByText(tr.intro)).toBeTruthy();
 });
@@ -65,7 +65,7 @@ it.each([
   fireEvent.change(field, { target: { value } });
   fireEvent.submit(field.closest("form")!);
   await screen.findByText(en[key]);
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByText(tr[key])).toBeTruthy();
   expect(screen.queryByText(en[key])).toBeNull();
   expect(screen.getByLabelText(tr.monthly_limit)).toHaveProperty("value", value);
@@ -79,7 +79,7 @@ it("keeps an in-flight settings edit disabled and preserves its value across lan
   const field = await screen.findByLabelText(en.monthly_limit);
   fireEvent.change(field, { target: { value: "17" } });
   fireEvent.submit(field.closest("form")!);
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   const translated = screen.getByLabelText(tr.monthly_limit);
   expect(translated).toBe(field);
   expect(translated).toHaveProperty("disabled", true);
@@ -98,7 +98,7 @@ it("translates stored audit filter validation without reloading or replacing fie
   fireEvent.submit(from.closest("form")!);
   expect(screen.getByText(en.invalidDates)).toBeTruthy();
   const reads = session.get.mock.calls.length;
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByText(tr.invalidDates)).toBeTruthy();
   expect(screen.getByLabelText(tr.since)).toBe(from);
   expect(session.get).toHaveBeenCalledTimes(reads);

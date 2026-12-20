@@ -65,6 +65,8 @@ READY = CvSummaryResult(
 )
 
 PENDING = CvSummaryResult(status="pending")
+UNSUPPORTED = CvSummaryResult(status="unsupported")
+EXHAUSTED = CvSummaryResult(status="exhausted")
 
 
 @pytest.fixture
@@ -484,12 +486,9 @@ async def test_retry_budget_is_durable_and_exhausted(harness):
 
         assert await harness.attempts(document.id) == attempt
 
-        assert (
-            await harness.reader.get(
-                harness.user_id,
-            )
-            == PENDING
-        )
+        assert await harness.reader.get(
+            harness.user_id,
+        ) == (EXHAUSTED if attempt == MAX_SUMMARY_ATTEMPTS else PENDING)
 
         # The durable next-attempt time prevents immediate retry.
         assert await harness.worker.run_once() == "idle"
@@ -858,6 +857,8 @@ async def test_exhausted_crashed_claim_cannot_be_reclaimed(harness):
         assert claim is not None
         assert claim.attempt_count == attempt
 
+        # A live final claim is still processing, not exhausted.
+        assert await harness.reader.get(harness.user_id) == PENDING
         await harness.expire_lease(document.id)
 
     assert await harness.claim() is None
@@ -868,7 +869,7 @@ async def test_exhausted_crashed_claim_cannot_be_reclaimed(harness):
         await harness.reader.get(
             harness.user_id,
         )
-        == PENDING
+        == EXHAUSTED
     )
 
 
@@ -1231,6 +1232,7 @@ async def test_repeated_pre_generation_disables_do_not_exhaust_budget(
             "Interests: computer engineering\n"
             "Medical information: SYNTHETIC_PRIVATE_MEDICAL_MARKER"
         ),
+        ("References: not available\nSkills: Python\nInterests: computer engineering"),
         (
             "Email: private@example.invalid\n"
             "Skills: Python\n"
@@ -1299,11 +1301,28 @@ async def test_worker_does_not_dispatch_unsupported_cv_text(
 
     assert harness.generator.calls == []
 
-    assert await harness.reader.get(harness.user_id) == PENDING
+    assert await harness.reader.get(harness.user_id) == UNSUPPORTED
 
-    assert outcome == "retry_scheduled"
+    assert outcome == "unsupported"
 
     assert await harness.attempts(document.id) == 1
+    assert await harness.worker.run_once() == "idle"
+    assert await harness.claim() is None
+    assert await harness.reader.text(str(harness.user_id)) is None
+    assert harness.storage.read(document.storage_key) == PDF
+    assert harness.generator.calls == []
+
+
+async def test_replacement_restarts_unsupported_summary(harness, monkeypatch):
+    document = await harness.upload()
+    with monkeypatch.context() as patch:
+        patch.setattr(harness.worker, "_extract", lambda claim: "Not my own qualifications.")
+        assert await harness.worker.run_once() == "unsupported"
+    replacement = await harness.upload()
+    assert replacement.id != document.id
+    assert await harness.reader.get(harness.user_id) == PENDING
+    assert await harness.worker.run_once() == "ready"
+    assert await harness.reader.get(harness.user_id) == READY
 
 
 @pytest.mark.parametrize(

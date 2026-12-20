@@ -119,6 +119,22 @@ _UNSAFE_CONTEXT = re.compile(
 )
 
 
+# Only whole, unambiguous, non-qualification metadata lines are exempt
+# from the document-wide context check. Never exempt arbitrary prose, a
+# qualification line, or a partial match that could carry an ownership denial.
+_NEUTRAL_METADATA = frozenset(
+    {
+        "references: not available",
+        "references: not provided",
+        "references: not applicable",
+        "availability: not specified",
+        "notice period: not applicable",
+        "referanslar: mevcut değil",
+        "referanslar: belirtilmedi",
+    }
+)
+
+
 def select_summary_evidence(cv_text: str) -> str:
     """Return canonical allowlisted evidence, or an empty string to deny dispatch.
 
@@ -126,6 +142,7 @@ def select_summary_evidence(cv_text: str) -> str:
     bare headings and unknown values are not forwarded. Recognized ambiguous
     context anywhere in the document denies the whole selection, including
     explicit ownership denials and unknown empty-value section headings.
+    Exact neutral metadata lines are omitted from the context scan.
     Unrecognized metadata with inline values remains omitted rather than
     forwarded. Canonical output is built solely from fixed vocabulary entries,
     never raw CV strings.
@@ -143,7 +160,8 @@ def select_summary_evidence(cv_text: str) -> str:
     lines = normalized.splitlines()
     if len(lines) > MAX_SOURCE_LINES:
         return ""
-    context = "\n".join(_fold(line) for line in lines)
+    folded_lines = [_fold(line) for line in lines]
+    context = "\n".join("" if line in _NEUTRAL_METADATA else line for line in folded_lines)
     context = context.replace("’", "'").replace("‘", "'")
     if _UNSAFE_CONTEXT.search(context):
         return ""
