@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IMPORT_RUNS, sourceLink, type ImportRun, type ImportRunDetail } from "@/lib/university-import";
 import { Feedback, secondary } from "./admin-common";
 import { useAuth } from "./auth-provider";
@@ -27,7 +27,7 @@ const texts = {
   },
 };
 
-export function AdminUniversityImport() {
+export function AdminUniversityImport({ initialRunId }: { initialRunId?: string }) {
   const { get } = useAuth();
   const { t: admin, language } = useAdminLanguage();
   const t = texts[language];
@@ -36,7 +36,7 @@ export function AdminUniversityImport() {
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<unknown>(null);
   const [detail, setDetail] = useState<ImportRunDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(!!initialRunId);
   const [detailError, setDetailError] = useState<unknown>(null);
   const sequence = useRef(0);
 
@@ -60,7 +60,7 @@ export function AdminUniversityImport() {
     setRevision(value => value + 1);
   }
 
-  const select = useCallback(async (id: string) => {
+  async function select(id: string) {
     const token = ++sequence.current;
     setDetail(null);
     setDetailError(null);
@@ -73,14 +73,28 @@ export function AdminUniversityImport() {
     } finally {
       if (token === sequence.current) setDetailLoading(false);
     }
-  }, [get]);
+  }
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("run");
-    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      void select(id);
-    }
-  }, [select]);
+    if (!initialRunId) return;
+    let live = true;
+    const token = ++sequence.current;
+    void get<ImportRunDetail>(IMPORT_RUNS + "/" + encodeURIComponent(initialRunId)).then(
+      result => {
+        if (live && token === sequence.current) {
+          setDetail(result);
+          setDetailLoading(false);
+        }
+      },
+      error => {
+        if (live && token === sequence.current) {
+          setDetailError(error);
+          setDetailLoading(false);
+        }
+      },
+    );
+    return () => { live = false; };
+  }, [get, initialRunId]);
 
   const time = (value: string | null) => value
     ? new Date(value).toLocaleString(language === "tr" ? "tr-TR" : "en-GB")

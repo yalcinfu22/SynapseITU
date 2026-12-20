@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AdminShell } from "@/components/admin-shell";
 import { AdminUniversityImport } from "@/components/admin-university-import";
+import ImportPage from "@/app/administration/university-import/page";
 import { LanguageProvider } from "@/i18n/language-provider";
 import { ApiRequestError } from "@/lib/api";
 import { IMPORT_RUNS, sourceLink } from "@/lib/university-import";
@@ -87,13 +88,13 @@ it("does not make untrusted protocols or credentials clickable", () => {
 
 it("opens the failed run selected by an inbox notification", async () => {
   const id = "12345678-1234-4123-8123-123456789abc";
-  const original = window.location.href;
-  window.history.replaceState(null, "", "/administration/university-import?run=" + id);
-  try {
-    show();
-    await screen.findByText("Failure reason: HTTP 503");
-    expect(state.get).toHaveBeenCalledWith(IMPORT_RUNS + "/" + id);
-  } finally {
-    window.history.replaceState(null, "", original);
-  }
+  const page = await ImportPage({ searchParams: Promise.resolve({ run: id }) });
+  render(<LanguageProvider initialLanguage="en"><AdminShell>{page}</AdminShell></LanguageProvider>);
+  await screen.findByText("Failure reason: HTTP 503");
+  expect(state.get).toHaveBeenCalledWith(IMPORT_RUNS + "/" + id);
+});
+
+it("ignores malformed or repeated run query parameters", async () => {
+  expect((await ImportPage({ searchParams: Promise.resolve({ run: "../private" }) })).props.initialRunId).toBeUndefined();
+  expect((await ImportPage({ searchParams: Promise.resolve({ run: ["one", "two"] }) })).props.initialRunId).toBeUndefined();
 });
