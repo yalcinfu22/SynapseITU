@@ -189,6 +189,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
     accept?: (result: T) => void, method: "POST" | "PATCH" | "DELETE" = "POST",
     allFields = false, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     const url = resolveApiPath(path);
     const multipart = body instanceof FormData;
     const payload = body === undefined || multipart ? body as FormData | undefined : JSON.stringify(body);
@@ -201,9 +202,11 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
 
     const { pending, credential } = await locked(async () => {
       assertCurrent();
+      signal?.throwIfAborted();
       // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
       await issueLocked(undefined, expected);
       assertCurrent();
+      signal?.throwIfAborted();
       const credential = access;
       if (!credential) throw new ApiRequestError(401, "not_authenticated");
       const pending = fetch(url.href, {
@@ -228,11 +231,13 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     try {
       const received = await pending;
       assertCurrent();
+      signal?.throwIfAborted();
       if ("error" in received) throw received.error;
       const { response } = received;
       await check(response, allFields);
       const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
       assertCurrent();
+      signal?.throwIfAborted();
       accept?.(result);
       return result;
     } catch (error) {
