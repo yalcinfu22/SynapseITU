@@ -672,3 +672,203 @@ it("fences a queued notification mutation across a switch to another account", a
   a.dispose();
   b.dispose();
 });
+
+it("dispatches a single authorized PATCH, as the opportunity edit form needs (WBS-5.1)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(Response.json({ id: "opp" }));
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities/opp", { method: "PATCH", body: { title: "New" } }))
+    .resolves.toEqual({ id: "opp" });
+  expect(fetcher.mock.calls[2]).toEqual([origin + "/opportunities/opp", expect.objectContaining({
+    method: "PATCH", body: JSON.stringify({ title: "New" }), credentials: "omit",
+  })]);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  session.dispose();
+});
+
+it("keeps every field name of a feature request's validation error (FR-25.2)", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  const invalid = Response.json({ error: { code: "validation_failed", message: "x", fields: [
+    { field: "deadline", code: "deadline_in_past", message: "x" },
+    { field: "requirements.0.threshold", code: "invalid_threshold", message: "x" },
+  ] } }, { status: 422 });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair()).mockResolvedValueOnce(invalid);
+  await session.login("owner@example.edu", "synthetic password");
+  await expect(session.request("/opportunities", { method: "POST", body: {} })).rejects.toMatchObject({
+    status: 422, code: "validation_failed", fields: ["deadline", "requirements.0.threshold"],
+  });
+  session.dispose();
+});
+
+it("refuses unsupported methods and deletion outside the CV endpoint", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  await expect(session.request("/opportunities/opp", { method: "PUT" } as never)).rejects.toThrow(
+    "Unsupported authenticated request method.",
+  );
+  await expect(session.request("/opportunities/opp", { method: "DELETE" })).rejects.toThrow(
+    "Unsupported authenticated deletion.",
+  );
+  expect(fetcher).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+it("sends CV multipart and delete with bearer auth and no replay or cookie", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.edu", "synthetic password");
+  const form = new FormData();
+  form.append("file", new Blob(["%PDF-1.7"], { type: "application/pdf" }), "synthetic.pdf");
+  form.append("accepted", "true");
+  form.append("consent_version", "a".repeat(64));
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(Response.json({ id: "cv" }));
+  await expect(session.request("/profiles/me/cv", { method: "POST", body: form })).resolves.toEqual({ id: "cv" });
+  const [, upload] = fetcher.mock.calls.at(-1)!;
+  expect(upload?.body).toBe(form);
+  expect(upload?.credentials).toBe("omit");
+  expect(new Headers(upload?.headers).get("Authorization")).toBe("Bearer " + token);
+  expect(new Headers(upload?.headers).has("Content-Type")).toBe(false);
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await expect(session.request("/profiles/me/cv", { method: "DELETE" })).resolves.toBeUndefined();
+  expect(fetcher.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+  await expect(session.request("/auth/sessions/current", { method: "DELETE" })).rejects.toThrow();
+  await expect(session.request("/other", { method: "POST", body: form })).rejects.toThrow();
+});
+
+it("does not refresh or dispatch a pre-cancelled Discovery request", async () => {
+  const { fetcher } = browser();
+  const client = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await client.login("student@example.edu", "synthetic password");
+  const controller = new AbortController();
+  controller.abort();
+  await expect(client.request("/discovery/search", {
+    method: "POST", body: { limit: 10 }, signal: controller.signal,
+  })).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  client.dispose();
+});
+
+it("does not dispatch Discovery if cancelled while refreshing credentials", async () => {
+  const { fetcher } = browser();
+  const client = createBrowserSession();
+  fetcher.mockResolvedValueOnce(pair());
+  await client.login("student@example.edu", "synthetic password");
+  let finish!: (value: Response) => void;
+  fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+  const controller = new AbortController();
+  const pending = client.request("/discovery/search", {
+    method: "POST", body: { limit: 10 }, signal: controller.signal,
+  });
+  const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  controller.abort();
+  finish(pair());
+  await rejected;
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    origin + "/auth/sessions", origin + "/auth/sessions/refresh",
+  ]);
+  client.dispose();
+});
+
+it.each([
+  ["application/pdf", "original-cv.pdf"],
+  ["text/html; charset=utf-8", "adapted-cv.html"],
+])("downloads an authorized CV as %s", async (mediaType, filename) => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  fetcher.mockResolvedValueOnce(new Response("synthetic file", {
+    headers: { "Content-Type": mediaType },
+  }));
+
+  const result = await session.downloadCvAdaptation(sid);
+
+  expect(result.filename).toBe(filename);
+  expect(await result.blob.text()).toBe("synthetic file");
+
+  expect(fetcher.mock.calls[1]).toEqual([
+    origin + `/cv-adaptations/${sid}/export`,
+    expect.objectContaining({
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        Accept: "application/pdf, text/html",
+        Authorization: "Bearer " + token,
+      },
+    }),
+  ]);
+
+  session.dispose();
+});
+
+it("refuses arbitrary export paths before network access", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  await expect(
+    session.downloadCvAdaptation("https://other.example/private")
+  ).rejects.toThrow("Invalid adaptation ID.");
+
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  session.dispose();
+});
+
+it("refuses an unexpected download content type", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  fetcher.mockResolvedValueOnce(Response.json({ private: "unexpected" }));
+
+  await expect(session.downloadCvAdaptation(sid)).rejects.toMatchObject({
+    status: 503,
+    code: "cv_export_unavailable",
+  });
+
+  session.dispose();
+});
+
+it("drops a delayed CV download after an account change", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  let finish!: (response: Response) => void;
+
+  fetcher.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = resolve;
+  }));
+
+  const pending = session.downloadCvAdaptation(sid);
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+
+  window.localStorage.setItem(
+    "synapseitu.browser-session.v1",
+    other + ":external-change",
+  );
+
+  finish(new Response("synthetic file", {
+    headers: { "Content-Type": "application/pdf" },
+  }));
+
+  await expect(pending).rejects.toMatchObject({ status: 409 });
+
+  session.dispose();
+});

@@ -3,9 +3,13 @@
 // a new one. Texts are in i18n/resources/verification.ts (TR and EN).
 import { cleanup, fireEvent, render as renderBase, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiRequestError } from "@/lib/api";
 import { VerifyView } from "@/app/verify/verify-view";
 import { DEFAULT_LANGUAGE, LanguageProvider, useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/verification";
+
+const authRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/components/auth-provider", () => ({ useAuth: () => ({ request: authRequest, ready: true }) }));
 
 const t = texts[DEFAULT_LANGUAGE];
 const TOKEN = "A".repeat(43);
@@ -32,6 +36,7 @@ function answers(...responses: Array<() => Response>) {
 }
 
 beforeEach(() => {
+  authRequest.mockReset();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
@@ -84,26 +89,23 @@ describe("the link of the e-mail", () => {
 
 describe("a new link (FR-02)", () => {
   it("offers a new link for an expired one", async () => {
-    answers(
-      () => apiError(400, "token_expired"),
-      () => json(202, { status: "queued" }),
-    );
+    answers(() => apiError(400, "token_expired"));
+    authRequest.mockResolvedValue({ status: "queued" });
     render(<VerifyView token={TOKEN} />);
     expect(await screen.findByText(t.expired)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: t.resend }));
     expect(await screen.findByText(t.resent)).toBeTruthy();
-    expect(String(fetchMock.mock.calls[1][0])).toBe("http://api.test/auth/verification/resend");
+    expect(authRequest).toHaveBeenCalledExactlyOnceWith("/auth/verification/resend", { method: "POST" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     [401, "not_authenticated", "loginToResend"],
     [429, "resend_too_soon", "tooSoon"],
   ] as const)("explains a refused new link: HTTP %i", async (status, code, key) => {
-    answers(
-      () => apiError(400, "token_expired"),
-      () => apiError(status, code),
-    );
+    answers(() => apiError(400, "token_expired"));
+    authRequest.mockRejectedValue(new ApiRequestError(status, code));
     render(<VerifyView token={TOKEN} />);
     await screen.findByText(t.expired);
     fireEvent.click(screen.getByRole("button", { name: t.resend }));

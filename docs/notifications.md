@@ -1,6 +1,6 @@
 # In-app notification contracts
 
-WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery adapter uses the shared outbox and notification schema prepared for Alembic revision 011.
+WBS-12.1 owns the in-app inbox, unread state, preferences and delivery (FR-61–63, US-47, US-48, SC-FR-62 and UC-17). The standalone delivery worker uses the shared outbox and notification schema from Alembic revision 011.
 
 ## Producers and proposed categories
 
@@ -34,24 +34,29 @@ The current draft proposes enabled defaults for absent preference rows and check
 
 The [WBS-5.1/6.1 owner review](https://github.com/yalcinfu22/SynapseITU/pull/180#pullrequestreview-6417349795) confirms the audience: verified, unsuspended students with accepted interest (either initiator) and no application in any status for the published, open opportunity. The scanner pages interest rows by ID and rechecks these conditions and the exact UTC deadline under recipient, interest and opportunity locks at enqueue and delivery. The application absence check is repeated at delivery; it is not a lock on a nonexistent application row.
 
-Enqueue when 0 < deadline minus current time ≤ 48 hours. Repeated scans collapse to one event per student, opportunity and UTC deadline. A moved deadline can produce one new reminder when it enters the window; stale occurrences finish without a notice. Contended source rows cause a retry from the same cursor. The recurrence schedule and date-only timezone handling remain activation concerns. Keep automated scans and boost forwarding disabled until #174/#172 land and runtime composition and authorized destinations are reviewed.
+Enqueue when 0 < deadline minus current time ≤ 48 hours. Repeated scans collapse to one event per student, opportunity and UTC deadline. A moved deadline can produce one new reminder when it enters the window; stale occurrences finish without a notice. Contended source rows cause a retry from the same cursor. The recurrence schedule and date-only timezone handling remain activation concerns. Keep automated scans and boost forwarding disabled until worker ownership, scheduling and destination authorization are approved.
 
-Reward-only settlements remain outside the paid boost flow, as agreed by Amr. Their separate disposition remains with credits. An invalid oldest paid settlement may block later rows; confirm source constraints or agree a failure disposition with the credits owner before activation. No boost behavior is changed here.
+The bridge skips malformed paid keys and leaves the source rows pending for credits-owner investigation. To monitor the backlog before activation, count pending rows with `boost_payout_amount > 0 AND event_key <> 'question-settled:' || question_id::text`. Investigate and resolve them in credits before replaying them. Keep identifiers out of operational logs. The credits owner still needs to approve this disposition and explicitly acknowledge or suppress reward-only rows separately.
 
 ## Notification-only delivery runtime
 
-On a database with the reviewed delivery schema installed, set
-`SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables transaction-bound
-application and question-answer producers. The flag defaults to disabled while the delivery DDL is
-staged as [revision 011](../backend/migrations/pending/011_notification_delivery.py). The wrapper will enter the active chain once #172 lands and revision 009 is available. Opt-in startup checks for the four delivery
-tables before installing producer hooks or processing jobs, and fails if any table is missing.
+Apply the current Alembic head, then set
+`SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` for the backend and worker. This enables
+transaction-bound application, question-answer and interest-request producers. The flag
+defaults to disabled.
+Startup checks the delivery tables from [revision 011](../backend/migrations/versions/011_notification_delivery.py)
+before serving with the producers or processing jobs.
 
 Run `docker compose --profile notifications up notification-worker`, or
 `python -m app.delivery_worker --once` from the backend environment to run one bounded pass. The
 worker uses `DATABASE_URL` and `SYNAPSEITU_NOTIFICATION_INTERVAL` (default 30 seconds, 1–3600).
-It consumes only `application.status_changed` and `board.answer_created`. The interest adapter is
-covered in tests and awaits #109 before wiring or dispatch. The inbox HTTP router and destination
-authorization remain part of the authenticated runtime integration.
+It consumes `application.status_changed`, `board.answer_created` and `interest.changed`.
+Interest requests reuse the participant checks from #109/#177 and the transaction-bound
+user directory from #173. New requests and withdrawals notify the receiver. Acceptance
+and decline notify the initiator. The `interest_requests` preference applies at delivery
+time, and a terminal receipt prevents replay after a preference change. Deadline reminders
+and paid boosts remain separate integrations. The authenticated inbox serves the affected
+recipient, and the interest-request endpoint checks participant access.
 
 Producers enqueue validated IDs and enum values in their source transaction. The worker commits a
 five-minute `SKIP LOCKED` lease, then locks the recipient before checking claim ownership and
@@ -61,4 +66,5 @@ the intent. Terminal outcomes clear the payload. Polling logs report failure typ
 
 For local PostgreSQL coverage, set `SYNAPSEITU_TEST_POSTGRES=1` and run
 `pytest ../tests/backend/integration/test_notification_delivery_storage.py` from `backend`.
-The tests use disposable databases. On a rehearsal chain with 011 active, they use Alembic to apply the schema. On dev, they exercise the same SQL directly.
+The tests apply the actual migrations in disposable databases. The migration round-trip
+checks `hidden_opportunities` → `011` → `hidden_opportunities` → `head`.

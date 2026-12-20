@@ -3,21 +3,24 @@
 import asyncio
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from httpx import ASGITransport, AsyncClient
 from postgres import alembic, drop_database, new_database, query, requires_postgres, url
 from sqlalchemy import text
-from test_application_storage import Profiles, published
+from test_admin_runtime import ORIGIN, account, login
+from test_application_storage import published
 
 from app import delivery_worker
-from app.applications.interest_service import NoInterestRequestEvents
 from app.applications.service import NoApplicationEvents
+from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
+from app.auth.runtime import AuthSettings
+from app.auth.tokens import AccessTokenConfig
 from app.boards.schemas import ReplyCreate, ThreadCreate
-from app.boards.service import NoBoardEvents
+from app.credits.board_events import BoardCreditEvents
 from app.db import create_engine, session_factory
 from app.main import create_app
 from app.notifications.events import (
@@ -27,12 +30,11 @@ from app.notifications.events import (
     delivery_for,
 )
 from app.notifications.models import DeliveryOutcome, NotificationCursor
+from app.notifications.producers import InterestNotifications
 from app.notifications.storage import PostgresNotifications
 from app.outbox import OutboxUnavailable, PostgresOutbox, enqueue_notification
 
 pytestmark = requires_postgres
-MIGRATIONS = Path(__file__).resolve().parents[3] / "backend/migrations"
-REVISION_ACTIVE = (MIGRATIONS / "versions/011_notification_delivery.py").is_file()
 TOPIC = "board.answer_created"
 USER = UUID(int=101)
 OTHER = UUID(int=102)
@@ -45,16 +47,11 @@ async def delivery_database():
     try:
         conn = await asyncpg.connect(url(name))
         try:
-            if not REVISION_ACTIVE:
-                await conn.execute((MIGRATIONS / "011_notification_delivery.up.sql").read_text())
             await conn.executemany(
                 "INSERT INTO users(id,email,name,password_hash,role) VALUES ($1,$2,'Synthetic','unused','student')",
                 [(USER, "first@example.test"), (OTHER, "second@example.test")],
             )
             yield name
-            if not REVISION_ACTIVE:
-                await conn.execute((MIGRATIONS / "011_notification_delivery.down.sql").read_text())
-                assert await conn.fetchval("SELECT to_regclass('outbox_events') IS NULL")
         finally:
             await conn.close()
     finally:
@@ -287,70 +284,96 @@ async def test_invalid_stored_body_is_quarantined(sessions):
 async def test_composed_producers_deliver_to_application_owner_and_question_author(
     delivery_database, sessions
 ):
-    owner = CurrentUser(id=OTHER, role="owner", verified=True)
-    student = CurrentUser(id=USER, role="student", verified=True)
+    owner_id, owner_email = account(delivery_database, "owner")
+    student_id, student_email = account(delivery_database, "student")
+    query(
+        delivery_database,
+        "INSERT INTO student_profiles(user_id,skills) VALUES ($1,$2::jsonb)",
+        student_id,
+        json.dumps(["PyTorch"]),
+    )
+    owner = CurrentUser(id=owner_id, role="owner", verified=True)
+    student = CurrentUser(id=student_id, role="student", verified=True)
     institution = uuid4()
-    query(delivery_database, "UPDATE users SET role='owner' WHERE id=$1", owner.id)
     query(
         delivery_database,
         "INSERT INTO institutions (id, name) VALUES ($1, 'Synthetic')",
         institution,
     )
-    app = create_app(database_url=url(delivery_database), notification_delivery=True)
-    assert isinstance(app.state.interest_request_service.events, NoInterestRequestEvents)
+    app = create_app(
+        database_url=url(delivery_database),
+        notification_delivery=True,
+        auth=AuthSettings(
+            AccessTokenConfig(b"n" * 32, "delivery", "delivery"), CookieTransport(ORIGIN)
+        ),
+    )
+    assert isinstance(app.state.interest_request_service.events, InterestNotifications)
 
-    async with app.router.lifespan_context(app):
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url=ORIGIN) as client,
+    ):
+        owner_auth = await login(client, owner_email)
+        student_auth = await login(client, student_email)
         applications = app.state.application_service
-        applications.profiles = Profiles()
         opportunity = await published(app.state.opportunity_service, owner, institution)
-        await sql(sessions, "ALTER TABLE outbox_events ADD CONSTRAINT reject_source CHECK (false)")
-        with pytest.raises(OutboxUnavailable):
-            await applications.apply(student, opportunity.id)
-        assert await sql(sessions, "SELECT count(*) FROM applications") == 0
-        assert await sql(sessions, "SELECT count(*) FROM application_events") == 0
-        await sql(sessions, "ALTER TABLE outbox_events DROP CONSTRAINT reject_source")
-
-        _, created = await applications.apply(student, opportunity.id)
-        assert created and not (await applications.apply(student, opportunity.id))[1]
 
         boards = app.state.board_service
         board = await boards.opportunity_board(opportunity.id)
         question = await boards.create_thread(
             student, board.id, ThreadCreate(kind="question", title="Synthetic", body="Private text")
         )
+        await sql(sessions, "ALTER TABLE outbox_events ADD CONSTRAINT reject_source CHECK (false)")
+        with pytest.raises(OutboxUnavailable):
+            await applications.apply(student, opportunity.id)
+        with pytest.raises(OutboxUnavailable):
+            await boards.reply(owner, question.id, ReplyCreate(body="Rolled back"))
+        assert await sql(sessions, "SELECT count(*) FROM applications") == 0
+        assert await sql(sessions, "SELECT count(*) FROM application_events") == 0
+        assert await sql(sessions, "SELECT count(*) FROM posts WHERE kind='reply'") == 0
+        assert await sql(sessions, "SELECT count(*) FROM credit_reward_events") == 1
+        assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 0
+        await sql(sessions, "ALTER TABLE outbox_events DROP CONSTRAINT reject_source")
+
+        _, created = await applications.apply(student, opportunity.id)
+        assert created and not (await applications.apply(student, opportunity.id))[1]
         await boards.reply(owner, question.id, ReplyCreate(body="Private answer"))
 
-    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 2
-    assert (
-        await sql(
-            sessions, "SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%Private%'"
+        assert await sql(sessions, "SELECT count(*) FROM credit_reward_events") == 2
+        assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 2
+        assert (
+            await sql(
+                sessions, "SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%Private%'"
+            )
+            == 0
         )
-        == 0
-    )
-    env = {"SYNAPSEITU_NOTIFICATION_DELIVERY": "enabled", "DATABASE_URL": url(delivery_database)}
-    assert await delivery_worker.main(("--once",), env) == 0
-    assert await delivery_worker.main(("--once",), env) == 0
-    inbox = PostgresNotifications(sessions)
-    assert await inbox.count_unread(owner.id) == await inbox.count_unread(student.id) == 1
-    assert (await inbox.list_inbox(owner.id, 1, None))[0].target.kind == "application"
-    assert (await inbox.list_inbox(student.id, 1, None))[0].target.kind == "post"
+        env = {delivery_worker.ENABLE_ENV: "enabled", "DATABASE_URL": url(delivery_database)}
+        assert await asyncio.gather(
+            *(delivery_worker.main(("--once",), env) for _ in range(3))
+        ) == [0, 0, 0]
+        assert await delivery_worker.main(("--once",), env) == 0
+
+        for actor, kind in ((owner_auth, "application"), (student_auth, "post")):
+            inbox = await client.get("/notifications", headers=actor)
+            assert inbox.status_code == 200
+            (notice,) = inbox.json()["items"]
+            assert notice["target"]["kind"] == kind
+        assert await sql(sessions, "SELECT count(*) FROM notification_receipts") == 2
 
 
 async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
-    database = new_database("009" if REVISION_ACTIVE else "head")
+    database = new_database("hidden_opportunities")
     try:
         database_url = url(database)
         default_app = create_app(database_url=database_url)
         async with default_app.router.lifespan_context(default_app):
             assert isinstance(default_app.state.application_service.events, NoApplicationEvents)
-            assert isinstance(default_app.state.board_service.events, NoBoardEvents)
+            assert isinstance(default_app.state.board_service.events, BoardCreditEvents)
 
         app = create_app(database_url=database_url, notification_delivery=True)
         with pytest.raises(RuntimeError, match="Notification delivery schema is unavailable"):
             async with app.router.lifespan_context(app):
                 pytest.fail("The app started without the notification schema")
-        assert isinstance(app.state.application_service.events, NoApplicationEvents)
-        assert isinstance(app.state.board_service.events, NoBoardEvents)
 
         env = {"DATABASE_URL": database_url}
         assert await delivery_worker.main(("--once",), env) == 0
@@ -360,11 +383,8 @@ async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():
         drop_database(database)
 
 
-@pytest.mark.skipif(
-    not REVISION_ACTIVE, reason="Activate the staged revision in a 009 rehearsal tree"
-)
 def test_delivery_revision_up_down_up_preserves_predecessor():
-    name = new_database("009")
+    name = new_database("hidden_opportunities")
     try:
         query(
             name,
@@ -413,8 +433,11 @@ def test_delivery_revision_up_down_up_preserves_predecessor():
                 """INSERT INTO outbox_events(event_key,topic,fingerprint,payload)
                    VALUES ('shared-auth','auth.verification_requested','hash','{}')""",
             )
-        alembic(name, "downgrade", "009")
-        assert query(name, "SELECT version_num FROM alembic_version")[0]["version_num"] == "009"
+        alembic(name, "downgrade", "hidden_opportunities")
+        assert (
+            query(name, "SELECT version_num FROM alembic_version")[0]["version_num"]
+            == "hidden_opportunities"
+        )
         assert query(
             name,
             """SELECT to_regclass('outbox_events') IS NULL
@@ -426,7 +449,7 @@ def test_delivery_revision_up_down_up_preserves_predecessor():
         assert query(name, "SELECT id FROM users WHERE id=$1", USER)
         assert query(name, "SELECT to_regclass('post_embeddings') IS NOT NULL AS found")[0]["found"]
 
-        alembic(name, "upgrade", "011")
+        alembic(name, "upgrade", "head")
         assert query(name, "SELECT count(*) AS count FROM outbox_events")[0]["count"] == 0
     finally:
         drop_database(name)

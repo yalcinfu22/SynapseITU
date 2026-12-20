@@ -6,10 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.notifications.events import paid_boost_from_credit_row
 from app.outbox import enqueue_notification
 
+# Leave malformed rows pending for credits-owner investigation without blocking later payouts.
 _PENDING = text("""
     SELECT event_key,recipient_id,question_id,amount,boost_payout_amount
     FROM credit_notification_outbox
     WHERE delivered_at IS NULL AND boost_payout_amount > 0
+      AND event_key = 'question-settled:' || question_id::text
     ORDER BY created_at,event_key LIMIT 1 FOR UPDATE SKIP LOCKED
 """)
 _ACK = text("""

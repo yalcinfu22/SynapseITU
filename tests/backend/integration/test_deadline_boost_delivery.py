@@ -2,9 +2,7 @@
 
 import asyncio
 import json
-import subprocess
 from datetime import UTC, datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import asyncpg
@@ -27,8 +25,6 @@ from app.notifications.events import DeadlineEvent
 from app.notifications.storage import PostgresNotifications
 from app.outbox import OutboxUnavailable, PostgresOutbox, enqueue_notification
 
-ROOT = Path(__file__).resolve().parents[3]
-CREDIT_HEAD = "283c1c23902615999a7fca8ea8a534ce504713c3"
 BOOST_TOPIC = "boost.settled"
 
 
@@ -140,23 +136,11 @@ async def test_locked_deadline_retries_then_respects_preferences(sessions, deadl
     assert await inbox.count_unread(USER) == 0
 
 
-@pytest.fixture(scope="module")
-def credits_sql():
-    return [
-        subprocess.check_output(
-            ["git", "show", f"{CREDIT_HEAD}:backend/migrations/{name}.up.sql"], cwd=ROOT
-        ).decode("utf-8")
-        for name in ("credit_allowance", "credit_ledger")
-    ]
-
-
 @pytest.fixture
-async def credit_settlements(delivery_database, credits_sql):
+async def credit_settlements(delivery_database):
     conn = await asyncpg.connect(url(delivery_database))
     paid_question, reward_question = uuid4(), uuid4()
     try:
-        for script in credits_sql:
-            await conn.execute(script)
         await conn.executemany(
             """INSERT INTO credit_notification_outbox
                (event_key,recipient_id,question_id,amount,boost_payout_amount)
@@ -228,6 +212,32 @@ async def test_boost_handoff_is_atomic_and_reward_only_stays_with_credits(
 
 
 @requires_postgres
+async def test_malformed_oldest_paid_settlement_does_not_block_handoff(
+    sessions, credit_settlements
+):
+    await sql(
+        sessions,
+        """
+        INSERT INTO credit_notification_outbox
+            (event_key, recipient_id, question_id, amount, boost_payout_amount, created_at)
+        SELECT 'invalid-key', recipient_id, gen_random_uuid(), amount, boost_payout_amount,
+               created_at - interval '1 day'
+        FROM credit_notification_outbox WHERE boost_payout_amount > 0
+        """,
+    )
+    assert await forward_paid_boost(sessions)
+    assert not await forward_paid_boost(sessions)
+    assert await sql(
+        sessions,
+        "SELECT delivered_at IS NULL FROM credit_notification_outbox WHERE event_key='invalid-key'",
+    )
+    assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 1
+    assert json.loads(await sql(sessions, "SELECT payload::text FROM outbox_events"))[
+        "question_id"
+    ] == str(credit_settlements)
+
+
+@requires_postgres
 async def test_deadline_scan_resumes_after_a_full_page(sessions, deadline_case):
     async with sessions.begin() as db:
         await db.execute(
@@ -252,7 +262,9 @@ async def test_deadline_scan_resumes_after_a_full_page(sessions, deadline_case):
     assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 51
 
 
-@pytest.mark.parametrize("status", ["submitted", "under_review", "accepted", "rejected", "withdrawn"])
+@pytest.mark.parametrize(
+    "status", ["submitted", "under_review", "accepted", "rejected", "withdrawn"]
+)
 @pytest.mark.parametrize("after_enqueue", [False, True])
 @requires_postgres
 async def test_any_application_excludes_deadline_recipient(

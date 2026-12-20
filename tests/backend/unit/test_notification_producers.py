@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
+from user_directory_fakes import KnownUsers, known
 
 from app.applications import interest_service, repository, schemas, service
 from app.auth.current_user import CurrentUser
@@ -158,9 +159,12 @@ async def test_actual_interest_sender_receiver_and_identity(outbox, action, send
     db, staged, transaction = outbox
     repo = repository.InMemoryInterestRequestRepository()
     repo.transaction = transaction
+    known(STUDENT)
+    known(OWNER)
     app_service = interest_service.InterestRequestService(
         repo,
         Opportunities(),
+        directory=KnownUsers(),
         clock=lambda: NOW,
         events=producers.InterestNotifications(lambda: db),
     )
@@ -186,9 +190,11 @@ async def test_interest_conflict_does_not_enqueue(outbox):
     repo = repository.InMemoryInterestRequestRepository()
     repo.transaction = transaction
     repo.add_if_no_pending = AsyncMock(side_effect=repository.ConcurrentChange())
+    known(OWNER)
     app_service = interest_service.InterestRequestService(
         repo,
         Opportunities(),
+        directory=KnownUsers(),
         clock=lambda: NOW,
         events=producers.InterestNotifications(lambda: db),
     )
