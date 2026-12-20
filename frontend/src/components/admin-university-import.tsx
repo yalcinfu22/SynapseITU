@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IMPORT_RUNS, sourceLink, type ImportRun, type ImportRunDetail } from "@/lib/university-import";
 import { Feedback, secondary } from "./admin-common";
 import { useAuth } from "./auth-provider";
@@ -60,7 +60,7 @@ export function AdminUniversityImport() {
     setRevision(value => value + 1);
   }
 
-  async function select(id: string) {
+  const select = useCallback(async (id: string) => {
     const token = ++sequence.current;
     setDetail(null);
     setDetailError(null);
@@ -73,7 +73,14 @@ export function AdminUniversityImport() {
     } finally {
       if (token === sequence.current) setDetailLoading(false);
     }
-  }
+  }, [get]);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("run");
+    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      void select(id);
+    }
+  }, [select]);
 
   const time = (value: string | null) => value
     ? new Date(value).toLocaleString(language === "tr" ? "tr-TR" : "en-GB")

@@ -2,23 +2,29 @@
 
 from functools import partial
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import asyncpg
 import httpx
-from postgres import drop_database, new_database, requires_postgres, url
+from app.university_import.demo_sources import register_sources
+from postgres import add_user, drop_database, new_database, requires_postgres, url
 
 from app.ai.llm import LLMGateway
 from app.ai.testing import FakeLLM
+from app.db import create_engine, session_factory
 from app.dummy_university.main import create_app
+from app.outbox import PostgresOutbox
 from app.university_import import agent
-from app.university_import.demo_sources import register_sources
+from app.university_import.failure_notifications import TOPICS
 
 pytestmark = requires_postgres
 
 
 async def test_scheduled_import_refreshes_catalogue_and_isolates_source_failure():
     name = new_database()
+    admin = uuid4()
     try:
+        add_user(name, admin, "admin")
         connection = await asyncpg.connect(url(name))
         try:
             assert await register_sources(connection, include_public_page=True) == [
@@ -104,6 +110,21 @@ async def test_scheduled_import_refreshes_catalogue_and_isolates_source_failure(
                     ("dummy-university", "failed", 4, "HTTP 503"),
                     ("mit-eecs-phd", "succeeded", 1, None),
                 ]
+                engine = create_engine(url(name))
+                try:
+                    worker = PostgresOutbox(session_factory(engine))
+                    assert await worker.process_notification(TOPICS)
+                    assert not await worker.process_notification(TOPICS)
+                    notice = await connection.fetchrow(
+                        "SELECT recipient_id,kind,object_id FROM notifications"
+                    )
+                    assert notice["recipient_id"] == admin
+                    assert notice["kind"] == "university_import_failed"
+                    assert notice["object_id"] == await connection.fetchval(
+                        "SELECT id FROM import_runs ORDER BY started_at DESC LIMIT 1"
+                    )
+                finally:
+                    await engine.dispose()
         finally:
             await connection.close()
     finally:

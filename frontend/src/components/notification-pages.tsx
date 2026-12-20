@@ -82,7 +82,7 @@ function Inbox() {
 
 function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Notice) => void }) {
   const { t, language, refreshBadge } = useNotificationLanguage();
-  const { updateNotification } = useAuth();
+  const { updateNotification, user } = useAuth();
   const data = useRows<Notice>(path);
   const busy = useRef(false);
   const isCurrent = useNotificationOperationFence();
@@ -119,6 +119,8 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
             {" · "}<time dateTime={item.created_at}>{formatDateTime(item.created_at, language)}</time>
           </p>
         </div>
+        {user?.role === "admin" && item.kind === "university_import_failed" && item.target.kind === "university_import_run" &&
+          <Link className="underline" href={`/administration/university-import?run=${encodeURIComponent(item.target.id)}`}>{t.importDetails}</Link>}
         {!item.read_at && <button className={secondary} disabled={pending || failed}
           onClick={() => void markRead(item.id)}>{t.markRead}</button>}
       </li>)}

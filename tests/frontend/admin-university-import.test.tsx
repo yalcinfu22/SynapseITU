@@ -84,3 +84,16 @@ it("does not make untrusted protocols or credentials clickable", () => {
   expect(sourceLink("https://u:secret@host.example")).toBeNull();
   expect(sourceLink("https://host.example/catalog")).toBe("https://host.example/catalog");
 });
+
+it("opens the failed run selected by an inbox notification", async () => {
+  const id = "12345678-1234-4123-8123-123456789abc";
+  const original = window.location.href;
+  window.history.replaceState(null, "", "/administration/university-import?run=" + id);
+  try {
+    show();
+    await screen.findByText("Failure reason: HTTP 503");
+    expect(state.get).toHaveBeenCalledWith(IMPORT_RUNS + "/" + id);
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
+});
