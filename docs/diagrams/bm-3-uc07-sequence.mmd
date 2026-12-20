@@ -1,0 +1,28 @@
+sequenceDiagram
+    actor S as Student
+    participant Y as SynapseITU
+    participant E as Embedding provider
+    participant L as LLM provider
+
+    S->>Y: Open "Most fitting for me" (step 1)
+    alt Monthly limit reached (A2)
+        Y-->>S: Message and credit options (FR-59)
+    else Eligible pool empty (A1)
+        Y-->>S: Link to the filtered search (UC-06)
+    else Pool has opportunities
+        Y->>E: Vector for the CV summary
+        alt Similarity fails (E2)
+            Y-->>S: Full-text order, with a fallback notice (FR-39)
+        else Vector received
+            Y->>Y: Shortlist up to 20 by similarity (step 2)
+            Y->>L: Rank the shortlist (step 3)
+            alt Ranking fails (E1)
+                Y-->>S: Similarity order, with a fallback notice (FR-39)
+            else Valid ranking
+                Y-->>S: Ranked list, each result with a reason and the missing plus qualifications (step 4)
+            end
+        end
+        opt Discovery results exist (FR-42)
+            Y-->>S: "Also interesting" section (UC-08)
+        end
+    end

@@ -1,0 +1,19 @@
+flowchart LR
+  S["👤 Student"]:::actor
+  O["👤 Opportunity Owner"]:::actor
+  A["👤 Admin"]:::actor
+  subgraph SYS["University data and credits (D-06)"]
+    direction TB
+    U16(["UC-16 Boost a question and award credits"])
+    U24(["UC-24 Extra CV Adaptor run for credits"])
+    U18(["UC-18 Update university data (every 24 h)"])
+    U25(["UC-25 Review import failures"])
+  end
+  US["⚙ University sources"]:::ext
+  L["⚙ LLM provider"]:::ext
+  S --- U16 & U24
+  O --- U16
+  A --- U25 & U18
+  U18 --- US & L
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3

@@ -1,0 +1,16 @@
+flowchart LR
+  S["👤 Student"]:::actor
+  subgraph SYS["Eligibility and AI search (D-04)"]
+    direction TB
+    U06(["UC-06 Search eligible opportunities"])
+    U07(["UC-07 Find most fitting opportunities"])
+    U08(["UC-08 Discover by interest"])
+  end
+  E["⚙ Embedding provider"]:::ext
+  L["⚙ LLM provider"]:::ext
+  S --- U06 & U07 & U08
+  U07 -. "«include»" .-> U06
+  U07 & U08 --- E
+  U07 --- L
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3

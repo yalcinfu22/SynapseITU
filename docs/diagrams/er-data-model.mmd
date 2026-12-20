@@ -1,0 +1,114 @@
+erDiagram
+  USER ||--o| STUDENT_PROFILE : has
+  STUDENT_PROFILE ||--o| CV_DOCUMENT : "current CV"
+  CV_DOCUMENT ||--o| CV_SUMMARY : "summarised as"
+  CV_DOCUMENT ||--o{ CV_ADAPTATION : "adapted in"
+  CV_ADAPTATION ||--|{ SUGGESTION : contains
+  INSTITUTION ||--o{ OPPORTUNITY : hosts
+  USER ||--o{ OPPORTUNITY : owns
+  OPPORTUNITY ||--|{ REQUIREMENT : lists
+  OPPORTUNITY ||--o{ CV_ADAPTATION : targets
+  USER ||--o{ APPLICATION : submits
+  OPPORTUNITY ||--o{ APPLICATION : receives
+  APPLICATION ||--|{ APPLICATION_EVENT : records
+  OPPORTUNITY ||--o{ INTEREST_REQUEST : about
+  USER ||--o{ INTEREST_REQUEST : "sends or receives"
+  OPPORTUNITY |o--o| BOARD : has
+  INSTITUTION |o--o| BOARD : has
+  BOARD ||--o{ POST : contains
+  USER ||--o{ POST : writes
+  POST |o--o{ POST : "reply to"
+  USER ||--o{ VOTE : casts
+  POST ||--o{ VOTE : receives
+  USER ||--o{ REPORT : files
+  POST ||--o{ REPORT : about
+  POST ||--o| QUESTION_BOOST : "boosted by"
+  USER ||--o{ CREDIT_ENTRY : "credits of"
+  QUESTION_BOOST ||--|{ CREDIT_ENTRY : moves
+  USER ||--o{ AI_RUN : uses
+  USER ||--o{ NOTIFICATION : receives
+  USER ||--o{ AUDIT_EVENT : "performs (admin)"
+  INSTITUTION ||--o{ IMPORT_SOURCE : publishes
+  IMPORT_SOURCE ||--o{ UNIVERSITY_RECORD : supplies
+  IMPORT_RUN }o--|{ IMPORT_SOURCE : checks
+  USER ||--o{ CONVERSATION : has
+  CONVERSATION ||--o{ MESSAGE : contains
+  MESSAGE }o--o{ UNIVERSITY_RECORD : cites
+  USER {
+    int id PK
+    string email UK
+    string role
+    datetime verified_at
+    datetime suspended_at
+  }
+  STUDENT_PROFILE {
+    int id PK
+    int user_id FK
+    json sections
+    int completeness
+  }
+  CV_DOCUMENT {
+    int id PK
+    int profile_id FK
+    string storage_key
+    datetime consent_at
+  }
+  CV_SUMMARY {
+    int id PK
+    int cv_id FK
+    string status
+    json skills_interests
+  }
+  OPPORTUNITY {
+    int id PK
+    int owner_id FK
+    int institution_id FK
+    string title
+    date deadline
+    string status
+  }
+  REQUIREMENT {
+    int id PK
+    int opportunity_id FK
+    string type
+    json threshold
+    bool must_have
+    float weight
+  }
+  APPLICATION {
+    int id PK
+    int student_id FK
+    int opportunity_id FK
+    string status
+  }
+  POST {
+    int id PK
+    int board_id FK
+    int author_id FK
+    int parent_id FK
+    string kind
+    text body
+  }
+  CREDIT_ENTRY {
+    int id PK
+    int user_id FK
+    int amount
+    string reason
+  }
+  AI_RUN {
+    int id PK
+    int user_id FK
+    string feature
+    string funding
+  }
+  UNIVERSITY_RECORD {
+    int id PK
+    int source_id FK
+    string external_id
+    string kind
+    string source_url
+  }
+  SETTING {
+    string key PK
+    json value
+  }

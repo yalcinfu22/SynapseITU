@@ -1,0 +1,28 @@
+---
+config:
+  layout: elk
+  themeVariables:
+    edgeLabelBackground: "#ffffff"
+---
+flowchart LR
+  V["Visitor"]:::ent
+  S["Student"]:::ent
+  O["Opportunity Owner"]:::ent
+  A["Admin"]:::ent
+  P0(("0<br/>SynapseITU")):::proc
+  L["LLM provider"]:::ent
+  E["Embedding provider"]:::ent
+  T["Tracing service"]:::ent
+  M["E-mail service"]:::ent
+  U["University sources"]:::ent
+  V <-->|"registration, reads, queries / account feedback, posts, snippets"| P0
+  S <-->|"account, profile/CV, search, application, board/chat, credits/preferences / feedback, search/discovery and application results, posts, snippets, chat answers, balances, notifications"| P0
+  O <-->|"account, opportunities/decisions, candidate ranking, board, credits/preferences / feedback, applicants, AI ranking, posts, snippets, notifications, balances"| P0
+  A <-->|"account, settings, moderation, audit/import queries / feedback, reports, audit, import status"| P0
+  P0 <-->|"prompts / structured answers"| L
+  P0 <-->|"texts / vectors"| E
+  P0 -- "masked traces" --> T
+  P0 -- "verification and reset e-mails" --> M
+  P0 <-->|"source requests / records"| U
+  classDef ent fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef proc fill:#e8f0fb,stroke:#2b4c7e,stroke-width:2px

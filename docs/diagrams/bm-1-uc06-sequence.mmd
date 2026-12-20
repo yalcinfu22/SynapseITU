@@ -1,0 +1,16 @@
+sequenceDiagram
+    actor S as Student
+    participant Y as SynapseITU
+
+    S->>Y: Keywords and filters (step 1, FR-35)
+    alt Matches
+        Y->>Y: Give each result a verdict (step 2, A2, see 3.5.2)
+        Y-->>S: Results, each with a verdict and reasons
+        opt Student selects "eligible only" (step 3)
+            Y-->>S: Eligible results only
+        end
+    else No match (A1)
+        Y-->>S: Hint to widen the filters
+    else Search fails (E1)
+        Y-->>S: Common error message
+    end
