@@ -23,6 +23,7 @@
 | 1.1 | 2026-12-20 | Furkan Yalçın | All | Updated | This short edition in the section order of the course template; eligibility and AI search agree with the code in `dev`. |
 | 1.1 | 2026-12-20 | Yavuz Selim Yağlıca | Long version: 4.3, 6.2 | Updated | The status and the endpoints of opportunities, applications, boards and knowledge search are the state of `dev`. |
 | 1.1 | 2026-12-20 | Amr Naweel Zuhdi Taweel (AI-assisted) | 2.2, 3.1, 3.2 | Updated, added | Database, credits and university import agree with `dev`; the sequence diagram of UC-24 is new. |
+| 1.1 | 2026-12-20 | Ahmed Said Gülşen (AI-assisted) | 3.1 | Added | Class diagram of CMP-15 (AI foundation), from `app/ai` in `dev`. |
 
 ## 1. Introduction
 
@@ -624,7 +625,61 @@ classDiagram
     NotificationRepository ..> NotificationPreference
 ```
 
-CMP-15 and CMP-20 have no class diagram yet. CMP-16 to CMP-19 are not components of classes.
+**CMP-15: AI foundation.** Every LLM and embedding call of the features goes through this component; no feature calls a model provider directly. The gateway validates each answer against a JSON schema, retries with the validation error, enforces a timeout and records the tokens of each call. The model and the provider change through configuration only, and unit tests use the fake backends.
+
+```mermaid
+classDiagram
+    direction LR
+    class LLMGateway {
+        timeout_s
+        max_retries
+        call(prompt, schema, feature) LLMResult
+        call_with_tools(messages, tools, schema, feature) ToolStep
+    }
+    class EmbeddingClient {
+        dimensions
+        timeout_s
+        embed(texts, kind, feature) vectors
+    }
+    class ChatBackend {
+        <<port>>
+        complete(messages, schema) ChatReply
+        complete_with_tools(messages, tools, schema) ChatReply
+    }
+    class EmbeddingBackend {
+        <<port>>
+        embed(texts) EmbeddingBatch
+    }
+    class AISettings {
+        llm_base_url, llm_model
+        embedding_base_url, embedding_model
+        timeouts, retries
+        from_env()
+    }
+    class Usage {
+        feature, kind, model
+        prompt_tokens, completion_tokens
+        attempts, seconds, ok
+    }
+    class ToolSpec {
+        <<port>>
+        name, description, input_schema
+    }
+
+    LLMGateway --> ChatBackend
+    EmbeddingClient --> EmbeddingBackend
+    ChatBackend <|.. OpenAICompatibleChatBackend
+    ChatBackend <|.. FakeLLM
+    EmbeddingBackend <|.. OpenAICompatibleEmbeddingBackend
+    EmbeddingBackend <|.. FakeEmbedder
+    OpenAICompatibleChatBackend ..> AISettings
+    OpenAICompatibleEmbeddingBackend ..> AISettings
+    LLMGateway ..> Usage : one record per call
+    EmbeddingClient ..> Usage : one record per call
+    LLMGateway ..> ToolSpec : tool definitions
+```
+
+CMP-20 has no class diagram yet. CMP-16 to CMP-19 are not components of classes.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
