@@ -24,6 +24,7 @@
 | 1.1 | 2026-12-20 | Yavuz Selim Yağlıca | Long version: 4.3, 6.2 | Updated | The status and the endpoints of opportunities, applications, boards and knowledge search are the state of `dev`. |
 | 1.1 | 2026-12-20 | Amr Naweel Zuhdi Taweel (AI-assisted) | 2.2, 3.1, 3.2 | Updated, added | Database, credits and university import agree with `dev`; the sequence diagram of UC-24 is new. |
 | 1.1 | 2026-12-20 | Ahmed Said Gülşen (AI-assisted) | 3.1 | Added | Class diagram of CMP-15 (AI foundation), from `app/ai` in `dev`. |
+| 1.1 | 2026-12-20 | Ahmet Yusuf Kurukız (AI-assisted) | 3.2.9, 3.2.22 | Updated | Discovery visibility and profile reward conditions. |
 
 ## 1. Introduction
 
@@ -1016,7 +1017,10 @@ sequenceDiagram
     and Independent discovery
         UI->>D: Request discovery
 
-        alt Discovery unavailable or disabled
+        alt Discovery disabled
+            D-->>UI: Switch off
+            UI->>UI: Hide discovery section
+        else Discovery unavailable
             D-->>UI: Unavailable outcome
             UI-->>Student: Discovery unavailable notice
         else Discovery available
@@ -1036,7 +1040,7 @@ sequenceDiagram
     end
 ```
 
-Discovery uses embedding similarity; if the embedding call fails, it falls back to full-text search. The main AI search does not wait for discovery to succeed.
+Discovery uses embedding similarity with full-text fallback on failure. Main search stays independent.
 
 #### 3.2.10 UC-09 — Apply to an Opportunity and Track Status
 
@@ -1424,7 +1428,7 @@ sequenceDiagram
     end
 ```
 
-A verified student edits education, skills, projects, interests and preferences, and the service validates each section before saving. The initial reward is 10 credits when at least four sections are complete.
+Verified students edit education, skills, projects, interests and preferences. Validate before saving; award 10 credits once for at least four complete sections, including education and skills.
 
 #### 3.2.23 UC-22 — Manage Users and Account Status
 
