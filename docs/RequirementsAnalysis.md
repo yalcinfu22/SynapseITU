@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Yağlıca — 150220103, Furkan Yalçın — 150220116, Ahmed Said Gülşen — 150220044, Ahmet Yusuf Kurukız — 150240716, Najib Attar — 150220905, Amr Naweel Zuhdi Taweel — 150220937 |
 | **Instructor** | Assoc. Prof. Dr. Ayşe Tosun |
 | **Submission date** | 2026-11-29 |
-| **Document version** | 1.0 |
+| **Document version** | 1.1 (revision of released v1.0) |
 
 ---
 
@@ -21,6 +21,35 @@
 |---|---|---|---|---|---|
 | 1.0 | 2026-11-08 | The Goats | All | Added | Requirements Specification. |
 | 1.0 | 2026-11-29 | The Goats | 1–5 | Added, updated | Added the UI Model, Flow Diagrams and FR-73 (reopen, WBS-5.1); shortened to the word limit; applied the TA review; Issue #48 fixes and behavioral models by Furkan Yalçın. AI providers follow ADR-0001 and ADR-0002. |
+| 1.1 | 2026-12-20 | Ahmet Yusuf Kurukız | 2, 3.1–3.2, 4.3, 4.7, 5.3 | Corrected | Addressed the 13 December TA feedback in PR #66: balanced DFDs, completed DFD explanations, corrected mockups and error feedback, restored acceptance-test traceability and documented the v1.0 ID consolidation below. No new functional scope. |
+
+### Identifier changes in the released Requirements Analysis v1.0
+
+To keep references in Design Specification v1.0 and the Test Specification stable, this revision retains the Analysis IDs. The following crosswalk explicitly records the changes from Requirements Specification v1.0; prefix source IDs with RS and Analysis IDs with RA when comparing documents.
+
+| User type in RS v1.0 | Corresponding RA v1.0 user type |
+|---|---|
+| UT-01 Visitor; UT-02 Student; UT-03 Owner | UT-01; UT-02; UT-03 (unchanged) |
+| UT-04 Verified user | Not a separate actor: verified Student or Owner (UT-02/03) |
+| UT-05 Admin | UT-04 |
+| UT-06 Data Agent | Internal process, not an external actor |
+| UT-07 LLM provider; UT-08 Embedding provider; UT-09 Tracing service; UT-10 E-mail service | UT-05; UT-06; UT-07; UT-08 |
+| UT-11 Dummy university API; UT-12 Public university pages | Combined as UT-09 University sources |
+| UT-13 Discovery service; UT-14 Credit service | Internal platform services, not external actors |
+
+| RA narrative | RS v1.0 scenarios consolidated into it (original IDs) |
+|---|---|
+| SC-01 Joining | SC-01 Registration; SC-02 Login/logout/reset |
+| SC-02 Building a profile | SC-03 CV upload/summary; SC-21 Profile completeness |
+| SC-03 Finding opportunities | SC-06 Eligibility search; SC-07 AI search; SC-08 Discovery |
+| SC-04 Applying | SC-04 CV Adaptor; SC-09 Application/status; SC-24 Extra CV Adaptor run |
+| SC-05 Selecting candidates | SC-05 Publish opportunity; SC-10 Interest requests; SC-11 Candidate ranking |
+| SC-06 Asking the community | SC-12 Boards; SC-14 Knowledge search; SC-16 Boost/credits |
+| SC-07 Asking the chatbot | SC-15 Chatbot; SC-17 Notifications |
+| SC-08 Operating the platform | SC-13 Moderation; SC-18 University import; SC-19 AI settings; SC-22 Manage users; SC-23 Audit log; SC-25 Import failures |
+| SC-09 Leaving | SC-20 Account deletion |
+
+RS scenarios SC-26–33 remain contingent: announcements (FR-28), calendar (FR-29), e-mail notifications (FR-64), CV autofill (FR-20), application chat (FR-34), team matching (FR-44), teammate ratings (FR-45), open-web access (FR-55). The contingent UC-26–28 were omitted from the Analysis v1.0 use-case descriptions; the requirements and user story IDs remain listed in Section 2.1. Essential UC-01–25 retain their IDs and detailed flows; the shorter narratives are groupings, not replacement requirement IDs. No contingent feature is promoted to the baseline by this revision. RS NFR-28 (contingent application chat, FR-34/WBS-6.2) is no longer a standalone non-functional requirement row; its at-most-2-second delivery target (MC-15) remains in the note in Section 2.2 and applies only if chat enters a sprint.
 
 ---
 
@@ -28,7 +57,7 @@
 
 SynapseITU connects students with research opportunities (lab positions, assistantships, graduate programs, industry projects) and their owners. It checks eligibility, ranks eligible opportunities with AI, adapts CVs, answers questions with a platform-only chatbot, keeps university data current and hosts Questions & Discussions boards with credits.
 
-**Conventions.** T-##, D-##, WBS and MC-## (measurable criteria) IDs come from the Project Plan. "AT US-##" and "AT FR-##" are the acceptance tests of a user story (Section 3.2) or of a requirement that no story covers. ADR-0001 and ADR-0002 record the team's AI model decisions.
+**Conventions.** T-##, D-##, WBS and MC-## (measurable criteria) IDs come from the Project Plan. "AT US-##" and "AT FR-##" identify the acceptance cases in Section 3.2 (user-story and requirement-specific tests). The change-log crosswalk distinguishes the RS and RA scenario and user type IDs. ADR-0001 and ADR-0002 record the team's AI model decisions.
 
 ---
 
@@ -40,8 +69,8 @@ IDs follow version 1.0; split behaviors received FR-70 to FR-72, and the new reo
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-01 | T-01 | D-01 | The system shall register a Visitor as an unverified Student or Owner with name, institutional e-mail and password, and e-mail a verification link. | Must | AT US-01 |
-| FR-70 | T-01 | D-01 | The system shall reject a registered e-mail or a password shorter than 10 characters. | Must | AT US-01 |
+| FR-01 | T-01 | D-01 | The system shall register a Visitor as an unverified Student or Owner with name, institutional e-mail and password, and e-mail a verification link. | Must | AT US-01 (A) |
+| FR-70 | T-01 | D-01 | The system shall reject a registered e-mail or a password shorter than 10 characters. | Must | AT US-01 (B, C) |
 | FR-02 | T-01 | D-01 | The system shall verify an account through a link valid for 24 hours if the e-mail domain is allowed; otherwise it keeps the account read-only and offers a new link. | Must | AT US-04; e-mail reaches a real ITU inbox |
 | FR-03 | T-01 | D-01 | The system shall block posting, applying and interest requests for unverified users and explain how to verify. | Must | AT US-05 |
 | FR-04 | T-01, T-02 | D-01 | If the verification e-mail fails, the system shall retry it and let an Admin approve the account manually. | Must | AT FR-04 |
@@ -156,7 +185,7 @@ IDs follow version 1.0; split behaviors received FR-70 to FR-72, and the new reo
 | NFR-26 | AI quality | The AI search shall beat the keyword and embedding baselines in precision@5 on the labelled set. | FR-38 | Harness |
 | NFR-27 | Maintainability | Every module has automated tests; every change passes review and CI. | Whole system | CI |
 
-**Notes.** P95 is the 95th percentile over at least 30 staging requests. Main pages are home, opportunity list, profile, boards and admin dashboard. Contingent chat (FR-34) shall deliver messages within 2 s (MC-15).
+**Notes.** P95 is the 95th percentile over at least 30 staging requests. Main pages are home, opportunity list, profile, boards and admin dashboard. Contingent chat (FR-34; former RS NFR-28) shall deliver messages within 2 s (MC-15) only if implemented.
 
 ---
 
@@ -191,21 +220,21 @@ IDs follow version 1.0; split behaviors received FR-70 to FR-72, and the new reo
 
 #### Scenario Narratives
 
-**SC-01 — Joining** (P-01; FR-01 to FR-07, FR-70). Elif registers with her ITU e-mail and can only read until she opens the verification link.
+**SC-01 — Joining** (P-01; FR-01 to FR-07, FR-70). Elif registers with her ITU e-mail and can only read until she opens the verification link. She logs in, logs out and can recover a forgotten password with a reset link.
 
 **SC-02 — Building a profile** (P-01; FR-17 to FR-19, FR-21, FR-71). Elif completes her profile and uploads her CV, which is summarised.
 
-**SC-03 — Finding opportunities** (P-01; FR-35 to FR-42). "Most fitting for me" ranks Elif's eligible opportunities with reasons.
+**SC-03 — Finding opportunities** (P-01; FR-35 to FR-42). Elif searches by keywords and filters; results explain eligibility. "Most fitting for me" ranks eligible opportunities with reasons, and Discovery separately finds interest matches.
 
-**SC-04 — Applying** (P-01; FR-22 to FR-24, FR-30 to FR-32, FR-60). Elif adapts her CV to an NLP position and applies; a later adaptation costs credits.
+**SC-04 — Applying** (P-01; FR-22 to FR-24, FR-30 to FR-32, FR-60). Elif adapts her CV to an NLP position and applies; she tracks the status, and a later adaptation costs credits.
 
-**SC-05 — Selecting candidates** (P-03; FR-25 to FR-27, FR-73, FR-30 to FR-33, FR-43). Dr. Demir publishes a position, ranks applicants with AI and decides himself.
+**SC-05 — Selecting candidates** (P-03; FR-25 to FR-27, FR-73, FR-30 to FR-33, FR-43). Dr. Demir publishes a position, exchanges interest requests with verified users, ranks applicants with AI and decides himself.
 
-**SC-06 — Asking the community** (P-02; FR-46 to FR-52, FR-56 to FR-58, FR-72). Can registers, boosts a question and rewards the best answer.
+**SC-06 — Asking the community** (P-02; FR-46 to FR-52, FR-56 to FR-58, FR-72). Can reads linked past answers, registers, posts and votes; he boosts his question and rewards the best answer.
 
-**SC-07 — Asking the chatbot** (P-02; FR-53, FR-54, FR-61 to FR-63). Can asks in Turkish which MSc programs fit him; after one clarifying question the chatbot answers with links.
+**SC-07 — Asking the chatbot** (P-02; FR-53, FR-54, FR-61 to FR-63). Can asks in Turkish which MSc programs fit him; after one clarifying question the chatbot answers with links. He receives enabled notifications and manages his preferences.
 
-**SC-08 — Operating the platform** (P-04; FR-10 to FR-16, FR-66 to FR-69). Selin hides a reported post, lowers the AI limit and checks a failed import.
+**SC-08 — Operating the platform** (P-04; FR-10 to FR-16, FR-66 to FR-69). Selin hides a reported post, manages users, lowers the AI limit, checks an audit entry and reviews a failed scheduled import.
 
 **SC-09 — Leaving** (P-01; FR-09). Elif deletes her account; her data is removed after a confirmation.
 
@@ -263,6 +292,71 @@ IDs follow version 1.0; split behaviors received FR-70 to FR-72, and the new reo
 | US-56 | SC-08 | WBS-13.2 | As an admin, I want to see failed sources so that I can act. | FR-68, FR-69 |
 
 Contingent stories are in Section 2.1; WBS-14 to WBS-17 activities are technical and have no story.
+
+#### Acceptance tests (design scenarios)
+
+The cases below are expected outcomes, not test execution results. They retain the IDs of the [Requirements Specification Appendix A](RequirementsSpec_Appendix_A.md), adjusted to the Analysis baseline, including FR-70–73. Test execution and actual results belong in the Test Specification.
+
+| Test ID | Input/action → expected outcome |
+|---|---|
+| AT US-01 | A: Valid new registration creates an unverified account and sends a link. B: Existing e-mail + valid password is rejected; no new account. C: Unused e-mail + 9-character password is rejected; no account. |
+| AT US-02 | Valid login opens role home; refresh rotates; logout invalidates all sessions. Wrong credentials get a neutral error. |
+| AT US-03 | Valid single-use reset link (30 min) changes password and revokes all sessions; reuse or expiry fails. |
+| AT US-04 | An unverified account opening a valid, allow-listed link within 24 h becomes verified; expired/disallowed link leaves it read-only. |
+| AT US-05 | Unverified user attempts post, application or interest request: reject and explain verification. |
+| AT US-06 | Logged-in user confirms deletion with password: personal data and CV removed, sessions revoked and remaining posts anonymous. |
+| AT US-07 | Admin searches and confirms role/status change: new state persists, suspended login is rejected and audit entry exists. |
+| AT US-08 | Admin resolves a reported post with chosen moderation action; result and queue state reflect that action. |
+| AT US-09 | Completed admin action records admin, action, target and time. |
+| AT US-10 | Admin sets valid AI settings; invalid values rejected. Disabled feature shows unavailable and makes no AI call. |
+| AT US-11 | Student calls admin/foreign-role function: reject without state change. |
+| AT US-12 | Verified student saves profile section: valid content persists; invalid fields retain input for correction. |
+| AT US-13 | No consent: reject storage/processing. Named-recipient consent + valid PDF ≤10 MB: private storage; invalid/oversized files rejected. Replace/delete removes old file and summary. |
+| AT US-14 | Four valid sections including education and skills qualify; show completeness and award configured reward once. |
+| AT US-15 | On 10 sample CVs, generated skill/interest items are grounded and schema-valid; provider failure leaves retry pending. |
+| AT US-16 | For each of 10 CV–opportunity pairs, assess every requirement and propose no invented experience. |
+| AT US-17 | Accept two of three suggestions: download contains only accepted changes. |
+| AT US-19 | Verified owner publishes structured requirements: opportunity opens and requirements persist; draft stays hidden. |
+| AT US-20 | Close opportunity: no applications; discoverable. Reopen before deadline succeeds; archived stays immutable. |
+| AT US-21 | Eligible verified student applies to open opportunity once; application submitted and owner notified. |
+| AT US-22 | Student opens applications: current statuses and history shown. |
+| AT US-23 | Owner changes application status or student withdraws before decision: history/event recorded and student notified. |
+| AT US-24 | Verified sender requests interest: pending, receiver notified; duplicate pending request rejected. |
+| AT US-25 | Receiver accepts/declines pending request: decision saved and parties notified. |
+| AT US-26 | Owner ranks own candidates: grounded reasons shown, no status changed. |
+| AT US-32 | Keyword/filter search returns matching opportunities; eligible-only filter hides other verdicts. |
+| AT US-33 | Unmet or unchecked requirement produces the corresponding verdict and reason. |
+| AT US-34 | AI search with summary ranks ≤20 eligible results with reasons and missing plus qualifications; compare NFR-26 baselines. |
+| AT US-35 | Search from a CV summary: each result links to its opportunity. |
+| AT US-36 | Matches to interests include published closed and ineligible opportunities with source links. |
+| AT US-37 | LLM fails: similarity order; similarity fails: full-text order; fallback indicated. |
+| AT US-38 | Visitor reads Questions and Discussions without signing in. |
+| AT US-39 | Verified user submits question/discussion/reply: visible in board/thread. |
+| AT US-40 | Verified user votes once on another post; duplicate/self-vote rejected. |
+| AT US-41 | Asker marks best answer; non-asker cannot. Owner answers highlighted. |
+| AT US-42 | Verified reporter submits reason once; report appears in admin queue. |
+| AT US-43 | Post shows author role and member label when recorded; no label for non-member. |
+| AT US-44 | Knowledge query returns linked snippets or no-answer message. |
+| AT US-45 | Turkish/English question yields same-language platform-grounded answer with links. |
+| AT US-46 | Vague question gets one clarification; absent facts get not-in-data; timeout keeps conversation. |
+| AT US-47 | Enabled event creates exactly one notification linked to its object. |
+| AT US-48 | Disabled notification type produces no notification for that event. |
+| AT US-51 | Eligible post/upvote/best-answer events award configured credits with ledger entries. |
+| AT US-52 | Asker boosts unanswered question; non-asker rejected. Settlement follows FR-57/72 without creating credits. |
+| AT US-53 | Monthly limit blocks ordinary runs; confirmed extra CV run charges configured credits only on success. |
+| AT US-54 | Scheduled source changes: records added/updated/archived, validated and linked. |
+| AT US-55 | Dummy service API returns seeded programs, labs and positions. |
+| AT US-56 | Failing source retried at most three times; good records retained, other sources updated and admin informed. |
+| AT FR-04 | Mail failure leaves account unverified; retries and audited manual admin verification available. |
+| AT FR-13 | Admin filters audit log; matching entries shown read-only. |
+| AT FR-24 | One successful and one failed adaptation deduct exactly one ordinary AI run. |
+| AT FR-27 | Publish opportunity: exactly one linked board created. |
+| AT FR-37 | Eligible-pool request returns only eligible opportunities. |
+| AT FR-42 | Discovery off: section hidden; main AI search still works. |
+| AT FR-58 | Debit exceeding balance rejected; ledger remains balanced and nonnegative. |
+| AT FR-62 | Inbox newest first with links; marking one read persists. |
+| AT FR-67 | Repeated imports over same sources create no duplicates. |
+| AT FR-69 | Admin sees source, counts, failure reason and last successful update; no record modified. |
 
 ### 3.3 Use Case Diagrams
 
@@ -690,7 +784,7 @@ The Owner sees one opportunity's applicants. "Rank with AI" orders them with rea
 
 ![UI-07 Questions and Discussions thread](images/ui-07-board.png)
 
-Posts show role, member label, votes and a report button. The asker can mark the best answer and boost. The search box returns linked past answers.
+Posts show role, member label, votes and a report button. Only the asker sees the best-answer and boost controls; the illustrated viewer is another verified Student, so those controls are absent. The search box returns linked past answers. On an unverified posting attempt, the post is not saved, the entered text is kept and the screen explains how to verify the institutional e-mail. A failed search or save shows a clear message; the user can retry after checking the thread (FR-03, NFR-19).
 
 ### 4.8 UI-08: University Chatbot
 
@@ -737,22 +831,36 @@ Tabs hold reports, users, AI settings, the audit log and imports. Every action a
 
 ### 5.3 Data Flow Diagrams
 
-Rectangles: external entities; rounded boxes: processes; cylinders: data stores; arrows: data flows.
+Rectangles: external entities; rounded boxes: processes; cylinders: data stores; arrows: data flows. Two-headed flows group the request and return data (first label in the declared source-to-target direction, second in reverse).
 
 #### 5.3.1 Level 0
 
 ![DFD Level 0](images/dfd-0.png)
 
-SynapseITU is one process that exchanges data with users, AI providers and university sources.
+SynapseITU is one process. Its grouped external data flows are decomposed in Level 1; the provider inputs/outputs, masked traces, e-mail delivery and university-source exchanges retain the same direction.
 
 #### 5.3.2 Level 1
 
 ![DFD Level 1](images/dfd-1.png)
 
-Nine processes share eight data stores (D1 to D8); the diagram shows each read and write. Level 2 details P4.
+Nine processes use eight data stores. External flows pass through processes, not directly to stores. Level 2 details P4.
+
+| Process | Purpose and principal stores |
+|---|---|
+| P1 Manage accounts | Registration, verification and sessions; D1 |
+| P2 Manage profiles and CVs | Profile, private CV, summary and adaptation; D2, D3, D5 |
+| P3 Manage opportunities and applications | Opportunities, applicants and status history; D3 |
+| P4 Search and match | Eligibility, AI ranking and independent discovery; D2, D3, D5, D8 |
+| P5 Run boards and knowledge search | Posts, votes, reports and linked snippets; D4, D8 |
+| P6 Answer chat questions | Platform-grounded answers; D2, D3, D7 |
+| P7 Manage credits and notifications | Rewards, ledger, AI allowance and inbox; D5, D6 |
+| P8 Import university data | Validated records and indexing; D7, D8 |
+| P9 Administer platform | Settings, reports, audit and import status; D1, D4, D5, D7 |
+
+D1: users and audit history; D2: profiles, private CVs and summaries; D3: opportunities, applications and interest requests; D4: posts, votes and reports; D5: credits, usage and settings; D6: notifications; D7: university records and import outcomes; D8: search vectors/indexes.
 
 #### 5.3.3 Level 2: P4 Search and Match
 
 ![DFD Level 2 for P4](images/dfd-2-search.png)
 
-P4.0 searches by keywords (D3) for P4.1, which checks eligibility; P4.2 checks the AI allowance; P4.3 shortlists by similarity and P4.4 ranks with the LLM; P4.5 validates the answer or falls back to similarity or full-text order (D3); P4.6 matches interests.
+P4.0 filters opportunities by keywords (D3); P4.1 checks eligibility using D2/D3 and returns verdicts or the eligible AI pool. P4.2 checks the AI switch and allowance (D5) before a rank request; P4.3 shortlists by similarity (D2/D8); P4.4 ranks with the LLM. P4.5 validates ranking or falls back to similarity, then to full-text order from D3, always within the eligible pool. P4.6 independently matches CV summaries/interests against published opportunities, with its switch and fallback; P4.7 ranks an Owner's applicants using consented summaries and requirements, without changing statuses. The tracing flow represents masked traces; applicable AI usage goes to D5. The combined external inputs, outputs and stores match P4 in Level 1.
