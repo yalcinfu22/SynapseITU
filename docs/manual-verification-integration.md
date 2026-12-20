@@ -72,7 +72,25 @@ retention is introduced. Ahmed and Najib must confirm proof and pending-request
 retention policy, including whether a denial should remain non-suspending, before
 release.
 
-Browser/real SMTP acceptance (still required, using a disposable environment):
+Prior exact-head evidence: commit `c4a57f0aab02b8d79b842f976aa349f1de6428f2`
+passed the dedicated real PostgreSQL step in [CI run 50618319825](https://github.com/yalcinfu22/SynapseITU/actions/runs/50618319825)
+(5 passed, 7 deselected, zero skips in the selected cases), and
+[security run 50618319798](https://github.com/yalcinfu22/SynapseITU/actions/runs/50618319798)
+passed. This evidence applies to that commit; rerun on any new head.
+
+The account page now provides authenticated resend, reports queued delivery
+rather than claiming an email has been sent, and handles cooldown. The
+expired-link page uses the same authenticated request transport.
+
+The dedicated `Manual verification browser acceptance` workflow drives the
+following steps against a disposable database, real backend, real Chromium
+frontend and real Mailpit server. SMTP starts unavailable and Mailpit is
+started only after the administrator decisions. The test advances only waiting
+times on the synthetic rows; the actual delivery worker performs all SMTP
+attempts. No mocked browser calls or mail injection are used. Its result is
+required on the new head before release.
+
+Browser/real SMTP acceptance protocol:
 
 1. Register and log in as a synthetic student with an allowed institutional
    domain. Use a separately authenticated administrator session.
@@ -89,3 +107,17 @@ Browser/real SMTP acceptance (still required, using a disposable environment):
    access. Recheck the queue and audit history.
 6. Record the exact head SHA, observed browser results and relevant CI run URL;
    do not treat mocked transport or component tests as this acceptance pass.
+
+
+### Owner policy proposal (not yet approved)
+
+An administrator should corroborate the claimed institutional identity through
+a trusted institution-controlled channel independent of the student's submitted
+address (for example, the institutional directory or registrar). Do not request
+or retain identity documents in this queue. Record only the existing audited
+decision and target reference. Propose expiring unresolved requests after
+30 days, clearing their subject reference rather than deleting audit history;
+this would require an agreed cleanup implementation and tests. Denial closes
+that request only, allowing legitimate later verification via a fresh email;
+suspension remains a separate administrator action. Ahmed and Najib must agree
+on the retention period, trusted channels and denial semantics before release.
