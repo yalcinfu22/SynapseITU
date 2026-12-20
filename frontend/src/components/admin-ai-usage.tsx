@@ -77,7 +77,7 @@ export function AdminAiUsage() {
     {state.status === "loaded" && <>
       <p className="text-[var(--muted)]">
         <time dateTime={state.report.starts_at}>{formatDateTime(state.report.starts_at, language)}</time>
-        {" – "}
+        {" \u2013 "}
         <time dateTime={state.report.ends_at}>{formatDateTime(state.report.ends_at, language)}</time>
       </p>
       {state.report.items.length === 0 ? <p role="status">{t.usageEmpty}</p> :
