@@ -32,6 +32,7 @@ from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
+from app.candidate_ranking.runtime import build_candidate_ranking
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
@@ -175,6 +176,7 @@ def create_app(
         install_profile_runtime_dependencies(app)
 
     app.state.question_boosts = None
+    app.state.candidate_ranking_service = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -217,6 +219,9 @@ def create_app(
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
             SqlKnowledgeSearchRepository(database), build_embedding_client()
+        )
+        app.state.candidate_ranking_service = build_candidate_ranking(
+            app.state, database, session_factory(engine)
         )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.

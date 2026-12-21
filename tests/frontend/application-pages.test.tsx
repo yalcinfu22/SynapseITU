@@ -10,8 +10,9 @@ import OpportunityPage from "@/app/opportunities/[id]/page";
 import ManageOpportunityPage from "@/app/owner/opportunities/[id]/page";
 import { DEFAULT_LANGUAGE, LanguageProvider } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/applications";
+import { texts as rankingTexts } from "@/i18n/resources/candidate-ranking";
 import { ApiRequestError } from "@/lib/api";
-import { eligibilityProblems, interestSide, type InterestRequest } from "@/lib/applications";
+import { eligibilityProblems, interestSide, shortId, type InterestRequest } from "@/lib/applications";
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -301,6 +302,56 @@ describe("the owner's applicants (FR-31)", () => {
     render(<ManageOpportunityPage />);
     expect(await screen.findAllByText(/Vision lab assistant/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: t.applicantsTitle })).toBeNull();
+    expect(screen.queryByRole("heading", { name: rankingTexts[DEFAULT_LANGUAGE].title })).toBeNull();
+  });
+
+  it("ranks the applicants with AI and names them as the list does (WBS-8.4, UC-11)", async () => {
+    const second = application({ id: "app-2", student_id: "9a1b2c3d-0000-4000-8000-000000000002" });
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application(), second] }),
+      "/opportunities/opp-1/candidate-ranking": (o) =>
+        o?.method === "POST"
+          ? {
+              outcome: "ok",
+              mode: "llm",
+              candidates: [
+                {
+                  application_id: "app-2",
+                  score: 90,
+                  evidence: [{ requirement_id: "req-python", phrase: "Python" }],
+                  with_evidence: ["req-python"],
+                  without_evidence: ["req-english"],
+                  not_ranked: null,
+                },
+                {
+                  application_id: "app-1",
+                  score: null,
+                  evidence: [],
+                  with_evidence: [],
+                  without_evidence: [],
+                  not_ranked: "no_summary",
+                },
+              ],
+            }
+          : undefined,
+    });
+    const r = rankingTexts[DEFAULT_LANGUAGE];
+    render(<ManageOpportunityPage />);
+    const secondName = t.applicant(2, shortId(second.student_id));
+    expect(await screen.findByText(secondName)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: r.rank }));
+    const ranked = await screen.findByRole("listitem", { name: secondName });
+    expect(within(ranked).getByText("90")).toBeTruthy();
+    // The evidence is shown next to the requirement as the page writes it.
+    expect(within(ranked).getByText("Python:")).toBeTruthy();
+    expect(within(ranked).getByText("EN ≥ C1")).toBeTruthy();
+    const rest = screen.getByRole("region", { name: r.notRankedTitle });
+    expect(within(rest).getByText(t.applicant(1, shortId(application().student_id)))).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/candidate-ranking", {
+      method: "POST",
+      timeoutMs: 150_000,
+    });
   });
 });
 

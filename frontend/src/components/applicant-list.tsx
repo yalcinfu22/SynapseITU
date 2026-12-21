@@ -27,7 +27,14 @@ import {
 
 type Asking = { application: Application; status: "accepted" | "rejected" } | null;
 
-export function ApplicantList({ opportunityId }: { opportunityId: string }) {
+export function ApplicantList({
+  opportunityId,
+  onLoaded,
+}: {
+  opportunityId: string;
+  // The page names the applicants the same way. Give a stable function (a state setter).
+  onLoaded?: (items: Application[]) => void;
+}) {
   const { request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -40,10 +47,14 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
   useEffect(() => {
     let live = true;
     applicants(request, opportunityId)
-      .then((result) => { if (live) setItems(result.items); })
+      .then((result) => {
+        if (!live) return;
+        setItems(result.items);
+        onLoaded?.(result.items);
+      })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [request, opportunityId]);
+  }, [request, opportunityId, onLoaded]);
 
   function note(id: string, ok: boolean, text: string) {
     setNotes((n) => ({ ...n, [id]: { ok, text } }));

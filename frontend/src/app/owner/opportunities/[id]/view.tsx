@@ -7,8 +7,9 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplicantList } from "@/components/applicant-list";
 import { useAuth } from "@/components/auth-provider";
+import { CandidateRanking } from "@/components/candidate-ranking";
 import { OpportunityForm } from "@/components/opportunity-form";
-import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
+import { RequirementList, STATUS_TONE, requirementText } from "@/components/opportunity-requirements";
 import { OwnerGate } from "@/components/owner-gate";
 import { useInstitutions } from "@/components/use-institutions";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { useLanguage } from "@/i18n/language-provider";
 import { texts as applicationTexts } from "@/i18n/resources/applications";
 import { texts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
+import { shortId, type Application } from "@/lib/applications";
 import {
   ACTIONS,
   changeStatus,
@@ -45,6 +47,7 @@ function Manage({ id }: { id: string }) {
   const [asking, setAsking] = useState<Action | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const [applicantItems, setApplicantItems] = useState<Application[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -85,6 +88,17 @@ function Manage({ id }: { id: string }) {
   if (opportunity === null || institutions === null) return <LoadingState message={t.loading} />;
 
   const institution = institutions.find((i) => i.id === opportunity.institution_id);
+  // The ranking names each applicant as the list below does (WBS-8.4, UC-11).
+  const applicantNames = Object.fromEntries(
+    applicantItems.map((a, index) => [
+      a.id,
+      applicationTexts[language].applicant(index + 1, shortId(a.student_id)),
+    ]),
+  );
+  const rankingRequirements = opportunity.requirements.map((r) => ({
+    id: r.id,
+    label: requirementText(r, t),
+  }));
   const dialog = asking ? CONFIRM[asking] : undefined;
 
   return (
@@ -139,8 +153,16 @@ function Manage({ id }: { id: string }) {
           <h2 id="applicants-heading" className="mb-3 text-lg font-semibold">
             {applicationTexts[language].applicantsTitle}
           </h2>
-          <ApplicantList opportunityId={opportunity.id} />
+          <ApplicantList opportunityId={opportunity.id} onLoaded={setApplicantItems} />
         </section>
+      )}
+
+      {opportunity.status !== "draft" && (
+        <CandidateRanking
+          opportunityId={opportunity.id}
+          requirements={rankingRequirements}
+          applicantNames={applicantNames}
+        />
       )}
 
       <section aria-labelledby="edit-heading">
