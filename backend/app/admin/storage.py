@@ -3,7 +3,7 @@
 import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import bindparam, text
@@ -11,12 +11,14 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.admin.manual_verification import ManualVerificationRequest
 from app.admin.models import AdminAuditEvent, SettingsAuditEvent, SettingValue
 from app.admin.repository import SettingsWriteError
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_repository import UserChangeConflict, UserWriteError
 from app.auth.storage import SqlAuthRepository
 from app.errors import ApiError, FieldError, validation_error
+from app.outbox import VERIFICATION_TOPIC, close_exhausted_verifications
 
 _USER = """id, name, email, role, verified_at IS NOT NULL AS verified,
            suspended_at IS NOT NULL AS suspended"""
@@ -192,6 +194,109 @@ class AdminStore:
             changed = ManagedUser(**result.mappings().one())
             await self._append(event)
         return changed
+
+    async def manual_verification_requests(
+        self, *, after: str | None, limit: int
+    ) -> list[ManualVerificationRequest]:
+        async with self._transaction():
+            rows = await self.db.execute(
+                text("""
+                    SELECT o.event_key AS request_id,u.id AS user_id,u.name,u.email,
+                           o.finished_at AS failed_at
+                    FROM outbox_events o JOIN users u ON u.id=o.subject_id
+                    WHERE o.topic=:topic AND o.outcome='exhausted' AND o.attempt_count=4
+                      AND u.verified_at IS NULL AND u.suspended_at IS NULL
+                      AND u.role IN ('student','owner')
+                      AND (CAST(:after AS text) IS NULL OR o.event_key > :after)
+                    ORDER BY o.event_key LIMIT :limit
+                """),
+                {"topic": VERIFICATION_TOPIC, "after": after, "limit": limit},
+            )
+            return [ManualVerificationRequest(**row) for row in rows.mappings()]
+
+    async def decide_manual_verification(
+        self, admin_id: UUID, request_id: str, *, approved: bool
+    ) -> None:
+        async with self._transaction():
+            # Same lock order as role/suspension changes; user before outbox rows.
+            await self.db.execute(text("SELECT pg_advisory_xact_lock(411, 22)"))
+            if not await self._lock_active_admin(admin_id):
+                raise ApiError(403, "forbidden", "Administrator access is required.")
+            params = {"key": request_id, "topic": VERIFICATION_TOPIC}
+            subject = await self.db.scalar(
+                text("""
+                    SELECT subject_id FROM outbox_events WHERE event_key=:key
+                    AND topic=:topic AND outcome='exhausted' AND attempt_count=4
+                """),
+                params,
+            )
+            if subject is None:
+                raise ApiError(409, "verification_request_closed", "Request is no longer pending.")
+            user = (
+                (
+                    await self.db.execute(
+                        text("""
+                        SELECT id,email FROM users WHERE id=:id AND verified_at IS NULL
+                        AND suspended_at IS NULL AND role IN ('student','owner')
+                        FOR NO KEY UPDATE
+                    """),
+                        {"id": subject},
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if user is None:
+                raise ApiError(409, "verification_request_closed", "Request is no longer pending.")
+            # Recheck the exact request after obtaining the account lock.
+            pending = await self.db.scalar(
+                text("""
+                    SELECT true FROM outbox_events WHERE event_key=:key AND topic=:topic
+                      AND outcome='exhausted' AND attempt_count=4 AND subject_id=:id FOR UPDATE
+                """),
+                {**params, "id": subject},
+            )
+            if not pending:
+                raise ApiError(409, "verification_request_closed", "Request is no longer pending.")
+            now = datetime.now(UTC)
+            if approved:
+                domain = user["email"].rpartition("@")[2].lower()
+                institution = await self.db.scalar(
+                    text("""
+                        SELECT institution_id FROM institution_domains
+                        WHERE :domain=domain OR right(:domain,length(domain)+1)='.'||domain
+                        ORDER BY length(domain) DESC LIMIT 1 FOR SHARE
+                    """),
+                    {"domain": domain},
+                )
+                if institution is None:
+                    raise ApiError(
+                        409, "domain_not_allowed", "Institutional domain is not allowed."
+                    )
+                await self.db.execute(
+                    text(
+                        "UPDATE users SET verified_at=:now,institution_id=:institution WHERE id=:id"
+                    ),
+                    {"now": now, "institution": institution, "id": subject},
+                )
+                await self.db.execute(
+                    text("""
+                        UPDATE auth_tokens SET consumed_at=:now WHERE user_id=:id
+                        AND purpose='verify' AND consumed_at IS NULL
+                    """),
+                    {"now": now, "id": subject},
+                )
+            # Approval or denial closes this account's existing exhausted requests.
+            await close_exhausted_verifications(self.db, subject)
+            await self._append(
+                AdminAuditEvent(
+                    admin_id=admin_id,
+                    target_ref=str(subject),
+                    occurred_at=now,
+                    action="verification.approve" if approved else "verification.deny",
+                    target_type="user",
+                )
+            )
 
     async def audit_events(
         self,

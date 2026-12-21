@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -24,6 +24,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.ai_search.ports import FeatureSwitch
+from app.cv_adaptor.runtime import CvAdaptorConfig, RunningCvAdaptor, build_cv_adaptor
+from app.cv_summary.runtime import CvSummaryConfig, open_cv_summary_runtime
 from app.errors import ApiError
 from app.profiles.cv_cleanup import CvCleanupWorker
 from app.profiles.cv_db_repository import create_cv_transactions
@@ -145,6 +147,7 @@ class RunningProfileRuntime:
     summary_worker: CvSummaryWorker | None
 
     upload_gate: CvUploadGate
+    cv_adaptor: RunningCvAdaptor | None = None
 
 
 async def run_worker_loop(
@@ -257,6 +260,8 @@ async def open_profile_runtime(
     generator: CvSummaryGenerator | None = None,
     extractor: PdfTextExtractor | None = None,
     run_workers: bool = True,
+    cv_adaptor_config: CvAdaptorConfig | None = None,
+    cv_summary_config: CvSummaryConfig | None = None,
 ) -> AsyncIterator[RunningProfileRuntime]:
     """Construct and safely dispose the configured profile runtime.
 
@@ -271,6 +276,13 @@ async def open_profile_runtime(
         raise ProfileRuntimeConfigError(
             "Summary processing requires both switch and generator adapters."
         )
+
+    if cv_summary_config is not None:
+        if switches is not None or generator is not None:
+            raise ProfileRuntimeConfigError(
+                "Choose configured CV summary or injected adapters, not both."
+            )
+        cv_summary_config.validate_profile(config)
 
     engine = create_async_engine(
         config.database_url,
@@ -288,6 +300,8 @@ async def open_profile_runtime(
     stop = asyncio.Event()
 
     tasks: list[asyncio.Task[None]] = []
+    cv_adaptor = None
+    summary_stack = AsyncExitStack()
 
     try:
         sessions = async_sessionmaker(
@@ -359,6 +373,11 @@ async def open_profile_runtime(
 
         summary_worker = None
 
+        if cv_summary_config is not None:
+            switches, generator = await summary_stack.enter_async_context(
+                open_cv_summary_runtime(cv_summary_config, config, sessions)
+            )
+
         if switches is not None and generator is not None:
             summary_worker = CvSummaryWorker(
                 transactions=summary_transactions,
@@ -371,7 +390,17 @@ async def open_profile_runtime(
                 retry_delay=config.summary_retry_delay,
             )
 
+        cv_adaptor = await build_cv_adaptor(
+            engine,
+            sessions,
+            storage=storage,
+            extractor=bounded_extractor,
+            consent=config.consent_policy,
+            config=cv_adaptor_config,
+        )
+
         runtime = RunningProfileRuntime(
+            cv_adaptor=cv_adaptor,
             profiles=profiles,
             cv_service=cv_service,
             summary_reader=summary_reader,
@@ -383,6 +412,18 @@ async def open_profile_runtime(
         )
 
         if run_workers:
+            if cv_adaptor is not None:
+                tasks.append(
+                    asyncio.create_task(
+                        run_worker_loop(
+                            name="cv_adaptor_recovery",
+                            operation=cv_adaptor.recover_once,
+                            stop=stop,
+                            poll_seconds=config.worker_poll_seconds,
+                        )
+                    )
+                )
+
             tasks.append(
                 asyncio.create_task(
                     run_worker_loop(
@@ -418,4 +459,11 @@ async def open_profile_runtime(
                 await asyncio.gather(*tasks)
 
         finally:
-            await engine.dispose()
+            try:
+                if cv_adaptor is not None:
+                    await cv_adaptor.close()
+            finally:
+                try:
+                    await summary_stack.aclose()
+                finally:
+                    await engine.dispose()

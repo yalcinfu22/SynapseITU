@@ -302,7 +302,7 @@ describe("application shell", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "English" }),
+      screen.getByRole("button", { name: "EN English" }),
     );
 
     expect(
