@@ -68,7 +68,7 @@ async def test_scores_of_separate_batches_are_merged_by_score(make_ranker):
 
 def answer(*rows: tuple[str, int, str]) -> str:
     return json.dumps(
-        {"rankings": [{"opportunity_id": i, "score": s, "reason": r} for i, s, r in rows]}
+        {"rankings": [{"opportunity_id": i, "score": s, "fit": r, "gap": ""} for i, s, r in rows]}
     )
 
 
@@ -79,8 +79,8 @@ INVALID_ANSWERS = {
     "duplicate-id": answer(("a", 50, "x"), ("a", 60, "x"), ("b", 50, "x")),
     "score-too-high": answer(("a", 101, "x"), ("b", 50, "x")),
     "score-too-low": answer(("a", -1, "x"), ("b", 50, "x")),
-    "empty-reason": answer(("a", 50, ""), ("b", 50, "x")),
-    "long-reason": answer(("a", 50, "x" * 401), ("b", 50, "x")),
+    "empty-fit": answer(("a", 50, ""), ("b", 50, "x")),
+    "long-fit": answer(("a", 50, "x" * 401), ("b", 50, "x")),
     "no-rankings": json.dumps({"rankings": []}),
 }
 
