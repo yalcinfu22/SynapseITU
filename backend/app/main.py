@@ -33,6 +33,7 @@ from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
+from app.catalogue.api import router as catalogue_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
@@ -293,6 +294,7 @@ def create_app(
     )
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
+    app.include_router(catalogue_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
