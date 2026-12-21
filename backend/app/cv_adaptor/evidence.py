@@ -10,7 +10,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 
-from app.cv_adaptor.context import qualification_lines
+from app.cv_adaptor.context import qualification_lines, skill_list_items
 from app.cv_adaptor.limits import (
     MAX_CANDIDATES,
     MAX_EVIDENCE_ASSOCIATIONS,
@@ -139,7 +139,10 @@ def _candidates(cv_text: str, skill_list: bool = False) -> Iterator[_Candidate]:
     for line in cv_text.splitlines():
         label, separator, value = line.partition(":")
 
-        if not separator:
+        if skill_list and not separator:
+            # A plain list line of a skills section: the whole line is the list.
+            label, value = "", line
+        elif not separator:
             continue
 
         label = _normalize(label)
@@ -151,7 +154,9 @@ def _candidates(cv_text: str, skill_list: bool = False) -> Iterator[_Candidate]:
         if skill_list or label in {"skills", "skill", "learning"}:
             learning = label == "learning"
 
-            for term in value.split(","):
+            terms = skill_list_items(value) if skill_list else value.split(",")
+
+            for term in terms:
                 term = term.strip()
 
                 if not term:

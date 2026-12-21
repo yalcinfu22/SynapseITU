@@ -9,6 +9,7 @@ import re
 import unicodedata
 from collections.abc import Iterator
 
+from app.catalogue import find
 from app.profiles.cv_summary_evidence import heading_section
 
 _QUALIFICATION_LABELS = frozenset(
@@ -46,6 +47,36 @@ _OWNER_HEADINGS = frozenset(
 )
 
 _SUB_LABEL = re.compile(r"[^\W\d_][\w &/+.#-]*")
+
+# The items of a list line of a skills section, and a bullet before the line.
+_LIST_BREAK = re.compile(r"[,;|•·]")
+_BULLET = re.compile(r"^\s*(?:[-*•·▪○‣–—]+|\d{1,2}[.)])\s+")
+_VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+
+
+def skill_list_items(text: str) -> list[str]:
+    """The items of a list of skills: separated by commas, semicolons, bars or bullets."""
+
+    items = (
+        item.strip().removesuffix(".").strip() for item in _LIST_BREAK.split(_BULLET.sub("", text))
+    )
+    return [item for item in items if item]
+
+
+def _plain_list(line: str) -> bool:
+    """A plain line of a skills section that is a list, not a sentence: each item has at most
+    four words, and at least one item is a skill of the catalogue."""
+
+    items = [item.strip() for item in _LIST_BREAK.split(_BULLET.sub("", line).strip())]
+
+    if any(not item or len(item.removesuffix(".").split()) > 4 for item in items):
+        return False
+
+    return any(
+        find("skill", _VERSION.sub("", item.removesuffix(".").strip())) is not None
+        for item in items
+    )
+
 
 _HEADER_FIELDS = frozenset(
     {
@@ -223,7 +254,8 @@ def qualification_lines(
 
     Standalone explicit labels and known qualification headings are
     accepted. Under a skills heading, a line with a short sub-label
-    ("Frontend: React, TypeScript") is a list of skills.
+    ("Frontend: React, TypeScript") and a plain list line ("Python, Java,
+    SQL", "Docker | Git") are lists of skills.
 
     A known section heading starts a new section. The text of a PDF CV
     has no blank lines, so its headings are the only boundaries.
@@ -371,6 +403,24 @@ def qualification_lines(
                     section_blocked = True
 
                 reorder_safe = False
+                continue
+
+            if opens is None and skills_section and not separator and _plain_list(line):
+                normalized_line = _normalize(line)
+
+                if _LEARNING_INTENT.search(normalized_line) or _AMBIGUOUS_VALUE.search(
+                    normalized_line
+                ):
+                    section.clear()
+                    section_blocked = True
+                    reorder_safe = False
+                    continue
+
+                if not (scope_blocked or section_blocked):
+                    section.append((line, span))
+                    skill_lists.add(span)
+                    reorder_safe = False
+
                 continue
 
             if opens is not None or heading in _QUALIFICATION_HEADINGS:
