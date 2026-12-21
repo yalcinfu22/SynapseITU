@@ -8,7 +8,7 @@ State: `dev` at `f7ec3bb` (2026-12-21). Issue #233 wants one start command, `doc
 - Ollama on the host: `ollama pull qwen3.5:9b`, `ollama pull qwen3-embedding:0.6b`; check with `ollama list`. The demo uses `qwen3.5:9b`: set `LLM_MODEL=qwen3.5:9b` in `.env`, and in `backend/.env` for Section 4. The default of `.env.example` is `qwen3.5:4b-q4_K_M`.
 - Keep ports 3000 and 8000: the local log-in works only with `http://localhost:3000` and `http://localhost:8000`.
 - Another SynapseITU stack on the computer: add `-p <name>` to each `docker compose` command, or the commands use its database (`compose.yml` names the project `synapseitu`).
-- Git Bash: put `MSYS_NO_PATHCONV=1` before a command with `--entrypoint /app/...`.
+- Git Bash: put `MSYS_NO_PATHCONV=1` before each command that names a path of a container (`--entrypoint /app/...`, and the `docker compose run` of Troubleshooting 1).
 
 ## 2. Start
 
@@ -58,7 +58,7 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 2. The student logs in at http://localhost:3000/login.
 3. Search: press "Ara". Each result has a verdict.
 4. After Section 4, open "Bana en uygunlar" (opening it starts one run): each result has a reason, and the limit shows one run less.
-5. `docker compose exec db psql -U synapseitu -d synapseitu -c "select feature, kind, model, ok, count(*) from ai_usage group by 1,2,3,4"` shows only the models of `.env`: 0 calls to a hosted model.
+5. `docker compose exec db psql -U synapseitu -d synapseitu -c "select feature, kind, model, ok, count(*) from ai_usage group by 1,2,3,4"` shows only the models of `.env`: 0 calls to a hosted model. The table has the calls of the backend only; Discovery runs in its own process and writes no row.
 
 ## Troubleshooting
 
