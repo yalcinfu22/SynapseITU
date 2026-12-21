@@ -50,13 +50,13 @@ def test_the_entries_that_a_text_names(text, names):
         (
             "Makine öğrenmesi ve robotik ilgi alanlarınız uyuyor.",
             "",
-            "CV özetinizle ortak: Python, Robotics.",
+            "CV özetinizle ortak: Python, Robotik.",
             True,
         ),
         # an entry that is in neither text
-        ("Docker deneyiminiz uyuyor.", "", "CV özetinizle ortak: Python, Robotics.", True),
+        ("Docker deneyiminiz uyuyor.", "", "CV özetinizle ortak: Python, Robotik.", True),
         # a number that the summary does not have
-        ("3 yıllık Python deneyiminiz uyuyor.", "", "CV özetinizle ortak: Python, Robotics.", True),
+        ("3 yıllık Python deneyiminiz uyuyor.", "", "CV özetinizle ortak: Python, Robotik.", True),
         # gap: an entry that the summary has, or that the opportunity does not ask, is left out
         ("Python biliyorsunuz.", "CV özeti Python'ı göstermiyor.", "Python biliyorsunuz.", False),
         ("Python biliyorsunuz.", "CV özeti Docker'ı göstermiyor.", "Python biliyorsunuz.", False),
