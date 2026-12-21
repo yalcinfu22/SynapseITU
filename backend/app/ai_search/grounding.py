@@ -78,6 +78,16 @@ def named_entries(text: str) -> set[str]:
     return names
 
 
+@cache
+def _turkish_names() -> dict[str, str]:
+    return {term.name: term.tr for term in ENTRIES}
+
+
+def _display(name: str, language: str) -> str:
+    """The name of an entry in the language of the run: the Turkish name for "tr"."""
+    return _turkish_names()[name] if language == "tr" else name
+
+
 def checked_reason(
     fit: str, gap: str, summary: str, opportunity: str, language: str
 ) -> tuple[str, bool]:
@@ -87,7 +97,7 @@ def checked_reason(
     if not (
         named_entries(fit) <= have and set(_NUMBER.findall(fit)) <= set(_NUMBER.findall(summary))
     ):
-        shared = sorted(have & offered, key=str.casefold)
+        shared = sorted((_display(name, language) for name in have & offered), key=str.casefold)
         text = f"{SHARED[language]} {', '.join(shared)}." if shared else NO_REASON[language]
         return text, True
     fit, gap = fit.strip(), gap.strip()
