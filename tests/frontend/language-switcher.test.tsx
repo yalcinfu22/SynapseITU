@@ -23,14 +23,28 @@ describe("language switcher (WBS-14.4, NFR-16)", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Türkçe" })
+      screen.getByRole("button", { name: "TR Türkçe" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
 
     expect(
-      screen.getByRole("button", { name: "English" })
+      screen.getByRole("button", { name: "EN English" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
+  });
+
+  it("includes the compact visible labels at the start of the accessible names", () => {
+    render(
+      <LanguageProvider>
+        <LanguageSwitcher />
+      </LanguageProvider>,
+    );
+
+    for (const [name, text] of [["TR Türkçe", "TR"], ["EN English", "EN"]]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.textContent).toBe(text);
+      expect(button.getAttribute("aria-label")?.startsWith(text)).toBe(true);
+    }
   });
 
   it("switches the selected language and accessible labels", () => {
@@ -41,7 +55,7 @@ describe("language switcher (WBS-14.4, NFR-16)", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "English" }),
+      screen.getByRole("button", { name: "EN English" }),
     );
 
     expect(document.documentElement.lang).toBe("en");
@@ -51,12 +65,12 @@ describe("language switcher (WBS-14.4, NFR-16)", () => {
     ).toBeTruthy();
 
     expect(
-      screen.getByRole("button", { name: "English" })
+      screen.getByRole("button", { name: "EN English" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Türkçe" }),
+      screen.getByRole("button", { name: "TR Türkçe" }),
     );
 
     expect(document.documentElement.lang).toBe("tr");

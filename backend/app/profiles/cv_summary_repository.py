@@ -112,7 +112,8 @@ class CvSummaryRepository(Protocol):
         """Persist a result only for the matching current claim.
 
         A pending result schedules a later attempt when the retry
-        budget allows it.
+        budget allows it. Unsupported evidence has no future retry.
+        Exhausted is a read-only state derived from the attempt budget.
 
         A stale, deleted, expired or superseded claim returns False.
         Never recreate deleted metadata or summaries.

@@ -4,10 +4,11 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.authorization import require_admin
+from app.admin.manual_verification import ManualVerificationDecision, ManualVerificationPage
 from app.admin.schemas import (
     AuditFilter,
     AuditPage,
@@ -24,7 +25,7 @@ from app.admin.storage import AdminStore
 from app.admin.user_models import ManagedUser, UserQuery
 from app.admin.user_service import UserManagementService
 from app.auth.current_user import CurrentUser, Role, get_current_user
-from app.errors import error_responses
+from app.errors import ApiError, error_responses
 
 
 def active_admin(
@@ -88,6 +89,29 @@ def create_admin_router(sessions: async_sessionmaker[AsyncSession]) -> APIRouter
         service = UserManagementService(store)
         operation = service.suspend if data.suspended else service.reactivate
         return await operation(actor, user_id, confirmed=data.confirmed)
+
+    @router.get("/verification-requests")
+    async def verification_requests(
+        actor: Admin,
+        store: Store,
+        after: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> ManualVerificationPage:
+        return ManualVerificationPage(
+            items=await store.manual_verification_requests(after=after, limit=limit)
+        )
+
+    @router.patch("/verification-requests/{request_id}", responses=error_responses(409))
+    async def decide_verification(
+        request_id: Annotated[str, Path(pattern=r"^[a-f0-9]{64}$")],
+        data: ManualVerificationDecision,
+        actor: Admin,
+        store: Store,
+    ) -> dict[str, str]:
+        if not data.confirmed or (data.approved and not data.identity_checked):
+            raise ApiError(422, "confirmation_required", "Confirm the decision and identity check.")
+        await store.decide_manual_verification(actor.id, request_id, approved=data.approved)
+        return {"status": "approved" if data.approved else "denied"}
 
     @router.get("/settings")
     async def settings(actor: Admin, store: Store) -> SettingsPage:

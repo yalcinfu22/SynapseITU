@@ -18,10 +18,33 @@ jobs:
   backend:
     name: Backend lint and tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: synapseitu
+          POSTGRES_PASSWORD: synapseitu-local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U synapseitu"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - name: Ruff lint, format check and pytest (Docker test stage)
         run: docker build -f backend/Dockerfile --target test -t synapseitu-backend:test .
+      - name: Password reset PostgreSQL integration tests
+        run: >-
+          docker run --rm --network host -e SYNAPSEITU_TEST_POSTGRES=1
+          synapseitu-backend:test uv run --locked --all-groups python -m pytest -c pyproject.toml -q
+          ../tests/backend/integration/test_password_reset_flow.py
+      - name: Manual verification PostgreSQL acceptance
+        run: >-
+          docker run --rm --network host -e SYNAPSEITU_TEST_POSTGRES=1
+          synapseitu-backend:test uv run --locked --all-groups python -m pytest -c pyproject.toml -q
+          ../tests/backend/integration/test_account_flow.py -k exhausted_delivery
 
   frontend:
     name: Frontend lint, typecheck and tests

@@ -138,3 +138,67 @@ result of each case stays pending.
 - **Chatbot tools.** The tool tests call the tools directly.
   `tests/backend/unit/test_chatbot_with_real_tools.py` (#161) runs the chat
   flow with the real tools and a scripted model. No test uses a real model.
+
+## Module-level acceptance and verification — 20 December 2026
+
+Owner: Ahmet Yusuf Kurukız (WBS-3.1, 4.1, 4.2, 8.3; WBS-15.5 UI checks).
+
+The following cases supplement E01, E04, E05, E09 and E10. Verification evidence
+is attributed to the tested revisions. All integrated release results remain
+Pending until the complete workflows pass on the agreed demo deployment.
+
+| Case | Requirements | Acceptance checks |
+|---|---|---|
+| E01 — Profile | FR-17–19, FR-71 | Persist five profile sections; preserve invalid input; award the configured profile reward (initially 10 credits) exactly once; verify consent, private PDF storage, replacement, deletion and role isolation. |
+| E04 — CV Summary | FR-21, NFR-22–23 | Verify schema validation, source grounding, timeout and retry behavior, ten synthetic CVs, student display and stale-result invalidation. |
+| E04 — CV Adaptor | FR-22–24, FR-60 | Assess all opportunity requirements, reject fabricated suggestions, persist decisions, export accepted edits only and verify allowance and credit settlement. Evaluate ten synthetic CV–opportunity pairs. |
+| E05 — Discovery | FR-40–42, NFR-17, NFR-27 | Verify independent service routing, published opportunity visibility, source links, interest matching, full-text fallback after the specified 4-second embedding timeout, and feature-switch isolation. |
+| E09 — Privacy | FR-09, NFR-06–07 | Verify approved recipients, minimized inputs, authorization, private storage, stale dispatch protection and coordinated account deletion. |
+| E10 — UI quality | MC-07–11 | Measure LCP, both viewport widths, accessibility, keyboard navigation, SUS and TR/EN language completeness under the existing measurement conditions above. |
+
+### Existing verification evidence
+
+- **Profile ([#113](https://github.com/yalcinfu22/SynapseITU/issues/113)):**
+  [25 authenticated browser/PostgreSQL checkpoints](https://github.com/yalcinfu22/SynapseITU/issues/113#issuecomment-7866269134)
+  passed at `b1a80574`, including private PDF lifecycle and repeated-save reward
+  protection. Full account erasure and concurrent reward acceptance remain pending.
+- **CV Summary ([#64](https://github.com/yalcinfu22/SynapseITU/issues/64),
+  [#205](https://github.com/yalcinfu22/SynapseITU/pull/205)):** 286 focused
+  PostgreSQL tests passed in contributor verification at `f92c374`.
+  Furkan reported 3,081 backend passes (7 Windows-only skips) and 428 frontend
+  passes on synchronized head `93a4fb2`, plus a successful local synthetic CV
+  and Most Fitting workflow. Historical ten-sample [core evaluation](../evaluation/cv-summary/README.md)
+  run 4 returned 10 ready summaries, 9 exact matches and zero unexpected
+  items, but predates the integrated runtime evidence filter. Final integrated
+  evaluation and [#225](https://github.com/yalcinfu22/SynapseITU/pull/225) remain pending.
+- **CV Adaptor ([#124](https://github.com/yalcinfu22/SynapseITU/pull/124),
+  [#189](https://github.com/yalcinfu22/SynapseITU/pull/189)):** The historical
+  [ten-pair evaluation](../cv-adaptor-core.md) returned 24/24 correct assessments
+  on successful V1 responses, but only 12/20 adaptations completed (8 timeouts).
+  Contributor trial-merge PostgreSQL regression on 20 December (merging
+  `b3fe3ac` with `f9963dd` and the scoped migration-test correction) passed
+  79 tests, with one existing Alembic configuration warning. This count is
+  from the contributor's local PowerShell log, not a published CI artifact.
+  Full browser acceptance did not complete because the rehearsal timed out
+  at login. [#189 CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/50628601419)
+  passed at `3b0b2a8`; this does not replace integrated acceptance.
+- **Discovery ([#126](https://github.com/yalcinfu22/SynapseITU/pull/126),
+  [#209](https://github.com/yalcinfu22/SynapseITU/pull/209)):** 600 focused
+  backend tests passed on the earlier runtime candidate `192f6a4`.
+  Both standalone ASGI and real loopback process regressions passed at
+  `0afbcfe`. [CI](https://github.com/yalcinfu22/SynapseITU/actions/runs/50634264680)
+  passed at `edd5620`. Integrated browser, deployment (O12) and account-erasure
+  acceptance remain pending.
+- **UI quality ([#216](https://github.com/yalcinfu22/SynapseITU/pull/216)):**
+  Historical Lighthouse 13.8.0 audits reported accessibility scores of 100/100
+  and no horizontal overflow across 58 distinct snapshots at the recorded
+  revisions. The paired viewport/locale coverage was EN at 1366 px and TR at
+  375 px, not the complete matrix. Some retest snapshots used development
+  authentication or unsettled pages. The complete release matrix, manual
+  keyboard and form-label checks, LCP, SUS and language completeness remain
+  pending.
+
+All AI-related acceptance uses synthetic data until the approved consent,
+recipient and privacy conditions are verified. These results do not establish
+final release acceptance. No new test execution is claimed by this evidence
+update; the earlier contributor and teammate verification is attributed above.
