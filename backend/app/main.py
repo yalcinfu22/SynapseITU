@@ -14,6 +14,7 @@ from sqlalchemy import make_url
 
 from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
+from app.ai.usage_store import PostgresUsageStore, store_usage, usage_reader
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
@@ -173,6 +174,14 @@ def create_app(
     app.state.profile_runtime = None
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
+
+    # AI usage records of this process go to the ai_usage table (#231); the admin dashboard
+    # of AI usage reads them with app.state.ai_usage_reader (#220).
+    app.state.ai_usage_reader = None
+    if engine is not None:
+        usage_store = PostgresUsageStore(engine)
+        app.state.ai_usage_reader = usage_reader(usage_store)
+        app.state.background_jobs.append(lambda: store_usage(usage_store))
 
     app.state.question_boosts = None
     eligibility_service: EligibilityService | None = None
