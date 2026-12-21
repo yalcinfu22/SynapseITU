@@ -12,9 +12,9 @@ import logging
 
 import pytest
 from ai_search_fakes import SUMMARY, descending, numbered_pool
-from app.ai_search.grounding import checked_reason, named_entries
 
 from app.ai.testing import FakeLLM
+from app.ai_search.grounding import checked_reason, named_entries
 
 # The interests of the CV summary of the run where a reason named a thing of the opportunity.
 RUN_SUMMARY = "Interests: Data science, Robotics, Computer vision. Skills: Python, SQL."

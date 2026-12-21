@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from app.ai import EmbeddingClient, LLMGateway
 from app.ai.errors import AIError, AIResponseError
+from app.ai_search.grounding import checked_reason
 from app.ai_search.prompts import (  # noqa: F401  (the names that callers import from here)
     DESCRIPTION_LIMIT,
     REASON_LANGUAGE,
@@ -25,6 +26,7 @@ from app.ai_search.prompts import (  # noqa: F401  (the names that callers impor
     Language,
     batch_schema,
     prompt,
+    sent_text,
     system_prompt,
 )
 from app.eligibility.models import Opportunity
@@ -150,7 +152,15 @@ class Ranker:
 
         position = {o.id: n for n, o in enumerate(shortlist)}  # ties: similarity order
         ranked = sorted(shortlist, key=lambda o: (-scores[o.id][0], position[o.id]))
-        return Ranking(Mode.LLM, [Ranked(o, scores[o.id][1]) for o in ranked])
+        # The code decides what a reason may name; the model only writes it. No new call.
+        reasons = {
+            o.id: checked_reason(*scores[o.id][1:], summary, sent_text(o), language) for o in ranked
+        }
+        replaced = sum(was_replaced for _, was_replaced in reasons.values())
+        if replaced:
+            # Counts only: the reason is the model's words about the student (NFR-07).
+            logger.info("ai_search reasons reason_replaced=%d of %d", replaced, len(reasons))
+        return Ranking(Mode.LLM, [Ranked(o, reasons[o.id][0]) for o in ranked])
 
     # -- embeddings ----------------------------------------------------------------------
 
@@ -204,7 +214,7 @@ class Ranker:
 
     async def _llm_scores(
         self, summary: str, shortlist: list[Opportunity], language: Language = "en"
-    ) -> dict[str, tuple[int, str]]:
+    ) -> dict[str, tuple[int, str, str]]:
         """One call for each batch, in parallel. The first error cancels the other calls."""
         n = math.ceil(len(shortlist) / self.batch_size)
         batches = [shortlist[i::n] for i in range(n)]  # striped: similar mix in each call
@@ -213,14 +223,14 @@ class Ranker:
                 tasks = [group.create_task(self._rank_batch(summary, b, language)) for b in batches]
         except* AIError as errors:
             raise errors.exceptions[0] from None
-        scores: dict[str, tuple[int, str]] = {}
+        scores: dict[str, tuple[int, str, str]] = {}
         for task in tasks:
             scores.update(task.result())
         return scores
 
     async def _rank_batch(
         self, summary: str, batch: list[Opportunity], language: Language = "en"
-    ) -> dict[str, tuple[int, str]]:
+    ) -> dict[str, tuple[int, str, str]]:
         ids = [o.id for o in batch]
         result = await self.llm.call(
             prompt(summary, batch),
@@ -228,7 +238,7 @@ class Ranker:
             feature=FEATURE,
             system=system_prompt(language),
         )
-        return {r.opportunity_id: (r.score, r.reason) for r in result.output.rankings}
+        return {r.opportunity_id: (r.score, r.fit, r.gap) for r in result.output.rankings}
 
     # -- full-text fallback ----------------------------------------------------------------
 
