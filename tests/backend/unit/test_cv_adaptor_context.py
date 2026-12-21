@@ -606,6 +606,7 @@ TECHNICAL SKILLS
 Python, Java, SQL
 Docker | Git
 • Linux; Bash
+Pandas, NumPy.
 EXPERIENCE
 Rewrote a test service; the old one did not meet the latency requirements."""
 
@@ -616,6 +617,7 @@ Rewrote a test service; the old one did not meet the latency requirements."""
         ("SQL", "Python, Java, SQL"),
         ("Git", "Docker | Git"),
         ("Bash", "• Linux; Bash"),
+        ("Pandas", "Pandas, NumPy."),
     ],
 )
 def test_a_plain_list_under_a_skills_heading_is_evidence(skill, source_line):
@@ -640,6 +642,7 @@ def test_a_plain_list_under_a_skills_heading_is_evidence(skill, source_line):
         # A sentence is not a list, and it blocks the section.
         "TECHNICAL SKILLS\nWrote the reports of a friend in SQL\nPython, Java, SQL",
         "TECHNICAL SKILLS\nPython and SQL.",
+        "TECHNICAL SKILLS\nSQL, the reports that a friend wrote",
     ],
 )
 def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_text):
