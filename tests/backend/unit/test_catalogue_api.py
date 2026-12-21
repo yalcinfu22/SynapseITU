@@ -56,6 +56,13 @@ def test_the_order_is_exact_then_the_start_then_a_word_then_a_part(client):
         "NoSQL",
         "PostgreSQL",
     ]
+    # a word that starts with it ("Back end", "Front end") before a part ("Blender")
+    assert names(client, kind="skill", q="end")[:4] == [
+        "Backend development",
+        "Frontend development",
+        "Blender",
+        "Data engineering",
+    ]
 
 
 def test_the_kind_and_the_limit(client):

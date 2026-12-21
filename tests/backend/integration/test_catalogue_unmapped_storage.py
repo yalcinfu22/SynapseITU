@@ -1,5 +1,6 @@
 """``python -m app.catalogue.unmapped`` on PostgreSQL: it reads the three places and writes nothing."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -70,4 +71,23 @@ def test_the_command_reads_the_profiles_and_the_requirements_and_changes_nothing
         )[0]
         assert (counts["profiles"], counts["requirements"]) == (2, 3)
     finally:
+        drop_database(name)
+
+
+def test_the_command_reads_in_a_read_only_transaction(monkeypatch):
+    name = new_database()
+    engine = command.create_engine(url(name))
+    real = command.text
+    # The first read of the command asks the transaction instead: it must be read only.
+    probe = "SELECT current_setting('transaction_read_only')"
+    monkeypatch.setattr(
+        command,
+        "text",
+        lambda sql: real(probe if "jsonb_array_elements_text(skills)" in sql else sql),
+    )
+    try:
+        texts = asyncio.run(command.read(command.Database(engine)))
+        assert texts.profile_skills == ["on"]
+    finally:
+        asyncio.run(engine.dispose())
         drop_database(name)
