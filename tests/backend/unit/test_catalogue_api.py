@@ -70,8 +70,11 @@ def test_with_no_text_it_gives_all_entries_of_the_kind(client):
     interests = sorted(
         (t for t in ENTRIES if "interest" in t.kinds), key=lambda t: t.name.casefold()
     )
-    assert [item["name"] for item in answer] == [t.name for t in interests]
-    assert all(item["tr"] and item["matched"] is None for item in answer)
+    # Each row has the other spellings and the kind, so a page can map stored texts itself.
+    assert answer == [
+        {"name": t.name, "tr": t.tr, "aliases": list(t.aliases), "kind": "interest"}
+        for t in interests
+    ]
 
 
 @pytest.mark.parametrize(
@@ -93,4 +96,47 @@ def test_it_needs_a_login_and_documents_its_errors():
     with TestClient(app) as anonymous:
         assert anonymous.get(URL, params={"kind": "skill", "q": "react"}).status_code == 401
     responses = app.openapi()["paths"][URL]["get"]["responses"]
+    assert set(responses) == {"200", "401", "403", "422"}
+
+
+MATCH = "/catalogue/terms/match"
+
+
+def test_match_gives_the_entry_of_each_text_or_null(client):
+    texts = ["ReactJS", "makine ogrenmesi", "Underwater basket weaving", "React" + " " * 46]
+    answer = client.post(MATCH, json={"kind": "skill", "texts": texts})
+    assert answer.status_code == 200
+    assert answer.headers["cache-control"] == "private"
+    # A text of more than 50 characters is not looked up, even when it is a spelling.
+    assert answer.json() == {
+        "items": [
+            {"text": "ReactJS", "name": "React"},
+            {"text": "makine ogrenmesi", "name": "Machine learning"},
+            {"text": "Underwater basket weaving", "name": None},
+            {"text": "React" + " " * 46, "name": None},
+        ]
+    }
+    assert client.post(MATCH, json={"kind": "interest", "texts": ["Python"]}).json() == {
+        "items": [{"text": "Python", "name": None}]
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"kind": "language", "texts": ["en"]},
+        {"kind": "skill", "texts": ["React"] * 51},
+        {"texts": ["React"]},
+    ],
+)
+def test_match_gives_422_for_a_wrong_kind_or_more_than_50_texts(client, body):
+    assert client.post(MATCH, json=body).status_code == 422
+
+
+def test_match_needs_a_login_and_documents_its_errors():
+    app = create_app()
+    with TestClient(app) as anonymous:
+        answer = anonymous.post(MATCH, json={"kind": "skill", "texts": ["React"]})
+        assert answer.status_code == 401
+    responses = app.openapi()["paths"][MATCH]["post"]["responses"]
     assert set(responses) == {"200", "401", "403", "422"}
