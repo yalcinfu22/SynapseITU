@@ -84,28 +84,6 @@ def test_with_no_text_it_gives_all_entries_of_the_kind(client):
     ]
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"kind": "language", "q": "en"},
-        {"q": "react"},  # the kind is necessary
-        {"kind": "skill", "q": "x" * 51},
-        {"kind": "skill", "q": "react", "limit": 21},
-        {"kind": "skill", "q": "react", "limit": 0},
-    ],
-)
-def test_a_wrong_request_gives_422(client, params):
-    assert client.get(URL, params=params).status_code == 422
-
-
-def test_it_needs_a_login_and_documents_its_errors():
-    app = create_app()
-    with TestClient(app) as anonymous:
-        assert anonymous.get(URL, params={"kind": "skill", "q": "react"}).status_code == 401
-    responses = app.openapi()["paths"][URL]["get"]["responses"]
-    assert set(responses) == {"200", "401", "403", "422"}
-
-
 MATCH = "/catalogue/terms/match"
 
 
@@ -129,21 +107,28 @@ def test_match_gives_the_entry_of_each_text_or_null(client):
 
 
 @pytest.mark.parametrize(
-    "body",
+    "method, path, call",
     [
-        {"kind": "language", "texts": ["en"]},
-        {"kind": "skill", "texts": ["React"] * 51},
-        {"texts": ["React"]},
+        ("get", URL, {"params": {"kind": "language", "q": "en"}}),
+        ("get", URL, {"params": {"q": "react"}}),  # the kind is necessary
+        ("get", URL, {"params": {"kind": "skill", "q": "x" * 51}}),
+        ("get", URL, {"params": {"kind": "skill", "q": "react", "limit": 21}}),
+        ("get", URL, {"params": {"kind": "skill", "q": "react", "limit": 0}}),
+        ("post", MATCH, {"json": {"kind": "language", "texts": ["en"]}}),
+        ("post", MATCH, {"json": {"kind": "skill", "texts": ["React"] * 51}}),
+        ("post", MATCH, {"json": {"texts": ["React"]}}),
     ],
 )
-def test_match_gives_422_for_a_wrong_kind_or_more_than_50_texts(client, body):
-    assert client.post(MATCH, json=body).status_code == 422
+def test_a_wrong_request_gives_422(client, method, path, call):
+    assert getattr(client, method)(path, **call).status_code == 422
 
 
-def test_match_needs_a_login_and_documents_its_errors():
+def test_both_routes_need_a_login_and_document_their_errors():
     app = create_app()
     with TestClient(app) as anonymous:
+        assert anonymous.get(URL, params={"kind": "skill", "q": "react"}).status_code == 401
         answer = anonymous.post(MATCH, json={"kind": "skill", "texts": ["React"]})
         assert answer.status_code == 401
-    responses = app.openapi()["paths"][MATCH]["post"]["responses"]
-    assert set(responses) == {"200", "401", "403", "422"}
+    paths = app.openapi()["paths"]
+    for responses in (paths[URL]["get"]["responses"], paths[MATCH]["post"]["responses"]):
+        assert set(responses) == {"200", "401", "403", "422"}
