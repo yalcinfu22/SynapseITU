@@ -5,7 +5,7 @@ State: `dev` at `f7ec3bb` (2026-12-21). Issue #233 wants one start command, `doc
 ## 1. Before you start
 
 - Docker Desktop, running. Node.js 22, until #157 is merged. uv, for Section 4.
-- Ollama on the host: `ollama pull qwen3.5:4b-q4_K_M`, `ollama pull qwen3-embedding:0.6b`; check with `ollama list`. Another chat model works too (for example `qwen3.5:9b`): set `LLM_MODEL`.
+- Ollama on the host: `ollama pull qwen3.5:9b`, `ollama pull qwen3-embedding:0.6b`; check with `ollama list`. The demo uses `qwen3.5:9b`: set `LLM_MODEL=qwen3.5:9b` in `.env`, and in `backend/.env` for Section 4. The default of `.env.example` is `qwen3.5:4b-q4_K_M`.
 - Keep ports 3000 and 8000: the local log-in works only with `http://localhost:3000` and `http://localhost:8000`.
 - Another SynapseITU stack on the computer: add `-p <name>` to each `docker compose` command, or the commands use its database (`compose.yml` names the project `synapseitu`).
 - Git Bash: put `MSYS_NO_PATHCONV=1` before a command with `--entrypoint /app/...`.
