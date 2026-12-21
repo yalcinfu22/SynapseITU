@@ -577,12 +577,15 @@ def test_the_sub_labels_of_a_skills_section_are_evidence_in_a_cv_with_sections(s
         # A doubt in the skills section takes the whole section away.
         "TECHNICAL SKILLS\nFrontend: React, TypeScript\nNo experience with TypeScript",
         "TECHNICAL SKILLS\nFrontend: React\nNot used: TypeScript",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nI did not use TypeScript, only React.",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nBackend: planning to learn Go",
         "TECHNICAL SKILLS\nFrontend: React, TypeScript, planning to learn Vue",
         # A declared scope that is not the student's own still holds after a section heading.
         "Target job requirements\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
         "Hedef iş gereksinimleri:\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
         # An ownership denial in a later section takes all evidence away.
         "TECHNICAL SKILLS\nFrontend: React, TypeScript\nEXPERIENCE\nNot my qualifications",
+        "Not my qualifications\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
         # Unknown text in the skills section blocks it.
         "TECHNICAL SKILLS\nA list of a friend\nFrontend: React, TypeScript",
     ],
