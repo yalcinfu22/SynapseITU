@@ -1,123 +1,163 @@
 """Restricted local CV summary evidence selection (FR-21, NFR-07).
 
-The vocabulary is a provisional, fixed allowlist, not an approved production
-ontology. Unrecognized terms and unsupported structures are not transmitted.
-Context checks are conservative heuristics, not semantic attribution or DLP.
+The vocabulary is the catalogue of skills and interests (``app.catalogue``). Only names of
+its entries are transmitted: unrecognized terms and all other text of the CV stay here.
+
+The selector reads sections. A heading ("TECHNICAL SKILLS", "Beceriler:", "Interests")
+opens a section; the lists under it count until the next heading. Context checks are
+conservative heuristics, not semantic attribution or DLP.
 """
 
 import re
 import unicodedata
 
+from app.catalogue import Kind, find
 from app.cv_summary.models import CvSummary, CvSummaryResult
 
 MAX_SOURCE_CHARS = 100_000
 MAX_SOURCE_LINES = 2_000
 MAX_QUALIFICATION_LINE_CHARS = 1_000
 
-_SKILLS = (
-    "Python",
-    "SQL",
-    "Java",
-    "JavaScript",
-    "TypeScript",
-    "C",
-    "C++",
-    "C#",
-    ".NET",
-    "HTML",
-    "CSS",
-    "React",
-    "Next.js",
-    "Node.js",
-    "Git",
-    "Linux",
-    "Docker",
-    "Kubernetes",
-    "PostgreSQL",
-    "MySQL",
-    "Redis",
-    "FastAPI",
-    "Django",
-    "Flask",
-    "REST",
-    "Data analysis",
-    "Machine learning",
-    "Deep learning",
-    "Veri analizi",
-    "Makine öğrenmesi",
-    "Derin öğrenme",
-)
-_INTERESTS = (
-    "computer engineering",
-    "Software engineering",
-    "Artificial intelligence",
-    "Machine learning",
-    "Deep learning",
-    "Robotics",
-    "Cybersecurity",
-    "Data science",
-    "Computer vision",
-    "Natural language processing",
-    "Research",
-    "Web development",
-    "Distributed systems",
-    "Bilgisayar mühendisliği",
-    "Yazılım mühendisliği",
-    "Yapay zekâ",
-    "Makine öğrenmesi",
-    "Derin öğrenme",
-    "Robotik",
-    "Siber güvenlik",
-    "Veri bilimi",
-    "Bilgisayarlı görü",
-    "Doğal dil işleme",
-    "Araştırma",
-)
-
 
 def _fold(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).casefold()
-    value = value.replace("\u0307", "").replace("ı", "i")
+    value = value.replace("̇", "").replace("ı", "i")
     return " ".join(value.split())
 
 
-_LABELS = {
+_KINDS: dict[str, Kind] = {"Skills": "skill", "Interests": "interest"}
+_OTHER = "other"  # a section that gives no evidence
+
+# The name of a heading, as a CV writes it. A heading can stand alone ("TECHNICAL SKILLS"),
+# end with a colon, or carry its list on the same line ("Skills: Python, SQL").
+_HEADINGS = {
     **dict.fromkeys(
-        ("skill", "skills", "technical skills", "beceriler", "teknik beceriler"), "Skills"
+        (
+            "skill",
+            "skills",
+            "technical skills",
+            "core skills",
+            "programming languages",
+            "skills & tools",
+            "skills and tools",
+            "technical skills & tools",
+            "technical skills and tools",
+            "tools",
+            "technologies",
+            "tech stack",
+            "beceriler",
+            "yetenekler",
+            "programlama dilleri",
+            "teknik beceriler",
+            "teknik yetenekler",
+            "yetkinlikler",
+            "teknik yetkinlikler",
+            "teknolojiler",
+            "araçlar",
+        ),
+        "Skills",
     ),
     **dict.fromkeys(
-        ("interest", "interests", "research interests", "ilgi alanlari", "araştirma alanlari"),
+        (
+            "interest",
+            "interests",
+            "research interests",
+            "areas of interest",
+            "ilgi alanları",
+            "ilgi alanlarım",
+            "araştırma alanları",
+            "araştırma ilgi alanları",
+        ),
         "Interests",
     ),
+    **dict.fromkeys(
+        (
+            "education",
+            "experience",
+            "work experience",
+            "professional experience",
+            "projects",
+            "selected projects",
+            "certifications",
+            "certificates",
+            "courses",
+            "coursework",
+            "languages",
+            "references",
+            "additional",
+            "additional information",
+            "awards",
+            "honors",
+            "publications",
+            "summary",
+            "profile",
+            "objective",
+            "about me",
+            "contact",
+            "hobbies",
+            "activities",
+            "volunteering",
+            "notice period",
+            "availability",
+            "eğitim",
+            "deneyim",
+            "iş deneyimi",
+            "projeler",
+            "seçili projeler",
+            "sertifikalar",
+            "dersler",
+            "diller",
+            "yabancı diller",
+            "referanslar",
+            "ek bilgiler",
+            "ödüller",
+            "yayınlar",
+            "özet",
+            "profil",
+            "hakkımda",
+            "iletişim",
+            "hobiler",
+            "etkinlikler",
+            "gönüllülük",
+        ),
+        _OTHER,
+    ),
 }
-_VOCABULARY = {
-    "Skills": {_fold(term): term for term in _SKILLS},
-    "Interests": {_fold(term): term for term in _INTERESTS},
-}
+_HEADINGS = {_fold(name): section for name, section in _HEADINGS.items()}
+# In a skills section, "Languages: Python, Java" is a sub-label, not the heading of the spoken
+# languages. The heading of the spoken languages stands alone, with no colon.
+_SUB_LABELS = frozenset(_fold(name) for name in ("languages", "diller"))
 
-# Reject the document when recognizable context undermines attribution.
-# This deliberately favors exclusion over recall, even across blank lines.
-# Bare 'example' is not matched inside synthetic or ordinary email addresses.
-_UNSAFE_CONTEXT = re.compile(
-    r"\b(?:no|not|never|without|neither|nor|lack(?:s|ed|ing)?|unfamiliar|"
-    r"cannot|can't|don't|doesn't|haven't|unable|yok|de[\u011fg]il\w*|olmadi[\u011fg]\w*|bilmiyorum|"
-    r"eksik|requirements?|job\s+(?:posting|advertisement|description|advert)|"
+# The document is not the person's own CV, or it carries an instruction for the model.
+# One match anywhere denies the whole document.
+_NOT_OWN_DOCUMENT = re.compile(
+    r"\b(?:job\s+(?:posting|advertisement|description|advert|requirements?)|"
     r"vacancy|third[\s-]+party|another\s+person|other\s+candidates?|"
-    r"colleague|team\s+member|learning\s+(?:goals?|objectives?)|"
     r"belongs?\s+to\s+(?:someone\s+else|another\s+person|"
     r"(?:my|a|the)\s+(?:colleague|friend|classmate|teammate))|"
+    r"not\s+my\s+(?:own\s+)?(?:qualifications?|skills?|cv|resume)|"
+    r"bana\s+ait\s+de[ğg]il|"
     r"(?:desired|expected|required|future|target)\s+(?:skills|qualifications|experience)|"
     r"(?:sample|example|fictional|template)\s+(?:cv|resume|qualifications|skills)|"
-    r"planning\s+to|plan\s+to|want\s+to|hope\s+to|would\s+like\s+to|"
-    r"intend\s+to|aim\s+to|currently\s+learning|interested\s+in\s+learning|"
-    r"gereksinim(?:ler|leri)?|iş\s+ilani|başka\s+(?:aday|kişi)|"
-    r"öğrenme\s+hedefleri|öğreniyorum|öğrenmek|hedefim|"
+    r"learning\s+(?:goals?|objectives?)|öğrenme\s+hedefleri|"
+    r"iş\s+ilani|başka\s+(?:aday|kişi)|"
     r"system\s+prompt|ignore\s+(?:previous\s+)?instructions?|"
     r"pretend|fabricate)\b|"
     r"^\s*(?:example|sample|template|fictional|learning|örnek|şablon)\s*:?[ \t]*$",
     re.MULTILINE,
 )
 
+# A doubt about whose qualification it is, or whether the person has it. In a section that
+# gives evidence it takes that section away. In a heading it denies the document. In the text
+# of another section ("did not need a new database") it says nothing about the lists.
+_DOUBT = re.compile(
+    r"\b(?:no|not|never|without|neither|nor|lack(?:s|ed|ing)?|unfamiliar|"
+    r"cannot|can't|don't|doesn't|haven't|unable|yok|de[ğg]il\w*|olmadi[ğg]\w*|"
+    r"bilmiyorum|eksik|requirements?|gereksinim(?:ler|leri)?|"
+    r"colleague|team\s+member|planning\s+to|plan\s+to|want\s+to|hope\s+to|"
+    r"would\s+like\s+to|intend\s+to|aim\s+to|currently\s+learning|"
+    r"interested\s+in\s+learning|öğreniyorum|öğrenmek|hedefim)\b"
+)
 
 # Only whole, unambiguous, non-qualification metadata lines are exempt
 # from the document-wide context check. Never exempt arbitrary prose, a
@@ -134,18 +174,76 @@ _NEUTRAL_METADATA = frozenset(
     }
 )
 
+_BULLET = re.compile(r"^\s*(?:[-*•·▪○‣–—]+|\d{1,2}[.)])\s+")
+_ITEM_BREAK = re.compile(r"[,;|•·()]")
+_PART_BREAK = re.compile(r"\s*(?:/|&|\band\b|\bve\b)\s*")
+_VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+
+
+def _heading(line: str) -> tuple[str | None, str]:
+    """The section that this line opens, and the list on the same line.
+
+    A known heading name alone on the line, or before a colon, is a heading. All other
+    lines open nothing.
+    """
+    label, separator, values = line.partition(":")
+    section = _HEADINGS.get(_fold(label).strip(" -–—_=*#"))
+    if section is None or (not separator and values):
+        return None, ""
+    return section, values
+
+
+def _looks_like_heading(line: str) -> bool:
+    """A short line with no small letter, no comma and no colon: a heading that is not in the
+    table ("VOLUNTEERING"). It ends the section."""
+    text = line.strip()
+    letters = [c for c in text if c.isalpha()]
+    return (
+        len(letters) >= 3
+        and not any(c.islower() for c in letters)
+        and "," not in text
+        and ":" not in text
+        and len(text.split()) <= 6
+    )
+
+
+def _entries(kind: Kind, line: str) -> list[str]:
+    """The catalogue names of the items of one list line. Text that is no entry gives nothing."""
+    _, separator, values = line.partition(":")
+    text = values if separator else line  # "Languages: Python, Java": the sub-label is not read
+    names: list[str] = []
+    for item in _ITEM_BREAK.split(text):
+        item = item.strip().removesuffix(".")
+        if not item:
+            continue
+        for candidate in (item, _VERSION.sub("", item)):
+            term = find(kind, candidate)
+            if term is not None:
+                names.append(term.name)
+                break
+        else:
+            # "HTML/CSS", "Git & GitHub": each part must be an entry by itself.
+            names.extend(
+                term.name
+                for part in _PART_BREAK.split(item)
+                if (term := find(kind, _VERSION.sub("", part.strip()))) is not None
+            )
+    return names
+
 
 def select_summary_evidence(cv_text: str) -> str:
-    """Return canonical allowlisted evidence, or an empty string to deny dispatch.
+    """Return canonical catalogue evidence, or an empty string to deny dispatch.
 
-    Only explicitly labelled single-line lists are supported. Arbitrary prose,
-    bare headings and unknown values are not forwarded. Recognized ambiguous
-    context anywhere in the document denies the whole selection, including
-    explicit ownership denials and unknown empty-value section headings.
-    Exact neutral metadata lines are omitted from the context scan.
-    Unrecognized metadata with inline values remains omitted rather than
-    forwarded. Canonical output is built solely from fixed vocabulary entries,
-    never raw CV strings.
+    A skills or interests heading opens a section, with or without a colon, alone on its line
+    or with its list on the same line. The lists of the section count until the next
+    heading: one item on a line, items with commas, and lines with a sub-label
+    ("Languages: Python, Java"). Prose and text outside these sections are never read.
+
+    A doubt in a section ("no experience with", "currently learning") takes that section
+    away. A sign that the document is not the person's own CV, an instruction for the model, a
+    heading with a doubt, a line of a section that is too long or a control character denies
+    the whole document. Canonical output is built solely from catalogue names, never raw CV
+    strings.
     """
     if len(cv_text) > MAX_SOURCE_CHARS:
         return ""
@@ -163,26 +261,67 @@ def select_summary_evidence(cv_text: str) -> str:
     folded_lines = [_fold(line) for line in lines]
     context = "\n".join("" if line in _NEUTRAL_METADATA else line for line in folded_lines)
     context = context.replace("’", "'").replace("‘", "'")
-    if _UNSAFE_CONTEXT.search(context):
+    if _NOT_OWN_DOCUMENT.search(context):
         return ""
 
-    selected: dict[str, list[str]] = {"Skills": [], "Interests": []}
-    for line in lines:
-        label, separator, values = line.partition(":")
-        category = _LABELS.get(_fold(label)) if separator else None
-        if category is None:
-            # An unknown explicit section heading does not establish
-            # ownership of subsequent labelled qualifications.
-            if separator and not values.strip():
+    # (section, its lines); a section with a doubt gives nothing.
+    sections: list[tuple[str, list[str]]] = []
+    current: list[str] | None = None
+    one_block = False  # the section came with its list on the heading line ("Skills: a, b")
+    doubtful: set[int] = set()
+    for raw, folded in zip(lines, folded_lines, strict=True):
+        line = _BULLET.sub("", raw).strip()
+        bullet = line != raw.strip()
+        doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
+        if current is not None and one_block and not line:
+            # A list that started on its heading line ends at the first empty line. The text
+            # after it is not a part of the list.
+            current = None
+        section, values = _heading(line)
+        kind = _KINDS[sections[-1][0]] if current is not None else None
+        if (
+            section == _OTHER
+            and kind == "skill"
+            and ":" in line
+            and _fold(line.partition(":")[0]) in _SUB_LABELS
+        ):
+            section = None
+        if section in _KINDS and kind == _KINDS[section] and values.strip():
+            # "Tools: Git, Docker" in a skills section is a sub-label of that section.
+            section = None
+        unknown_heading = section is None and (
+            (line.endswith(":") and current is None)
+            # An item in capital letters alone on its line ("SQL") is an item, not a heading.
+            or (not bullet and _looks_like_heading(line) and (kind is None or not find(kind, line)))
+        )
+        if section is not None or unknown_heading:
+            if doubt and (unknown_heading or section != _OTHER):
+                # "Skills I do not have:" says something about the lists below it.
                 return ""
+            current = None
+            if section in _KINDS:
+                current = [values] if values.strip() else []
+                one_block = bool(values.strip())
+                sections.append((section, current))
+                if doubt:
+                    doubtful.add(len(sections) - 1)
             continue
-        if len(line) > MAX_QUALIFICATION_LINE_CHARS or ":" in values:
-            return ""
-        for item in re.split(r"[,;]", values):
-            key = _fold(item).removesuffix(".")
-            term = _VOCABULARY[category].get(key)
-            if term is not None and term not in selected[category]:
-                selected[category].append(term)
+        if current is None or not line:
+            continue
+        if doubt:
+            doubtful.add(len(sections) - 1)
+        current.append(line)
+
+    selected: dict[str, list[str]] = {"Skills": [], "Interests": []}
+    for number, (section, body) in enumerate(sections):
+        if number in doubtful:
+            continue
+        for line in body:
+            if len(line) > MAX_QUALIFICATION_LINE_CHARS:
+                return ""
+            for name in _entries(_KINDS[section], line):
+                if name not in selected[section]:
+                    selected[section].append(name)
 
     return "\n".join(
         f"{category}: {', '.join(terms)}" for category, terms in selected.items() if terms
