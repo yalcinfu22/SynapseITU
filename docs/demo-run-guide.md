@@ -48,7 +48,17 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 
 ## 4. Today: the backend on the host for CV summary, CV Adaptor and Discovery
 
-1. Register the accounts first: the host backend has no registration (`compose.yml` does not publish the SMTP port of Mailpit).
+1. Registration on the host backend needs the SMTP port of Mailpit. `compose.yml` does not publish it: give this file as a second `-f`.
+
+   ```yaml
+   # compose.mailpit-smtp.yml
+   services:
+     mailpit:
+       ports:
+         - "127.0.0.1:1025:1025"
+   ```
+
+   Start it: `docker compose -f compose.yml -f compose.mailpit-smtp.yml up -d mailpit` (with `-p <name>` if you use one). In `backend/.env` set `SMTP_HOST=127.0.0.1` and `SMTP_PORT=1025`; do not set `SMTP_SECURITY`. The port must be 1025: on another port the backend does not start ("Plaintext SMTP is restricted to the local Mailpit profile").
 2. `docker compose stop backend`. In `backend/.env` (from `backend/.env.example`) set `DATABASE_URL=postgresql://synapseitu:synapseitu-local@localhost:5432/synapseitu`, the same `AUTH_SIGNING_KEY`, `LLM_BASE_URL=http://127.0.0.1:11434/v1`, the six profile and CV values of `compose.profile-demo.yml` (database host `localhost`; `SYNAPSEITU_PRIVATE_CV_ROOT` is the private folder), `SYNAPSEITU_CV_SUMMARY_ENABLED=1` and `SYNAPSEITU_CV_ADAPTOR_ENABLED=1`. In `backend/`: `uv run --locked --env-file .env uvicorn app.main:app --port 8000`.
 3. Discovery: add `SYNAPSEITU_DISCOVERY_ENABLED=1` and `SYNAPSEITU_DISCOVERY_GATEWAY_ENABLED=1`; start `uv run --locked --env-file .env uvicorn app.discovery.main:app --host 127.0.0.1 --port 8001`; start the backend and `npm run dev` again, the last one also with `NEXT_PUBLIC_DISCOVERY_ENABLED=true`. `dummy-university` has the same default port: set `DUMMY_UNIVERSITY_PORT=8002`.
 
