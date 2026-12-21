@@ -594,3 +594,55 @@ def test_a_skills_section_with_a_doubt_or_outside_its_scope_fails_closed(cv_text
     evidence = build_evidence(cv_text, [requirement("skill", {"skill": "TypeScript"})])
 
     assert evidence.requirement_support == {"req-primary": {}}
+
+
+# Under a skills heading, a plain line with a list ("Python, Java, SQL", "Docker | Git",
+# "• Linux; Bash") is a list of skills too.
+
+CV_WITH_PLAIN_LISTS = """Deniz Aydin
+EDUCATION
+Istanbul Technical University - B.Sc. Computer Engineering, 2023 - present
+TECHNICAL SKILLS
+Python, Java, SQL
+Docker | Git
+• Linux; Bash
+EXPERIENCE
+Rewrote a test service; the old one did not meet the latency requirements."""
+
+
+@pytest.mark.parametrize(
+    ("skill", "source_line"),
+    [
+        ("SQL", "Python, Java, SQL"),
+        ("Git", "Docker | Git"),
+        ("Bash", "• Linux; Bash"),
+    ],
+)
+def test_a_plain_list_under_a_skills_heading_is_evidence(skill, source_line):
+    evidence = build_evidence(CV_WITH_PLAIN_LISTS, [requirement("skill", {"skill": skill})])
+
+    support = evidence.requirement_support["req-primary"]
+    assert list(support.values()) == ["met"]
+    [evidence_id] = support
+    assert CV_WITH_PLAIN_LISTS[slice(*evidence.source_spans[evidence_id])] == source_line
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        # A plain list outside a skills section is not a list of skills.
+        "Deniz Aydin\nEXPERIENCE\nPython, Java, SQL",
+        "Deniz Aydin\nPython, Java, SQL",
+        # A doubt or a wish to learn in the list takes the section away.
+        "TECHNICAL SKILLS\nPython, Java, SQL, planning to learn Rust",
+        "TECHNICAL SKILLS\nPython, Java, SQL\nlearning Rust, Go",
+        "TECHNICAL SKILLS\nPython, Java, SQL\nNo SQL, only NoSQL",
+        # A sentence is not a list, and it blocks the section.
+        "TECHNICAL SKILLS\nWrote the reports of a friend in SQL\nPython, Java, SQL",
+        "TECHNICAL SKILLS\nPython and SQL.",
+    ],
+)
+def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "SQL"})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
