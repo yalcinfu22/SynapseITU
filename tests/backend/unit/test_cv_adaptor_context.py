@@ -486,3 +486,43 @@ def test_new_job_section_preserves_prior_affirmative_evidence():
     assert list(evidence.requirement_support["req-sql"].values()) == ["met"]
 
     assert evidence.requirement_support["req-python"] == {}
+
+
+# A real CV starts with the name of the student, and often a one-line headline, before its
+# first label or heading. These lines are not a context of the qualifications below them.
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Arda Yilmaz\nComputer Engineering student\nSkills: Python, SQL, React",
+        "Arda Yilmaz\n\nSkills\nSkills: Python, SQL, React",
+    ],
+)
+def test_the_name_and_headline_at_the_top_of_a_cv_keep_its_skills(cv_text):
+    evidence = build_evidence(
+        cv_text,
+        [requirement("skill", {"skill": "Python"})],
+    )
+
+    assert list(evidence.requirement_support["req-primary"].values()) == ["met"]
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Arda Yilmaz\nTarget job requirements\nSkills: Python",
+        "Arda Yilmaz\nHedef iş gereksinimleri\nSkills: Python",
+        "Arda Yilmaz\nUnknown heading:\nSkills: Python",
+        "Arda Yilmaz\nInterested in learning Python\nSkills: Python",
+        "Arda Yilmaz\nSkills: SQL\nSome text of another person\nSkills: Python",
+        "Arda Yilmaz\nSkills: SQL\nA line of unknown prose\nSkills: Python",
+    ],
+)
+def test_a_name_line_does_not_open_a_context_that_fails_closed(cv_text):
+    evidence = build_evidence(
+        cv_text,
+        [requirement("skill", {"skill": "Python"})],
+    )
+
+    assert evidence.requirement_support == {"req-primary": {}}
