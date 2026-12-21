@@ -132,8 +132,9 @@ def _keyword_exists(
     return re.search(pattern, normalized_cv) is not None
 
 
-def _candidates(cv_text: str) -> Iterator[_Candidate]:
-    """Extract explicitly labelled qualifications."""
+def _candidates(cv_text: str, skill_list: bool = False) -> Iterator[_Candidate]:
+    """Extract explicitly labelled qualifications. With ``skill_list``, the line is a list of
+    skills under a sub-label of a skills section ("Frontend: React, TypeScript")."""
 
     for line in cv_text.splitlines():
         label, separator, value = line.partition(":")
@@ -147,7 +148,7 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
         if not value:
             continue
 
-        if label in {"skills", "skill", "learning"}:
+        if skill_list or label in {"skills", "skill", "learning"}:
             learning = label == "learning"
 
             for term in value.split(","):
@@ -257,11 +258,12 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
 
 def _positioned_candidates(
     lines: Sequence[tuple[str, tuple[int, int]]],
+    skill_lists: frozenset[tuple[int, int]] = frozenset(),
 ) -> Iterator[tuple[_Candidate, tuple[int, int]]]:
     """Extract candidates from context-approved original source lines."""
 
     for line, span in lines:
-        for candidate in _candidates(line):
+        for candidate in _candidates(line, skill_list=span in skill_lists):
             yield candidate, span
 
 
@@ -498,14 +500,14 @@ def build_evidence(
 
     normalized_cv = _normalize(cv_text)
 
-    lines, reorder_safe = qualification_lines(cv_text)
+    lines, reorder_safe, skill_lists = qualification_lines(cv_text)
 
     authorized_keywords: set[str] = set()
 
     association_count = 0
 
     for index, (candidate, span) in enumerate(
-        _positioned_candidates(lines),
+        _positioned_candidates(lines, skill_lists),
         start=1,
     ):
         if index > MAX_CANDIDATES:

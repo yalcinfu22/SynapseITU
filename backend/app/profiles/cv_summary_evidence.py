@@ -193,6 +193,13 @@ def _heading(line: str) -> tuple[str | None, str]:
     return section, values
 
 
+def heading_section(line: str) -> str | None:
+    """The section that a heading alone on its line opens: "Skills", "Interests" or "other".
+    None for a line that is not a known heading, or that carries its list on the line."""
+    section, values = _heading(line)
+    return None if section is None or values.strip() else section
+
+
 def _looks_like_heading(line: str) -> bool:
     """A short line with no small letter, no comma and no colon: a heading that is not in the
     table ("VOLUNTEERING"). It ends the section."""
