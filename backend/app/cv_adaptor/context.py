@@ -220,6 +220,10 @@ def qualification_lines(
     blocked = False
     reorder_safe = True
 
+    # The document's opening lines (name, one-line headline) precede every
+    # label and heading; plain lines there are identity, not a context.
+    leading = True
+
     for block in _blocks(cv_text):
         block_supported: list[SourceLine] = []
 
@@ -250,6 +254,9 @@ def qualification_lines(
             label, separator, value = line.partition(":")
 
             label = _normalize(label)
+
+            if separator or heading in _QUALIFICATION_HEADINGS:
+                leading = False
 
             if separator and label in _HEADER_FIELDS:
                 continue
@@ -289,6 +296,10 @@ def qualification_lines(
                 continue
 
             if heading in _QUALIFICATION_HEADINGS:
+                continue
+
+            if leading and not separator:
+                reorder_safe = False
                 continue
 
             # Unknown prose or headings are not evidence of the
