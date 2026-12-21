@@ -515,6 +515,8 @@ def test_the_name_and_headline_at_the_top_of_a_cv_keep_its_skills(cv_text):
         "Arda Yilmaz\nHedef iş gereksinimleri\nSkills: Python",
         "Arda Yilmaz\nUnknown heading:\nSkills: Python",
         "Arda Yilmaz\nInterested in learning Python\nSkills: Python",
+        "Arda Yilmaz\nI have no Python experience\nSkills: Python",
+        "Arda Yilmaz\nI want to learn Python\nSkills: Python",
         "Arda Yilmaz\nSkills: SQL\nSome text of another person\nSkills: Python",
         "Arda Yilmaz\nSkills: SQL\nA line of unknown prose\nSkills: Python",
     ],
