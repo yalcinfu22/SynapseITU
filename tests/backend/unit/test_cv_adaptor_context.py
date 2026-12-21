@@ -528,3 +528,66 @@ def test_a_name_line_does_not_open_a_context_that_fails_closed(cv_text):
     )
 
     assert evidence.requirement_support == {"req-primary": {}}
+
+
+# The text of a PDF CV has no blank lines: its section headings are the only boundaries.
+# Under a skills heading, a line with a sub-label ("Frontend: React") is a list of skills.
+# Prose or a doubt in another section (education, experience) does not take them away.
+
+CV_IN_SECTIONS = """Deniz Aydin
+Computer Engineering student building backend and AI tools
+EDUCATION
+Istanbul Technical University - B.Sc. Computer Engineering, 2023 - present
+TECHNICAL SKILLS
+Languages: Python, Java, C++
+Backend & AI: FastAPI, Flask, Docker
+Frontend: React, TypeScript
+Data & tools: SQL, Pandas, Git
+EXPERIENCE
+Software intern, Example Robotics Ltd., Summer 2025
+Rewrote a test service in FastAPI; the old one did not meet the latency requirements.
+SELECTED PROJECTS
+Campus robot: path planner in Python and C++ with a React dashboard
+INTERESTS: Robotics, Computer vision"""
+
+
+@pytest.mark.parametrize(
+    ("skill", "source_line"),
+    [
+        ("TypeScript", "Frontend: React, TypeScript"),
+        ("Python", "Languages: Python, Java, C++"),
+        ("SQL", "Data & tools: SQL, Pandas, Git"),
+    ],
+)
+def test_the_sub_labels_of_a_skills_section_are_evidence_in_a_cv_with_sections(skill, source_line):
+    evidence = build_evidence(CV_IN_SECTIONS, [requirement("skill", {"skill": skill})])
+
+    support = evidence.requirement_support["req-primary"]
+    assert list(support.values()) == ["met"]
+    [evidence_id] = support
+    assert CV_IN_SECTIONS[slice(*evidence.source_spans[evidence_id])] == source_line
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        # A sub-label outside a skills section is not a list of skills.
+        "Deniz Aydin\nFrontend: React, TypeScript",
+        "Deniz Aydin\nEXPERIENCE\nFrontend: React, TypeScript",
+        # A doubt in the skills section takes the whole section away.
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nNo experience with TypeScript",
+        "TECHNICAL SKILLS\nFrontend: React\nNot used: TypeScript",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript, planning to learn Vue",
+        # A declared scope that is not the student's own still holds after a section heading.
+        "Target job requirements\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
+        "Hedef iş gereksinimleri:\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
+        # An ownership denial in a later section takes all evidence away.
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nEXPERIENCE\nNot my qualifications",
+        # Unknown text in the skills section blocks it.
+        "TECHNICAL SKILLS\nA list of a friend\nFrontend: React, TypeScript",
+    ],
+)
+def test_a_skills_section_with_a_doubt_or_outside_its_scope_fails_closed(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "TypeScript"})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
