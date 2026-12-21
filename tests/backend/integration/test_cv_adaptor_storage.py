@@ -87,6 +87,7 @@ def database():
                     ("cv_profiles.up.sql", PROFILES),
                     ("admin-settings-audit.up.sql", PROFILES),
                     ("credit_allowance.up.sql", CREDITS),
+                    ("allowance_reservation_lease.up.sql", CREDITS),
                     ("credit_ledger.up.sql", CREDITS),
                 ):
                     await connection.execute(dependency_sql(filename, revision))

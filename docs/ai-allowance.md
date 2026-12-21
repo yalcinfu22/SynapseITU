@@ -43,8 +43,11 @@ balance callbacks as the in-memory implementation. Pass `PostgresAISearch` to `c
 pool, policy and balance callbacks, and the AI search's eligibility, CV
 summary, feature-switch and ranking dependencies. Both HTTP routes use the
 same allowance instance. Reservations and monthly
-counters persist in PostgreSQL. The credit ledger and recovery of abandoned
-reservations are separate work.
+counters persist in PostgreSQL. The credit ledger is separate work. A reservation
+that is not settled or released 15 minutes after it was made belongs to a run
+that stopped: the next reservation of the same student releases it, and the
+remaining runs do not count it. A run that settles after its lease finds its
+reservation released, so it counts nothing.
 
 The SQL pair in `backend/migrations/credit_allowance.*.sql` is used by
 draft revision `008` after catalogue revision `007`. From the repository root:
