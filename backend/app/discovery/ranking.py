@@ -11,6 +11,7 @@ from uuid import UUID
 
 from app.ai.embeddings import Kind, Vector
 from app.ai.errors import AIError, AIResponseError
+from app.catalogue import find
 from app.discovery.models import DEFAULT_LIMIT, DiscoveryIn, DiscoveryOut
 from app.discovery.ports import OpportunityCandidate
 from app.discovery.privacy import UnsafeSearchText, prepare_document, prepare_terms
@@ -359,6 +360,40 @@ async def _similarity_result(
     )
 
 
+def _named_terms(terms: tuple[str, ...]) -> tuple[str, ...]:
+    """The terms, and the English and Turkish names of each that is a catalogue interest:
+    "Computer vision" also finds "Bilgisayarlı görü proje asistanı"."""
+    names: list[str] = []
+    for term in terms:
+        names.append(term)
+        if (entry := find("interest", term)) is not None:
+            names += [entry.name, entry.tr]
+    return tuple(dict.fromkeys(names))
+
+
+def _with_named_documents(
+    semantic: DiscoveryOut,
+    terms: tuple[str, ...],
+    candidates: tuple[_PreparedCandidate, ...],
+    *,
+    limit: int,
+) -> DiscoveryOut:
+    """The semantic matches first, then each document that names an interest and is not in
+    the result yet. The similarity of a short Turkish text and an English interest is often
+    under MIN_SIMILARITY. The mode stays "similarity": the similarity step ran."""
+    if semantic.outcome == "switch_off":
+        return semantic
+    named = _full_text_result(
+        _named_terms(terms), candidates, limit=limit, coverage_degraded=semantic.coverage_degraded
+    )
+    found = {item.opportunity_id for item in semantic.items}
+    items = [
+        *semantic.items,
+        *(item for item in named.items if item.opportunity_id not in found),
+    ][:limit]
+    return semantic.model_copy(update={"outcome": "ok" if items else "empty", "items": items})
+
+
 async def rank_discovery(
     terms: Sequence[str],
     candidates: Sequence[OpportunityCandidate],
@@ -395,7 +430,7 @@ async def rank_discovery(
         )
 
     try:
-        return await _similarity_result(
+        semantic = await _similarity_result(
             prepared_terms,
             prepared_candidates,
             embedder=embedder,
@@ -414,3 +449,5 @@ async def rank_discovery(
             limit=request.limit,
             coverage_degraded=coverage_degraded,
         )
+
+    return _with_named_documents(semantic, prepared_terms, prepared_candidates, limit=request.limit)

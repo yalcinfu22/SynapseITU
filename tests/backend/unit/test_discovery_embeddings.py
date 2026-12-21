@@ -82,7 +82,7 @@ async def test_semantic_ranking_orders_by_similarity():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         candidates,
         embedder=embedder,
     )
@@ -154,7 +154,7 @@ async def test_low_similarity_results_are_excluded():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         [
             make_candidate(1),
             make_candidate(2),
@@ -179,7 +179,7 @@ async def test_successful_empty_similarity_does_not_fallback():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         [candidate],
         embedder=embedder,
     )
@@ -757,15 +757,9 @@ async def test_documents_that_name_an_interest_follow_the_semantic_matches():
     assert [call[1] for call in embedder.calls] == ["query", "document"]
     assert embedder.calls[0][0] == ["Robotics\nComputer vision"]
 
-    limited = await rank_discovery(
-        ("Robotics",),
-        candidates,
-        embedder=ScriptedEmbedder(
-            embedder_answers := [[[1.0, 0.0]], [[0.8, 0.6]] + [[0.0, 1.0]] * 4]
-        ),
-        limit=2,
-    )
-    assert embedder_answers == []
+    second = ScriptedEmbedder([[[1.0, 0.0]], [[0.8, 0.6]] + [[0.0, 1.0]] * 4])
+    limited = await rank_discovery(("Robotics",), candidates, embedder=second, limit=2)
+    assert len(second.calls) == 2  # the limit adds no call
     assert result_ids(limited) == [UUID(int=1), UUID(int=2)]
 
 
