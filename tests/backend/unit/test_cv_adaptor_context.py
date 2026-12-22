@@ -667,6 +667,15 @@ def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_t
         "None of these skills are mine.\nTECHNICAL SKILLS\nPython, SQL",
         "Bu becerilere sahip değilim.\nTEKNİK BECERİLER\nPython, SQL",
         "The skills below are not my skills.\nTECHNICAL SKILLS\nPython, SQL",
+        # another person has the skills, or the person only wants to learn them
+        "My colleague has these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I want to learn the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I am currently learning the skills below.\nTECHNICAL SKILLS\nPython, SQL",
+        "These are the skills that I want to learn.\nTECHNICAL SKILLS\nPython, SQL",
+        "İş arkadaşım bu becerilere sahip.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki becerileri öğrenmek istiyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerileri öğreniyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Öğrenmek istediğim beceriler aşağıdadır.\nTECHNICAL SKILLS\nPython, SQL",
         # also over an empty line and a section between them
         "The following skills are not\nmine.\n\nEDUCATION\nDegree: bachelor\n\nTECHNICAL SKILLS\nPython, SQL",
         "Please note that the technical skills below are not\nmine.\nTECHNICAL SKILLS\nPython, SQL",
@@ -692,6 +701,7 @@ def test_skills_of_another_person_are_not_evidence_after_a_heading(cv_text, skil
         "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
         "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
         "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",
+        "EXPERIENCE\nMy colleague has a robot; I want to improve these skills.\nTECHNICAL SKILLS\nPython, SQL",
         # a section of the applicant ends the denial
         "The following skills are not mine.\nTECHNICAL SKILLS\nJava\n\nMy skills:\nSkills: Python, SQL",
         "İş arkadaşımın becerileri aşağıdadır.\nBECERİLER\nJava\n\nBecerilerim\nSkills: Python, SQL",

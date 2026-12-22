@@ -199,6 +199,15 @@ def test_the_document_is_still_denied(source):
         "I do not have the following skills.\nSKILLS\nPython",
         "Aşağıdaki becerilere sahip değilim.\nBECERİLER\nPython",
         "Bunlar benim becerilerim değil.\nBECERİLER\nPython",
+        # another person has the skills, or the person only wants to learn them
+        "My colleague has these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I want to learn the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I am currently learning the skills below.\nTECHNICAL SKILLS\nPython, SQL",
+        "These are the skills that I want to learn.\nTECHNICAL SKILLS\nPython, SQL",
+        "İş arkadaşım bu becerilere sahip.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki becerileri öğrenmek istiyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerileri öğreniyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Öğrenmek istediğim beceriler aşağıdadır.\nTECHNICAL SKILLS\nPython, SQL",
         # a heading outside a list, with a colon or not
         "Arkadaşımın becerileri:\nBeceriler: Python",
         "Skills I do not have\nTECHNICAL SKILLS\nPython",
@@ -247,6 +256,9 @@ def test_a_heading_with_a_doubt_or_another_person_blocks_what_follows(source, ex
     [
         "EXPERIENCE\nI did not need a new database.\nTECHNICAL SKILLS\nPython, SQL",
         "PROJECTS\nBuilt with two friends:\na route planner\nTECHNICAL SKILLS\nPython, SQL",
+        "SUMMARY\nI want to learn new skills and to use these skills in a team.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nMy colleague has a robot; I want to improve these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "HAKKIMDA\nYeni beceriler öğrenmek istiyorum, arkadaşım da bu ekipte.\nTECHNICAL SKILLS\nPython, SQL",
         "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
         "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
         "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",
