@@ -11,10 +11,11 @@ import json
 import logging
 
 import pytest
-from ai_search_fakes import SUMMARY, descending, numbered_pool
+from ai_search_fakes import SUMMARY, descending, numbered_pool, requirement
 
 from app.ai.testing import FakeLLM
 from app.ai_search.grounding import checked_reason, named_entries
+from app.eligibility.models import Opportunity
 
 # The interests of the CV summary of the run where a reason named a thing of the opportunity.
 RUN_SUMMARY = "Interests: Data science, Robotics, Computer vision. Skills: Python, SQL."
@@ -107,3 +108,48 @@ async def test_the_ranker_replaces_a_reason_with_no_new_call_and_logs_counts_onl
     assert len(llm.calls) == 1
     lines = [r.getMessage() for r in caplog.records if "reason_replaced" in r.getMessage()]
     assert lines == ["ai_search reasons reason_replaced=1 of 2"]
+
+
+@pytest.mark.parametrize(
+    "fit, gap, reason",
+    [
+        # The code writes the sentence from the required skills that the summary has, also the
+        # ones with a short name (C), and never one that it does not have (Docker).
+        ("Kubernetes deneyiminiz uyuyor.", "", "CV özetinizle ortak: C, React."),
+        # A gap may name a required skill that the summary does not have ...
+        (
+            "React beceriniz uyuyor.",
+            "CV özeti Docker'ı göstermiyor.",
+            "React beceriniz uyuyor. CV özeti Docker'ı göstermiyor.",
+        ),
+        # ... and no other skill.
+        ("React beceriniz uyuyor.", "CV özeti Rust'ı göstermiyor.", "React beceriniz uyuyor."),
+    ],
+)
+async def test_the_required_skills_of_an_opportunity_count_and_the_prompt_stays(
+    make_ranker, fit, gap, reason
+):
+    opportunity = Opportunity(
+        id="web",
+        title="Web asistanı",
+        description="Arayüz işi.",
+        requirements=[
+            requirement("r1", "skill", skill="React.js"),
+            requirement("r2", "skill", must_have=False, skill="C"),
+            requirement("r3", "skill", must_have=False, skill="Docker"),
+            requirement("r4", "skill", skill="Welding"),  # no entry of the catalogue
+            requirement("r5", "grade", min=3.0),
+        ],
+    )
+    ranking = [{"opportunity_id": "web", "score": 80, "fit": fit, "gap": gap}]
+    llm = FakeLLM([json.dumps({"rankings": ranking})])
+    parts = make_ranker(similarity={"Web asistanı": 0.9}, llm=llm)
+    summary = '{"skills":["React","C"],"interests":[]}'
+
+    result = await parts.ranker.rank(summary, [opportunity], language="tr")
+
+    assert [item.reason for item in result.items] == [reason]
+    # The model does not see the requirements: only the check knows them.
+    [call] = llm.calls
+    sent = call["messages"][-1]["content"]
+    assert "Docker" not in sent and "Welding" not in sent
