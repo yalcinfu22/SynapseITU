@@ -154,8 +154,9 @@ class CvSummaryGenerator(Protocol):
     ) -> MatchingAnswer | None:
         """The paragraph and the inferred interests, before the checks of the worker.
 
-        ``None``: the call failed. The worker calls this only after the lists are ready, with
-        the text of ``prepare_matching_text``. A generator without this call gives the
-        lists alone.
+        ``None``: the call failed. The worker calls this after the call for the lists, or
+        alone when the student's own CV has no supported list, with the text of
+        ``prepare_matching_text``. A denied document gets no call. A generator without this
+        call gives the lists alone.
         """
         ...

@@ -195,7 +195,7 @@ def _heading(line: str) -> tuple[str | None, str]:
 
 
 def has_doubt(line: str) -> bool:
-    """A word of doubt is in this line: the rule that takes a section of evidence away."""
+    """A word of doubt is in this line: the rule that takes a sentence of evidence away."""
     return _DOUBT.search(_fold(line).replace("’", "'").replace("‘", "'")) is not None
 
 
