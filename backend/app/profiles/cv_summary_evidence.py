@@ -136,7 +136,7 @@ _NOT_OWN_DOCUMENT = re.compile(
     r"belongs?\s+to\s+(?:someone\s+else|another\s+person|"
     r"(?:my|a|the)\s+(?:colleague|friend|classmate|teammate))|"
     r"not\s+my\s+(?:own\s+)?(?:qualifications?|skills?|cv|resume)|"
-    r"bana\s+ait\s+de[ğg]il|"
+    r"bana\s+ait\s+de[ğg]il\w*|"
     r"(?:desired|expected|required|future|target)\s+(?:skills|qualifications|experience)|"
     r"(?:sample|example|fictional|template)\s+(?:cv|resume|qualifications|skills)|"
     r"learning\s+(?:goals?|objectives?)|öğrenme\s+hedefleri|"
@@ -159,6 +159,61 @@ _DOUBT = re.compile(
     r"interested\s+in\s+learning|öğreniyorum|öğrenmek|hedefim)\b"
 )
 
+# Whose skills are they? The patterns read folded text (``_fold``: "ı" is "i").
+_QUALIFICATION = (
+    r"(?:qualifications?|skills?|competenc(?:y|ies)|abilities|experience|education|"
+    r"credentials|interests)"
+)
+_QUALIFICATION_TR = r"(?:beceri|yetenek|yetkinlik|nitelik|deneyim)(?:ler)?i?"
+_ABOUT_QUALIFICATION = (
+    rf"\b{_QUALIFICATION}(?:[ ]\w+){{0,3}}|"
+    r"^[^\w\n]*(?:these|those|they|below|above|the\s+(?:following|above))"
+)
+_ABOUT_QUALIFICATION_TR = (
+    r"\b(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|deneyim)\w*(?:[ ]\w+){0,3}|"
+    r"^[^\w\n]*(?:bunlar|aşa[ğg]idakiler|yukaridakiler)"
+)
+_PERSON = r"(?:colleague|co-?worker|friend|classmate|team[\s-]?mate|team\s+member|roommate)"
+_ANOTHER = rf"(?:(?:my|our|a|the|another)\s+{_PERSON}|someone\s+else|another\s+person)"
+_ANOTHER_TR = r"(?:(?:arkada[şs]|meslekta[şs])(?:im)?|ba[şs]kasi|ba[şs]ka\s+biri)"
+_INTRODUCES = (
+    r"(?:^[^\w\n]*|\b(?:here|these|those|this|below|following)\s+(?:is|are)\s+)"
+    r"(?:the\s+)?(?:technical\s+)?"
+)
+# A clear statement that the listed skills are not the person's own. A label with a colon
+# ("Skills of my colleague:") is a heading, see ``names_another_person``.
+_OWNERSHIP_DENIAL = re.compile(
+    rf"(?:{_ABOUT_QUALIFICATION})\s+(?:"
+    r"(?:(?:are|is|were|was)\s+not|aren't|isn't)\s+"
+    rf"(?:mine|my\s+own|my\s+{_QUALIFICATION})|"
+    r"(?:do\s+not|does\s+not|don't|doesn't)\s+belong\s+to\s+me|"
+    rf"(?:(?:are|is)\s+(?:those\s+of\s+)?|belongs?\s+to\s+){_ANOTHER})\b|"
+    rf"\bnone\s+of\s+(?:these|those|the)\s+{_QUALIFICATION}(?:[ ]\w+){{0,3}}\s+(?:is|are)\s+mine\b|"
+    r"\b(?:do\s+not|don't)\s+have\s+(?:any\s+of\s+)?(?:these|those|the\s+(?:following|above))\s+"
+    rf"(?:technical\s+)?{_QUALIFICATION}\b(?!\s*:)|"
+    rf"{_INTRODUCES}{_QUALIFICATION}\s+of\s+{_ANOTHER}\b(?!\s*:)|"
+    rf"{_INTRODUCES}{_ANOTHER}'s\s+(?:technical\s+)?{_QUALIFICATION}\b(?!\s*:)|"
+    rf"(?:{_ABOUT_QUALIFICATION_TR})\s+(?:"
+    rf"(?:bana\s+ait|benim)\s+de[ğg]il\w*|{_ANOTHER_TR}n?a\s+ait(?:tir)?\b)|"
+    r"\bbenim\s+(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|deneyim)\w*\s+de[ğg]il\w*|"
+    r"\b(?:bu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?"
+    r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg])\w*\s+sahip\s+de[ğg]il\w*|"
+    rf"\bbana\s+ait\s+olmayan\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b|"
+    rf"\b{_ANOTHER_TR}n?in\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b(?!\s*:)",
+    re.MULTILINE,
+)
+_OTHER_PERSON = re.compile(
+    rf"\b(?:{_PERSON}|someone\s+else|another\s+person)(?:'s|s'?)?\b|"
+    r"\b(?:arkada[şs]|meslekta[şs])\w*|\bba[şs]ka(?:si|\s+biri)\w*"
+)
+_ONLY_A_PERSON = re.compile(
+    r"(?:(?:my|our|a|an|the|another|former|bir|eski|iş|okul|takim|sinif)\s+)*"
+    rf"(?:{_OTHER_PERSON.pattern})"
+)
+_NAMES_QUALIFICATION = re.compile(
+    r"\b(?:skills?|qualifications?|beceri\w*|yetene[kğg]\w*|yetkinli[kğg]\w*|niteli[kğg]\w*)\b"
+)
+
 # Only whole, unambiguous, non-qualification metadata lines are exempt
 # from the document-wide context check. Never exempt arbitrary prose, a
 # qualification line, or a partial match that could carry an ownership denial.
@@ -179,6 +234,42 @@ _ITEM_BREAK = re.compile(r"[,;|•·()]")
 _PART_BREAK = re.compile(r"\s*(?:/|&|\band\b|\bve\b)\s*")
 _ENDS_SENTENCE = re.compile(r"[.!?…]['\")\]]?\s*$")
 _VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+
+
+def _fold_lines(text: str) -> str:
+    folded = "\n".join(_fold(line) for line in text.splitlines())
+    return folded.replace("’", "'").replace("‘", "'")
+
+
+def denies_ownership(text: str) -> bool:
+    """A clear statement in the text that the skills it lists are not the person's own ("These
+    skills are not mine.", "Bu beceriler arkadaşıma aittir."). It can go over a line end."""
+    return _OWNERSHIP_DENIAL.search(_fold_lines(text)) is not None
+
+
+def names_another_person(line: str) -> bool:
+    """The label of the line (the text before a colon) names another person as the owner of
+    what follows: "Colleague:", "Friend: Java", "Arkadaşımın becerileri:"."""
+    label, separator, _ = _fold_lines(line).partition(":")
+    return (
+        bool(separator)
+        and _OTHER_PERSON.search(label) is not None
+        and (
+            _ONLY_A_PERSON.fullmatch(label.strip(" -–—*•")) is not None
+            or _NAMES_QUALIFICATION.search(label) is not None
+        )
+    )
+
+
+def _excludes_skills(line: str, folded: str) -> bool:
+    """A heading with no colon that takes skills away: "Skills I do not have"."""
+    return (
+        len(line.split()) <= 6
+        and _ENDS_SENTENCE.search(line) is None
+        and _ITEM_BREAK.search(line) is None
+        and ":" not in line
+        and _NAMES_QUALIFICATION.search(folded) is not None
+    )
 
 
 def _heading(line: str) -> tuple[str | None, str]:
@@ -249,7 +340,11 @@ def select_summary_evidence(cv_text: str) -> str:
 
     A doubt in a section ("no experience with", "currently learning") takes its sentence
     away: the line with the doubt, and the lines after it until the sentence ends, a bullet,
-    an empty line or a heading. The other lines of the section stay.
+    an empty line or a heading. The other lines of the section stay. A heading in a section
+    with a doubt or another person ("Skills I do not have:", "Colleague:") takes away all that
+    follows, until the next known heading.
+    A statement that the skills are not the person's own (``denies_ownership``) denies the
+    whole document, before or after the lists.
     A sign that the document is not the person's own CV, an instruction for the model, a
     heading with a doubt, a line of a section that is too long or a control character denies
     the whole document. Canonical output is built solely from catalogue names, never raw CV
@@ -271,7 +366,7 @@ def select_summary_evidence(cv_text: str) -> str:
     folded_lines = [_fold(line) for line in lines]
     context = "\n".join("" if line in _NEUTRAL_METADATA else line for line in folded_lines)
     context = context.replace("’", "'").replace("‘", "'")
-    if _NOT_OWN_DOCUMENT.search(context):
+    if _NOT_OWN_DOCUMENT.search(context) or denies_ownership(normalized):
         return ""
 
     # (section, its lines)
@@ -279,16 +374,18 @@ def select_summary_evidence(cv_text: str) -> str:
     current: list[str] | None = None
     one_block = False  # the section came with its list on the heading line ("Skills: a, b")
     open_doubt = False  # a sentence of doubt goes on in the next line
+    blocked: Kind | None = None  # the kind of a section with a heading like "Colleague:" in it
     for raw, folded in zip(lines, folded_lines, strict=True):
         line = _BULLET.sub("", raw).strip()
         bullet = line != raw.strip()
         doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
+        doubt = doubt or names_another_person(line)
         if current is not None and one_block and not line:
             # A list that started on its heading line ends at the first empty line. The text
             # after it is not a part of the list.
             current = None
         section, values = _heading(line)
-        kind = _KINDS[sections[-1][0]] if current is not None else None
+        kind = _KINDS[sections[-1][0]] if current is not None else blocked
         if (
             section == _OTHER
             and kind == "skill"
@@ -299,8 +396,19 @@ def select_summary_evidence(cv_text: str) -> str:
         if section in _KINDS and kind == _KINDS[section] and values.strip():
             # "Tools: Git, Docker" in a skills section is a sub-label of that section.
             section = None
+        if blocked is not None:
+            # Only a known heading of another kind, or one with no colon, ends the block. A
+            # sub-label of the section ("Tools:", "Languages: Java") does not.
+            if section is None or (":" in line and _KINDS.get(section) == blocked):
+                continue
+            blocked = None
+        excludes = doubt and not bullet and _excludes_skills(line, folded)
+        if kind is not None and section is None and doubt and (line.endswith(":") or excludes):
+            blocked = kind
+            current = None
+            continue
         unknown_heading = section is None and (
-            (line.endswith(":") and current is None)
+            ((line.endswith(":") or excludes) and current is None)
             # An item in capital letters alone on its line ("SQL") is an item, not a heading.
             or (not bullet and _looks_like_heading(line) and (kind is None or not find(kind, line)))
         )
