@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.catalogue import ENTRIES
 
 MAX_HIGHLIGHT_CHARS = 600
-MAX_INFERRED_INTERESTS = 8
+MAX_INFERRED_INTERESTS = 4
+MAX_STORED_INTERESTS = 8  # the bound of the table: a stored summary can have more
 # The interest entries of the catalogue. An inferred interest is one of these names.
 INTEREST_NAMES: tuple[str, ...] = tuple(sorted(t.name for t in ENTRIES if "interest" in t.kinds))
 
@@ -20,7 +21,7 @@ class CvSummary(BaseModel):
     # The local model writes these two from the CV text. They are kept only after the checks
     # of ``app.profiles.cv_summary_matching``. A summary that was stored before has neither.
     highlights: str | None = Field(default=None, max_length=MAX_HIGHLIGHT_CHARS)
-    inferred_interests: list[str] = Field(default_factory=list, max_length=MAX_INFERRED_INTERESTS)
+    inferred_interests: list[str] = Field(default_factory=list, max_length=MAX_STORED_INTERESTS)
 
 
 class InterestAnswer(BaseModel):

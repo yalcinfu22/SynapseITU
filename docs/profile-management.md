@@ -289,8 +289,8 @@ the existing AI search port. It does not expose the original PDF.
 #### The paragraph and the inferred interests
 
 A ready summary can have two more fields: `highlights`, a paragraph of at most
-600 characters or `null`, and `inferred_interests`, at most 8 names of interest
-entries of the catalogue. The page shows them under the label "AI-generated".
+600 characters or `null`, and `inferred_interests`, at most 4 names of interest
+entries of the catalogue (the table allows 8). The page shows them under the label "AI-generated".
 The AI search port gets them in the same JSON text; a summary without them
 gives the same text as before.
 
@@ -311,8 +311,8 @@ of a CV that is not denied goes to the local model for the paragraph.
 - **Admission**: the same as for the first call. The recipient check, the
   feature switch, the consent policy and a dispatch receipt come before each
   attempt. One immediate retry, with no feedback.
-- **What is kept** (`with_matching`): the paragraph only with no personal
-  data and no instruction, with numbers and judgement words that the CV has,
+- **What is kept** (`with_matching`): each sentence of the paragraph is
+  checked by itself. It stays only with no personal data and no instruction, with numbers and judgement words that the CV has,
   and with at most 30 % of its words not in the CV (another form of a word of
   the CV is a word of the CV). An interest only when it
   is an entry, its quote is in the CV word for word, and no line of the quote

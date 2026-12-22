@@ -374,6 +374,7 @@ async def test_the_matching_call_sends_the_prepared_text_with_the_entry_names():
     system = call["messages"][0]["content"]
     assert system == matching_prompt("en") and "sentences in English" in system
     assert "Natural language processing" in system and "Robotics" in system
+    assert "at most 4" in system and "strongest" not in system  # the model repeats the word
 
     # The code names the language of the paragraph: the model does not choose it.
     turkish = (

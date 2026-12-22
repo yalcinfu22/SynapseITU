@@ -11,6 +11,7 @@ from app.ai.llm import LLMGateway
 from app.cv_summary.local_backend import LocalCvChatBackend
 from app.cv_summary.models import (
     INTEREST_NAMES,
+    MAX_INFERRED_INTERESTS,
     CvSummary,
     CvSummaryResult,
     MatchingAnswer,
@@ -40,7 +41,7 @@ MIN_MATCHING_CHARS = 200
 _MATCHING_PROMPT = (
     "You read the CV of one university student for a matching service.\n"
     "highlights: 2 to 4 plain sentences in {language}, at most 600 characters. "
-    "Say what is most notable in this CV: the field and level of study, the strongest "
+    "Say what is most notable in this CV: the field and level of study, the main "
     "experience, projects and results, with the technologies and numbers that the CV gives. "
     "When the CV has an award, a competition result or a publication, say it. "
     "Use the words of the CV and do not translate them. Do not guess, and do not add a "
@@ -49,8 +50,9 @@ _MATCHING_PROMPT = (
     "interests: the fields that this CV shows an interest in. Look at the whole CV: the "
     "projects, the experience, the courses and the interests the student names. Use only "
     "names from the list below. For each one, copy a short part of the CV, word for word, "
-    "that shows it. Give at most 8, the clearest first. Leave out a field when the CV only "
-    "says that the student does not know it or wants to learn it.\n"
+    f"that shows it. Give at most {MAX_INFERRED_INTERESTS}, the clearest first. Leave out a field "
+    "when the quote does not name it or clearly belong to it, or when the CV only says that the "
+    "student does not know it or wants to learn it.\n"
     "Never write the name of a person, a company, a university, a laboratory or a team. "
     "Never write an e-mail address, a phone number, a link, an address, a birth date, an ID "
     "number or a grade.\n"

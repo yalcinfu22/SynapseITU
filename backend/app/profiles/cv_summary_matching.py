@@ -6,10 +6,10 @@ that the whole CV shows. This module is the code on the two sides of that call:
 - ``prepare_matching_text`` makes the text that the model reads: the CV text without contact
   data, the name of the student, ID numbers, links, grades, private lines, university names,
   persons with a title, the references, and the lines under a heading of another person.
-- ``with_matching`` checks the answer and adds what passes to the summary. The paragraph is
-  kept only with no personal data, with numbers and judgement words that the CV has, and with
-  words that are mostly words of the CV. An interest is kept only when it is an entry of the
-  catalogue and its quote is in the CV, word for word, on a line with no doubt.
+- ``with_matching`` checks the answer and adds what passes to the summary. A sentence of the
+  paragraph is kept only with no personal data, with numbers and judgement words that the CV
+  has, and with words that are mostly words of the CV. An interest is kept only when it is an
+  entry of the catalogue and its quote is in the CV, word for word, on a line with no doubt.
 
 Limits. The checks compare words: they do not prove that a sentence is true. A given name
 alone, the name of another person and the name of a company are not all found: the prompt
@@ -34,7 +34,7 @@ from app.text import STOPWORDS, fold
 # The model has a context of 4,096 tokens on the supported local server. The bound leaves
 # room for the system prompt and the answer; it is an estimate from two measured CVs.
 MAX_MATCHING_CHARS = 8_000
-# The largest share of the words of the paragraph that are not words of the CV. Measured on
+# The largest share of the words of a sentence that are not words of the CV. Measured on
 # 20 paragraphs of the local model for 10 invented CVs: at most 0.25 for a paragraph in the
 # language of the CV, 0.82 for a paragraph in another language.
 MAX_UNGROUNDED_SHARE = 0.30
@@ -46,7 +46,16 @@ _CHECK_WORD = re.compile(r"[a-z0-9+#]+")
 _SUFFIX = re.compile(r"['’]\w+")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _LONG_NUMBER = re.compile(r"\d{7,}")  # a student number or an identity number; a year stays
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# A small letter after the point goes on with the sentence ("4. sınıf"); so do a title and a
+# degree ("Dr. Kemal", "B.Sc. Computer Engineering").
+_SENTENCE_END = re.compile(
+    r"(?<=[.!?])(?<!\bProf\.)(?<!\bDr\.)(?<!\bDoç\.)(?<!\bYrd\.)(?<!\bÖğr\.)(?<!\bSc\.)"
+    r"(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bSn\.)\s+(?![a-zçğıöşü])"
+)
+# "()" and a bracket that lost its text and its end ("(,").
+_EMPTY_BRACKETS = re.compile(r"\(\s*(?:\)|(?=[,;.:|]|$))")
+_REPEATED_SEPARATOR = re.compile(r"([,;|·:])(?:\s*[,;|·])+")
+_LINE_START = re.compile(r"^(\s*[-*•–—]\s+)?[\s,;|·:]+")
 _SEPARATORS = " \t|,;:/·•()[]-–—"
 
 # A host name with a known ending, with or without a path. The endings are in small letters:
@@ -147,6 +156,17 @@ def _without_links(line: str) -> str:
     return _LINK.sub(lambda m: REDACTED if _is_link(m) else m.group(), line)
 
 
+def _without_marker(line: str) -> str:
+    """The line without the marker of a removed part, and with no separator left alone. A model
+    that sees the marker copies it."""
+    if REDACTED not in line:
+        return line
+    line = _EMPTY_BRACKETS.sub(" ", line.replace(REDACTED, " "))
+    line = _REPEATED_SEPARATOR.sub(r"\1", re.sub(r"\s+([,;.:)])", r"\1", line))
+    line = _LINE_START.sub(lambda match: match.group(1) or "", line)
+    return re.sub(r"\s+", " ", line).rstrip(" ,;|·")
+
+
 def prepare_matching_text(cv_text: str, account_name: str) -> str:
     """The CV text that the local model reads for the paragraph and the interests.
 
@@ -172,8 +192,8 @@ def prepare_matching_text(cv_text: str, account_name: str) -> str:
         cleaned = _without_name(line, names)
         if cleaned is None:
             continue
-        cleaned = _LONG_NUMBER.sub(REDACTED, cleaned).rstrip()
-        if cleaned.replace(REDACTED, "").strip(_SEPARATORS):
+        cleaned = _without_marker(_LONG_NUMBER.sub(REDACTED, cleaned).rstrip())
+        if cleaned.strip(_SEPARATORS):
             kept.append(cleaned)
     text = "\n".join(kept)
     if len(text) > MAX_MATCHING_CHARS:
@@ -206,22 +226,28 @@ def _whole_sentences(text: str, limit: int) -> str:
 
 
 def _highlights(text: str, source: str, names: tuple[str, ...]) -> str | None:
-    """The paragraph when it passes every check, or None."""
-    text = _whole_sentences(" ".join(text.split()), MAX_HIGHLIGHT_CHARS)
-    if not text or _has_personal_data(text, names) or has_instruction(text):
+    """The sentences of the paragraph that pass every check, or None when too little stays."""
+    sentences = _SENTENCE_END.split(" ".join(text.split()))
+    kept = " ".join(s for s in sentences if _sentence_passes(s, source, names))
+    kept = _whole_sentences(kept, MAX_HIGHLIGHT_CHARS)
+    if len(_content_words(kept)) < MIN_HIGHLIGHT_WORDS:
         return None
+    # Once more for the whole text: a name or an instruction can go over two sentences.
+    if _has_personal_data(kept, names) or has_instruction(kept):
+        return None
+    return kept
+
+
+def _sentence_passes(text: str, source: str, names: tuple[str, ...]) -> bool:
+    if _has_personal_data(text, names) or has_instruction(text):
+        return False
     if not set(_NUMBER.findall(text)) <= set(_NUMBER.findall(source)):
-        return None
+        return False
     source_words = set(_PLAIN_WORD.findall(_fold(source)))
-    for judgement in _JUDGEMENT.findall(text):
-        if _fold(judgement) not in source_words:
-            return None
+    if any(_fold(judgement) not in source_words for judgement in _JUDGEMENT.findall(text)):
+        return False
     words = _content_words(text)
-    if len(words) < MIN_HIGHLIGHT_WORDS:
-        return None
-    if len(_not_in_source(words, source)) / len(words) > MAX_UNGROUNDED_SHARE:
-        return None
-    return text
+    return bool(words) and (len(_not_in_source(words, source)) / len(words) <= MAX_UNGROUNDED_SHARE)
 
 
 def _content_words(text: str) -> set[str]:

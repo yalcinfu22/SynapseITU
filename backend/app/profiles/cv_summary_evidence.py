@@ -318,28 +318,34 @@ def _looks_like_heading(line: str) -> bool:
     )
 
 
-def _tags(kind: Kind, line: str) -> list[str]:
-    """The entries of a line of tags with only spaces between them ("Python Java React").
+def tag_texts(kind: Kind, line: str) -> list[str]:
+    """The items of a line of tags with only spaces between them ("Python Java React"), as the
+    line writes them.
 
     Every word must be a part of an entry, the longest spelling first. One other word and the
     line gives nothing: so a sentence never counts.
     """
     words = line.split()
-    names: list[str] = []
+    tags: list[str] = []
     start = 0
     while start < len(words):
         for size in range(min(_MAX_SPELLING_WORDS, len(words) - start), 0, -1):
-            term = find(kind, " ".join(words[start : start + size]))
-            if term is not None:
-                names.append(term.name)
+            tag = " ".join(words[start : start + size])
+            if find(kind, tag) is not None:
+                tags.append(tag)
                 start += size
                 break
         else:
             return []
-    return names
+    return tags
 
 
-def _with_heading_form(line: str, doubt: bool) -> str:
+def _tags(kind: Kind, line: str) -> list[str]:
+    """The catalogue names of the items of a line of tags."""
+    return [term.name for tag in tag_texts(kind, line) if (term := find(kind, tag)) is not None]
+
+
+def with_heading_form(line: str, doubt: bool) -> str:
     """The line in a form that ``_heading`` reads, for two layouts of a PDF:
 
     - a heading with a space between its letters ("S K I L L S");
@@ -451,7 +457,7 @@ def _select(cv_text: str, left_out: set[int] | None = None) -> str | None:
         bullet = line != raw.strip()
         doubt = has_doubt(line)
         if not bullet:
-            line = _with_heading_form(line, doubt)
+            line = with_heading_form(line, doubt)
         if current is not None and one_block and not line:
             # A list that started on its heading line ends at the first empty line. The text
             # after it is not a part of the list.

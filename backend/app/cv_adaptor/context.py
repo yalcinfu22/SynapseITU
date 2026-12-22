@@ -12,8 +12,11 @@ from collections.abc import Iterator
 from app.catalogue import find
 from app.profiles.cv_summary_evidence import (
     denies_ownership,
+    has_doubt,
     heading_section,
     names_another_person,
+    tag_texts,
+    with_heading_form,
 )
 
 _QUALIFICATION_LABELS = frozenset(
@@ -57,9 +60,35 @@ _LIST_BREAK = re.compile(r"[,;|•·]")
 _BULLET = re.compile(r"^\s*(?:[-*•·▪○‣–—]+|\d{1,2}[.)])\s+")
 _VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
 
+# An e-mail address or a link says nothing about the scope: "example" in "a@example.com".
+_ADDRESS = re.compile(r"\S+@\S+|\b(?:https?://|www\.)\S+", re.IGNORECASE)
+
+
+def _table_row(line: str) -> tuple[str, int] | None:
+    """The section of a table row ("SKILLS Python, Java") and where its text starts."""
+
+    if _BULLET.match(line) or heading_section(line) is not None:
+        return None
+
+    text = line.strip()
+    form = with_heading_form(text, has_doubt(text))
+    label, separator, values = form.partition(": ")
+
+    if form == text or not separator:
+        return None
+
+    section = heading_section(label)
+    start = line.find(values.split()[0], line.index(text) + len(label))
+
+    return None if section is None else (section, start)
+
 
 def skill_list_items(text: str) -> list[str]:
-    """The items of a list of skills: separated by commas, semicolons, bars or bullets."""
+    """The items of a list of skills: separated by commas, semicolons, bars or bullets, or
+    skills of the catalogue with only spaces between them."""
+
+    if tags := tag_texts("skill", _BULLET.sub("", text)):
+        return tags
 
     items = (
         item.strip().removesuffix(".").strip() for item in _LIST_BREAK.split(_BULLET.sub("", text))
@@ -69,7 +98,11 @@ def skill_list_items(text: str) -> list[str]:
 
 def _plain_list(line: str) -> bool:
     """A plain line of a skills section that is a list, not a sentence: each item has at most
-    four words, and at least one item is a skill of the catalogue."""
+    four words, and at least one item is a skill of the catalogue. A line of skills with only
+    spaces between them is a list too."""
+
+    if tag_texts("skill", _BULLET.sub("", line)):
+        return True
 
     items = [item.strip() for item in _LIST_BREAK.split(_BULLET.sub("", line).strip())]
 
@@ -259,7 +292,9 @@ def qualification_lines(
     Standalone explicit labels and known qualification headings are
     accepted. Under a skills heading, a line with a short sub-label
     ("Frontend: React, TypeScript") and a plain list line ("Python, Java,
-    SQL", "Docker | Git") are lists of skills.
+    SQL", "Docker | Git", "Python Java") are lists of skills. A row of a
+    table ("SKILLS Python, Java") is a section heading and its text; the
+    line of its skills starts after the heading.
 
     A known section heading starts a new section. The text of a PDF CV
     has no blank lines, so its headings are the only boundaries.
@@ -271,7 +306,8 @@ def qualification_lines(
     requirements", "Colleague:") and an explicit ownership denial ("The
     following skills are not mine.") block all later evidence until a
     separate, explicitly owner-attributed section. Section headings
-    alone cannot reset such a scope.
+    alone cannot reset such a scope. In a skills section, such a heading
+    with a colon keeps the skills before it.
 
     Negated or aspirational qualification lists are rejected as a
     whole because individual comma-separated terms may share scope.
@@ -340,11 +376,24 @@ def qualification_lines(
                 reorder_safe = False
                 continue
 
+            row = _table_row(line)
+
+            if row is not None:
+                # The heading of the row starts a new section; its text is a line of it.
+                supported.extend(section)
+                section = []
+                block_start = 0
+                section_blocked = leading = False
+                skills_section = row[0] == "Skills"
+                line, span = line[row[1] :], (span[0] + row[1], span[1])
+                heading = _heading(line)
+
             label, separator, value = line.partition(":")
 
             label = _normalize(label)
 
-            opens = heading_section(line)
+            # "S K I L L S" is a heading too.
+            opens = None if row else heading_section(with_heading_form(line.strip(), False))
 
             if separator or opens is not None or heading in _QUALIFICATION_HEADINGS:
                 leading = False
@@ -395,21 +444,28 @@ def qualification_lines(
 
                 continue
 
+            context = _ADDRESS.sub(" ", heading)
+
             if (
-                _NEGATION.search(heading)
-                or _ASPIRATION.search(heading)
-                or _NONAFFIRMATIVE_SCOPE.search(heading)
+                _NEGATION.search(context)
+                or _ASPIRATION.search(context)
+                or _NONAFFIRMATIVE_SCOPE.search(context)
                 or names_another_person(line)
             ):
                 # A retrospective disclaimer may invalidate evidence
                 # across sections, not just within the current one.
-                if _RETROSPECTIVE_REFERENCE.search(heading):
+                retrospective = _RETROSPECTIVE_REFERENCE.search(heading) is not None
+
+                if retrospective:
                     supported.clear()
 
                 if _declares_scope(line):
                     # A declared scope covers what follows it and its own
-                    # block; evidence before a blank line stays.
-                    del section[block_start:]
+                    # block; evidence before a blank line stays. In a skills section,
+                    # "Colleague:" is a sub-heading: the skills before it stay.
+                    if retrospective or not (skills_section and line.rstrip().endswith(":")):
+                        del section[block_start:]
+
                     scope_blocked = True
                 else:
                     section.clear()
