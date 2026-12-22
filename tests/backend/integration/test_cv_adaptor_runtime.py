@@ -318,7 +318,12 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
                         pytest.fail("Summary worker did not publish a ready result")
                 assert ready.json() == {
                     "status": "ready",
-                    "summary": {"skills": ["Python"], "interests": []},
+                    "summary": {
+                        "skills": ["Python"],
+                        "interests": [],
+                        "highlights": None,
+                        "inferred_interests": [],
+                    },
                 }
                 assert len(summary_calls) == 1
                 assert summary_calls[0][-1]["content"] == "Skills: Python"
