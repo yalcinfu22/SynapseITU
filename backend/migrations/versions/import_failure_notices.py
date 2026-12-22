@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "import_failure_notices"
-down_revision = "ai_usage"
+down_revision = "allowance_reservation_lease"
 branch_labels = None
 depends_on = None
 

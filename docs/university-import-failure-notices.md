@@ -15,7 +15,7 @@ import notices are hidden after demotion. The bilingual inbox links to the
 existing admin-only report, which rechecks authorization. Administrators may
 disable this notification category through preferences.
 
-The migration follows `ai_usage`; recheck the single Alembic head
+The migration follows `allowance_reservation_lease`; recheck the single Alembic head
 against any competing migrations before merging. Downgrade removes only this
 topic's notices, receipts and preferences.
 
