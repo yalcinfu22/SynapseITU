@@ -22,7 +22,10 @@ cd frontend && npm ci
 NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT=true NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 npm run dev
 ```
 
-In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNAPSEITU_PRIVATE_CV_HOST_ROOT` and `SYNAPSEITU_PRIVATE_CV_STORAGE_ID` (the private folder: `docs/student-profile-integration.md`, step 2; Windows: Troubleshooting 1); `AI_SEARCH_KEEP_WARM_SECONDS=240`. Keep `LLM_BASE_URL`; do not set `AI_SEARCH_LLM_*`.
+In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNAPSEITU_PRIVATE_CV_HOST_ROOT` and `SYNAPSEITU_PRIVATE_CV_STORAGE_ID` (the private folder: `docs/student-profile-integration.md`, step 2; Windows: Troubleshooting 1); `AI_SEARCH_KEEP_WARM_SECONDS=240`. Keep `LLM_BASE_URL`; do not set `AI_SEARCH_LLM_*`. Two more values, also in `backend/.env` for Section 4:
+
+- Password reset: `AUTH_RESET_DELIVERY_KEY`, a second value from `openssl rand -hex 32`, not the signing key. Without it the reset answers 404.
+- Inbox messages: `SYNAPSEITU_NOTIFICATION_DELIVERY=enabled`, and the worker as its own process: `docker compose --profile notifications up -d --build notification-worker`. Without both, the inbox stays empty. A message can take 30 seconds.
 
 `dev` has no seed data. Make the accounts in the application:
 
@@ -61,6 +64,7 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
    Start it: `docker compose -f compose.yml -f compose.mailpit-smtp.yml up -d mailpit` (with `-p <name>` if you use one). In `backend/.env` set `SMTP_HOST=127.0.0.1` and `SMTP_PORT=1025`; do not set `SMTP_SECURITY`. The port must be 1025: on another port the backend does not start ("Plaintext SMTP is restricted to the local Mailpit profile").
 2. `docker compose stop backend`. In `backend/.env` (from `backend/.env.example`) set `DATABASE_URL=postgresql://synapseitu:synapseitu-local@localhost:5432/synapseitu`, the same `AUTH_SIGNING_KEY`, `LLM_BASE_URL=http://127.0.0.1:11434/v1`, the six profile and CV values of `compose.profile-demo.yml` (database host `localhost`; `SYNAPSEITU_PRIVATE_CV_ROOT` is the private folder), `SYNAPSEITU_CV_SUMMARY_ENABLED=1` and `SYNAPSEITU_CV_ADAPTOR_ENABLED=1`. In `backend/`: `uv run --locked --env-file .env uvicorn app.main:app --port 8000`.
 3. Discovery: add `SYNAPSEITU_DISCOVERY_ENABLED=1` and `SYNAPSEITU_DISCOVERY_GATEWAY_ENABLED=1`; start `uv run --locked --env-file .env uvicorn app.discovery.main:app --host 127.0.0.1 --port 8001`; start the backend and `npm run dev` again, the last one also with `NEXT_PUBLIC_DISCOVERY_ENABLED=true`. `dummy-university` has the same default port: set `DUMMY_UNIVERSITY_PORT=8002`.
+4. Inbox messages, in place of the Compose worker of Section 2: in a second terminal in `backend/`, `uv run --locked --env-file .env python -m app.delivery_worker`.
 
 ## 5. Check that it works
 
@@ -92,5 +96,6 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 
    The host backend (Section 4) uses a normal folder with the same `.cv-storage-id`. It does not see a CV of the volume: upload the CV again.
 2. **The first knowledge search gives only keyword results.** The embedding model was not loaded. Search again; the keep-warm value prevents it.
+3. **The page is in Turkish again.** A page load goes back to Turkish. Choose the language after the last page load, then move with the links of the application.
 
-Tested on 2026-12-21: Windows 11, Docker Desktop, Git Bash, `qwen3.5:9b`. Not tested: Linux, the Compose frontend, candidate ranking, chatbot.
+Tested on 2026-12-21: Windows 11, Docker Desktop, Git Bash, `qwen3.5:9b`. Not tested: Linux, the Compose frontend, the notification worker in Compose, candidate ranking, chatbot.
