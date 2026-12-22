@@ -1,6 +1,6 @@
 # Demo run guide
 
-State: `dev` at `f7ec3bb` (2026-12-21). Issue #233 wants one start command, `docker compose up`. These are the steps that `dev` supports today.
+State: `dev` at `f042321` (2026-12-22). Issue #233 wants one start command, `docker compose up`. These are the steps that `dev` supports today.
 
 ## 1. Before you start
 
@@ -13,7 +13,7 @@ State: `dev` at `f7ec3bb` (2026-12-21). Issue #233 wants one start command, `doc
 ## 2. Start
 
 ```bash
-git fetch origin && git switch --detach f7ec3bb
+git fetch origin && git switch --detach f042321
 cp .env.example .env    # then set the values below
 docker compose up -d --wait db mailpit
 docker compose run --rm --build migrate upgrade head
@@ -27,12 +27,14 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 - Password reset: `AUTH_RESET_DELIVERY_KEY`, a second value from `openssl rand -hex 32`, not the signing key. Without it the reset answers 404.
 - Inbox messages: `SYNAPSEITU_NOTIFICATION_DELIVERY=enabled`, and the worker as its own process: `docker compose --profile notifications up -d --build notification-worker`. Without both, the inbox stays empty. A message can take 30 seconds.
 
+**CV summary, CV Adaptor and Discovery in Compose (#242):** in place of the `backend` line above, use `compose.ai-demo.yml` as `docs/compose-ai-demo.md` says, and start `npm run dev` also with `NEXT_PUBLIC_DISCOVERY_ENABLED=true`. Then you do not need Section 4.
+
 `dev` has no seed data. Make the accounts in the application:
 
 1. Allow the e-mail domain: `docker compose run --rm --no-deps --entrypoint /app/backend/.venv/bin/python backend -m app.verification.allow_list "Istanbul Technical University" itu.edu.tr`
 2. Register a student, an owner and a third account at http://localhost:3000/register. Open the links in Mailpit, http://localhost:8025.
 3. Make the third account the Admin: the command of step 1 with `-m app.admin.grant <e-mail>`.
-4. As Admin, in Administration, Settings, turn on "YZ fırsat araması", and for Section 4 "CV özeti", "CV uyarlayıcı" and "Keşif". A switch that was never set is off. Knowledge search has no switch.
+4. As Admin, in Administration, Settings, turn on "YZ fırsat araması", and for the local model features "CV özeti", "CV uyarlayıcı" and "Keşif". A switch that was never set is off. Knowledge search has no switch.
 
 ## 3. What works on `dev` today
 
@@ -42,14 +44,16 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 | Opportunities, applications, boards, eligibility search | UC-05, 06, 09, 10, 12 | Yes | |
 | Profile, CV upload | UC-21, UC-03 | Yes, with `compose.profile-demo.yml` | |
 | Knowledge search; university import | UC-14; UC-18, UC-25 | Yes; the import with the profile `university` (README) | Troubleshooting 2 |
-| CV summary | UC-03 | No: it stays "Özet bekleniyor". Only `http://127.0.0.1:11434/v1` is accepted; turned on with the Compose address, the backend does not start | Section 4; #233 item 1 |
-| Most Fitting | UC-07 | Ranker yes; with no CV summary the answer is "no CV summary" | Section 4 first |
-| CV Adaptor | UC-04, UC-24 | No, the same check | Section 4; #233 item 1 |
-| Discovery | UC-08 | No: own process on `127.0.0.1:8001`, no Compose service | Section 4; #233 item 2 |
+| CV summary | UC-03 | Yes, with `compose.ai-demo.yml`; without it, it stays "Özet bekleniyor" | Section 2 or Section 4 |
+| Most Fitting | UC-07 | Ranker yes; with no CV summary the answer is "no CV summary" | The CV summary first |
+| CV Adaptor | UC-04, UC-24 | Yes, with `compose.ai-demo.yml` | Section 2 or Section 4 |
+| Discovery | UC-08 | Yes, with `compose.ai-demo.yml` | Section 2 or Section 4 |
 | Candidate ranking | UC-11 | Not connected (503) | #235 |
 | Chatbot | UC-15 | Not connected (503) | #217 |
 
-## 4. Today: the backend on the host for CV summary, CV Adaptor and Discovery
+## 4. The other way: the backend on the host for CV summary, CV Adaptor and Discovery
+
+Only when you do not use `compose.ai-demo.yml`.
 
 1. Registration on the host backend needs the SMTP port of Mailpit. `compose.yml` does not publish it: give this file as a second `-f`.
 
@@ -71,7 +75,7 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 1. http://localhost:8000/health answers 200.
 2. The student logs in at http://localhost:3000/login.
 3. Search: press "Ara". Each result has a verdict.
-4. After Section 4, open "Bana en uygunlar" (opening it starts one run): each result has a reason, and the limit shows one run less.
+4. When the CV summary is ready, open "Bana en uygunlar" (opening it starts one run): each result has a reason, and the limit shows one run less.
 5. `docker compose exec db psql -U synapseitu -d synapseitu -c "select feature, kind, model, ok, count(*) from ai_usage group by 1,2,3,4"` shows only the models of `.env`: 0 calls to a hosted model. The table has the calls of the backend only; Discovery runs in its own process and writes no row.
 
 ## Troubleshooting
@@ -98,4 +102,4 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 2. **The first knowledge search gives only keyword results.** The embedding model was not loaded. Search again; the keep-warm value prevents it.
 3. **The page is in Turkish again.** A page load goes back to Turkish. Choose the language after the last page load, then move with the links of the application.
 
-Tested on 2026-12-21: Windows 11, Docker Desktop, Git Bash, `qwen3.5:9b`. Not tested: Linux, the Compose frontend, the notification worker in Compose, candidate ranking, chatbot.
+Tested on 2026-12-21, on `f7ec3bb` with Section 4: Windows 11, Docker Desktop, Git Bash, `qwen3.5:9b`. Not tested: this guide with `compose.ai-demo.yml`, Linux, the Compose frontend, the notification worker in Compose, candidate ranking, chatbot.
