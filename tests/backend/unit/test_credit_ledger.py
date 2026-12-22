@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.credits import service
-from app.credits.allowance import AllowancePolicy
+from app.credits.allowance import RESERVATION_LEASE, AllowancePolicy
 from app.credits.ledger import CreditError, Transfer
 from app.credits.postgres_allowance import PostgresAllowance
 from app.credits.service import Answer, CreditSettings, PostgresCredits, boost_recipient
@@ -154,8 +154,13 @@ def test_postgres_options_count_reservations_and_apply_credit_policy(
             monthly_limit=1, extra_cv_adaptor_run_cost=10, cv_adaptor_enabled=enabled
         )
         balance_reader = AsyncMock(return_value=balance)
+        now = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
         allowance = PostgresAllowance(
-            connection, AsyncMock(return_value=policy), balance_reader, lambda: date(2026, 12, 6)
+            connection,
+            AsyncMock(return_value=policy),
+            balance_reader,
+            lambda: date(2026, 12, 6),
+            lambda: now,
         )
 
         options = await allowance.options(str(student))
@@ -163,8 +168,9 @@ def test_postgres_options_count_reservations_and_apply_credit_policy(
         assert options.remaining_runs == expected_remaining
         assert options.can_buy_extra_cv_adaptor_run is expected_purchase
         balance_reader.assert_awaited_once_with(str(student))
-        query, user_id, month = connection.fetchval.await_args.args
-        assert "reserved_count::bigint + used_count" in query
-        assert (user_id, month) == (student, date(2026, 12, 1))
+        query, user_id, month, at, lease = connection.fetchval.await_args.args
+        # Used runs, and the reservations that are younger than the lease.
+        assert "used_count" in query and "reserved_at >" in query
+        assert (user_id, month, at, lease) == (student, date(2026, 12, 1), now, RESERVATION_LEASE)
 
     asyncio.run(scenario())
