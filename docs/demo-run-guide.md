@@ -29,6 +29,10 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 
 **CV summary, CV Adaptor and Discovery in Compose (#242):** in place of the `backend` line above, use `compose.ai-demo.yml` as `docs/compose-ai-demo.md` says, and start `npm run dev` also with `NEXT_PUBLIC_DISCOVERY_ENABLED=true`. Then you do not need Section 4.
 
+- Start the notification worker with the same two files: `docker compose -f compose.yml -f compose.ai-demo.yml --profile notifications up -d --build notification-worker`. Without the second file, Docker suggests `--remove-orphans`: do not use it, it removes Discovery.
+- The name of the CV volume is fixed (`synapseitu_cv`). A second stack uses the same volume, also with `-p`.
+- After an update with a new consent revision, an old CV has no summary: the student uploads it again.
+
 `dev` has no seed data. Make the accounts in the application:
 
 1. Allow the e-mail domain: `docker compose run --rm --no-deps --entrypoint /app/backend/.venv/bin/python backend -m app.verification.allow_list "Istanbul Technical University" itu.edu.tr`
@@ -102,4 +106,4 @@ Only when you do not use `compose.ai-demo.yml`.
 2. **The first knowledge search gives only keyword results.** The embedding model was not loaded. Search again; the keep-warm value prevents it.
 3. **The page is in Turkish again.** A page load goes back to Turkish. Choose the language after the last page load, then move with the links of the application.
 
-Tested on 2026-12-21, on `f7ec3bb` with Section 4: Windows 11, Docker Desktop, Git Bash, `qwen3.5:9b`. Not tested: this guide with `compose.ai-demo.yml`, Linux, the Compose frontend, the notification worker in Compose, candidate ranking, chatbot.
+Tested on Windows 11 with Docker Desktop, Git Bash and `qwen3.5:9b`: on 2026-12-21 with Section 4 (`f7ec3bb`), and on 2026-12-22 with `compose.ai-demo.yml`, from the start to the inbox, with images in the Docker cache (`dev` at `9901c7b` with my changes that were still open). Not tested: a build with no cache, Linux, the Compose frontend, candidate ranking, chatbot.
