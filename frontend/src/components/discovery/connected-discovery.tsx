@@ -24,11 +24,22 @@ function Connection({ studentId, generation }: { studentId: string; generation: 
   useEffect(() => {
     mounted.current = true;
     const controller = new AbortController();
+    const availability = () => request<unknown>("/discovery/availability", {
+      method: "POST", signal: controller.signal, timeoutMs: 5_000,
+    });
     async function checkAvailability() {
       try {
-        const value = await request<unknown>("/discovery/availability", {
-          method: "POST", signal: controller.signal, timeoutMs: 5_000,
-        });
+        let value: unknown;
+        try {
+          value = await availability();
+        } catch (error) {
+          // Discovery checks the token again after the main API. A refresh of another
+          // request of the page between the two checks makes it answer 401 for a valid
+          // session. The check is read-only, so ask once more with a fresh token.
+          if (!(error instanceof ApiRequestError && error.status === 401) ||
+            controller.signal.aborted || !mounted.current) throw error;
+          value = await availability();
+        }
         if (!controller.signal.aborted && mounted.current && !retired.current &&
           isCurrentIdentity(studentId, generation, "student") &&
           typeof value === "object" && value !== null &&
