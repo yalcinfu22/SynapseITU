@@ -11,7 +11,7 @@ conservative heuristics, not semantic attribution or DLP.
 import re
 import unicodedata
 
-from app.catalogue import Kind, find
+from app.catalogue import ENTRIES, Kind, find
 from app.cv_summary.models import CvSummary, CvSummaryResult
 
 MAX_SOURCE_CHARS = 100_000
@@ -179,6 +179,12 @@ _ITEM_BREAK = re.compile(r"[,;|•·()]")
 _PART_BREAK = re.compile(r"\s*(?:/|&|\band\b|\bve\b)\s*")
 _ENDS_SENTENCE = re.compile(r"[.!?…]['\")\]]?\s*$")
 _VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+_LIST_SEPARATOR = re.compile(r"[,;|•·]")
+# Single capital letters with a space between them: "S K I L L S".
+_SPACED_LETTERS = re.compile(r"[A-ZÇĞİÖŞÜ&](?:\s+[A-ZÇĞİÖŞÜ&]){2,}")
+_JOINED_HEADINGS = {name.replace(" ", ""): name for name in _HEADINGS}
+_MAX_HEADING_WORDS = max(len(name.split()) for name in _HEADINGS)
+_MAX_SPELLING_WORDS = max(len(s.split()) for term in ENTRIES for s in term.spellings)
 
 
 def _heading(line: str) -> tuple[str | None, str]:
@@ -220,8 +226,63 @@ def _looks_like_heading(line: str) -> bool:
     )
 
 
+def _tags(kind: Kind, line: str) -> list[str]:
+    """The entries of a line of tags with only spaces between them ("Python Java React").
+
+    Every word must be a part of an entry, the longest spelling first. One other word and the
+    line gives nothing: so a sentence never counts.
+    """
+    words = line.split()
+    names: list[str] = []
+    start = 0
+    while start < len(words):
+        for size in range(min(_MAX_SPELLING_WORDS, len(words) - start), 0, -1):
+            term = find(kind, " ".join(words[start : start + size]))
+            if term is not None:
+                names.append(term.name)
+                start += size
+                break
+        else:
+            return []
+    return names
+
+
+def _with_heading_form(line: str, doubt: bool) -> str:
+    """The line in a form that ``_heading`` reads, for two layouts of a PDF:
+
+    - a heading with a space between its letters ("S K I L L S");
+    - a row of a table: a known heading in capital letters and its text on one line ("SKILLS
+      Python, Java"). A skills or interests row must be a list with an entry of the catalogue,
+      and have no doubt. A row of another section ("EXPERIENCE Intern ...") ends a section.
+
+    All other lines stay as they are.
+    """
+    if _SPACED_LETTERS.fullmatch(line):
+        joined = "".join(line.split())
+        return _JOINED_HEADINGS.get(_fold(joined), joined)
+    words = line.split()
+    for size in range(min(_MAX_HEADING_WORDS, len(words) - 1), 0, -1):
+        label = " ".join(words[:size])
+        section = _HEADINGS.get(_fold(label))
+        if section is None or not label.isupper():
+            continue
+        values = " ".join(words[size:]).strip(" -–—|")
+        if section == _OTHER:
+            is_row = ":" not in line and not _looks_like_heading(line)
+        else:
+            is_row = (
+                not doubt
+                and _LIST_SEPARATOR.search(values) is not None
+                and bool(_entries(_KINDS[section], values))
+            )
+        return f"{label}: {values}" if is_row else line
+    return line
+
+
 def _entries(kind: Kind, line: str) -> list[str]:
     """The catalogue names of the items of one list line. Text that is no entry gives nothing."""
+    if ":" not in line and not _ITEM_BREAK.search(line) and (tags := _tags(kind, line)):
+        return tags
     _, separator, values = line.partition(":")
     text = values if separator else line  # "Languages: Python, Java": the sub-label is not read
     names: list[str] = []
@@ -249,8 +310,9 @@ def _select(cv_text: str) -> str | None:
 
     A skills or interests heading opens a section, with or without a colon, alone on its line
     or with its list on the same line. The lists of the section count until the next
-    heading: one item on a line, items with commas, and lines with a sub-label
-    ("Languages: Python, Java"). Prose and text outside these sections are never read.
+    heading: one item on a line, items with commas, lines with a sub-label
+    ("Languages: Python, Java"), and a line of tags with only spaces between them. Prose and
+    text outside these sections are never read.
 
     A doubt in a section ("no experience with", "currently learning") takes its sentence
     away: the line with the doubt, and the lines after it until the sentence ends, a bullet,
@@ -288,6 +350,8 @@ def _select(cv_text: str) -> str | None:
         line = _BULLET.sub("", raw).strip()
         bullet = line != raw.strip()
         doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
+        if not bullet:
+            line = _with_heading_form(line, doubt)
         if current is not None and one_block and not line:
             # A list that started on its heading line ends at the first empty line. The text
             # after it is not a part of the list.
@@ -306,8 +370,10 @@ def _select(cv_text: str) -> str | None:
             section = None
         unknown_heading = section is None and (
             (line.endswith(":") and current is None)
-            # An item in capital letters alone on its line ("SQL") is an item, not a heading.
-            or (not bullet and _looks_like_heading(line) and (kind is None or not find(kind, line)))
+            # Items in capital letters on their line ("SQL", "SQL CSS") are not a heading.
+            or (
+                not bullet and _looks_like_heading(line) and (kind is None or not _tags(kind, line))
+            )
         )
         if section is not None or unknown_heading:
             if doubt and (unknown_heading or section != _OTHER):
