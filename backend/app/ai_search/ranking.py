@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from app.ai import EmbeddingClient, LLMGateway
 from app.ai.errors import AIError, AIResponseError
-from app.ai_search.grounding import checked_reason
+from app.ai_search.grounding import checked_reason, required_entries
 from app.ai_search.prompts import (  # noqa: F401  (the names that callers import from here)
     DESCRIPTION_LIMIT,
     REASON_LANGUAGE,
@@ -154,7 +154,10 @@ class Ranker:
         ranked = sorted(shortlist, key=lambda o: (-scores[o.id][0], position[o.id]))
         # The code decides what a reason may name; the model only writes it. No new call.
         reasons = {
-            o.id: checked_reason(*scores[o.id][1:], summary, sent_text(o), language) for o in ranked
+            o.id: checked_reason(
+                *scores[o.id][1:], summary, sent_text(o), language, required_entries(o)
+            )
+            for o in ranked
         }
         replaced = sum(was_replaced for _, was_replaced in reasons.values())
         if replaced:

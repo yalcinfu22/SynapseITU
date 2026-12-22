@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from app.ai.embeddings import QUERY_PREFIX
 from app.ai.errors import AIProviderError
 from app.ai.testing import FakeLLM
+from app.ai_search.prompts import PERSON_RULE
 from app.ai_search.ranking import Mode, batch_schema
 from app.eligibility.models import Opportunity
 
@@ -267,6 +268,8 @@ async def test_the_model_is_told_that_it_has_the_summary_and_not_the_cv(
 async def test_the_rule_of_the_reasons_is_the_same_in_both_languages(make_ranker):
     english = await system_text(make_ranker, "en")
     turkish = await system_text(make_ranker, "tr")
+    # Only the example of how a reason speaks to the student is in the language of the reasons.
+    turkish = turkish.replace(PERSON_RULE["tr"], PERSON_RULE["en"])
     assert turkish.replace("CV özeti", "CV summary").replace("Turkish", "English") == english
 
 

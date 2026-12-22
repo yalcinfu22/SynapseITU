@@ -3,8 +3,9 @@
 The model writes ``fit``, what of the CV summary fits, and ``gap``, what the opportunity asks
 that the summary does not show. ``fit`` may name only entries of the catalogue that are in the
 summary, and a number only when the summary has it. ``gap`` may name only entries of the
-opportunity's text that the summary does not have. A ``fit`` that fails is replaced by a
-sentence of the code; a ``gap`` that fails is left out. There is no new call to the model.
+opportunity (its text and its required skills) that the summary does not have. A ``fit`` that
+fails is replaced by a sentence of the code; a ``gap`` that fails is left out. There is no new
+call to the model.
 
 The check knows only the entries of the catalogue: a statement with no entry and no number
 passes. Other words of the summary may be used.
@@ -13,10 +14,12 @@ passes. Other words of the summary may be used.
 import re
 from functools import cache
 
-from app.catalogue import ENTRIES
+from app.catalogue import ENTRIES, find
+from app.eligibility.models import Opportunity
 from app.text import fold
 
 _WORD = re.compile(r"[0-9a-z+#]+")
+_LIST_ITEM = re.compile(r'[^",:;|\[\]{}\n]+')
 _NUMBER = re.compile(r"\b\d+(?:[.,]\d+)?\b")  # a whole number, not the digits of "3D" or "o00"
 
 # A Turkish ending on the last word of a spelling ("Python'daki", "veri bilimine"), and the
@@ -88,12 +91,31 @@ def _display(name: str, language: str) -> str:
     return _turkish_names()[name] if language == "tr" else name
 
 
+def required_entries(opportunity: Opportunity) -> set[str]:
+    """The English names of the entries that the opportunity requires, must-have or not."""
+    skills = (r.threshold.get("skill") for r in opportunity.requirements if r.rule_type == "skill")
+    entries = (find("skill", skill) for skill in skills if isinstance(skill, str))
+    return {entry.name for entry in entries if entry is not None}
+
+
+def _listed_skills(summary: str) -> set[str]:
+    """The skills that are a whole item of a list of the summary, also "C", "R" and "Go"."""
+    entries = (find("skill", item) for item in _LIST_ITEM.findall(summary))
+    return {entry.name for entry in entries if entry is not None}
+
+
 def checked_reason(
-    fit: str, gap: str, summary: str, opportunity: str, language: str
+    fit: str,
+    gap: str,
+    summary: str,
+    opportunity: str,
+    language: str,
+    required: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[str, bool]:
-    """The reason for the page, and whether ``fit`` was replaced."""
-    have = named_entries(summary)
-    offered = named_entries(opportunity)
+    """The reason for the page, and whether ``fit`` was replaced. ``required`` has the names of
+    ``required_entries``: the prompt does not show the requirements, but the page does."""
+    have = named_entries(summary) | (_listed_skills(summary) & required)
+    offered = named_entries(opportunity) | required
     if not (
         named_entries(fit) <= have and set(_NUMBER.findall(fit)) <= set(_NUMBER.findall(summary))
     ):
