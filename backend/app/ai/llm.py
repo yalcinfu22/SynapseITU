@@ -177,7 +177,7 @@ class LLMGateway:
             if reply.tool_calls:
                 check_tool_calls(reply.tool_calls, tools)
                 return None, [ToolCall.parse(raw) for raw in reply.tool_calls]
-            return schema.model_validate_json(reply.content), []
+            return schema.model_validate_json(_without_wrapper(reply.content, schema)), []
 
         (output, calls), usage = await self._run(
             list(messages),
@@ -285,6 +285,22 @@ class LLMGateway:
         else:
             detail = ""
         raise AIResponseError(f"no valid answer after {state['attempts']} attempts: {detail}")
+
+
+def _without_wrapper(content: str, schema: type[BaseModel]) -> str:
+    """The answer in ``{"properties": {answer}}``, or the content as it is.
+
+    A step with tools shows the schema only in the prompt, and a small model can copy this key
+    of the schema. The caller validates the result as always.
+    """
+    if "properties" in schema.model_fields:
+        return content
+    try:
+        answer = json.loads(content)
+    except (ValueError, RecursionError):
+        return content
+    inner = answer.get("properties") if isinstance(answer, dict) and len(answer) == 1 else None
+    return json.dumps(inner) if isinstance(inner, dict) else content
 
 
 def safe_errors(err: ValidationError, schema: type[BaseModel]) -> str:
