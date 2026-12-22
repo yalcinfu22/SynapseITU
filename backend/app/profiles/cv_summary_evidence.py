@@ -148,7 +148,7 @@ _NOT_OWN_DOCUMENT = re.compile(
 )
 
 # A doubt about whose qualification it is, or whether the person has it. In a section that
-# gives evidence it takes that section away. In a heading it denies the document. In the text
+# gives evidence it takes its sentence away. In a heading it denies the document. In the text
 # of another section ("did not need a new database") it says nothing about the lists.
 _DOUBT = re.compile(
     r"\b(?:no|not|never|without|neither|nor|lack(?:s|ed|ing)?|unfamiliar|"
@@ -177,6 +177,7 @@ _NEUTRAL_METADATA = frozenset(
 _BULLET = re.compile(r"^\s*(?:[-*•·▪○‣–—]+|\d{1,2}[.)])\s+")
 _ITEM_BREAK = re.compile(r"[,;|•·()]")
 _PART_BREAK = re.compile(r"\s*(?:/|&|\band\b|\bve\b)\s*")
+_ENDS_SENTENCE = re.compile(r"[.!?…]['\")\]]?\s*$")
 _VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
 
 
@@ -246,8 +247,10 @@ def select_summary_evidence(cv_text: str) -> str:
     heading: one item on a line, items with commas, and lines with a sub-label
     ("Languages: Python, Java"). Prose and text outside these sections are never read.
 
-    A doubt in a section ("no experience with", "currently learning") takes that section
-    away. A sign that the document is not the person's own CV, an instruction for the model, a
+    A doubt in a section ("no experience with", "currently learning") takes its sentence
+    away: the line with the doubt, and the lines after it until the sentence ends, a bullet,
+    an empty line or a heading. The other lines of the section stay.
+    A sign that the document is not the person's own CV, an instruction for the model, a
     heading with a doubt, a line of a section that is too long or a control character denies
     the whole document. Canonical output is built solely from catalogue names, never raw CV
     strings.
@@ -271,11 +274,11 @@ def select_summary_evidence(cv_text: str) -> str:
     if _NOT_OWN_DOCUMENT.search(context):
         return ""
 
-    # (section, its lines); a section with a doubt gives nothing.
+    # (section, its lines)
     sections: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
     one_block = False  # the section came with its list on the heading line ("Skills: a, b")
-    doubtful: set[int] = set()
+    open_doubt = False  # a sentence of doubt goes on in the next line
     for raw, folded in zip(lines, folded_lines, strict=True):
         line = _BULLET.sub("", raw).strip()
         bullet = line != raw.strip()
@@ -306,23 +309,28 @@ def select_summary_evidence(cv_text: str) -> str:
                 # "Skills I do not have:" says something about the lists below it.
                 return ""
             current = None
+            open_doubt = False
             if section in _KINDS:
                 current = [values] if values.strip() else []
                 one_block = bool(values.strip())
                 sections.append((section, current))
-                if doubt:
-                    doubtful.add(len(sections) - 1)
             continue
         if current is None or not line:
+            open_doubt = False
             continue
-        if doubt:
-            doubtful.add(len(sections) - 1)
+        if bullet:
+            open_doubt = False  # each bullet is one item
+        if doubt or open_doubt:
+            # A doubt takes away its sentence, not its section: this line, and the lines
+            # after it until the sentence ends ("I have no experience / with Kubernetes.").
+            if len(line) > MAX_QUALIFICATION_LINE_CHARS:
+                return ""
+            open_doubt = _ENDS_SENTENCE.search(line) is None
+            continue
         current.append(line)
 
     selected: dict[str, list[str]] = {"Skills": [], "Interests": []}
-    for number, (section, body) in enumerate(sections):
-        if number in doubtful:
-            continue
+    for section, body in sections:
         for line in body:
             if len(line) > MAX_QUALIFICATION_LINE_CHARS:
                 return ""

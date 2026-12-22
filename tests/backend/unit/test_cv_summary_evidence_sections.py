@@ -107,6 +107,9 @@ def test_a_turkish_cv_gives_the_english_names_of_the_entries():
             "Skills: Python, SQL\n\nYeni teknolojileri öğrenmek için istekliyim.",
             "Skills: Python, SQL",
         ),
+        ("Skills: Python\n\nDocker", "Skills: Python"),
+        # the next known heading ends the section, also with no empty line
+        ("SKILLS\nPython\nEXPERIENCE\nDocker", "Skills: Python"),
         # a word like "not" in another section does not deny the CV
         ("Skills: Python\n\nEXPERIENCE\nI did not use a framework.", "Skills: Python"),
         # only names of the catalogue leave the section
@@ -125,12 +128,37 @@ def test_sections_and_lists(source, expected):
     [
         (
             "TECHNICAL SKILLS\nPython, SQL\nNo experience with Java\n\nINTERESTS\nRobotics",
-            "Interests: Robotics",
+            "Skills: Python, SQL\nInterests: Robotics",
         ),
-        ("BECERİLER\nPython\nJava bilmiyorum", ""),
+        ("BECERİLER\nPython\nJava bilmiyorum", "Skills: Python"),
+        # One sentence of doubt in a section: the other lines of the section stay.
+        (
+            "SKILLS\nR, Python, SQL\nI have not worked with deep learning.\nPower BI, Excel",
+            "Skills: R, Python, SQL, Power BI, Excel",
+        ),
+        (
+            "INTERESTS\nComputer vision, robotics\n"
+            "I have no experience with Kubernetes and I want to learn Rust.",
+            "Interests: Computer vision, Robotics",
+        ),
+        # The sentence goes on in the next line: the doubt has both lines.
+        (
+            "SKILLS\nPython, SQL\nI have no experience\nwith Kubernetes or Rust.\nDocker",
+            "Skills: Python, SQL, Docker",
+        ),
+        # A doubt with no end of sentence has the lines after it, to the empty line.
+        ("SKILLS\nPython\nI want to learn:\nRust, Go\n\nDocker", "Skills: Python, Docker"),
+        ("SKILLS\nPython\nNo experience with\nKubernetes\nDocker\n\nSQL", "Skills: Python, SQL"),
+        # Each bullet is one item.
+        ("SKILLS\n- Python\n- No experience with Kubernetes\n- Docker", "Skills: Python, Docker"),
+        # The next heading ends the doubt, also with no empty line (the text of a PDF).
+        (
+            "SKILLS\nPython\nNo experience with Kubernetes\nINTERESTS\nRobotics",
+            "Skills: Python\nInterests: Robotics",
+        ),
     ],
 )
-def test_a_doubt_in_a_section_takes_that_section_away(source, expected):
+def test_a_doubt_takes_away_its_sentence_and_not_its_section(source, expected):
     assert select_summary_evidence(source) == expected
 
 
@@ -141,6 +169,7 @@ def test_a_doubt_in_a_section_takes_that_section_away(source, expected):
         "Example CV\nTECHNICAL SKILLS\nPython",
         "Skills I do not have:\nPython",  # a heading with a doubt denies the document
         "SKILLS\nPython, " + "x" * MAX_QUALIFICATION_LINE_CHARS,
+        "SKILLS\nPython\nNo experience with " + "x" * MAX_QUALIFICATION_LINE_CHARS,
     ],
 )
 def test_the_document_is_still_denied(source):
