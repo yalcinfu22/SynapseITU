@@ -143,6 +143,17 @@ def _prepare_candidates(
     return tuple(visible_candidates), bool(excluded)
 
 
+def _term_names(terms: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """Each term with the English and the Turkish name of its catalogue interest: "Computer
+    vision" also finds "Bilgisayarlı görü proje asistanı"."""
+    groups: dict[str, tuple[str, ...]] = {}
+    for term in terms:
+        entry = find("interest", term)
+        key, names = (_fold(term), ()) if entry is None else (entry.name, (entry.name, entry.tr))
+        groups[key] = (*groups.get(key, ()), term, *names)
+    return list(groups.values())
+
+
 def _full_text_result(
     terms: tuple[str, ...],
     candidates: tuple[_PreparedCandidate, ...],
@@ -151,7 +162,8 @@ def _full_text_result(
     coverage_degraded: bool,
 ) -> DiscoveryOut:
     """Rank prepared candidates by distinct lexical term matches."""
-    patterns = _compile_patterns(terms)
+    # One group of patterns for each term: two names of one interest count once.
+    groups = [_compile_patterns(names) for names in _term_names(terms)]
     scored: list[tuple[int, int, OpportunityCandidate]] = []
 
     for prepared in candidates:
@@ -159,12 +171,14 @@ def _full_text_result(
 
         title = fields[0]
 
-        total_matches = sum(any(pattern.search(field) for field in fields) for pattern in patterns)
+        total_matches = sum(
+            any(pattern.search(field) for pattern in group for field in fields) for group in groups
+        )
 
         if total_matches == 0:
             continue
 
-        title_matches = sum(pattern.search(title) is not None for pattern in patterns)
+        title_matches = sum(any(pattern.search(title) for pattern in group) for group in groups)
 
         scored.append((total_matches, title_matches, prepared.candidate))
 
@@ -360,17 +374,6 @@ async def _similarity_result(
     )
 
 
-def _named_terms(terms: tuple[str, ...]) -> tuple[str, ...]:
-    """The terms, and the English and Turkish names of each that is a catalogue interest:
-    "Computer vision" also finds "Bilgisayarlı görü proje asistanı"."""
-    names: list[str] = []
-    for term in terms:
-        names.append(term)
-        if (entry := find("interest", term)) is not None:
-            names += [entry.name, entry.tr]
-    return tuple(dict.fromkeys(names))
-
-
 def _with_named_documents(
     semantic: DiscoveryOut,
     terms: tuple[str, ...],
@@ -384,7 +387,7 @@ def _with_named_documents(
     if semantic.outcome == "switch_off":
         return semantic
     named = _full_text_result(
-        _named_terms(terms), candidates, limit=limit, coverage_degraded=semantic.coverage_degraded
+        terms, candidates, limit=limit, coverage_degraded=semantic.coverage_degraded
     )
     found = {item.opportunity_id for item in semantic.items}
     items = [
