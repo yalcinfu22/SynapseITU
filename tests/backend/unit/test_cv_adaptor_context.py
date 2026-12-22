@@ -771,6 +771,14 @@ HEADER = "Deniz Aydin\ndeniz@example.com | Istanbul\n"
             {"C++": "C++", "Python": "Python"},
             ["Robotics"],
         ),
+        # other names of the skills heading
+        (
+            "EXPERIENCE\nIntern\nCOMPUTER SKILLS\nPython, SQL\nSOFT SKILLS\nGo",
+            {"SQL": "Python, SQL"},
+            ["Go"],
+        ),
+        ("EĞİTİM\nLisans\nBİLGİSAYAR BECERİLERİ\nPython, SQL", {"SQL": "Python, SQL"}, []),
+        ("Target job requirements\nCOMPUTER SKILLS\nPython", {}, ["Python"]),
         # a heading with spaces between its letters
         ("S K I L L S\nPython, SQL\nE X P E R I E N C E\nGo", {"SQL": "Python, SQL"}, ["Go"]),
         # the skills before a heading of another person stay, as in the summary

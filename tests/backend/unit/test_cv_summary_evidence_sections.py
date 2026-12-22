@@ -82,6 +82,143 @@ def test_a_turkish_cv_gives_the_english_names_of_the_entries():
             "Skills: Python 3.11 (advanced), HTML/CSS, CI/CD, UI/UX design",
             "Skills: Python, HTML, CSS, CI/CD, UI/UX design",
         ),
+        # other names of the headings
+        (
+            "EXPERIENCE\nIntern\nComputer Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nSoftware Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nProgramming Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        ("EXPERIENCE\nIntern\nIT Skills\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        (
+            "EXPERIENCE\nIntern\nDigital Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nProfessional Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        ("EXPERIENCE\nIntern\nKey Skills\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        ("EXPERIENCE\nIntern\nHard Skills\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        (
+            "EXPERIENCE\nIntern\nLaboratory Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nEngineering Skills\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nSkills Summary\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        ("EXPERIENCE\nIntern\nSoftware\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        (
+            "EXPERIENCE\nIntern\nSoftware Knowledge\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nComputer Proficiency\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nCore Competencies\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        ("EXPERIENCE\nIntern\nCompetencies\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        (
+            "EXPERIENCE\nIntern\nAreas of Expertise\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nBİLGİSAYAR BECERİLERİ\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nBilgisayar Bilgisi\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nBilgisayar Programları\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nYazılım Becerileri\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nYazılım Bilgisi\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nMesleki Beceriler\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nLaboratuvar Becerileri\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nKullandığım Programlar\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        ("EXPERIENCE\nIntern\nProgramlar\nPython, SQL\nEDUCATION\nDocker", "Skills: Python, SQL"),
+        (
+            "EXPERIENCE\nIntern\nBilgi ve Beceriler\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nBeceri ve Yetenekler\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nBilgisayar Yetkinlikleri\nPython, SQL\nEDUCATION\nDocker",
+            "Skills: Python, SQL",
+        ),
+        (
+            "EXPERIENCE\nIntern\nAcademic Interests\nRobotics\nEDUCATION\nDocker",
+            "Interests: Robotics",
+        ),
+        (
+            "EXPERIENCE\nIntern\nAraştırma İlgileri\nRobotics\nEDUCATION\nDocker",
+            "Interests: Robotics",
+        ),
+        (
+            "EXPERIENCE\nIntern\nAkademik İlgi Alanları\nRobotics\nEDUCATION\nDocker",
+            "Interests: Robotics",
+        ),
+        (
+            "EXPERIENCE\nIntern\nHobbies and Interests\nRobotics\nEDUCATION\nDocker",
+            "Interests: Robotics",
+        ),
+        (
+            "EXPERIENCE\nIntern\nInterests and Hobbies\nRobotics\nEDUCATION\nDocker",
+            "Interests: Robotics",
+        ),
+        ("SKILLS\nPython\nLanguage Skills\nDocker", "Skills: Python"),
+        ("SKILLS\nPython\nYabancı Dil Becerileri\nDocker", "Skills: Python"),
+        ("SKILLS\nPython\nDil Becerileri\nDocker", "Skills: Python"),
+        ("SKILLS\nPython\nYabancı Dil\nDocker", "Skills: Python"),
+        ("SKILLS\nPython\nSoft Skills\nDocker", "Skills: Python"),
+        ("SKILLS\nPython\nKişisel Özellikler\nDocker", "Skills: Python"),
+        # in a skills section they are sub-labels, and the list after them stays
+        (
+            "COMPUTER SKILLS\nSoftware: Docker, Git\nSoft skills: teamwork\nDatabases: SQL",
+            "Skills: Docker, Git, SQL",
+        ),
+        # a job title or a sentence with the word opens nothing
+        ("EXPERIENCE\nSoftware Engineer\nPython, SQL", ""),
+        ("EXPERIENCE\nSoftware for a robot\nPython, SQL", ""),
+        # a doubt and another person still block
+        ("COMPUTER SKILLS\nPython\nColleague:\nJava", "Skills: Python"),
+        ("My colleague has these skills.\nCOMPUTER SKILLS\nPython", ""),
+        ("Computer skills I do not have\nPython", ""),
         # a sub-label on its own line, and the name of a skills heading as a sub-label
         ("TECHNICAL SKILLS\nLanguages:\nPython, Java", "Skills: Python, Java"),
         (
