@@ -67,6 +67,8 @@ class EvidenceBundle:
 
     source_spans: dict[str, tuple[int, int]]
 
+    highlight_spans: dict[str, tuple[int, int]]
+
     source_digest: str
 
     requirements_digest: str
@@ -257,12 +259,21 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
 
 def _positioned_candidates(
     lines: Sequence[tuple[str, tuple[int, int]]],
-) -> Iterator[tuple[_Candidate, tuple[int, int]]]:
-    """Extract candidates from context-approved original source lines."""
+) -> Iterator[tuple[_Candidate, tuple[int, int], tuple[int, int]]]:
+    """Keep line context for edits and precise list items for highlights."""
 
     for line, span in lines:
+        cursor = line.find(":") + 1
         for candidate in _candidates(line):
-            yield candidate, span
+            highlight = span
+            if candidate.rule_type == "skill" and "," in line:
+                # Visit every term in source order, including repeated or
+                # unsupported skills, before matching opportunity requirements.
+                term = candidate.profile.skills[0]
+                start = line.index(term, cursor)
+                cursor = start + len(term)
+                highlight = (span[0] + start, span[0] + cursor)
+            yield candidate, span, highlight
 
 
 def _strength(
@@ -492,6 +503,8 @@ def build_evidence(
 
     source_spans: dict[str, tuple[int, int]] = {}
 
+    highlight_spans: dict[str, tuple[int, int]] = {}
+
     keyword_additions: dict[str, str] = {}
 
     rewordings: dict[str, str] = {}
@@ -504,7 +517,7 @@ def build_evidence(
 
     association_count = 0
 
-    for index, (candidate, span) in enumerate(
+    for index, (candidate, span, highlight) in enumerate(
         _positioned_candidates(lines),
         start=1,
     ):
@@ -539,6 +552,7 @@ def build_evidence(
             excerpts[evidence_id] = candidate.excerpt
 
             source_spans[evidence_id] = span
+            highlight_spans[evidence_id] = highlight
 
             if evidence_id not in suggestion_permissions:
                 permissions: set[SuggestionKind] = {
@@ -598,6 +612,7 @@ def build_evidence(
         suggestion_permissions=suggestion_permissions,
         excerpts=excerpts,
         source_spans=source_spans,
+        highlight_spans=highlight_spans,
         source_digest=sha256(
             cv_text.encode("utf-8"),
         ).hexdigest(),
