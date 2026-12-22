@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/states";
+import { TermPicker } from "@/components/term-picker/term-picker";
 import { useLanguage } from "@/i18n/language-provider";
 
 import {
@@ -673,6 +674,11 @@ function termsDraft(values: string[]): string {
   return values.join("\n");
 }
 
+// Skills and interests: the picker edits the saved list itself.
+function termList(values: string[]): string[] {
+  return values;
+}
+
 export function ProfileEditor({
   initial,
   onAccessError,
@@ -803,17 +809,17 @@ export function ProfileEditor({
         name="skills"
         title={t.skills}
         initial={profile.skills}
-        fromValue={termsDraft}
-        toValue={parseTerms}
+        fromValue={termList}
+        toValue={termList}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
+          <TermPicker
             id="profile-skills"
             label={t.skills}
-            hint={t.onePerLine}
-            value={draft}
+            kind="skill"
+            values={draft}
             onChange={change}
             error={error("skills")}
           />
@@ -842,17 +848,17 @@ export function ProfileEditor({
         name="interests"
         title={t.interests}
         initial={profile.interests}
-        fromValue={termsDraft}
-        toValue={parseTerms}
+        fromValue={termList}
+        toValue={termList}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
+          <TermPicker
             id="profile-interests"
             label={t.interests}
-            hint={t.onePerLine}
-            value={draft}
+            kind="interest"
+            values={draft}
             onChange={change}
             error={error("interests")}
           />

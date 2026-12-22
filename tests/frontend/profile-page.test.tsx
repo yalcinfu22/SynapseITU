@@ -319,6 +319,17 @@ beforeEach(() => {
         );
       }
 
+      // The catalogue of the term picker: two entries, and no other spelling is known.
+      if (url.pathname === "/catalogue/terms") {
+        return json({ items: CATALOGUE });
+      }
+
+      if (url.pathname === "/catalogue/terms/match") {
+        const { texts } = JSON.parse(String(init?.body)) as { texts: string[] };
+
+        return json({ items: texts.map((text) => ({ text, name: null })) });
+      }
+
       throw new Error(
         `Unexpected request: ${method} ${url.pathname}`,
       );
@@ -419,6 +430,23 @@ function requests(
       new URL(String(input)).pathname === path &&
       (init?.method ?? "GET") === method,
   );
+}
+
+const CATALOGUE = [
+  { name: "Python", tr: "Python", aliases: [] },
+  { name: "PostgreSQL", tr: "PostgreSQL", aliases: ["Postgres"] },
+];
+
+// Skills and interests are pickers: one item is typed and added at a time, as a chip.
+async function addTerm(label: string, value: string) {
+  const field = await screen.findByRole("combobox", { name: label });
+
+  fireEvent.change(field, { target: { value } });
+  fireEvent.keyDown(field, { key: "Enter" });
+
+  expect(await screen.findByText(value)).toBeTruthy();
+
+  return field;
 }
 
 function saveSection(title: string) {
@@ -537,13 +565,8 @@ describe("structured profile editor", () => {
   it("saves only the edited section and uses server completeness", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
-
-    fireEvent.change(skills, {
-      target: {
-        value: "Python\nPostgreSQL",
-      },
-    });
+    await addTerm(t.skills, "Python");
+    await addTerm(t.skills, "PostgreSQL");
 
     saveSection(t.skills);
 
@@ -570,34 +593,16 @@ describe("structured profile editor", () => {
   it("preserves unsaved input in a different section", async () => {
     renderPage();
 
-    const interests = await screen.findByRole("textbox", { name: t.interests });
-
-    fireEvent.change(interests, {
-      target: {
-        value: "Unsaved machine learning interest",
-      },
-    });
-
-    fireEvent.change(
-      screen.getByRole("textbox", { name: t.skills }),
-      {
-        target: {
-          value: "Python",
-        },
-      },
-    );
+    await addTerm(t.interests, "Unsaved machine learning interest");
+    await addTerm(t.skills, "Python");
 
     saveSection(t.skills);
 
     await screen.findByText(t.saved);
 
     expect(
-      (
-        screen.getByRole("textbox", { name: t.interests }) as HTMLTextAreaElement
-      ).value,
-    ).toBe(
-      "Unsaved machine learning interest",
-    );
+      screen.getByText("Unsaved machine learning interest"),
+    ).toBeTruthy();
 
     expect(
       serverProfile.interests,
@@ -619,13 +624,7 @@ describe("structured profile editor", () => {
 
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
-
-    fireEvent.change(skills, {
-      target: {
-        value: "Unaccepted skill",
-      },
-    });
+    const skills = await addTerm(t.skills, "Unaccepted skill");
 
     saveSection(t.skills);
 
@@ -638,8 +637,8 @@ describe("structured profile editor", () => {
     ).toBe("true");
 
     expect(
-      (skills as HTMLTextAreaElement).value,
-    ).toBe("Unaccepted skill");
+      screen.getByText("Unaccepted skill"),
+    ).toBeTruthy();
 
     expect(
       screen.queryByText(
@@ -1231,15 +1230,9 @@ describe("profile localization", () => {
   it("changes language without fetching again or losing unsaved input", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
-
     await screen.findByText(t.noCv);
 
-    fireEvent.change(skills, {
-      target: {
-        value: "Unsaved Python",
-      },
-    });
+    await addTerm(t.skills, "Unsaved Python");
 
     const before = fetchMock.mock.calls.length;
 
@@ -1256,10 +1249,12 @@ describe("profile localization", () => {
     ).toBeTruthy();
 
     expect(
-      (
-        screen.getByRole("textbox", { name: profileTexts.en.skills }) as HTMLTextAreaElement
-      ).value,
-    ).toBe("Unsaved Python");
+      screen.getByRole("combobox", { name: profileTexts.en.skills }),
+    ).toBeTruthy();
+
+    expect(
+      screen.getByText("Unsaved Python"),
+    ).toBeTruthy();
 
     expect(
       fetchMock.mock.calls.length,
@@ -1275,13 +1270,7 @@ describe("profile privacy hardening", () => {
   it("prevents profile mutations after an observed account change", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", {
-      name: t.skills,
-    });
-
-    fireEvent.change(skills, {
-      target: { value: "Unsaved private skill" },
-    });
+    await addTerm(t.skills, "Unsaved private skill");
 
     vi.mocked(getCurrentUserId).mockReturnValue(
       "different-student",
@@ -1296,7 +1285,7 @@ describe("profile privacy hardening", () => {
     expect(requests("PATCH", PROFILE_URL)).toHaveLength(0);
 
     expect(
-      screen.queryByDisplayValue("Unsaved private skill"),
+      screen.queryByText("Unsaved private skill"),
     ).toBeNull();
   });
 

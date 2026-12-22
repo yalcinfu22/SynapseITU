@@ -1,7 +1,7 @@
 // WBS-5.1 opportunity pages (UC-05, UI-05, UI-06; FR-25, FR-26, FR-73): the owner's list, the
 // form (draft or publish, field errors, input kept on failure), status changes with
 // confirmation, the owner-only gate and the public page. Texts: i18n/resources/opportunities.ts.
-import { cleanup, fireEvent, render as renderBase, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderBase, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ManageOpportunityPage from "@/app/owner/opportunities/[id]/page";
 import NewOpportunityPage from "@/app/owner/opportunities/new/page";
@@ -171,8 +171,8 @@ describe("creating an opportunity (FR-25)", () => {
     fireEvent.click(screen.getByRole("button", { name: t.publish }));
 
     await waitFor(() => expect(state.push).toHaveBeenCalledWith("/owner/opportunities/new-1"));
-    const [path, options] = state.request.mock.calls[0];
-    expect(path).toBe("/opportunities");
+    // The skill field also asks the catalogue, so the save request is found by its path.
+    const [path, options] = state.request.mock.calls.find(([called]) => called === "/opportunities")!;
     expect(options.method).toBe("POST");
     expect(options.body).toMatchObject({
       title: "Vision lab assistant",
@@ -188,8 +188,59 @@ describe("creating an opportunity (FR-25)", () => {
     render(<NewOpportunityPage />);
     await fillForm();
     fireEvent.click(screen.getByRole("button", { name: t.saveDraft }));
-    await waitFor(() => expect(state.request).toHaveBeenCalled());
-    expect(state.request.mock.calls[0][1].body.publish).toBe(false);
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("/opportunities", expect.anything()));
+    const [, options] = state.request.mock.calls.find(([called]) => called === "/opportunities")!;
+    expect(options.body.publish).toBe(false);
+  });
+
+  /** The catalogue knows React; only its match route knows that "reactjs" is a spelling of it. */
+  function withCatalogue(match: () => Promise<unknown>) {
+    const react = { name: "React", tr: "React" };
+    state.request.mockImplementation(async (path: string) => {
+      if (path === "/catalogue/terms/match") return match();
+      if (path.includes("&q=")) return { items: [{ ...react, matched: "React.js" }] };
+      if (path.startsWith("/catalogue/terms")) return { items: [{ ...react, aliases: ["React.js"] }] };
+      return opportunity({ id: "new-3", status: "open" });
+    });
+  }
+  const saves = () => state.request.mock.calls.filter(([path]) => path === "/opportunities");
+  const skillField = () => screen.getByRole("combobox", { name: new RegExp(t.skill) }) as HTMLInputElement;
+
+  it("does not save on Enter in the skill field: Enter settles the typed skill", async () => {
+    withCatalogue(async () => ({ items: [{ text: "reactjs", name: "React" }] }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.focus(skillField());
+    fireEvent.change(skillField(), { target: { value: "reactjs" } });
+    const option = await screen.findByRole("option", { name: "React (React.js)" });
+    expect(option.getAttribute("aria-selected")).toBe("false");
+
+    // As a browser does: an Enter that nobody took presses the first submit button of the form.
+    if (fireEvent.keyDown(skillField(), { key: "Enter" })) {
+      fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    }
+    await waitFor(() => expect(skillField().value).toBe("React"));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(saves()).toHaveLength(0);
+  });
+
+  it("waits for an open check of the skill before it saves", async () => {
+    let answer!: (value: unknown) => void;
+    withCatalogue(() => new Promise((resolve) => { answer = resolve; }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(skillField(), { target: { value: "reactjs" } });
+    fireEvent.blur(skillField());
+    await waitFor(() => expect(answer).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    await act(async () => {});
+    expect(saves()).toHaveLength(0);
+    answer({ items: [{ text: "reactjs", name: "React" }] });
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0][1].body.requirements[0].threshold).toEqual({ skill: "React" });
+    // The field's check and the save share one request.
+    expect(state.request.mock.calls.filter(([path]) => path === "/catalogue/terms/match")).toHaveLength(1);
   });
 
   it("marks each invalid field and keeps the input (FR-25.2, FR-25.4)", async () => {

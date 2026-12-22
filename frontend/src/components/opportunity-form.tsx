@@ -8,9 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/states";
+import { useAuth } from "@/components/auth-provider";
+import { TermField } from "@/components/term-picker/term-field";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
+import { settleTerm } from "@/lib/catalogue";
 import {
   CEFR_LEVELS,
   DEGREE_LEVELS,
@@ -86,8 +89,8 @@ function RowInputs({
   switch (row.rule_type) {
     case "skill":
       return (
-        <FormField id={id("skill")} label={t.skill} value={row.skill} required
-          onChange={(e) => update({ skill: e.target.value })} />
+        <TermField id={id("skill")} label={t.skill} kind="skill" value={row.skill} required
+          onChange={(skill) => update({ skill })} />
       );
     case "language":
       return (
@@ -134,6 +137,7 @@ export interface OpportunityFormProps {
 }
 
 export function OpportunityForm({ institutions, initial, onSubmit, disabled = false }: OpportunityFormProps) {
+  const { request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const editing = initial !== undefined;
@@ -142,7 +146,8 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
   const [description, setDescription] = useState(initial?.description ?? "");
   const [institutionId, setInstitutionId] = useState(initial?.institution_id ?? "");
   const [deadline, setDeadline] = useState(initial ? deadlineToInput(initial.deadline) : "");
-  const [rows, setRows] = useState<RequirementRow[]>(() => initial?.requirements.map(rowOf) ?? []);
+  const [savedRows] = useState<RequirementRow[]>(() => initial?.requirements.map(rowOf) ?? []);
+  const [rows, setRows] = useState(savedRows);
   const [busy, setBusy] = useState<"draft" | "publish" | null>(null);
   const [fieldErrors, setFieldErrors] = useState<readonly string[]>([]);
   const [failure, setFailure] = useState<"invalid" | "general" | null>(null);
@@ -163,19 +168,28 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...change } : r)));
   }
 
+  /** The skill field may still check a typed spelling: the save waits for the name of its
+   *  entry. A saved skill that the owner did not change stays as it is. */
+  async function settled(row: RequirementRow): Promise<RequirementRow> {
+    if (row.rule_type !== "skill") return row;
+    if (savedRows.some((saved) => saved.key === row.key && saved.skill === row.skill)) return row;
+    return { ...row, skill: await settleTerm(request, "skill", row.skill) };
+  }
+
   async function submit(publish: boolean) {
     if (busy || disabled) return;
     setBusy(publish ? "publish" : "draft");
     setFailure(null);
     setFieldErrors([]);
     try {
+      const requirements = (await Promise.all(rows.map(settled))).map(requirementOf);
       await onSubmit(
         {
           title,
           description,
           institution_id: institutionId,
           deadline: deadlineToApi(deadline),
-          requirements: rows.map(requirementOf),
+          requirements,
         },
         publish,
       );
