@@ -271,7 +271,8 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
 
     def fetchval(query, *args):
         if "reserve_ai_allowance" in query:
-            return other_reservation if already_claimed else args[-1]
+            # p_id, the sixth parameter: the claim ID of this call.
+            return other_reservation if already_claimed else args[5]
         return True if "finish_ai_allowance" in query else 0
 
     pool.fetchval.side_effect = fetchval
@@ -306,7 +307,7 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
     else:
         assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
         [release] = finishes
-        assert release.args[1:] == (reserve.args[-1], False)
+        assert release.args[1:] == (reserve.args[6], False)
 
 
 # --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
