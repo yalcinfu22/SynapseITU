@@ -49,8 +49,38 @@ TEXT_LIMIT = 1500
 TOOL_TIME_S = 10  # for the tool stores in one turn, on top of the LLM steps
 NUMBER = re.compile(r"\d+")
 WORD = re.compile(r"[^\W\d_]+")
-EN_HINTS = frozenset("what which where when why how is are does do the can could with".split())
-TR_HINTS = frozenset("ne nedir hangi nerede nasıl neden mı mi mu mü için var ve gereken".split())
+EN_HINTS = {
+    "what",
+    "which",
+    "where",
+    "when",
+    "why",
+    "how",
+    "is",
+    "are",
+    "does",
+    "do",
+    "the",
+    "can",
+    "could",
+    "with",
+}
+TR_HINTS = {
+    "ne",
+    "nedir",
+    "hangi",
+    "nerede",
+    "nasıl",
+    "neden",
+    "mı",
+    "mi",
+    "mu",
+    "mü",
+    "için",
+    "var",
+    "ve",
+    "gereken",
+}
 FOLLOWUP = re.compile(
     r"(?:what (?:is|are) (?:the )?(?:required language|language requirements?|deadline)|"
     r"(?:the )?(?:required language|language requirements?|deadline)|"
