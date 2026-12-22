@@ -6,7 +6,7 @@ integration workflow.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from app.ai.llm import LLMGateway
@@ -151,6 +151,8 @@ class CvAdaptorService:
         self,
         cv_text: str,
         requirements: Sequence[Requirement],
+        *,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> AdaptationResult:
         """Generate an adaptation without modifying the CV.
 
@@ -183,6 +185,10 @@ class CvAdaptorService:
 
         # Reject detectable personal data before AI dispatch.
         validate_prompt_privacy(prompt)
+
+        if before_dispatch is not None:
+            await before_dispatch()
+            self._check_retry_policy()
 
         response = await self._gateway.call(
             prompt,

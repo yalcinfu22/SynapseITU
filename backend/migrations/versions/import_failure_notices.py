@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "import_failure_notices"
-down_revision = "password_reset_jobs"
+down_revision = "ai_usage"
 branch_labels = None
 depends_on = None
 

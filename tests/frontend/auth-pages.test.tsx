@@ -13,9 +13,9 @@ function render(ui: Parameters<typeof renderBase>[0]) {
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth-navigation", () => ({ navigateTo: navigate }));
-const state = vi.hoisted(() => ({ user: null as null | { role: string; verified: boolean }, ready: true, unavailable: false, run: vi.fn() }));
+const state = vi.hoisted(() => ({ user: null as null | { role: string; verified: boolean }, ready: true, unavailable: false, run: vi.fn(), request: vi.fn() }));
 vi.mock("@/components/auth-provider", async original => ({ ...await original<object>(), useAuth: () => state }));
-afterEach(() => { cleanup(); state.run.mockReset(); state.user = null; state.ready = true; });
+afterEach(() => { cleanup(); state.run.mockReset(); state.request.mockReset(); state.user = null; state.ready = true; });
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 it("rejects a short registration password without calling the transport", async () => {
@@ -95,4 +95,28 @@ it("takes a recovery credential from memory without consuming it on open", async
   fill("Password (at least 10 characters)", "synthetic password");
   fireEvent.submit(screen.getByRole("button", {name:"Choose a new password"}).closest("form")!);
   await waitFor(() => expect(completeReset).toHaveBeenCalledWith("T".repeat(43), "synthetic password"));
+});
+
+
+it("requests a new verification email through the authenticated session", async () => {
+  state.user = { role: "student", verified: false };
+  state.request.mockResolvedValue({ status: "queued" });
+  render(<AccountView />);
+  fireEvent.click(screen.getByRole("button", { name: "Request a new verification email" }));
+  expect((await screen.findByRole("status")).textContent).toContain("A new verification email has been queued.");
+  expect(state.request).toHaveBeenCalledExactlyOnceWith("/auth/verification/resend", { method: "POST" });
+});
+
+it("explains the resend cooldown without pretending an email was sent", async () => {
+  state.user = { role: "student", verified: false };
+  state.request.mockRejectedValue(new ApiRequestError(429, "resend_too_soon"));
+  render(<AccountView />);
+  fireEvent.click(screen.getByRole("button", { name: "Request a new verification email" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("requested recently");
+});
+
+it("does not offer resend to verified users", () => {
+  state.user = { role: "student", verified: true };
+  render(<AccountView />);
+  expect(screen.queryByRole("button", { name: "Request a new verification email" })).toBeNull();
 });

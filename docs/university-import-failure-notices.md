@@ -8,14 +8,14 @@ backfill is performed. The importer and its record/retry semantics are unchanged
 
 Run normal `alembic upgrade head` before deploying the new backend. A bounded,
 lifespan-managed worker processes only the new topic through the shared fenced
-outbox, independent of #174's other producer/worker topics. Existing retry,
+outbox, alongside the existing producer/worker topics. Existing retry,
 deduplication, preference and recipient-deletion semantics are preserved.
 An administrator demoted before delivery is skipped; previously delivered
 import notices are hidden after demotion. The bilingual inbox links to the
 existing admin-only report, which rechecks authorization. Administrators may
 disable this notification category through preferences.
 
-The migration follows `password_reset_jobs`; recheck the single Alembic head
+The migration follows `ai_usage`; recheck the single Alembic head
 against any competing migrations before merging. Downgrade removes only this
 topic's notices, receipts and preferences.
 

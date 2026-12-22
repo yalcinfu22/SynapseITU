@@ -774,3 +774,101 @@ it("does not dispatch Discovery if cancelled while refreshing credentials", asyn
   ]);
   client.dispose();
 });
+
+it.each([
+  ["application/pdf", "original-cv.pdf"],
+  ["text/html; charset=utf-8", "adapted-cv.html"],
+])("downloads an authorized CV as %s", async (mediaType, filename) => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  fetcher.mockResolvedValueOnce(new Response("synthetic file", {
+    headers: { "Content-Type": mediaType },
+  }));
+
+  const result = await session.downloadCvAdaptation(sid);
+
+  expect(result.filename).toBe(filename);
+  expect(await result.blob.text()).toBe("synthetic file");
+
+  expect(fetcher.mock.calls[1]).toEqual([
+    origin + `/cv-adaptations/${sid}/export`,
+    expect.objectContaining({
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        Accept: "application/pdf, text/html",
+        Authorization: "Bearer " + token,
+      },
+    }),
+  ]);
+
+  session.dispose();
+});
+
+it("refuses arbitrary export paths before network access", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  await expect(
+    session.downloadCvAdaptation("https://other.example/private")
+  ).rejects.toThrow("Invalid adaptation ID.");
+
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  session.dispose();
+});
+
+it("refuses an unexpected download content type", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  fetcher.mockResolvedValueOnce(Response.json({ private: "unexpected" }));
+
+  await expect(session.downloadCvAdaptation(sid)).rejects.toMatchObject({
+    status: 503,
+    code: "cv_export_unavailable",
+  });
+
+  session.dispose();
+});
+
+it("drops a delayed CV download after an account change", async () => {
+  const { fetcher } = browser();
+  const session = createBrowserSession();
+
+  fetcher.mockResolvedValueOnce(pair());
+  await session.login("student@example.test", "synthetic password");
+
+  let finish!: (response: Response) => void;
+
+  fetcher.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = resolve;
+  }));
+
+  const pending = session.downloadCvAdaptation(sid);
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+
+  window.localStorage.setItem(
+    "synapseitu.browser-session.v1",
+    other + ":external-change",
+  );
+
+  finish(new Response("synthetic file", {
+    headers: { "Content-Type": "application/pdf" },
+  }));
+
+  await expect(pending).rejects.toMatchObject({ status: 409 });
+
+  session.dispose();
+});
