@@ -107,6 +107,9 @@ def test_a_turkish_cv_gives_the_english_names_of_the_entries():
             "Skills: Python, SQL\n\nYeni teknolojileri öğrenmek için istekliyim.",
             "Skills: Python, SQL",
         ),
+        ("Skills: Python\n\nDocker", "Skills: Python"),
+        # the next known heading ends the section, also with no empty line
+        ("SKILLS\nPython\nEXPERIENCE\nDocker", "Skills: Python"),
         # a word like "not" in another section does not deny the CV
         ("Skills: Python\n\nEXPERIENCE\nI did not use a framework.", "Skills: Python"),
         # only names of the catalogue leave the section
