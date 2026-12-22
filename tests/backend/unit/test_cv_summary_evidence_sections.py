@@ -123,7 +123,10 @@ def test_a_turkish_cv_gives_the_english_names_of_the_entries():
             "SKILLS\nPython Java React Docker SQL Git",
             "Skills: Python, Java, React, Docker, SQL, Git",
         ),
-        ("SKILLS\nPython Machine learning Docker", "Skills: Python, Machine learning, Docker"),
+        (
+            "SKILLS\nPython SQL Server Machine learning",
+            "Skills: Python, Microsoft SQL Server, Machine learning",
+        ),
         ("SKILLS\nPYTHON SQL CSS\nGit", "Skills: Python, SQL, CSS, Git"),
         ("INTERESTS\nRobotics Computer vision", "Interests: Robotics, Computer vision"),
         ("SKILLS\nPython used with Docker", ""),
