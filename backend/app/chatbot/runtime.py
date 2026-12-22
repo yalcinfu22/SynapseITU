@@ -60,9 +60,7 @@ class ChatRuntimeConfig:
             or not 0 <= self.settings.llm_max_retries <= 2
             or (self.transport is not None and type(self.transport) is not httpx.MockTransport)
         ):
-            raise ValueError(
-                "Chatbot requires an approved local model and bounded settings."
-            )
+            raise ValueError("Chatbot requires an approved local model and bounded settings.")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None):
