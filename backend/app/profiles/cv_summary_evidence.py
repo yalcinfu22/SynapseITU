@@ -55,6 +55,35 @@ _HEADINGS = {
             "teknik yetkinlikler",
             "teknolojiler",
             "araçlar",
+            "computer skills",
+            "software skills",
+            "programming skills",
+            "it skills",
+            "digital skills",
+            "professional skills",
+            "key skills",
+            "hard skills",
+            "laboratory skills",
+            "engineering skills",
+            "skills summary",
+            "software",
+            "software knowledge",
+            "computer proficiency",
+            "core competencies",
+            "competencies",
+            "areas of expertise",
+            "bilgisayar becerileri",
+            "bilgisayar bilgisi",
+            "bilgisayar programları",
+            "yazılım becerileri",
+            "yazılım bilgisi",
+            "mesleki beceriler",
+            "laboratuvar becerileri",
+            "kullandığım programlar",
+            "programlar",
+            "bilgi ve beceriler",
+            "beceri ve yetenekler",
+            "bilgisayar yetkinlikleri",
         ),
         "Skills",
     ),
@@ -68,6 +97,11 @@ _HEADINGS = {
             "ilgi alanlarım",
             "araştırma alanları",
             "araştırma ilgi alanları",
+            "academic interests",
+            "araştırma ilgileri",
+            "akademik ilgi alanları",
+            "hobbies and interests",
+            "interests and hobbies",
         ),
         "Interests",
     ),
@@ -120,14 +154,32 @@ _HEADINGS = {
             "hobiler",
             "etkinlikler",
             "gönüllülük",
+            "language skills",
+            "yabancı dil becerileri",
+            "dil becerileri",
+            "yabancı dil",
+            "soft skills",
+            "kişisel özellikler",
         ),
         _OTHER,
     ),
 }
 _HEADINGS = {_fold(name): section for name, section in _HEADINGS.items()}
-# In a skills section, "Languages: Python, Java" is a sub-label, not the heading of the spoken
-# languages. The heading of the spoken languages stands alone, with no colon.
-_SUB_LABELS = frozenset(_fold(name) for name in ("languages", "diller"))
+# In a skills section, "Languages: Python, Java" and "Soft skills: teamwork" are sub-labels: the
+# section goes on after them. As a heading they stand alone, with no colon.
+_SUB_LABELS = frozenset(
+    _fold(name)
+    for name in (
+        "languages",
+        "diller",
+        "language skills",
+        "yabancı dil becerileri",
+        "dil becerileri",
+        "yabancı dil",
+        "soft skills",
+        "kişisel özellikler",
+    )
+)
 
 # The document is not the person's own CV, or it carries an instruction for the model.
 # One match anywhere denies the whole document.
