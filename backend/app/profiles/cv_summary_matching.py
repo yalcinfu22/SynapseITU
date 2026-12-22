@@ -5,7 +5,7 @@ that the whole CV shows. This module is the code on the two sides of that call:
 
 - ``prepare_matching_text`` makes the text that the model reads: the CV text without contact
   data, the name of the student, ID numbers, links, grades, private lines, university names,
-  persons with a title and the references.
+  persons with a title, the references, and the lines under a heading of another person.
 - ``with_matching`` checks the answer and adds what passes to the summary. The paragraph is
   kept only with no personal data, with numbers and judgement words that the CV has, and with
   words that are mostly words of the CV. An interest is kept only when it is an entry of the
@@ -27,7 +27,7 @@ from app.cv_summary.models import (
 )
 from app.cv_summary.privacy import REDACTED, minimize_cv_text
 from app.cv_summary.validation import has_instruction
-from app.profiles.cv_summary_evidence import _fold, has_doubt
+from app.profiles.cv_summary_evidence import _fold, has_doubt, without_blocked_lines
 from app.redaction import REMOVED, remove_contacts
 from app.text import STOPWORDS, fold
 
@@ -154,7 +154,9 @@ def prepare_matching_text(cv_text: str, account_name: str) -> str:
     check of the answer; it is never sent.
     """
     names = _name_words(account_name)
-    text = remove_contacts(minimize_cv_text(cv_text)).replace(REMOVED, REDACTED)
+    text = remove_contacts(minimize_cv_text(without_blocked_lines(cv_text))).replace(
+        REMOVED, REDACTED
+    )
     kept: list[str] = []
     for line in text.splitlines():
         folded = _fold(line)

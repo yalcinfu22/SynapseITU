@@ -292,8 +292,9 @@ def _heading(line: str) -> tuple[str | None, str]:
 
 
 def has_doubt(line: str) -> bool:
-    """A word of doubt is in this line: the rule that takes a sentence of evidence away."""
-    return _DOUBT.search(_fold(line).replace("’", "'").replace("‘", "'")) is not None
+    """A word of doubt is in this line, or its label names another person ("Friend: ..."): the
+    rule that takes a sentence of evidence away."""
+    return _DOUBT.search(_fold_lines(line)) is not None or names_another_person(line)
 
 
 def heading_section(line: str) -> str | None:
@@ -396,8 +397,11 @@ def _entries(kind: Kind, line: str) -> list[str]:
     return names
 
 
-def _select(cv_text: str) -> str | None:
+def _select(cv_text: str, left_out: set[int] | None = None) -> str | None:
     """The canonical catalogue evidence; None when the whole document is denied.
+
+    ``left_out`` gets the numbers of the lines from a heading such as "Colleague:" in a section
+    to the next known heading.
 
     A skills or interests heading opens a section, with or without a colon, alone on its line
     or with its list on the same line. The lists of the section count until the next
@@ -442,11 +446,10 @@ def _select(cv_text: str) -> str | None:
     one_block = False  # the section came with its list on the heading line ("Skills: a, b")
     open_doubt = False  # a sentence of doubt goes on in the next line
     blocked: Kind | None = None  # the kind of a section with a heading like "Colleague:" in it
-    for raw, folded in zip(lines, folded_lines, strict=True):
+    for number, (raw, folded) in enumerate(zip(lines, folded_lines, strict=True)):
         line = _BULLET.sub("", raw).strip()
         bullet = line != raw.strip()
-        doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
-        doubt = doubt or names_another_person(line)
+        doubt = has_doubt(line)
         if not bullet:
             line = _with_heading_form(line, doubt)
         if current is not None and one_block and not line:
@@ -469,12 +472,16 @@ def _select(cv_text: str) -> str | None:
             # Only a known heading of another kind, or one with no colon, ends the block. A
             # sub-label of the section ("Tools:", "Languages: Java") does not.
             if section is None or (":" in line and _KINDS.get(section) == blocked):
+                if left_out is not None:
+                    left_out.add(number)
                 continue
             blocked = None
         excludes = doubt and not bullet and _excludes_skills(line, folded)
         if kind is not None and section is None and doubt and (line.endswith(":") or excludes):
             blocked = kind
             current = None
+            if left_out is not None:
+                left_out.add(number)
             continue
         unknown_heading = section is None and (
             ((line.endswith(":") or excludes) and current is None)
@@ -539,6 +546,18 @@ def summary_document_denied(cv_text: str) -> bool:
     A CV with no skills or interests section is not denied: it only has no list.
     """
     return _select(cv_text) is None
+
+
+def without_blocked_lines(cv_text: str) -> str:
+    """The text without the lines that a heading in a skills or interests section gives to
+    another person or takes away ("Colleague:", "Skills I do not have:"). For a text that is
+    not denied."""
+    left_out: set[int] = set()
+    _select(cv_text, left_out)
+    if not left_out:
+        return cv_text
+    lines = unicodedata.normalize("NFKC", cv_text).splitlines()
+    return "\n".join(line for number, line in enumerate(lines) if number not in left_out)
 
 
 def restrict_summary_to_evidence(
