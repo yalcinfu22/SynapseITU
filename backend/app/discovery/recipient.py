@@ -14,10 +14,10 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.ai import build_embedding_client
-from app.ai.config import AISettings
+from app.ai.config import LOOPBACK_OLLAMA_URL, AISettings
 from app.ai.embeddings import Kind, Vector
 
-LOCAL_URL = "http://127.0.0.1:11434/v1"
+LOCAL_URL = LOOPBACK_OLLAMA_URL
 ALLOWLIST_ENV = "DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS"
 
 
@@ -45,10 +45,12 @@ def _valid_url(value: str) -> bool:
         return False
 
 
-def _approved_recipients() -> tuple[tuple[str, str], ...]:
+def _approved_recipients(settings: AISettings) -> tuple[tuple[str, str], ...]:
     configured = os.getenv(ALLOWLIST_ENV)
     if configured is None:
         defaults = AISettings()
+        if settings.local_ai_compose:
+            return tuple((url, defaults.embedding_model) for url in settings.private_model_urls)
         return (
             (defaults.embedding_base_url, defaults.embedding_model),
             (LOCAL_URL, defaults.embedding_model),
@@ -101,12 +103,14 @@ class LocalDiscoveryEmbedder:
 
     settings: AISettings = field(default_factory=AISettings.from_env)
     approved_recipients: tuple[tuple[str, str], ...] = field(
-        default_factory=_approved_recipients,
         init=False,
         repr=False,
     )
 
     def __post_init__(self) -> None:
+        if type(self.settings) is not AISettings:
+            raise _denied()
+        object.__setattr__(self, "approved_recipients", _approved_recipients(self.settings))
         _validate_settings(self.settings, self.approved_recipients)
 
     async def embed(self, texts: Sequence[str], *, kind: Kind, feature: str) -> list[Vector]:

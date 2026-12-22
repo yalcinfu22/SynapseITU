@@ -28,7 +28,7 @@ from app.discovery.ranking import (
     DiscoveryCatalogueTooLarge,
     DiscoveryEmbedder,
 )
-from app.discovery.recipient import LOCAL_URL, LocalDiscoveryEmbedder, require_local_recipient
+from app.discovery.recipient import LocalDiscoveryEmbedder, require_local_recipient
 from app.discovery.service import DiscoveryService, Source
 from app.opportunities.discovery_catalogue import PublishedCatalogue
 from app.profiles.cv_summary_db_repository import create_summary_transactions
@@ -58,7 +58,8 @@ class DiscoveryRuntimeConfig:
         if self.profiles.consent_policy.external_services:
             raise DiscoveryRuntimeError("Discovery requires a local-only CV consent policy.")
         if self.embedding is not None and (
-            self.embedding.embedding_base_url != LOCAL_URL or self.embedding.embedding_api_key
+            self.embedding.embedding_base_url not in self.embedding.private_model_urls
+            or self.embedding.embedding_api_key
         ):
             raise DiscoveryRuntimeError("Discovery requires a local-only embedding recipient.")
 
@@ -165,7 +166,10 @@ class CurrentLocalPolicy:
         if embedder is not self._embedder or self._embedder is None:
             return False
         require_local_recipient(embedder)
-        if self._embedder.settings.embedding_base_url != LOCAL_URL:
+        if (
+            self._embedder.settings.embedding_base_url
+            not in self._embedder.settings.private_model_urls
+        ):
             return False
         return await self.allows_source(student_id, source=source, terms=terms)
 
