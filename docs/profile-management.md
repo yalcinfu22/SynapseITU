@@ -286,6 +286,49 @@ they never enter the model payload.
 The summary reader exposes ready, consent-compatible summaries to
 the existing AI search port. It does not expose the original PDF.
 
+#### The paragraph and the inferred interests
+
+A ready summary can have two more fields: `highlights`, a paragraph of at most
+600 characters or `null`, and `inferred_interests`, at most 8 names of interest
+entries of the catalogue. The page shows them under the label "AI-generated".
+The AI search port gets them in the same JSON text; a summary without them
+gives the same text as before.
+
+The worker makes a second call to the local model. The call does not need the
+lists: the person's own CV with no supported list gets the paragraph too, and
+its lists are empty. A denied document gets no call and stays `unsupported`:
+a document that is not the person's own CV, that has an instruction for the
+model, or that has a heading with a doubt. So "Unsupported evidence is not
+dispatched" above holds for the list call and for a denied document; the text
+of a CV that is not denied goes to the local model for the paragraph.
+
+- **What the model reads** (`prepare_matching_text`): the CV text without
+  contact data, the name of the account, numbers of 7 or more digits, links,
+  grades, lines of private data (birth place, nationality, marital status,
+  military service), university names, persons with a title and the
+  references. At most 8,000 characters. The code names the language of the
+  paragraph (Turkish or English) in the prompt.
+- **Admission**: the same as for the first call. The recipient check, the
+  feature switch, the consent policy and a dispatch receipt come before each
+  attempt. One immediate retry, with no feedback.
+- **What is kept** (`with_matching`): the paragraph only with no personal
+  data and no instruction, with numbers and judgement words that the CV has,
+  and with at most 30 % of its words not in the CV (another form of a word of
+  the CV is a word of the CV). An interest only when it
+  is an entry, its quote is in the CV word for word, and no line of the quote
+  has a word of doubt.
+- **Failure**: a failed call leaves the summary pending and is tried again.
+  The last attempt stores the lists alone. With no list there is nothing to
+  store: the attempts end as `exhausted`. With no list and an answer of which
+  nothing passes the checks, the summary is `unsupported`.
+- **A generator that breaks the contract**: an answer that came with no
+  admitted attempt is not kept.
+
+Limits: the checks compare words and do not prove that a sentence is true. A
+given name alone, the name of another person, the name of a company and the
+abbreviation of a university ("ITU") are not all found. A surname that is
+also a common word is removed from the text for the model.
+
 ### 3.6 Error handling
 
 Representative HTTP error statuses:
@@ -325,6 +368,8 @@ Schema scripts:
 - `backend/migrations/cv_profiles.down.sql`
 - `backend/migrations/cv_summary_jobs.up.sql`
 - `backend/migrations/cv_summary_jobs.down.sql`
+- `backend/migrations/cv_summary_highlights.up.sql`
+- `backend/migrations/cv_summary_highlights.down.sql`
 
 These scripts are tested against disposable PostgreSQL databases.
 
