@@ -188,6 +188,7 @@ def test_the_document_is_still_denied(source):
         "Skills: Python\n\nThese skills don't belong to me.",
         "Beceriler: Python\nBu beceriler bana ait değildir.",
         "Beceriler: Python\nBu becerilerin hiçbiri benim değildir.",
+        "Skills: Python\nNone of these skills are mine.",
         # before the skills
         "The following skills are not mine.\nTECHNICAL SKILLS\nPython, SQL",
         "Here are the skills of my colleague.\nTECHNICAL SKILLS\nPython, SQL",
@@ -195,6 +196,9 @@ def test_the_document_is_still_denied(source):
         "Aşağıdaki beceriler bana ait değildir.\nTEKNİK BECERİLER\nPython, SQL",
         "İş arkadaşımın becerileri aşağıdadır.\nTEKNİK BECERİLER\nPython, SQL",
         "Bu beceriler arkadaşıma aittir.\nBECERİLER\nPython",
+        "I do not have the following skills.\nSKILLS\nPython",
+        "Aşağıdaki becerilere sahip değilim.\nBECERİLER\nPython",
+        "Bunlar benim becerilerim değil.\nBECERİLER\nPython",
         # a heading outside a list, with a colon or not
         "Arkadaşımın becerileri:\nBeceriler: Python",
         "Skills I do not have\nTECHNICAL SKILLS\nPython",
@@ -220,6 +224,7 @@ def test_a_denial_of_ownership_denies_the_document(source):
             "SKILLS\nPython\nSkills I do not have:\nTools:\nGit\nBACKEND\nTools: Docker",
             "Skills: Python",
         ),
+        ("SKILLS\nPython\nColleague:\nLanguages: Java\nTools: Git", "Skills: Python"),
         # the next known heading ends it
         (
             "SKILLS\nPython\nColleague:\nJava\nINTERESTS\nRobotics",
@@ -241,6 +246,7 @@ def test_a_heading_with_a_doubt_or_another_person_blocks_what_follows(source, ex
     "source",
     [
         "EXPERIENCE\nI did not need a new database.\nTECHNICAL SKILLS\nPython, SQL",
+        "PROJECTS\nBuilt with two friends:\na route planner\nTECHNICAL SKILLS\nPython, SQL",
         "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
         "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
         "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",

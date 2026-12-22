@@ -664,6 +664,9 @@ def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_t
         "Here are the skills of my colleague.\nSkills: Python, SQL",
         "Aşağıdaki beceriler bana ait değildir.\nTEKNİK BECERİLER\nPython, SQL",
         "İş arkadaşımın becerileri aşağıdadır.\nSkills: Python, SQL",
+        "None of these skills are mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerilere sahip değilim.\nTEKNİK BECERİLER\nPython, SQL",
+        "The skills below are not my skills.\nTECHNICAL SKILLS\nPython, SQL",
         # also over an empty line and a section between them
         "The following skills are not\nmine.\n\nEDUCATION\nDegree: bachelor\n\nTECHNICAL SKILLS\nPython, SQL",
         # after the skills, and as a heading
