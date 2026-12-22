@@ -89,40 +89,36 @@ def _highlight_spans(
 ) -> list[tuple[int, int]]:
     """Collect accepted highlights in original source coordinates."""
 
-    accepted_spans: set[tuple[int, int]] = set()
-
+    by_line: dict[tuple[int, int], set[tuple[int, int]]] = {}
     unaccepted_spans: set[tuple[int, int]] = set()
 
     for index, suggestion in enumerate(draft.suggestions):
         if suggestion.kind != "highlight":
             continue
 
-        spans = {evidence.source_spans[evidence_id] for evidence_id in suggestion.evidence_ids}
+        for evidence_id in suggestion.evidence_ids:
+            span = evidence.highlight_spans[evidence_id]
+            if index in accepted_indices:
+                line = evidence.source_spans[evidence_id]
+                by_line.setdefault(line, set()).add(span)
+            else:
+                unaccepted_spans.add(span)
 
-        if index in accepted_indices:
-            accepted_spans.update(spans)
+    highlights = []
+    for line, spans in by_line.items():
+        # Only highlight a whole list if every original item was selected.
+        # Unmatched skills may have no suggestion at all.
+        if len(spans) == evidence.skills_per_line.get(line, 1):
+            highlights.append(line)
         else:
-            unaccepted_spans.update(spans)
+            highlights.extend(spans)
 
-    for start, end in accepted_spans:
+    for start, end in highlights:
         for other_start, other_end in unaccepted_spans:
             if start < other_end and other_start < end:
                 raise ValueError("Accepted and unaccepted suggestions overlap.")
 
-    merged: list[tuple[int, int]] = []
-
-    for start, end in sorted(accepted_spans):
-        if merged and start < merged[-1][1]:
-            previous_start, previous_end = merged[-1]
-
-            merged[-1] = (
-                previous_start,
-                max(previous_end, end),
-            )
-        else:
-            merged.append((start, end))
-
-    return merged
+    return sorted(highlights)
 
 
 def _ordered_ranges(
