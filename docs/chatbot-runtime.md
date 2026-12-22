@@ -10,7 +10,7 @@ same student and key; a conflicting payload returns 409. Failed provider turns
 retain the question and release the reservation. One successful conversation
 uses one monthly run under the existing FR-59 rule.
 
-The new chat_conversations migration follows ai_usage on the inspected
+The new chat_conversations migration follows allowance_reservation_lease on the inspected
 dev chain. Recheck the single head against dev before merging. Conversation
 and message rows cascade when a student account is deleted; the account-erasure
 owner must review this policy. This does not activate the separate #179 route.

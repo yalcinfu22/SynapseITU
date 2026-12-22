@@ -1,11 +1,11 @@
-"""Persist private chatbot conversations after ai_usage."""
+"""Persist private chatbot conversations after allowance_reservation_lease."""
 
 from pathlib import Path
 
 from migrations.sql import execute_script
 
 revision = "chat_conversations"
-down_revision = "ai_usage"
+down_revision = "allowance_reservation_lease"
 branch_labels = None
 depends_on = None
 
