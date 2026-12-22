@@ -83,7 +83,6 @@ def _validate_indices(
 
 
 def _highlight_spans(
-    cv_text: str,
     evidence: EvidenceBundle,
     draft: AdaptationDraft,
     accepted_indices: Set[int],
@@ -109,7 +108,7 @@ def _highlight_spans(
     for line, spans in by_line.items():
         # Only highlight a whole list if every original item was selected.
         # Unmatched skills may have no suggestion at all.
-        if len(spans) == cv_text.count(",", *line) + 1:
+        if len(spans) == evidence.skills_per_line.get(line, 1):
             highlights.append(line)
         else:
             highlights.extend(spans)
@@ -417,7 +416,6 @@ def build_adaptation_preview(
     )
 
     highlights = _highlight_spans(
-        cv_text,
         evidence,
         draft,
         accepted_indices,

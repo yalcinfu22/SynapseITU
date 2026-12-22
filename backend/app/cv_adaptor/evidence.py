@@ -69,6 +69,8 @@ class EvidenceBundle:
 
     highlight_spans: dict[str, tuple[int, int]]
 
+    skills_per_line: dict[tuple[int, int], int]
+
     source_digest: str
 
     requirements_digest: str
@@ -259,21 +261,12 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
 
 def _positioned_candidates(
     lines: Sequence[tuple[str, tuple[int, int]]],
-) -> Iterator[tuple[_Candidate, tuple[int, int], tuple[int, int]]]:
-    """Keep line context for edits and precise list items for highlights."""
+) -> Iterator[tuple[_Candidate, tuple[int, int]]]:
+    """Extract candidates from context-approved original source lines."""
 
     for line, span in lines:
-        cursor = line.find(":") + 1
         for candidate in _candidates(line):
-            highlight = span
-            if candidate.rule_type == "skill" and "," in line:
-                # Visit every term in source order, including repeated or
-                # unsupported skills, before matching opportunity requirements.
-                term = candidate.profile.skills[0]
-                start = line.index(term, cursor)
-                cursor = start + len(term)
-                highlight = (span[0] + start, span[0] + cursor)
-            yield candidate, span, highlight
+            yield candidate, span
 
 
 def _strength(
@@ -504,6 +497,8 @@ def build_evidence(
     source_spans: dict[str, tuple[int, int]] = {}
 
     highlight_spans: dict[str, tuple[int, int]] = {}
+    skills_per_line: dict[tuple[int, int], int] = {}
+    skill_cursor = 0
 
     keyword_additions: dict[str, str] = {}
 
@@ -517,7 +512,7 @@ def build_evidence(
 
     association_count = 0
 
-    for index, (candidate, span, highlight) in enumerate(
+    for index, (candidate, span) in enumerate(
         _positioned_candidates(lines),
         start=1,
     ):
@@ -529,6 +524,19 @@ def build_evidence(
         start, end = span
 
         source_line = cv_text[start:end]
+
+        # Count all parsed skills, including ones without a matching requirement.
+        # Locate repeated terms in source order without assuming a list separator.
+        highlight = span
+        if candidate.rule_type == "skill":
+            if span not in skills_per_line:
+                skills_per_line[span] = 0
+                skill_cursor = start + source_line.find(":") + 1
+            skills_per_line[span] += 1
+            term = candidate.profile.skills[0]
+            term_start = cv_text.index(term, skill_cursor, end)
+            skill_cursor = term_start + len(term)
+            highlight = (term_start, skill_cursor)
 
         for requirement in requirements:
             strength = _strength(
@@ -613,6 +621,7 @@ def build_evidence(
         excerpts=excerpts,
         source_spans=source_spans,
         highlight_spans=highlight_spans,
+        skills_per_line=skills_per_line,
         source_digest=sha256(
             cv_text.encode("utf-8"),
         ).hexdigest(),
