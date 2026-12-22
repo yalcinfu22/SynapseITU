@@ -9,6 +9,13 @@ import re
 import unicodedata
 from collections.abc import Iterator
 
+from app.catalogue import find
+from app.profiles.cv_summary_evidence import (
+    denies_ownership,
+    heading_section,
+    names_another_person,
+)
+
 _QUALIFICATION_LABELS = frozenset(
     {
         "skill",
@@ -42,6 +49,38 @@ _OWNER_HEADINGS = frozenset(
         "eğitim bilgilerim",
     }
 )
+
+_SUB_LABEL = re.compile(r"[^\W\d_][\w &/+.#-]*")
+
+# The items of a list line of a skills section, and a bullet before the line.
+_LIST_BREAK = re.compile(r"[,;|•·]")
+_BULLET = re.compile(r"^\s*(?:[-*•·▪○‣–—]+|\d{1,2}[.)])\s+")
+_VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+
+
+def skill_list_items(text: str) -> list[str]:
+    """The items of a list of skills: separated by commas, semicolons, bars or bullets."""
+
+    items = (
+        item.strip().removesuffix(".").strip() for item in _LIST_BREAK.split(_BULLET.sub("", text))
+    )
+    return [item for item in items if item]
+
+
+def _plain_list(line: str) -> bool:
+    """A plain line of a skills section that is a list, not a sentence: each item has at most
+    four words, and at least one item is a skill of the catalogue."""
+
+    items = [item.strip() for item in _LIST_BREAK.split(_BULLET.sub("", line).strip())]
+
+    if any(not item or len(item.removesuffix(".").split()) > 4 for item in items):
+        return False
+
+    return any(
+        find("skill", _VERSION.sub("", item.removesuffix(".").strip())) is not None
+        for item in items
+    )
+
 
 _HEADER_FIELDS = frozenset(
     {
@@ -192,23 +231,53 @@ def _blocks(cv_text: str) -> Iterator[list[SourceLine]]:
         yield block
 
 
+def _declares_scope(line: str) -> bool:
+    """A heading-like line: it ends with a colon, or it is short with no comma and no full
+    stop. A non-affirmative heading ("Target job requirements") declares the scope of what
+    follows; a sentence with a doubt ("... did not meet the requirements.") does not."""
+
+    text = line.strip()
+
+    if text.endswith(":"):
+        return True
+
+    return "," not in text and not text.endswith((".", "!", "?")) and len(text.split()) <= 6
+
+
+def _sub_label(label: str) -> bool:
+    """A short sub-label of a skills section ("Backend & AI", "Data & tools")."""
+
+    return 0 < len(label.split()) <= 4 and _SUB_LABEL.fullmatch(label) is not None
+
+
 def qualification_lines(
     cv_text: str,
-) -> tuple[list[SourceLine], bool]:
-    """Return supported qualification lines and reordering eligibility.
+) -> tuple[list[SourceLine], bool, frozenset[tuple[int, int]]]:
+    """Return supported qualification lines, reordering eligibility, and the source spans of
+    the lines that are skill lists under a sub-label.
 
     Standalone explicit labels and known qualification headings are
-    accepted. Unrecognized contexts block further evidence until a
-    separate, explicitly owner-attributed qualification section.
+    accepted. Under a skills heading, a line with a short sub-label
+    ("Frontend: React, TypeScript") and a plain list line ("Python, Java,
+    SQL", "Docker | Git") are lists of skills.
 
-    Blank lines and ordinary qualification headings alone cannot reset
-    an ambiguous or nonaffirmative scope.
+    A known section heading starts a new section. The text of a PDF CV
+    has no blank lines, so its headings are the only boundaries.
+    Unrecognized prose, and a sentence with a doubt, block the rest of
+    their own section only; a doubt also takes away the evidence of its
+    section, because the items of a section may share its scope.
+
+    A heading-like line with a nonaffirmative scope ("Target job
+    requirements", "Colleague:") and an explicit ownership denial ("The
+    following skills are not mine.") block all later evidence until a
+    separate, explicitly owner-attributed section. Section headings
+    alone cannot reset such a scope.
 
     Negated or aspirational qualification lists are rejected as a
     whole because individual comma-separated terms may share scope.
 
     Explicit retrospective ownership denials invalidate previously
-    collected evidence even across separate blocks. A prospective
+    collected evidence even across sections. A prospective
     job-requirement heading is not itself a retrospective denial.
 
     Reordering is disabled for ambiguous documents to avoid changing
@@ -216,17 +285,35 @@ def qualification_lines(
     """
 
     supported: list[SourceLine] = []
+    section: list[SourceLine] = []
+    skill_lists: set[tuple[int, int]] = set()
 
-    blocked = False
+    # A declared nonaffirmative scope or an ownership denial: only an
+    # owner heading ends it.
+    scope_blocked = False
+
+    # Unknown prose or a doubt in this section: the next known section
+    # heading ends it.
+    section_blocked = False
+
+    skills_section = False
     reorder_safe = True
 
+    # The document's opening lines (name, one-line headline) precede every
+    # label and heading; plain lines there are identity, not a context.
+    leading = True
+
     for block in _blocks(cv_text):
-        block_supported: list[SourceLine] = []
+        # Where the evidence of this block starts in the current section.
+        block_start = len(section)
 
         first_heading = _heading(block[0][0])
 
         if first_heading in _OWNER_HEADINGS:
-            blocked = False
+            supported.extend(section)
+            section = []
+            block_start = 0
+            scope_blocked = section_blocked = skills_section = False
 
             # The existing reorder primitive does not recognize
             # these additional owner-attribution headings.
@@ -238,12 +325,18 @@ def qualification_lines(
             if index == 0 and heading in _OWNER_HEADINGS:
                 continue
 
-            if _OWNERSHIP_DENIAL.search(heading):
+            following = block[index + 1][0] if index + 1 < len(block) else ""
+
+            if (
+                _OWNERSHIP_DENIAL.search(heading)
+                # A statement that starts on this line; it can go over a line end of the PDF.
+                or (denies_ownership(f"{line}\n{following}") and not denies_ownership(following))
+            ):
                 # Ownership is explicitly denied, and its precise scope
                 # cannot be established safely. Invalidate prior support.
                 supported.clear()
-                block_supported.clear()
-                blocked = True
+                section.clear()
+                scope_blocked = True
                 reorder_safe = False
                 continue
 
@@ -251,10 +344,23 @@ def qualification_lines(
 
             label = _normalize(label)
 
+            opens = heading_section(line)
+
+            if separator or opens is not None or heading in _QUALIFICATION_HEADINGS:
+                leading = False
+
             if separator and label in _HEADER_FIELDS:
                 continue
 
-            if separator and label in _QUALIFICATION_LABELS and value.strip():
+            skill_list = (
+                bool(separator)
+                and skills_section
+                and opens is None
+                and label not in _QUALIFICATION_LABELS
+                and _sub_label(label)
+            )
+
+            if separator and value.strip() and (label in _QUALIFICATION_LABELS or skill_list):
                 normalized_value = _normalize(value)
 
                 if (
@@ -263,14 +369,29 @@ def qualification_lines(
                     or _LEARNING_INTENT.search(normalized_value)
                     or _AMBIGUOUS_VALUE.search(normalized_value)
                     or ":" in normalized_value
+                    or (
+                        skill_list
+                        and (
+                            _NEGATION.search(label)
+                            or _ASPIRATION.search(label)
+                            or _NONAFFIRMATIVE_SCOPE.search(label)
+                            or names_another_person(line)
+                        )
+                    )
                 ):
-                    block_supported.clear()
-                    blocked = True
+                    section.clear()
+                    section_blocked = True
                     reorder_safe = False
                     continue
 
-                if not blocked:
-                    block_supported.append((line, span))
+                if not (scope_blocked or section_blocked):
+                    section.append((line, span))
+
+                    if skill_list:
+                        skill_lists.add(span)
+
+                        # The reorder primitive knows only "Skills:" lines.
+                        reorder_safe = False
 
                 continue
 
@@ -278,24 +399,61 @@ def qualification_lines(
                 _NEGATION.search(heading)
                 or _ASPIRATION.search(heading)
                 or _NONAFFIRMATIVE_SCOPE.search(heading)
+                or names_another_person(line)
             ):
                 # A retrospective disclaimer may invalidate evidence
-                # across a blank line, not just within the current block.
+                # across sections, not just within the current one.
                 if _RETROSPECTIVE_REFERENCE.search(heading):
                     supported.clear()
-                block_supported.clear()
-                blocked = True
+
+                if _declares_scope(line):
+                    # A declared scope covers what follows it and its own
+                    # block; evidence before a blank line stays.
+                    del section[block_start:]
+                    scope_blocked = True
+                else:
+                    section.clear()
+                    section_blocked = True
+
                 reorder_safe = False
                 continue
 
-            if heading in _QUALIFICATION_HEADINGS:
+            if opens is None and skills_section and not separator and _plain_list(line):
+                normalized_line = _normalize(line)
+
+                if _LEARNING_INTENT.search(normalized_line) or _AMBIGUOUS_VALUE.search(
+                    normalized_line
+                ):
+                    section.clear()
+                    section_blocked = True
+                    reorder_safe = False
+                    continue
+
+                if not (scope_blocked or section_blocked):
+                    section.append((line, span))
+                    skill_lists.add(span)
+                    reorder_safe = False
+
+                continue
+
+            if opens is not None or heading in _QUALIFICATION_HEADINGS:
+                # A known section heading starts a new section.
+                supported.extend(section)
+                section = []
+                block_start = 0
+                section_blocked = False
+                skills_section = opens == "Skills"
+                continue
+
+            if leading and not separator:
+                reorder_safe = False
                 continue
 
             # Unknown prose or headings are not evidence of the
             # student's own qualifications. Do not infer ownership.
-            blocked = True
+            section_blocked = True
             reorder_safe = False
 
-        supported.extend(block_supported)
+    supported.extend(section)
 
-    return supported, reorder_safe
+    return supported, reorder_safe, frozenset(skill_lists)

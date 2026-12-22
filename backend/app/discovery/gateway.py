@@ -16,6 +16,7 @@ from app.errors import ApiError, error_responses
 
 DiscoveryOperation = Literal["availability", "search", "interests"]
 LOCAL_DISCOVERY_URL = "http://127.0.0.1:8001"
+COMPOSE_DISCOVERY_URL = "http://discovery:8001"
 MAX_RESPONSE_BYTES = 256 * 1024
 GATEWAY_TIMEOUT_S = 25.0
 
@@ -39,15 +40,18 @@ def _unavailable() -> ApiError:
 
 
 class DiscoveryGateway:
-    """Forward one validated bearer request to the independent loopback process.
+    """Forward one validated bearer request to the independent local service.
 
     An injected HTTP transport is only supported for deterministic tests.
     """
 
-    def __init__(self, *, transport: httpx.MockTransport | None = None) -> None:
+    def __init__(
+        self, *, compose: bool = False, transport: httpx.MockTransport | None = None
+    ) -> None:
         if transport is not None and type(transport) is not httpx.MockTransport:
             raise ValueError("Invalid Discovery gateway test transport.")
         self._transport = transport
+        self._compose = compose
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "DiscoveryGateway | None":
@@ -57,13 +61,17 @@ class DiscoveryGateway:
             return None
         if enabled != "1":
             raise ValueError("SYNAPSEITU_DISCOVERY_GATEWAY_ENABLED must be 0 or 1.")
-        return cls()
+        route = config.get("SYNAPSEITU_DISCOVERY_ROUTE", "loopback")
+        if route not in ("loopback", "compose"):
+            raise ValueError("SYNAPSEITU_DISCOVERY_ROUTE must be loopback or compose.")
+        return cls(compose=route == "compose")
 
     async def forward(
         self, operation: DiscoveryOperation, token: str, body: DiscoveryIn | None = None
     ) -> DiscoveryAvailability | DiscoveryOut:
         if operation not in ("availability", "search", "interests"):
             raise _unavailable()
+        url = COMPOSE_DISCOVERY_URL if self._compose else LOCAL_DISCOVERY_URL
         try:
             async with (
                 asyncio.timeout(GATEWAY_TIMEOUT_S),
@@ -75,7 +83,7 @@ class DiscoveryGateway:
                 ) as client,
                 client.stream(
                     "POST",
-                    f"{LOCAL_DISCOVERY_URL}/discovery/{operation}",
+                    f"{url}/discovery/{operation}",
                     headers={
                         "Authorization": f"Bearer {token}",
                         "Accept": "application/json",
