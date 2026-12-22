@@ -45,6 +45,7 @@ async def allowance_context():
         await connection.execute(f'SET search_path TO "{schema}"')
         await connection.execute("CREATE TABLE users (id uuid PRIMARY KEY)")
         await connection.execute((MIGRATIONS / "credit_allowance.up.sql").read_text())
+        await connection.execute((MIGRATIONS / "allowance_reservation_lease.up.sql").read_text())
         await connection.execute((MIGRATIONS / "credit_ledger.up.sql").read_text())
         student = uuid4()
         await connection.execute("INSERT INTO users (id) VALUES ($1)", student)
@@ -53,8 +54,10 @@ async def allowance_context():
         ) as pool:
             yield pool, str(student)
         await connection.execute((MIGRATIONS / "credit_ledger.down.sql").read_text())
+        await connection.execute((MIGRATIONS / "allowance_reservation_lease.down.sql").read_text())
         await connection.execute((MIGRATIONS / "credit_allowance.down.sql").read_text())
         await connection.execute((MIGRATIONS / "credit_allowance.up.sql").read_text())
+        await connection.execute((MIGRATIONS / "allowance_reservation_lease.up.sql").read_text())
         await connection.execute((MIGRATIONS / "credit_ledger.up.sql").read_text())
         assert await connection.fetchval(
             "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", student
