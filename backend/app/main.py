@@ -14,6 +14,7 @@ from sqlalchemy import make_url
 
 from app.admin.api import create_admin_router
 from app.ai import build_embedding_client
+from app.ai.usage_store import PostgresUsageStore, store_usage, usage_reader
 from app.ai_search.api import router as ai_search_router
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
@@ -40,8 +41,13 @@ from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
 from app.credits.profile_runtime import bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
+from app.cv_adaptor.api import create_cv_adaptor_router
+from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
 from app.db import Database, async_database_url, create_engine, session_factory
+from app.delivery_worker import ENABLE_ENV
+from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
+from app.discovery.http_boundary import DiscoveryCacheMiddleware
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
 from app.eligibility.service import EligibilityService
@@ -51,12 +57,18 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
+from app.notifications.producers import (
+    ApplicationNotifications,
+    BoardNotifications,
+    InterestNotifications,
+)
 from app.notifications.service import NotificationService
 from app.notifications.storage import PostgresNotifications
 from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.service import OpportunityService
+from app.outbox import require_delivery_schema
 from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
@@ -79,6 +91,7 @@ def create_app(
     knowledge_search_service: KnowledgeSearchService | None = None,
     *,
     database_url: str | None = None,
+    notification_delivery: bool = False,
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
     profile_config: ProfileRuntimeConfig | None = None,
@@ -87,18 +100,26 @@ def create_app(
     cv_generator: CvSummaryGenerator | None = None,
     cv_extractor: PdfTextExtractor | None = None,
     run_profile_workers: bool = True,
+    cv_adaptor_config: CvAdaptorConfig | None = None,
     cv_summary_config: CvSummaryConfig | None = None,
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
     chat_config: ChatRuntimeConfig | None = None,
+    discovery_gateway: DiscoveryGateway | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
     repositories."""
+    if discovery_gateway is not None and (auth is None or not database_url):
+        raise ValueError("Discovery gateway requires configured bearer authentication")
     if auth is not None and not database_url:
         raise ValueError("the session routes need a database")
+    if notification_delivery and (
+        not database_url or board_service is not None or opportunity_service is not None
+    ):
+        raise ValueError("Notification delivery requires the PostgreSQL source services.")
     if (
         profile_config is not None
         and database_url is not None
@@ -109,6 +130,8 @@ def create_app(
         database_url is None or opportunity_service is not None or board_service is not None
     ):
         raise ValueError("Chatbot requires the real PostgreSQL opportunity runtime")
+    if cv_adaptor_config is not None and profile_config is None:
+        raise ValueError("CV Adaptor requires the private profile runtime")
     if cv_summary_config is not None:
         if profile_config is None:
             raise ValueError("CV summary requires the private profile runtime")
@@ -121,6 +144,8 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         jobs = []
         try:
+            if notification_delivery and engine is not None:
+                await require_delivery_schema(engine)
             async with AsyncExitStack() as stack:
                 if profile_config is not None:
                     app.state.profile_runtime = await stack.enter_async_context(
@@ -131,6 +156,7 @@ def create_app(
                             generator=cv_generator,
                             extractor=cv_extractor,
                             run_workers=run_profile_workers,
+                            cv_adaptor_config=cv_adaptor_config,
                             cv_summary_config=cv_summary_config,
                         )
                     )
@@ -161,6 +187,14 @@ def create_app(
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
+    # AI usage records of this process go to the ai_usage table (#231); the admin dashboard
+    # of AI usage reads them with app.state.ai_usage_reader (#220).
+    app.state.ai_usage_reader = None
+    if engine is not None:
+        usage_store = PostgresUsageStore(engine)
+        app.state.ai_usage_reader = usage_reader(usage_store)
+        app.state.background_jobs.append(lambda: store_usage(usage_store))
+
     app.state.question_boosts = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
@@ -170,8 +204,12 @@ def create_app(
         database = Database(engine)
         board_repository = SqlBoardRepository(database)
         app.state.question_boosts = QuestionBoosts(database, board_repository)
+        board_events = BoardCreditEvents(database, board_repository)
         board_service = BoardService(
-            board_repository, events=BoardCreditEvents(database, board_repository)
+            board_repository,
+            events=BoardNotifications(database.session, board_events)
+            if notification_delivery
+            else board_events,
         )
         opportunity_service = OpportunityService(
             SqlOpportunityRepository(database), events=board_service
@@ -189,11 +227,13 @@ def create_app(
             opportunity_service,
             profiles=eligibility_store,
             memberships=board_service,
+            events=ApplicationNotifications(database.session) if notification_delivery else None,
         )
         interest_request_service = InterestRequestService(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
@@ -242,6 +282,9 @@ def create_app(
 
         app.include_router(create_admin_import_router(import_status_connection))
         app.include_router(create_admin_router(session_factory(engine)))
+    if discovery_gateway is not None:
+        app.add_middleware(DiscoveryCacheMiddleware)
+        app.include_router(create_discovery_gateway_router(discovery_gateway))
     app.include_router(opportunities_router)
     app.include_router(institutions_router)
     app.include_router(boards_router)
@@ -252,6 +295,14 @@ def create_app(
     app.include_router(boost_router)
     app.include_router(profiles_router)
     app.include_router(cv_router)
+    cv_adaptor = RuntimeRoutes(lambda: getattr(app.state.profile_runtime, "cv_adaptor", None))
+    app.include_router(
+        create_cv_adaptor_router(
+            preflight=cv_adaptor,
+            execution=cv_adaptor,
+            records=cv_adaptor,
+        )
+    )
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(verification_router)
@@ -262,10 +313,13 @@ def create_app(
 
 app = create_app(
     database_url=os.environ.get("DATABASE_URL"),
+    notification_delivery=os.environ.get(ENABLE_ENV) == "enabled",
     auth=AuthSettings.from_env(),
     mailer=mailer_from_env(),
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
     chat_config=ChatRuntimeConfig.from_env(),
+    cv_adaptor_config=CvAdaptorConfig.from_env(),
     cv_summary_config=CvSummaryConfig.from_env(),
+    discovery_gateway=DiscoveryGateway.from_env(),
 )

@@ -161,6 +161,8 @@ def test_reset_migration_round_trip(database):
     alembic(database, "upgrade", "password_reset_jobs")
     assert query(database, "SELECT version_num FROM alembic_version")[0][0] == "password_reset_jobs"
     assert query(database, "SELECT count(*) FROM password_reset_jobs")[0][0] == 0
+    alembic(database, "upgrade", "head")
+    assert query(database, "SELECT count(*) FROM password_reset_jobs")[0][0] == 0
 
 
 async def test_reset_claim_fences_stale_acknowledgement(database):

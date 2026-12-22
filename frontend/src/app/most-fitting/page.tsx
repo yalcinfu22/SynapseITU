@@ -5,7 +5,7 @@
 // Opening the page is one run (FR-38). A reload or a back/forward of this page shows the
 // stored result of the run, so it spends no run (FR-59).
 import Link from "next/link";
-import { DiscoverySection } from "@/components/discovery/discovery-section";
+import { ConnectedDiscoverySection } from "@/components/discovery/connected-discovery";
 import { useEffect, useRef, useState } from "react";
 import { AI_SEARCH_STORAGE_PREFIX, type RunItem, type RunResult } from "@/lib/ai-search";
 import { ApiRequestError } from "@/lib/api";
@@ -702,7 +702,7 @@ function MostFittingSearch({ userId }: { userId: string }) {
               )}
             </div>
           )}
-          <DiscoverySection />
+          <ConnectedDiscoverySection />
         </div>
 
         <div className="min-w-0 lg:col-start-1 lg:row-start-1">

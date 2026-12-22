@@ -19,7 +19,6 @@ async def post_json(
     timeout_s: float,
     *,
     max_bytes: int | None = None,
-    extra_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """POST a JSON body and return the JSON object of the answer.
 
@@ -27,7 +26,6 @@ async def post_json(
     ``AIResponseError`` without its text, which can contain our prompt (NFR-07).
     """
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    headers.update(extra_headers or {})
     try:
         async with client.stream(
             "POST", url, json=body, headers=headers, timeout=timeout_s

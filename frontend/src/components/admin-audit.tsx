@@ -17,7 +17,7 @@ export function AdminAudit() {
   const [message,setMessage]=useState<FeedbackKey | null>(null);
   const [pending,setPending]=useState(false);
   const sequence=useRef(0);
-  const descriptions:Record<string,string>={"user.role_changed":t.userChanged,"user.suspended":t.userSuspended,"user.reactivated":t.userReactivated,"settings.update":t.settingChanged};
+  const descriptions:Record<string,string>={"user.role_changed":t.userChanged,"user.suspended":t.userSuspended,"user.reactivated":t.userReactivated,"settings.update":t.settingChanged,"verification.approve":t.verificationApproved,"verification.deny":t.verificationDenied};
   function load(nextPath:string) {
     setPath(nextPath);
     sequence.current++;setDetail(null);setPending(false);setMessage(null);data.reload();

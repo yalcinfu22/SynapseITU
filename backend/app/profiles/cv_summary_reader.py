@@ -47,7 +47,7 @@ class CvSummaryReader:
     ) -> str | None:
         """Implement app.ai_search.ports.CvSummaries.
 
-        Missing and pending summaries are unavailable for ranking.
+        Missing, pending, unsupported and exhausted summaries are unavailable for ranking.
 
         Ready empty summaries remain distinguishable from missing
         summaries.

@@ -140,9 +140,9 @@ def test_chat_runtime_uses_real_opportunities_and_one_run(database):
 
 def test_chat_migration_round_trip(database):
     assert query(database, "SELECT to_regclass('chat_turn_receipts') IS NOT NULL")[0][0]
-    alembic(database, "downgrade", "password_reset_jobs")
+    alembic(database, "downgrade", "ai_usage")
     assert not query(database, "SELECT to_regclass('chat_turn_receipts') IS NOT NULL")[0][0]
-    assert query(database, "SELECT to_regclass('password_reset_jobs') IS NOT NULL")[0][0]
+    assert query(database, "SELECT to_regclass('ai_usage') IS NOT NULL")[0][0]
     alembic(database, "upgrade", "chat_conversations")
     assert query(database, "SELECT to_regclass('chat_turn_receipts') IS NOT NULL")[0][0]
 

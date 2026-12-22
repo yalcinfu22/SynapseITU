@@ -9,7 +9,7 @@ import math
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import asyncpg
 import httpx
@@ -20,7 +20,6 @@ from app.admin.service import SettingsReader
 from app.ai import AISettings, LLMGateway
 from app.ai.llm import OpenAICompatibleChatBackend
 from app.ai_search.ports import ReservationAlreadyClaimed
-from app.chatbot.anthropic import ANTHROPIC_URL, AnthropicChatBackend
 from app.chatbot.postgres import PostgresConversationStore, parse_id
 from app.chatbot.service import ChatService, ChatUnavailable, ConversationNotFound, Outcome
 from app.chatbot_tools.ports import RecordLink, UniversityRecord
@@ -38,14 +37,11 @@ class ChatRuntimeConfig:
     settings: AISettings
     transport: httpx.MockTransport | None = field(default=None, repr=False)
 
-    provider: str = "local"
-    hosted_approved: bool = False
     turn_timeout_s: float = 45.0
 
     def __post_init__(self):
         local = (
-            self.provider == "local"
-            and self.settings.llm_base_url
+            self.settings.llm_base_url
             in (
                 "http://127.0.0.1:11434/v1",
                 "http://localhost:11434/v1",
@@ -54,14 +50,8 @@ class ChatRuntimeConfig:
             )
             and not self.settings.llm_api_key
         )
-        hosted = (
-            self.provider == "anthropic"
-            and self.hosted_approved
-            and self.settings.llm_base_url == ANTHROPIC_URL
-            and bool(self.settings.llm_api_key.strip())
-        )
         if (
-            not (local or hosted)
+            not local
             or not self.settings.llm_model.strip()
             or not math.isfinite(self.settings.llm_timeout_s)
             or not 0 < self.settings.llm_timeout_s <= 90
@@ -71,7 +61,7 @@ class ChatRuntimeConfig:
             or (self.transport is not None and type(self.transport) is not httpx.MockTransport)
         ):
             raise ValueError(
-                "Chatbot requires an approved local or hosted model and bounded settings."
+                "Chatbot requires an approved local model and bounded settings."
             )
 
     @classmethod
@@ -84,19 +74,8 @@ class ChatRuntimeConfig:
             raise ValueError("SYNAPSEITU_CHATBOT_ENABLED must be 0 or 1.")
         try:
             settings = AISettings.from_env(env)
-            provider = env.get("SYNAPSEITU_CHATBOT_PROVIDER", "local")
-            approved = env.get("SYNAPSEITU_CHATBOT_HOSTED_APPROVED", "0") == "1"
-            if provider == "anthropic":
-                settings = replace(
-                    settings,
-                    llm_base_url=ANTHROPIC_URL,
-                    llm_model=env.get("SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL", ""),
-                    llm_api_key=env.get("ANTHROPIC_API_KEY", ""),
-                )
             return cls(
                 settings,
-                provider=provider,
-                hosted_approved=approved,
                 turn_timeout_s=float(env.get("SYNAPSEITU_CHATBOT_TURN_TIMEOUT_SECONDS", "45")),
             )
         except (ValueError, TypeError, OverflowError):
@@ -212,11 +191,7 @@ async def open_chat_runtime(config: ChatRuntimeConfig, database: Database, oppor
     async with httpx.AsyncClient(
         trust_env=False, follow_redirects=False, transport=config.transport
     ) as client:
-        backend = (
-            AnthropicChatBackend(config.settings, client=client)
-            if config.provider == "anthropic"
-            else OpenAICompatibleChatBackend(config.settings, client=client)
-        )
+        backend = OpenAICompatibleChatBackend(config.settings, client=client)
         gateway = LLMGateway(
             backend,
             timeout_s=config.settings.llm_timeout_s,

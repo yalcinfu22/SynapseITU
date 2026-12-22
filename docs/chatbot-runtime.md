@@ -10,7 +10,7 @@ same student and key; a conflicting payload returns 409. Failed provider turns
 retain the question and release the reservation. One successful conversation
 uses one monthly run under the existing FR-59 rule.
 
-The new chat_conversations migration follows password_reset_jobs on the inspected
+The new chat_conversations migration follows ai_usage on the inspected
 dev chain. Recheck the single head against dev before merging. Conversation
 and message rows cascade when a student account is deleted; the account-erasure
 owner must review this policy. This does not activate the separate #179 route.
@@ -21,30 +21,12 @@ Default off. Migrate a disposable demo database, seed synthetic university data
 and opportunities, and enable the persisted ai_feature.chatbot switch through
 approved admin provisioning.
 
-For local Ollama set SYNAPSEITU_CHATBOT_ENABLED=1 and
-SYNAPSEITU_CHATBOT_PROVIDER=local. The exact allowed URLs are
+For local Ollama set SYNAPSEITU_CHATBOT_ENABLED=1. The exact allowed URLs are
 http://127.0.0.1:11434/v1, http://localhost:11434/v1 and
 http://host.docker.internal:11434/v1 (Compose host alias) and
 http://ollama:11434/v1 (Compose Ollama service); no API key.
 
-To use Claude instead, set these in the ignored root .env (Compose):
-
-```dotenv
-SYNAPSEITU_CHATBOT_ENABLED=1
-SYNAPSEITU_CHATBOT_PROVIDER=anthropic
-SYNAPSEITU_CHATBOT_HOSTED_APPROVED=1
-SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL=<model ID enabled for your account>
-ANTHROPIC_API_KEY=<fresh API key>
-```
-
-This opts into the fixed Anthropic Messages API recipient. Only use synthetic
-demo data until student notice, recipient, retention and deployment decisions
-are approved. The key stays server-side. Do not set global LLM_API_KEY or
-LLM_BASE_URL to Claude: other features and embeddings are unchanged.
-Recreate the backend after updating the environment. A missing key, missing
-model or absent hosted approval prevents hosted startup. Mock tests exercise
-the API request/response including tools; live credential and browser acceptance
-must be verified separately.
+Hosted providers are outside this PR and require a separate ADR and privacy review.
 
 ## Limits and acceptance
 

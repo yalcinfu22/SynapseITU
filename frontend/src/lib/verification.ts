@@ -11,8 +11,3 @@ export function verifyEmail(token: string): Promise<{ status: VerifyStatus }> {
     body: JSON.stringify({ token }),
   });
 }
-
-/** Asks for a new link for the logged-in user. */
-export function resendVerification(): Promise<{ status: "queued" | "already_verified" }> {
-  return apiFetch("/auth/verification/resend", { method: "POST" });
-}

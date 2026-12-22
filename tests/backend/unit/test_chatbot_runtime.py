@@ -89,16 +89,12 @@ def test_chat_turn_budget_is_configurable():
     assert config.turn_timeout_s == 30
 
 
-def test_hosted_requires_explicit_approval_and_model():
-    env = {
-        "SYNAPSEITU_CHATBOT_ENABLED": "1",
-        "SYNAPSEITU_CHATBOT_PROVIDER": "anthropic",
-        "SYNAPSEITU_CHATBOT_ANTHROPIC_MODEL": "claude-test",
-        "ANTHROPIC_API_KEY": "test-key",
-    }
+def test_chat_refuses_hosted_model_even_with_credentials():
     with pytest.raises(ValueError, match="Invalid chatbot"):
-        ChatRuntimeConfig.from_env(env)
-    config = ChatRuntimeConfig.from_env({**env, "SYNAPSEITU_CHATBOT_HOSTED_APPROVED": "1"})
-    assert config.settings.llm_base_url == "https://api.anthropic.com/v1/messages"
-    assert config.settings.llm_model == "claude-test"
-    assert "test-key" not in repr(config)
+        ChatRuntimeConfig.from_env(
+            {
+                "SYNAPSEITU_CHATBOT_ENABLED": "1",
+                "LLM_BASE_URL": "https://api.anthropic.com/v1/messages",
+                "LLM_API_KEY": "test-key",
+            }
+        )

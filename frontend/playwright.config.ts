@@ -6,6 +6,7 @@ const server = process.env.PLAYWRIGHT_PRODUCTION === "1" ? "start" : "dev";
 export default defineConfig({
   testDir: "../tests/frontend/e2e",
   testMatch: "**/*.spec.ts",
+  testIgnore: "**/*.live.spec.ts",
   tsconfig: "./tsconfig.json",
   forbidOnly: !!process.env.CI,
   reporter: "line",
