@@ -10,6 +10,7 @@ conservative heuristics, not semantic attribution or DLP.
 
 import re
 import unicodedata
+from collections.abc import Iterator
 
 from app.catalogue import Kind, find
 from app.cv_summary.models import CvSummary, CvSummaryResult
@@ -174,63 +175,70 @@ _ABOUT_QUALIFICATION_TR = (
     r"^[^\w\n]*(?:bunlar|aşa[ğg]idakiler|yukaridakiler)"
 )
 _PERSON = r"(?:colleague|co-?worker|friend|classmate|team[\s-]?mate|team\s+member|roommate)"
-_ANOTHER = rf"(?:(?:my|our|a|the|another)\s+{_PERSON}|someone\s+else|another\s+person)"
-_ANOTHER_TR = r"(?:(?:arkada[şs]|meslekta[şs])(?:im)?|ba[şs]kasi|ba[şs]ka\s+biri)"
+_RELATED = r"(?:brother|sister|cousin|partner|supervisor|manager|mentor|boss|teacher)"
+_ANOTHER = (
+    rf"(?:(?:my|our|a|the|another)\s+(?:{_PERSON}|{_RELATED})|someone\s+else|another\s+person)"
+)
+_ANOTHER_TR = r"(?:(?:arkada[şs]|meslekta[şs]|karde[şs]|kuzen|dani[şs]man)(?:[iu]m)?|ba[şs]kasi|ba[şs]ka\s+biri)"
 _INTRODUCES = (
     r"(?:^[^\w\n]*|\b(?:here|these|those|this|below|following)\s+(?:is|are)\s+)"
     r"(?:the\s+)?(?:technical\s+)?"
 )
-# The skills that a statement points at ("the following skills", "bu beceriler").
-_LISTED = (
-    rf"(?:(?:these|those|the\s+(?:following|above|listed))\s+(?:technical\s+)?"
-    rf"(?:{_QUALIFICATION}|technologies|tools)|"
-    rf"(?:the\s+)?(?:technical\s+)?(?:{_QUALIFICATION}|technologies|tools)\s+(?:listed\s+)?"
-    r"(?:below|above))"
+# (a) A pointer to a list of skills: "the following skills", "the skills listed below", "bu
+# beceriler", or a sentence that starts with the skills ("These are ...", "The skills ...").
+# Before a colon it is a heading with its own scope, not a statement.
+_SKILL = rf"(?:{_QUALIFICATION}|technolog(?:y|ies)|tools?)"
+_SKILL_TR = r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|deneyim|teknoloji|araç)\w*"
+_POINTER = re.compile(
+    rf"\b(?:these|those|the\s+(?:following|above|listed))\s+(?:technical\s+)?{_SKILL}\b(?!\s*:)|"
+    rf"\b{_SKILL}(?:\s+\w+){{0,5}}\s+(?:below|above)\b(?!\s*:)|"
+    r"\b(?:these|those|the\s+following)\s*[.!]?$|"
+    r"^\W*(?:here\s+(?:is|are)|these|those|they|below|above|the\s+(?:following|above)|"
+    rf"{_ANOTHER}'s\s+(?:technical\s+)?{_SKILL})\b(?!\s*:)|"
+    # with no full stop it is a heading ("Skills I do not have"), see ``_excludes_skills``
+    rf"^\W*(?:the\s+)?(?:technical\s+)?{_SKILL}\b(?!\s*:).*[.!]$|"
+    rf"\b(?:bu|şu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?{_SKILL_TR}(?!\s*:)|"
+    rf"\b{_SKILL_TR}(?:\s+\w+){{0,3}}\s+(?:aşa[ğg]ida|yukarida)\w*|"
+    rf"^\W*(?:bunlar|aşa[ğg]idakiler|yukaridakiler|{_SKILL_TR})\b(?!\s*:)"
 )
-_LISTED_TR = (
-    r"(?:bu|şu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?"
-    r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|teknoloji|araç)\w*"
+# (b) A reason why the skills are not the person's: they are not known, only wanted, asked by
+# an employer, or they are the skills of another person.
+_LEARN = r"(?:learn|study|gain|acquire|master)\b(?!\s+(?:new|more|how|about)\b)"
+_AGAINST = re.compile(
+    # not known
+    rf"\bnot\s+(?:mine|my\s+own|my\s+{_QUALIFICATION})\b|\b(?:not|don't|doesn't)\s+belong\s+to\s+me\b|"
+    r"\b(?:not|never|cannot|can't|don't|haven't|didn't)\s+(?:(?!only\b)\w+\s+){0,2}?"
+    r"(?:have|know|use|used|learn(?:ed|t)?|master(?:ed)?|worked|familiar|experienced)\b|"
+    r"\b(?:no|without)\s+(?:\w+\s+)?(?:experience|knowledge)\b|\bnone\s+of\b|"
+    r"\b(?:lack(?:s|ed|ing)?|missing|unfamiliar)\b|"
+    r"\b(?:bana\s+ait|benim|sahip)\s+de[ğg]il|\bbana\s+ait\s+olmayan\b|"
+    rf"\bbenim\s+{_SKILL_TR}\s+de[ğg]il|"
+    rf"\b(?:bende|henüz|hiç|\w+[iu]m|{_SKILL_TR})\s+yok\b|\bbilm(?:iyor|em|ez)\w*|"
+    r"\b(?:ö[ğg]ren|kullan|edin|kazan|çaliş)m[ea]di\w*|"
+    # only wanted
+    rf"\b(?:want|hope|plan|planning|like|aim|goal|intend|wish|need|going)(?:\s+\w+)?\s+to\s+"
+    rf"(?:\w+\s+)?{_LEARN}\b|\bwill\s+(?:\w+\s+)?{_LEARN}\b|\b{_SKILL}\s+to\s+{_LEARN}\b|"
+    r"\b(?:am|still|currently|started|interested\s+in)\s+learning\b|"
+    r"(?<!machine\s)(?<!deep\s)\blearning\s+(?:these|those|the)\b|"
+    r"\bö[ğg]ren(?:iyorum|ece[ğg]im)\b|"
+    r"\b(?:ö[ğg]renme|kazanma|edinme)(?:k|yi)\s+(?:isti|iste|planl|hedefl|düşün)\w*|"
+    # asked by an employer
+    r"\b(?:required|needed|expected|wanted)\s+(?:for|by)\b|\bcandidates?\s+(?:must|should)\b|"
+    r"\b(?:employer|company|job|position|role|posting)\s+(?:\w+\s+)?"
+    r"(?:requires?|expects?|needs?|wants?|asks?)\b|"
+    r"\b(?:işveren|şirket|firma|ilan|pozisyon)\w*\s+(?:\w+\s+){0,3}?(?:bekli|isti|iste|ari|gerek)\w*|"
+    r"\biş\s+için\s+gerek\w*|"
+    # of another person
+    rf"\b{_ANOTHER}s?\s+(?:\w+\s+)?(?:(?:has|have|had)\s+(?:all\s+(?:of\s+)?)?(?:these|those|the|below)|"
+    r"knows?|uses?|is\s+(?:skilled|experienced|good))\b|"
+    rf"\b{_SKILL}\s+(?:that\s+|which\s+)?{_ANOTHER}\s+(?:has|knows|uses)\b|"
+    rf"\b(?:belongs?\s+to|provided\s+by|{_SKILL}\s+of|those\s+of|is|are)\s+{_ANOTHER}\b|"
+    rf"\b{_ANOTHER}'s\s+(?:technical\s+)?{_SKILL}\b|"
+    rf"\b{_ANOTHER_TR}n?in\s+(?:teknik\s+)?(?:{_SKILL_TR}|bildi[ğg]i|kullandi[ğg]i|sahip)|"
+    rf"\b{_ANOTHER_TR}n?a\s+ait(?:tir)?\b|"
+    rf"\b{_ANOTHER_TR}\s+(?:\w+\s+){{0,3}}?(?:sahip|biliyor|bilir|kullaniyor|kullanir)\b"
 )
-_WANTS_TO_LEARN = (
-    r"(?:(?:want|hope|plan|planning|like|aim|intend|wish)\s+to\s+(?:learn|study|gain|acquire)|"
-    r"learning)"
-)
-_HAS_TR = r"(?:sahip(?:tir)?|biliyor|bilir|kullaniyor|kullanir)\b"
-# A clear statement that the listed skills are not the person's own, or that the person only
-# wants to learn them. A label with a colon ("Skills of my colleague:") is a heading, see
-# ``names_another_person``.
-_OWNERSHIP_DENIAL = re.compile(
-    rf"(?:{_ABOUT_QUALIFICATION})\s+(?:"
-    r"(?:(?:are|is|were|was)\s+not|aren't|isn't)\s+"
-    rf"(?:mine|my\s+own|my\s+{_QUALIFICATION})|"
-    r"(?:do\s+not|does\s+not|don't|doesn't)\s+belong\s+to\s+me|"
-    rf"(?:(?:are|is)\s+(?:those\s+of\s+)?|belongs?\s+to\s+){_ANOTHER})\b|"
-    rf"\bnone\s+of\s+(?:these|those|the)\s+{_QUALIFICATION}(?:[ ]\w+){{0,3}}\s+(?:is|are)\s+mine\b|"
-    r"\b(?:do\s+not|don't)\s+have\s+(?:any\s+of\s+)?(?:these|those|the\s+(?:following|above))\s+"
-    rf"(?:technical\s+)?{_QUALIFICATION}\b(?!\s*:)|"
-    rf"{_INTRODUCES}{_QUALIFICATION}\s+of\s+{_ANOTHER}\b(?!\s*:)|"
-    rf"{_INTRODUCES}{_ANOTHER}'s\s+(?:technical\s+)?{_QUALIFICATION}\b(?!\s*:)|"
-    rf"(?:{_ABOUT_QUALIFICATION_TR})\s+(?:"
-    rf"(?:bana\s+ait|benim)\s+de[ğg]il\w*|{_ANOTHER_TR}n?a\s+ait(?:tir)?\b)|"
-    r"\bbenim\s+(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|deneyim)\w*\s+de[ğg]il\w*|"
-    r"\b(?:bu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?"
-    r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg])\w*\s+sahip\s+de[ğg]il\w*|"
-    rf"\bbana\s+ait\s+olmayan\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b|"
-    rf"\b{_ANOTHER_TR}n?in\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b(?!\s*:)|"
-    rf"\b{_ANOTHER}s?\s+(?:\w+\s+)?(?:has|have|had|knows?|uses?)\s+{_LISTED}\b(?!\s*:)|"
-    rf"\b{_WANTS_TO_LEARN}\s+(?:{_LISTED}\b(?!\s*:)|(?:these|those|the\s+following)\s*[.!]?$)|"
-    rf"(?:{_ABOUT_QUALIFICATION})\s+are\s+what\s+i\s+(?:would\s+)?{_WANTS_TO_LEARN}\b|"
-    # on one line: "EXPERIENCE" and "My colleague has ..." below it are not one statement
-    rf"{_INTRODUCES}{_QUALIFICATION}[ ](?:that\s+|which\s+)?(?:"
-    rf"i\s+(?:would\s+|am\s+(?:currently\s+)?)?{_WANTS_TO_LEARN}|{_ANOTHER}\s+has)\b(?!\s*:)|"
-    rf"\b{_ANOTHER_TR}\s+(?:\w+\s+)?{_LISTED_TR}\s+{_HAS_TR}|"
-    rf"\b{_LISTED_TR}\s+(?:\w+\s+)?{_ANOTHER_TR}\s+{_HAS_TR}|"
-    rf"\b{_LISTED_TR}\s+(?:\w+\s+)?(?:ö[ğg]reniyorum|ö[ğg]renece[ğg]im|"
-    r"(?:ö[ğg]renmek|kazanmak|edinmek)\s+isti\w+)|"
-    rf"\bö[ğg]renm(?:ek\s+istedi[ğg]im|ekte\s+oldu[ğg]um)\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b"
-    r"(?!\s*:)",
-    re.MULTILINE,
-)
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?…;])\s+")
 _OTHER_PERSON = re.compile(
     rf"\b(?:{_PERSON}|someone\s+else|another\s+person)(?:'s|s'?)?\b|"
     r"\b(?:arkada[şs]|meslekta[şs])\w*|\bba[şs]ka(?:si|\s+biri)\w*"
@@ -270,12 +278,25 @@ def _fold_lines(text: str) -> str:
     return folded.replace("’", "'").replace("‘", "'")
 
 
+def _sentences(text: str) -> Iterator[str]:
+    """The sentences of the text, folded. A sentence can go over a line end of the PDF: the next
+    line goes on with it when it starts with a small letter."""
+    block = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if block and line[:1].islower() and heading_section(line) is None:
+            block += " " + line
+            continue
+        yield from _SENTENCE_BREAK.split(_fold_lines(block))
+        block = line
+    yield from _SENTENCE_BREAK.split(_fold_lines(block))
+
+
 def denies_ownership(text: str) -> bool:
-    """A clear statement in the text that the skills it lists are not the person's own ("These
-    skills are not mine.", "My colleague has these skills.", "Bu beceriler arkadaşıma aittir."),
-    or that the person only wants to learn them ("I want to learn the following skills."). It
-    can go over a line end."""
-    return _OWNERSHIP_DENIAL.search(_fold_lines(text)) is not None
+    """One sentence of the text points at a list of skills and gives a reason why they are not
+    the person's: "These skills are not mine.", "My colleague has these skills.", "I want to
+    learn the following skills.", "Bu beceriler bende yok." It reads words, not the meaning."""
+    return any(_POINTER.search(s) and _AGAINST.search(s) for s in _sentences(text))
 
 
 def names_another_person(line: str) -> bool:
