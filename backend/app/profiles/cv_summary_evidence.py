@@ -194,6 +194,11 @@ def _heading(line: str) -> tuple[str | None, str]:
     return section, values
 
 
+def has_doubt(line: str) -> bool:
+    """A word of doubt is in this line: the rule that takes a section of evidence away."""
+    return _DOUBT.search(_fold(line).replace("’", "'").replace("‘", "'")) is not None
+
+
 def heading_section(line: str) -> str | None:
     """The section that a heading alone on its line opens: "Skills", "Interests" or "other".
     None for a line that is not a known heading, or that carries its list on the line."""
@@ -239,8 +244,8 @@ def _entries(kind: Kind, line: str) -> list[str]:
     return names
 
 
-def select_summary_evidence(cv_text: str) -> str:
-    """Return canonical catalogue evidence, or an empty string to deny dispatch.
+def _select(cv_text: str) -> str | None:
+    """The canonical catalogue evidence; None when the whole document is denied.
 
     A skills or interests heading opens a section, with or without a colon, alone on its line
     or with its list on the same line. The lists of the section count until the next
@@ -256,23 +261,23 @@ def select_summary_evidence(cv_text: str) -> str:
     strings.
     """
     if len(cv_text) > MAX_SOURCE_CHARS:
-        return ""
+        return None
     if any(
         unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} and char not in "\r\n\t"
         for char in cv_text
     ):
-        return ""
+        return None
     normalized = unicodedata.normalize("NFKC", cv_text)
     if len(normalized) > MAX_SOURCE_CHARS:
-        return ""
+        return None
     lines = normalized.splitlines()
     if len(lines) > MAX_SOURCE_LINES:
-        return ""
+        return None
     folded_lines = [_fold(line) for line in lines]
     context = "\n".join("" if line in _NEUTRAL_METADATA else line for line in folded_lines)
     context = context.replace("’", "'").replace("‘", "'")
     if _NOT_OWN_DOCUMENT.search(context):
-        return ""
+        return None
 
     # (section, its lines)
     sections: list[tuple[str, list[str]]] = []
@@ -307,7 +312,7 @@ def select_summary_evidence(cv_text: str) -> str:
         if section is not None or unknown_heading:
             if doubt and (unknown_heading or section != _OTHER):
                 # "Skills I do not have:" says something about the lists below it.
-                return ""
+                return None
             current = None
             open_doubt = False
             if section in _KINDS:
@@ -324,7 +329,7 @@ def select_summary_evidence(cv_text: str) -> str:
             # A doubt takes away its sentence, not its section: this line, and the lines
             # after it until the sentence ends ("I have no experience / with Kubernetes.").
             if len(line) > MAX_QUALIFICATION_LINE_CHARS:
-                return ""
+                return None
             open_doubt = _ENDS_SENTENCE.search(line) is None
             continue
         current.append(line)
@@ -333,7 +338,7 @@ def select_summary_evidence(cv_text: str) -> str:
     for section, body in sections:
         for line in body:
             if len(line) > MAX_QUALIFICATION_LINE_CHARS:
-                return ""
+                return None
             for name in _entries(_KINDS[section], line):
                 if name not in selected[section]:
                     selected[section].append(name)
@@ -341,6 +346,25 @@ def select_summary_evidence(cv_text: str) -> str:
     return "\n".join(
         f"{category}: {', '.join(terms)}" for category, terms in selected.items() if terms
     )
+
+
+def select_summary_evidence(cv_text: str) -> str:
+    """Return canonical catalogue evidence, or an empty string to deny dispatch.
+
+    The empty string has two causes: the document is denied, or it is the person's own CV
+    with no supported list. ``summary_document_denied`` tells them apart.
+    """
+    return _select(cv_text) or ""
+
+
+def summary_document_denied(cv_text: str) -> bool:
+    """The whole document is denied: nothing of it goes to a model.
+
+    It is not the person's own CV, it has an instruction for the model, a heading with a
+    doubt, a line of a section that is too long, a control character, or it is too large.
+    A CV with no skills or interests section is not denied: it only has no list.
+    """
+    return _select(cv_text) is None
 
 
 def restrict_summary_to_evidence(

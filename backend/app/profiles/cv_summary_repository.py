@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from app.cv_summary.models import CvSummaryResult
+from app.cv_summary.models import CvSummaryResult, MatchingAnswer
 
 # Initial background attempt plus at most three background retries.
 MAX_SUMMARY_ATTEMPTS = 4
@@ -24,6 +24,9 @@ class SummaryClaim:
     token: UUID
     attempt_count: int
     lease_until: datetime
+    # The name of the account. The worker removes it from the text for the model and checks
+    # that the answer does not have it. It is never sent and never stored with the summary.
+    account_name: str = ""
 
 
 class CvSummaryRepository(Protocol):
@@ -141,3 +144,18 @@ class CvSummaryGenerator(Protocol):
         before_attempt: Callable[[], Awaitable[bool]],
         after_attempt: Callable[[], Awaitable[None]],
     ) -> CvSummaryResult: ...
+
+    async def generate_matching(
+        self,
+        cv_text: str,
+        *,
+        before_attempt: Callable[[], Awaitable[bool]],
+        after_attempt: Callable[[], Awaitable[None]],
+    ) -> MatchingAnswer | None:
+        """The paragraph and the inferred interests, before the checks of the worker.
+
+        ``None``: the call failed. The worker calls this only after the lists are ready, with
+        the text of ``prepare_matching_text``. A generator without this call gives the
+        lists alone.
+        """
+        ...

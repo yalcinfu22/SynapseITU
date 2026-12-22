@@ -36,6 +36,11 @@ def _fold(text: str) -> str:
     return folded.replace("\u0307", "").replace("ı", "i")
 
 
+def has_instruction(text: str) -> bool:
+    """The text has words that look like an instruction for a model."""
+    return _INSTRUCTION.search(_fold(text)) is not None
+
+
 def normalize_phrase(text: str) -> str:
     """Normalize case, compatibility characters and whitespace."""
     return " ".join(_fold(text).split())

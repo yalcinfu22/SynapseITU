@@ -52,7 +52,9 @@ class CvSummaryReader:
         Ready empty summaries remain distinguishable from missing
         summaries.
 
-        The result contains only validated skills and interests.
+        The result contains the validated skills and interests and, when the summary has
+        them, the checked paragraph and the inferred interests. A summary without the two
+        gives the same text as before they existed.
         """
 
         user_id = UUID(student_id)
@@ -63,7 +65,7 @@ class CvSummaryReader:
             return None
 
         return json.dumps(
-            result.summary.model_dump(),
+            result.summary.model_dump(exclude_defaults=True),
             ensure_ascii=False,
             separators=(",", ":"),
         )
