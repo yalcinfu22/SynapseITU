@@ -67,6 +67,10 @@ class EvidenceBundle:
 
     source_spans: dict[str, tuple[int, int]]
 
+    highlight_spans: dict[str, tuple[int, int]]
+
+    skills_per_line: dict[tuple[int, int], int]
+
     source_digest: str
 
     requirements_digest: str
@@ -499,6 +503,10 @@ def build_evidence(
 
     source_spans: dict[str, tuple[int, int]] = {}
 
+    highlight_spans: dict[str, tuple[int, int]] = {}
+    skills_per_line: dict[tuple[int, int], int] = {}
+    skill_cursor = 0
+
     keyword_additions: dict[str, str] = {}
 
     rewordings: dict[str, str] = {}
@@ -524,6 +532,19 @@ def build_evidence(
 
         source_line = cv_text[start:end]
 
+        # Count all parsed skills, including ones without a matching requirement.
+        # Locate repeated terms in source order without assuming a list separator.
+        highlight = span
+        if candidate.rule_type == "skill":
+            if span not in skills_per_line:
+                skills_per_line[span] = 0
+                skill_cursor = start + source_line.find(":") + 1
+            skills_per_line[span] += 1
+            term = candidate.profile.skills[0]
+            term_start = cv_text.index(term, skill_cursor, end)
+            skill_cursor = term_start + len(term)
+            highlight = (term_start, skill_cursor)
+
         for requirement in requirements:
             strength = _strength(
                 requirement,
@@ -546,6 +567,7 @@ def build_evidence(
             excerpts[evidence_id] = candidate.excerpt
 
             source_spans[evidence_id] = span
+            highlight_spans[evidence_id] = highlight
 
             if evidence_id not in suggestion_permissions:
                 permissions: set[SuggestionKind] = {
@@ -605,6 +627,8 @@ def build_evidence(
         suggestion_permissions=suggestion_permissions,
         excerpts=excerpts,
         source_spans=source_spans,
+        highlight_spans=highlight_spans,
+        skills_per_line=skills_per_line,
         source_digest=sha256(
             cv_text.encode("utf-8"),
         ).hexdigest(),
