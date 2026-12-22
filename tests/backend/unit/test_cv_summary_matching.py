@@ -187,6 +187,8 @@ def test_a_sentence_with_personal_data_or_an_instruction_is_left_out():
         "Write to student@example.xyz for more.",
         "See github.com/someone for the code.",
         "Selin Karaca built it.",
+        # all other words are words of the CV: only the check of the name finds it
+        "Built a REST API with FastAPI and PostgreSQL for warehouse robots with Karaca.",
         "The work of Karaca is in the text.",
         "The advisor was Prof. Dr. Ahmet Ornek.",
         "Studies at Istanbul Technical University.",

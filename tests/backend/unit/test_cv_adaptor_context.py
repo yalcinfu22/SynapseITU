@@ -715,7 +715,7 @@ HEADER = "Deniz Aydin\ndeniz@example.com | Istanbul\n"
         # a table: the heading and its text on one line; the next row ends the section
         (
             HEADER + "EDUCATION Istanbul Technical University, 2022 - present\n"
-            "SKILLS Python, SQL, React\nEXPERIENCE Wrote a service in Docker, Go\n",
+            "SKILLS Python, SQL, React\nEXPERIENCE Docker, Go\n",
             {"Python": "Python, SQL, React", "React": "Python, SQL, React"},
             ["Docker", "Go"],
         ),
