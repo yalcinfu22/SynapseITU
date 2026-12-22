@@ -4,7 +4,7 @@ The second call of the CV summary gives a short paragraph (``highlights``) and t
 that the whole CV shows. This module is the code on the two sides of that call:
 
 - ``prepare_matching_text`` makes the text that the model reads: the CV text without contact
-  data, the name of the student, ID numbers, links, grades, private lines, university names,
+  data, home addresses, the name of the student, ID numbers, links, grades, private lines, university names,
   persons with a title, the references, and the lines under a heading of another person.
 - ``with_matching`` checks the answer and adds what passes to the summary. A sentence of the
   paragraph is kept only with no personal data, with numbers and judgement words that the CV
@@ -19,6 +19,7 @@ forbids them, and the references are cut. Abbreviations of universities ("ITU") 
 import re
 
 from app.catalogue import find
+from app.cv_summary.address import has_address, without_address_lines
 from app.cv_summary.models import (
     MAX_HIGHLIGHT_CHARS,
     MAX_INFERRED_INTERESTS,
@@ -27,7 +28,12 @@ from app.cv_summary.models import (
 )
 from app.cv_summary.privacy import REDACTED, minimize_cv_text
 from app.cv_summary.validation import has_instruction
-from app.profiles.cv_summary_evidence import _fold, has_doubt, without_blocked_lines
+from app.profiles.cv_summary_evidence import (
+    _fold,
+    has_doubt,
+    heading_section,
+    without_blocked_lines,
+)
 from app.redaction import REMOVED, remove_contacts
 from app.text import STOPWORDS, fold
 
@@ -174,9 +180,11 @@ def prepare_matching_text(cv_text: str, account_name: str) -> str:
     check of the answer; it is never sent.
     """
     names = _name_words(account_name)
-    text = remove_contacts(minimize_cv_text(without_blocked_lines(cv_text))).replace(
-        REMOVED, REDACTED
+    # The addresses first: the next steps take a part of an address line away.
+    text = without_address_lines(
+        without_blocked_lines(cv_text), lambda line: heading_section(line) is not None
     )
+    text = remove_contacts(minimize_cv_text(text)).replace(REMOVED, REDACTED)
     kept: list[str] = []
     for line in text.splitlines():
         folded = _fold(line)
@@ -204,7 +212,8 @@ def prepare_matching_text(cv_text: str, account_name: str) -> str:
 
 def _has_personal_data(text: str, names: tuple[str, ...]) -> bool:
     return (
-        remove_contacts(text) != text
+        has_address(text)
+        or remove_contacts(text) != text
         or minimize_cv_text(text) != text.strip()
         or any(_is_link(match) for match in _LINK.finditer(text))
         or REDACTED.casefold() in text.casefold()
@@ -213,6 +222,12 @@ def _has_personal_data(text: str, names: tuple[str, ...]) -> bool:
         or _PERSON_TITLE.search(text) is not None
         or _UNIVERSITY.search(text) is not None
     )
+
+
+def is_safe_paragraph(text: str) -> bool:
+    """The check of a stored paragraph when it is read. An older version of the checks can
+    have stored it. The name of the account is not known here."""
+    return not _has_personal_data(text, ()) and not has_instruction(text)
 
 
 def _whole_sentences(text: str, limit: int) -> str:

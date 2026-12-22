@@ -11,7 +11,7 @@ x-demo-settings: &demo-settings
   SYNAPSEITU_PROFILES_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
   SYNAPSEITU_PRIVATE_CV_ROOT: /var/lib/synapseitu/private-cv
   SYNAPSEITU_PRIVATE_CV_STORAGE_ID: ${SYNAPSEITU_PRIVATE_CV_STORAGE_ID:?Set the provisioned storage UUID}
-  SYNAPSEITU_CV_CONSENT_REVISION: local-demo-v1
+  SYNAPSEITU_CV_CONSENT_REVISION: local-demo-v2
   SYNAPSEITU_CV_EXTERNAL_SERVICES: ${SYNAPSEITU_CV_EXTERNAL_SERVICES:-[]}
   SYNAPSEITU_LOCAL_AI_COMPOSE: "1"
   LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}

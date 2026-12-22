@@ -66,7 +66,7 @@ const en = {
 
   consent: "CV processing consent",
   consentIntro:
-    "Review this disclosure before uploading. Processing may include extracting PDF text and generating a CV summary. The CV summary is used to match you with opportunities.",
+    "Review this disclosure before uploading. Processing may include extracting PDF text and generating a CV summary. An AI model on this system makes lists of your skills and interests and writes a short paragraph from your CV. The CV summary is used to match you with opportunities. An external matching model receives only the two lists, never the paragraph.",
   externalServices: "External services receiving CV data",
   localOnly: "The configured policy declares no external recipients.",
   consentVersion: "Processing policy version",
@@ -201,7 +201,7 @@ const tr: ProfileTexts = {
 
   consent: "CV işleme onayı",
   consentIntro:
-    "Yükleme öncesinde bu bilgilendirmeyi inceleyin. İşleme, PDF metninin çıkarılmasını ve CV özeti oluşturulmasını içerebilir. CV özeti, sizi fırsatlarla eşleştirmek için kullanılır.",
+    "Yükleme öncesinde bu bilgilendirmeyi inceleyin. İşleme, PDF metninin çıkarılmasını ve CV özeti oluşturulmasını içerebilir. Bu sistemdeki bir yapay zekâ modeli, CV’nizden beceri ve ilgi alanı listeleri çıkarır ve kısa bir paragraf yazar. CV özeti, sizi fırsatlarla eşleştirmek için kullanılır. Harici bir eşleştirme modeli yalnızca iki listeyi alır, paragrafı almaz.",
   externalServices: "CV verilerini alan harici hizmetler",
   localOnly:
     "Yapılandırılan politika herhangi bir harici veri alıcısı belirtmiyor.",

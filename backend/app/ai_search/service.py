@@ -56,6 +56,12 @@ class AISearchService:
         if not await self.switch.is_on(FEATURE):
             return Result(Outcome.SWITCH_OFF)
         summary = await self.summaries.text(student_id)
+        # The paragraph of the CV is read only when a model on this machine can get it.
+        local = (
+            await self.summaries.local_text(student_id) if self.ranker.reads_local_text() else None
+        )
+        if not summary and self.ranker.only_local():
+            summary = local  # a CV with a paragraph and no list
         if not summary:
             return Result(Outcome.NO_CV_SUMMARY)
 
@@ -71,7 +77,10 @@ class AISearchService:
                 return Result(Outcome.EMPTY_POOL, hidden_eligible=hidden)
 
             ranking = await self.ranker.rank(
-                summary, [e.opportunity for e in pool], language=language
+                summary,
+                [e.opportunity for e in pool],
+                language=language,
+                local_summary=local,
             )
             if ranking.mode is Mode.LLM:
                 # Only a successful AI ranking counts as a run (data-contract.md, line 86).

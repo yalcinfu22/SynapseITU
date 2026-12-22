@@ -291,8 +291,23 @@ the existing AI search port. It does not expose the original PDF.
 A ready summary can have two more fields: `highlights`, a paragraph of at most
 600 characters or `null`, and `inferred_interests`, at most 4 names of interest
 entries of the catalogue (the table allows 8). The page shows them under the label "AI-generated".
-The AI search port gets them in the same JSON text; a summary without them
-gives the same text as before.
+
+Only a model on the same machine gets them (`app/ai/recipient.py`): an exact
+local address, no API key, no proxy and no redirect. `CvSummaryReader.text`
+gives the two lists alone, and candidate ranking uses it. `local_text` gives
+the whole summary. Most Fitting decides for each of its two calls, the
+embedding query and the ranking prompt: a hosted or unknown recipient gets the
+two lists. A summary with a paragraph and no list needs two local recipients;
+otherwise the answer is "no CV summary".
+
+The reader checks a stored paragraph again and leaves out one that does not
+pass the checks of today.
+
+**Consent.** The disclosure has a new text, so the demo files have a new
+revision, `local-demo-v2`. Each deployment must set a new
+`SYNAPSEITU_CV_CONSENT_REVISION` with this version. A CV with the old consent is
+not processed, and its old summary is not shown and not used for Most Fitting:
+the student uploads the CV again.
 
 The worker makes a second call to the local model. The call does not need the
 lists: the person's own CV with no supported list gets the paragraph too, and
@@ -303,7 +318,7 @@ dispatched" above holds for the list call and for a denied document; the text
 of a CV that is not denied goes to the local model for the paragraph.
 
 - **What the model reads** (`prepare_matching_text`): the CV text without
-  contact data, the name of the account, numbers of 7 or more digits, links,
+  contact data, home addresses, the name of the account, numbers of 7 or more digits, links,
   grades, lines of private data (birth place, nationality, marital status,
   military service), university names, persons with a title and the
   references. At most 8,000 characters. The code names the language of the

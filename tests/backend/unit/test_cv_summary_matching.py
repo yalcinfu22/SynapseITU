@@ -121,6 +121,7 @@ ADDRESSES = (
     "İkametgâh: Örnek Mahallesi, Sarıyer",
     "Örnek Mahallesi Deneme Caddesi 14, Kat: 3",
     "ATATÜRK BULVARI NO: 7",
+    "Yıldız Sitesi B Blok D:9 Maltepe",
     "34467 Sarıyer/İstanbul",
 )
 
@@ -143,6 +144,7 @@ def test_an_address_over_two_lines_goes_and_ordinary_lines_stay():
         "- Trained a model on 12,000 images of street signs\n"
         "- Used AutoCAD and CAD. Drew road plans for 3 streets\n"
         "- Addressed 40 user requests; read IP address tables\n"
+        "- Kulüp Web Sitesi: 3 sayfa\n"
         "- Mahalle halkı için bir uygulama yazdım, 12 kat hızlı\n"
         "- Built 5 Google Drive integrations"
     )

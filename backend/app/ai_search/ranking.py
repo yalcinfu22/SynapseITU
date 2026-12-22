@@ -21,6 +21,7 @@ from pydantic_core import PydanticCustomError
 
 from app.ai import EmbeddingClient, LLMGateway
 from app.ai.errors import AIError, AIResponseError
+from app.ai.recipient import is_local_recipient
 from app.eligibility.models import Opportunity
 from app.redaction import remove_contacts
 from app.text import tokenize
@@ -192,16 +193,33 @@ class Ranker:
         # never cached (NFR-06; data-contract.md, line 97).
         self._cache: dict[tuple[str, str], list[float]] = {}
 
+    def reads_local_text(self) -> bool:
+        """At least one of the two calls goes to a model on this machine."""
+        return is_local_recipient(self.embedder.backend) or is_local_recipient(self.llm.backend)
+
+    def only_local(self) -> bool:
+        return is_local_recipient(self.embedder.backend) and is_local_recipient(self.llm.backend)
+
     async def rank(
-        self, summary: str, pool: list[Opportunity], *, language: Language = "en"
+        self,
+        summary: str,
+        pool: list[Opportunity],
+        *,
+        language: Language = "en",
+        local_summary: str | None = None,
     ) -> Ranking:
+        """``summary`` can go to each recipient. ``local_summary`` has the paragraph of the CV
+        also: a call gets it only when its own recipient is on this machine."""
         if not pool:
             return Ranking(Mode.LLM, [])
         # One boundary for the LLM and the embedding provider (NFR-07): see also prompt().
         summary = remove_contacts(summary)
+        local_summary = remove_contacts(local_summary) if local_summary else summary
+        for_embedder = local_summary if is_local_recipient(self.embedder.backend) else summary
+        for_llm = local_summary if is_local_recipient(self.llm.backend) else summary
         started = time.perf_counter()
         try:
-            similarity = await self._similarity(summary, pool)
+            similarity = await self._similarity(for_embedder, pool)
         except AIError as error:
             log_fallback("embedding", Mode.FULL_TEXT, error, time.perf_counter() - started)
             return self._full_text(summary, pool)
@@ -210,7 +228,7 @@ class Ranker:
         shortlist = [pool[i] for i in order[: self.shortlist_size]]
         started = time.perf_counter()
         try:
-            scores = await self._llm_scores(summary, shortlist, language)
+            scores = await self._llm_scores(for_llm, shortlist, language)
         except AIError as error:
             log_fallback("llm", Mode.SIMILARITY, error, time.perf_counter() - started)
             return Ranking(Mode.SIMILARITY, [Ranked(o, None) for o in shortlist])
