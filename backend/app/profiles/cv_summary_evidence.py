@@ -165,25 +165,12 @@ _QUALIFICATION = (
     r"(?:qualifications?|skills?|competenc(?:y|ies)|abilities|experience|education|"
     r"credentials|interests)"
 )
-_QUALIFICATION_TR = r"(?:beceri|yetenek|yetkinlik|nitelik|deneyim)(?:ler)?i?"
-_ABOUT_QUALIFICATION = (
-    rf"\b{_QUALIFICATION}(?:[ ]\w+){{0,3}}|"
-    r"^[^\w\n]*(?:these|those|they|below|above|the\s+(?:following|above))"
-)
-_ABOUT_QUALIFICATION_TR = (
-    r"\b(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|deneyim)\w*(?:[ ]\w+){0,3}|"
-    r"^[^\w\n]*(?:bunlar|aşa[ğg]idakiler|yukaridakiler)"
-)
 _PERSON = r"(?:colleague|co-?worker|friend|classmate|team[\s-]?mate|team\s+member|roommate)"
 _RELATED = r"(?:brother|sister|cousin|partner|supervisor|manager|mentor|boss|teacher)"
 _ANOTHER = (
     rf"(?:(?:my|our|a|the|another)\s+(?:{_PERSON}|{_RELATED})|someone\s+else|another\s+person)"
 )
 _ANOTHER_TR = r"(?:(?:arkada[şs]|meslekta[şs]|karde[şs]|kuzen|dani[şs]man)(?:[iu]m)?|ba[şs]kasi|ba[şs]ka\s+biri)"
-_INTRODUCES = (
-    r"(?:^[^\w\n]*|\b(?:here|these|those|this|below|following)\s+(?:is|are)\s+)"
-    r"(?:the\s+)?(?:technical\s+)?"
-)
 # (a) A pointer to a list of skills: "the following skills", "the skills listed below", "bu
 # beceriler", or a sentence that starts with the skills ("These are ...", "The skills ...").
 # Before a colon it is a heading with its own scope, not a statement.
@@ -207,7 +194,7 @@ _LEARN = r"(?:learn|study|gain|acquire|master)\b(?!\s+(?:new|more|how|about)\b)"
 _AGAINST = re.compile(
     # not known
     rf"\bnot\s+(?:mine|my\s+own|my\s+{_QUALIFICATION})\b|\b(?:not|don't|doesn't)\s+belong\s+to\s+me\b|"
-    r"\b(?:not|never|cannot|can't|don't|haven't|didn't)\s+(?:(?!only\b)\w+\s+){0,2}?"
+    r"(?<!\bwere\s)(?<!\bare\s)\b(?:not|never|cannot|can't|don't|haven't|didn't)\s+(?:(?!only\b)\w+\s+){0,2}?"
     r"(?:have|know|use|used|learn(?:ed|t)?|master(?:ed)?|worked|familiar|experienced)\b|"
     r"\b(?:no|without)\s+(?:\w+\s+)?(?:experience|knowledge)\b|\bnone\s+of\b|"
     r"\b(?:lack(?:s|ed|ing)?|missing|unfamiliar)\b|"
@@ -224,9 +211,10 @@ _AGAINST = re.compile(
     r"\b(?:ö[ğg]renme|kazanma|edinme)(?:k|yi)\s+(?:isti|iste|planl|hedefl|düşün)\w*|"
     # asked by an employer
     r"\b(?:required|needed|expected|wanted)\s+(?:for|by)\b|\bcandidates?\s+(?:must|should)\b|"
-    r"\b(?:employer|company|job|position|role|posting)\s+(?:\w+\s+)?"
-    r"(?:requires?|expects?|needs?|wants?|asks?)\b|"
-    r"\b(?:işveren|şirket|firma|ilan|pozisyon)\w*\s+(?:\w+\s+){0,3}?(?:bekli|isti|iste|ari|gerek)\w*|"
+    r"(?<!\bmy\s)\b(?:employer|company|job|position|role|posting)\s+(?:\w+\s+)?"
+    r"(?:requires?|expects?|needs?|wants?)\b|"
+    r"\b(?:işveren|şirket|firma|ilan|pozisyon)\w*\s+(?:\w+\s+){0,3}?(?:bekli|isti|isteni|ariyor|araniyor|gerek)\w*|"
+    rf"\b(?:istenen|beklenen|aranan|gereken)\s+{_SKILL_TR}|"
     r"\biş\s+için\s+gerek\w*|"
     # of another person
     rf"\b{_ANOTHER}s?\s+(?:\w+\s+)?(?:(?:has|have|had)\s+(?:all\s+(?:of\s+)?)?(?:these|those|the|below)|"
