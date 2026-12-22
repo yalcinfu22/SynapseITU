@@ -558,6 +558,7 @@ async def check_paid_workflow(
     await connection.execute(
         """UPDATE cv_adaptor_claims
            SET admitted_at = clock_timestamp() - interval '10 minutes',
+               dispatched_at = clock_timestamp() - interval '9 minutes',
                lease_until = clock_timestamp() - interval '5 minutes'
            WHERE run_id = $1""",
         held["id"],
