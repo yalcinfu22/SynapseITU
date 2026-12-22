@@ -333,3 +333,15 @@ it("reuses the request key when retrying an uncertain transport error", async ()
   await screen.findByText("Recovered");
   expect(sentBodies()[0]).toEqual(sentBodies()[1]);
 });
+
+
+describe("dummy university links", () => {
+  it("uses the published browser address for the exact demo catalogue origin", async () => {
+    const { sourceHref } = await import("@/lib/chat");
+    expect(sourceHref({ ...LAB, source_url: "http://dummy-university:8000/labs/r1" }))
+      .toBe("http://localhost:8001/labs/r1");
+    expect(sourceHref({ ...LAB, source_url: "http://dummy-university:8000/admin" })).toBeNull();
+    expect(sourceHref({ ...LAB, source_url: "https://uni.test/labs/r1" }))
+      .toBe("https://uni.test/labs/r1");
+  });
+});

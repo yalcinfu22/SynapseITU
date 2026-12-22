@@ -10,7 +10,7 @@ same student and key; a conflicting payload returns 409. Failed provider turns
 retain the question and release the reservation. One successful conversation
 uses one monthly run under the existing FR-59 rule.
 
-The new chat_conversations migration follows allowance_reservation_lease on the inspected
+The new chat_conversations migration follows import_failure_notices on the inspected
 dev chain. Recheck the single head against dev before merging. Conversation
 and message rows cascade when a student account is deleted; the account-erasure
 owner must review this policy. This does not activate the separate #179 route.
@@ -40,8 +40,13 @@ measured target. `FOR NO KEY UPDATE NOWAIT` serializes student turns and account
 changes while allowing unrelated foreign-key inserts; read-only history takes
 no exclusive row lock. The transaction still occupies a connection until settlement.
 Measure concurrency and latency before production and consider a durable leased-turn design.
-Source link and no-fabrication checks remain the existing
-ChatService behavior, not proof that every textual claim is true. Browser
+Short single-record follow-ups about deadlines or language requirements refresh the
+previous cited record. Numeric claims must be present in the cited record data,
+and clear question-language signals constrain the response. The demo's internal
+dummy-university record links use the loopback published port (default 8001,
+configured with DUMMY_UNIVERSITY_PORT at Compose build). These checks do not
+prove that every textual claim is true; mixed or ambiguous language and
+multi-record factual attribution still require manual demo acceptance. Browser
 history on reload and retention/cleanup policies are outside this candidate.
 Verify real PostgreSQL upgrade/downgrade/re-upgrade, authorization, no-store,
 duplicate/retry and quota behavior, and browser acceptance with the configured model

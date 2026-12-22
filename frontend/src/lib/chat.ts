@@ -56,8 +56,15 @@ export function sourceHref(source: ChatSource): string | null {
   if (!source.source_url) return null;
   try {
     const url = new URL(source.source_url);
-    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
-      ? source.source_url : null;
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    // Only rewrite the exact demo origin and record paths, never arbitrary hosts.
+    if (url.origin === "http://dummy-university:8000") {
+      if (!/^\/(programs|labs|positions)\/[^/]+$/.test(url.pathname)) return null;
+      const port = Number(process.env.NEXT_PUBLIC_DUMMY_UNIVERSITY_PORT ?? "8001");
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+      return `http://localhost:${port}${url.pathname}`;
+    }
+    return source.source_url;
   } catch {
     return null;
   }

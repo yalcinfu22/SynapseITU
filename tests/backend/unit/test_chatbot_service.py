@@ -539,3 +539,76 @@ async def test_the_history_of_another_student_is_not_found():
     first = await ask(w)
     with pytest.raises(ConversationNotFound):
         await w.service.history(OTHER, first.conversation_id)
+
+
+async def test_followup_refreshes_the_exact_previous_record():
+    opportunity = {"type": "opportunity", "id": "o1", "title": "Internship", "source_url": None}
+    summary = {"found": True, "results": [{"id": "o1"}], "sources": [opportunity]}
+    detail = {
+        "found": True,
+        "results": [{"id": "o1", "requirements": [{"threshold": {"skill": "Python"}}]}],
+        "sources": [opportunity],
+    }
+    tools = FakeTools([summary, detail])
+    tools.definitions.append(Spec("get_opportunity", "Get exact record.", {"type": "object"}))
+    w = world(
+        [
+            search(),
+            answer(ids=["opportunity:o1"]),
+            answer(text="Python is required.", ids=["opportunity:o1"]),
+        ],
+        tools=tools,
+    )
+    first = await ask(w)
+    second = await ask(w, "What is the required language?", conversation=first.conversation_id)
+    assert second.text == "Python is required."
+    assert tools.calls[-1] == ("get_opportunity", {"id": "o1"})
+    assert "Python" in w.llm.calls[-1]["messages"][-1]["content"]
+
+
+async def test_refuses_a_number_from_a_different_cited_record():
+    other = {**LAB, "id": "r2", "title": "Other lab"}
+    both = {
+        "found": True,
+        "results": [
+            {"id": "r1", "deadline": "2026-12-31"},
+            {"id": "r2", "deadline": "2027-01-15"},
+        ],
+        "sources": [LAB, other],
+    }
+    w = world(
+        [
+            search(),
+            answer(text="Apply by 15 January 2027."),
+            answer(text="Apply by 31 December 2026."),
+        ],
+        tools=FakeTools([both]),
+    )
+    assert (await ask(w)).text == "Apply by 31 December 2026."
+
+
+async def test_english_question_rejects_turkish_reply():
+    turkish = json.dumps(
+        {
+            "kind": "answer",
+            "language": "tr",
+            "text": "Bu laboratuvar robotik için.",
+            "source_ids": ["lab:r1"],
+        }
+    )
+    w = world([search(), turkish, answer()])
+    assert (await ask(w, "Which labs work on robotics?")).language == "en"
+    assert len(w.llm.calls) == 3
+
+
+async def test_turkish_question_rejects_english_reply():
+    turkish = json.dumps(
+        {
+            "kind": "answer",
+            "language": "tr",
+            "text": "Bu laboratuvar robotik için.",
+            "source_ids": ["lab:r1"],
+        }
+    )
+    w = world([search(), answer(), turkish])
+    assert (await ask(w, "Hangi laboratuvar robotik için uygun?")).language == "tr"
