@@ -153,3 +153,82 @@ it("discards a delayed response after the browser selects another account", asyn
   await act(async () => finish(Response.json(found)));
   expect(screen.queryByText("Python research")).toBeNull();
 });
+
+// The availability check races the automatic Most Fitting run of the page: the run refreshes
+// the access token after the main API accepted the availability token and before Discovery
+// checks it again, so Discovery answers 401 for a session that is still valid.
+function racedApplication() {
+  let issued = 0;
+  let pageRequest: ReturnType<typeof useAuth>["request"] | undefined;
+  function PageRun() {
+    pageRequest = useAuth().request;
+    return null;
+  }
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/auth/sessions/refresh") return Response.json({
+      token_type: "Bearer", access_token: `synthetic${++issued}.header.signature`, session_id: sid,
+    });
+    if (path === "/auth/sessions/me") return Response.json(identity);
+    return featureFetch(url, init);
+  });
+  render(<LanguageProvider initialLanguage="en"><AuthProvider>
+    <main><Identity /><PageRun /><ConnectedDiscoverySection /></main>
+  </AuthProvider></LanguageProvider>);
+  return async () => {
+    // The other request of the page rotates the access token.
+    await pageRequest!("/ai-search/runs", { method: "POST", timeoutMs: 5_000 });
+  };
+}
+
+const denied = () => Response.json({ error: { code: "not_authenticated" } }, { status: 401 });
+const availabilityCalls = () =>
+  featureFetch.mock.calls.filter(([url]) => String(url).endsWith("/discovery/availability"));
+
+it("asks for availability once more when a token rotation makes Discovery answer 401", async () => {
+  let pageRun: () => Promise<void> = async () => {};
+  let first = true;
+  featureFetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/availability") && first) {
+      first = false;
+      await pageRun();
+      return denied();
+    }
+    return Response.json(url.endsWith("/availability") ? { enabled: true } : reset);
+  });
+  pageRun = racedApplication();
+
+  expect(await screen.findByRole("region", { name: "Also interesting" })).toBeTruthy();
+  expect(availabilityCalls()).toHaveLength(2);
+});
+
+it("stays hidden after a second 401 and asks no third time", async () => {
+  let pageRun: () => Promise<void> = async () => {};
+  let first = true;
+  featureFetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/availability")) {
+      if (first) {
+        first = false;
+        await pageRun();
+      }
+      return denied();
+    }
+    return Response.json(reset);
+  });
+  pageRun = racedApplication();
+
+  await waitFor(() => expect(availabilityCalls()).toHaveLength(2));
+  await act(async () => {});
+  expect(screen.queryByRole("region", { name: "Also interesting" })).toBeNull();
+  expect(availabilityCalls()).toHaveLength(2);
+});
+
+it.each([403, 503])("does not ask for availability again after %s", async (status) => {
+  featureFetch.mockResolvedValue(Response.json({ error: { code: "denied" } }, { status }));
+  application();
+  await waitFor(() => expect(availabilityCalls()).toHaveLength(1));
+  await act(async () => {});
+  await act(async () => {});
+  expect(availabilityCalls()).toHaveLength(1);
+  expect(screen.queryByRole("region", { name: "Also interesting" })).toBeNull();
+});
