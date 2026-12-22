@@ -649,3 +649,55 @@ def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_t
     evidence = build_evidence(cv_text, [requirement("skill", {"skill": "SQL"})])
 
     assert evidence.requirement_support == {"req-primary": {}}
+
+
+# A denial of ownership goes across ordinary headings, until a section of the applicant.
+
+
+@pytest.mark.parametrize("skill", ["Python", "SQL"])
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "The following skills are not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "The following skills are not mine.\nSkills: Python, SQL",
+        "Here are the skills of my colleague.\nTECHNICAL SKILLS\nPython, SQL",
+        "Here are the skills of my colleague.\nSkills: Python, SQL",
+        "Aşağıdaki beceriler bana ait değildir.\nTEKNİK BECERİLER\nPython, SQL",
+        "İş arkadaşımın becerileri aşağıdadır.\nSkills: Python, SQL",
+        "None of these skills are mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerilere sahip değilim.\nTEKNİK BECERİLER\nPython, SQL",
+        "The skills below are not my skills.\nTECHNICAL SKILLS\nPython, SQL",
+        # also over an empty line and a section between them
+        "The following skills are not\nmine.\n\nEDUCATION\nDegree: bachelor\n\nTECHNICAL SKILLS\nPython, SQL",
+        "Please note that the technical skills below are not\nmine.\nTECHNICAL SKILLS\nPython, SQL",
+        # after the skills, and as a heading
+        "TECHNICAL SKILLS\nPython, SQL\nThese skills are not mine.",
+        "Skills: Python, SQL\n\nBu beceriler bana ait değildir.",
+        "TECHNICAL SKILLS\nSkills I do not have:\n- Python, SQL",
+        "TECHNICAL SKILLS\nColleague:\n- Python, SQL",
+        "Arkadaşımın becerileri:\nTEKNİK BECERİLER\nPython, SQL",
+        "TECHNICAL SKILLS\nFriend: Python, SQL",
+    ],
+)
+def test_skills_of_another_person_are_not_evidence_after_a_heading(cv_text, skill):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": skill})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "EXPERIENCE\nI did not need a new database.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",
+        # a section of the applicant ends the denial
+        "The following skills are not mine.\nTECHNICAL SKILLS\nJava\n\nMy skills:\nSkills: Python, SQL",
+        "İş arkadaşımın becerileri aşağıdadır.\nBECERİLER\nJava\n\nBecerilerim\nSkills: Python, SQL",
+    ],
+)
+def test_ordinary_text_and_an_owner_heading_keep_the_skills(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "Python"})])
+
+    assert list(evidence.requirement_support["req-primary"].values()) == ["met"]

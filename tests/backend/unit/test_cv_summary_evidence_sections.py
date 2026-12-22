@@ -176,7 +176,6 @@ def test_sections_and_lists(source, expected):
             "Skills: Python, SQL, Docker",
         ),
         # A doubt with no end of sentence has the lines after it, to the empty line.
-        ("SKILLS\nPython\nI want to learn:\nRust, Go\n\nDocker", "Skills: Python, Docker"),
         ("SKILLS\nPython\nNo experience with\nKubernetes\nDocker\n\nSQL", "Skills: Python, SQL"),
         # Each bullet is one item.
         ("SKILLS\n- Python\n- No experience with Kubernetes\n- Docker", "Skills: Python, Docker"),
@@ -203,3 +202,84 @@ def test_a_doubt_takes_away_its_sentence_and_not_its_section(source, expected):
 )
 def test_the_document_is_still_denied(source):
     assert select_summary_evidence(source) == ""
+
+
+# Whose skills are they? A clear denial of ownership denies the whole document, before or after
+# the lists. A heading in a list ("Skills I do not have:", "Colleague:") takes away what follows.
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # after the skills
+        "Skills: Python\nThese skills are not mine.",
+        "TECHNICAL SKILLS\nPython\nThe skills listed above\nare not mine.",
+        "Skills: Python\n\nThese skills don't belong to me.",
+        "Beceriler: Python\nBu beceriler bana ait değildir.",
+        "Beceriler: Python\nBu becerilerin hiçbiri benim değildir.",
+        "Skills: Python\nNone of these skills are mine.",
+        # before the skills
+        "The following skills are not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "Here are the skills of my colleague.\nTECHNICAL SKILLS\nPython, SQL",
+        "My friend's technical skills\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki beceriler bana ait değildir.\nTEKNİK BECERİLER\nPython, SQL",
+        "İş arkadaşımın becerileri aşağıdadır.\nTEKNİK BECERİLER\nPython, SQL",
+        "Bu beceriler arkadaşıma aittir.\nBECERİLER\nPython",
+        "I do not have the following skills.\nSKILLS\nPython",
+        "Aşağıdaki becerilere sahip değilim.\nBECERİLER\nPython",
+        "Bunlar benim becerilerim değil.\nBECERİLER\nPython",
+        # a heading outside a list, with a colon or not
+        "Arkadaşımın becerileri:\nBeceriler: Python",
+        "Skills I do not have\nTECHNICAL SKILLS\nPython",
+    ],
+)
+def test_a_denial_of_ownership_denies_the_document(source):
+    assert select_summary_evidence(source) == ""
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("TECHNICAL SKILLS\nPython\nSkills I do not have:\n- Java\n- SQL", "Skills: Python"),
+        ("TECHNICAL SKILLS\nPython\nColleague:\n- Java", "Skills: Python"),
+        ("TEKNİK BECERİLER\nPython\nSahip olmadığım beceriler:\n- Java\n- SQL", "Skills: Python"),
+        ("BECERİLER\nPython\nArkadaşımın becerileri:\n- Java", "Skills: Python"),
+        ("SKILLS\nPython\nSkills I do not have\n- Java", "Skills: Python"),
+        ("SKILLS\nPython\nFriend: Java, SQL\nDocker.\nGit", "Skills: Python, Git"),
+        # a bullet, an empty line, a sub-label or an unknown heading does not end it
+        ("SKILLS\nPython\nI want to learn:\nRust, Go\n\nDocker", "Skills: Python"),
+        ("Skills: Python\nSkills I do not have:\n\n- Java\nTools: Git", "Skills: Python"),
+        (
+            "SKILLS\nPython\nSkills I do not have:\nTools:\nGit\nBACKEND\nTools: Docker",
+            "Skills: Python",
+        ),
+        ("SKILLS\nPython\nColleague:\nLanguages: Java\nTools: Git", "Skills: Python"),
+        # the next known heading ends it
+        (
+            "SKILLS\nPython\nColleague:\nJava\nINTERESTS\nRobotics",
+            "Skills: Python\nInterests: Robotics",
+        ),
+        (
+            "SKILLS\nPython\nColleague:\nJava\nPROJECTS\nTechnologies: React",
+            "Skills: Python, React",
+        ),
+        # a sub-label with no doubt stays
+        ("SKILLS\nPython\nFrameworks:\n- React", "Skills: Python, React"),
+    ],
+)
+def test_a_heading_with_a_doubt_or_another_person_blocks_what_follows(source, expected):
+    assert select_summary_evidence(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "EXPERIENCE\nI did not need a new database.\nTECHNICAL SKILLS\nPython, SQL",
+        "PROJECTS\nBuilt with two friends:\na route planner\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",
+    ],
+)
+def test_ordinary_text_of_the_experience_takes_nothing_away(source):
+    assert select_summary_evidence(source) == "Skills: Python, SQL"
