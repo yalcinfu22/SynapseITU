@@ -117,6 +117,32 @@ def test_a_turkish_cv_gives_the_english_names_of_the_entries():
             "SKILLS\nPython, Deniz Ornek, 0555 000 00 00, deniz@example.invalid",
             "Skills: Python",
         ),
+        # Three layouts of a PDF. 1: tags in one line, with only spaces between them. The line
+        # counts only when every word of it is a part of an entry, the longest spelling first.
+        (
+            "SKILLS\nPython Java React Docker SQL Git",
+            "Skills: Python, Java, React, Docker, SQL, Git",
+        ),
+        ("SKILLS\nPython Machine learning Docker", "Skills: Python, Machine learning, Docker"),
+        ("SKILLS\nPYTHON SQL CSS\nGit", "Skills: Python, SQL, CSS, Git"),
+        ("INTERESTS\nRobotics Computer vision", "Interests: Robotics, Computer vision"),
+        ("SKILLS\nPython used with Docker", ""),
+        # 2: a row of a table, the heading in capital letters and its list on one line
+        ("SKILLS Python, Java, SQL, React", "Skills: Python, Java, SQL, React"),
+        ("SKILLS & TOOLS Git | Docker\nPython", "Skills: Git, Docker, Python"),
+        ("TECHNICAL SKILLS\nTOOLS Git, Docker\nPython", "Skills: Git, Docker, Python"),
+        # the next row ends the section: a tool in the text of the experience is not read
+        ("SKILLS Python, Java\nEXPERIENCE Intern in a team, Docker", "Skills: Python, Java"),
+        # not a row: small letters, no list, or no entry in the list
+        ("Skills Python, Java", ""),
+        ("SKILLS Python\nDocker", ""),
+        ("SKILLS we need, among others\nDocker", ""),
+        # a row with a doubt opens nothing, and the other sections stay
+        ("SKILLS Python, no Java\nINTERESTS\nRobotics", "Interests: Robotics"),
+        # 3: a heading with a space between its letters, known or not, is a heading
+        ("S K I L L S\nPython, SQL\nE X P E R I E N C E\nDocker", "Skills: Python, SQL"),
+        ("T E K N İ K B E C E R İ L E R\nPython", "Skills: Python"),
+        ("SKILLS\nPython\nA C H I E V E M E N T S\nDocker", "Skills: Python"),
     ],
 )
 def test_sections_and_lists(source, expected):
