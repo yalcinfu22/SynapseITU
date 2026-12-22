@@ -10,7 +10,11 @@ import unicodedata
 from collections.abc import Iterator
 
 from app.catalogue import find
-from app.profiles.cv_summary_evidence import heading_section
+from app.profiles.cv_summary_evidence import (
+    denies_ownership,
+    heading_section,
+    names_another_person,
+)
 
 _QUALIFICATION_LABELS = frozenset(
     {
@@ -264,9 +268,10 @@ def qualification_lines(
     section, because the items of a section may share its scope.
 
     A heading-like line with a nonaffirmative scope ("Target job
-    requirements") and an explicit ownership denial block all later
-    evidence until a separate, explicitly owner-attributed section.
-    Section headings alone cannot reset such a scope.
+    requirements", "Colleague:") and an explicit ownership denial ("The
+    following skills are not mine.") block all later evidence until a
+    separate, explicitly owner-attributed section. Section headings
+    alone cannot reset such a scope.
 
     Negated or aspirational qualification lists are rejected as a
     whole because individual comma-separated terms may share scope.
@@ -320,7 +325,14 @@ def qualification_lines(
             if index == 0 and heading in _OWNER_HEADINGS:
                 continue
 
-            if _OWNERSHIP_DENIAL.search(heading):
+            following = block[index + 1][0] if index + 1 < len(block) else ""
+
+            if (
+                _OWNERSHIP_DENIAL.search(heading)
+                or denies_ownership(line)
+                # The statement can go over a line end of the PDF.
+                or (denies_ownership(f"{line}\n{following}") and not denies_ownership(following))
+            ):
                 # Ownership is explicitly denied, and its precise scope
                 # cannot be established safely. Invalidate prior support.
                 supported.clear()
@@ -364,6 +376,7 @@ def qualification_lines(
                             _NEGATION.search(label)
                             or _ASPIRATION.search(label)
                             or _NONAFFIRMATIVE_SCOPE.search(label)
+                            or names_another_person(line)
                         )
                     )
                 ):
@@ -387,6 +400,7 @@ def qualification_lines(
                 _NEGATION.search(heading)
                 or _ASPIRATION.search(heading)
                 or _NONAFFIRMATIVE_SCOPE.search(heading)
+                or names_another_person(line)
             ):
                 # A retrospective disclaimer may invalidate evidence
                 # across sections, not just within the current one.
