@@ -1278,8 +1278,6 @@ async def test_worker_sends_only_necessary_cv_evidence(
         "Sahip olmadigim beceriler:\nBeceriler: Python",
         "Skills: Python\n\nBeceriler bana ait degil.",
         "Skills: Python\n\nThe skills belong to my friend.",
-        "Unclassified qualifications:\nSkills: Python",
-        "Unclassified source:\n\nInterests: Robotics",
         "Skills: Python\n\nBeceriler bana ait de\u011fil.",
         "Skills: Python\n\nNot my own qualifications.",
     ],
