@@ -329,8 +329,7 @@ def qualification_lines(
 
             if (
                 _OWNERSHIP_DENIAL.search(heading)
-                or denies_ownership(line)
-                # The statement can go over a line end of the PDF.
+                # A statement that starts on this line; it can go over a line end of the PDF.
                 or (denies_ownership(f"{line}\n{following}") and not denies_ownership(following))
             ):
                 # Ownership is explicitly denied, and its precise scope
