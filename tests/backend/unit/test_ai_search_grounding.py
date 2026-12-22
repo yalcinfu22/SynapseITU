@@ -67,6 +67,43 @@ def test_fit_and_gap_are_checked_against_the_two_texts(fit, gap, reason, replace
     assert checked_reason(fit, gap, RUN_SUMMARY, RUN_OPPORTUNITY, "tr") == (reason, replaced)
 
 
+GO_SUMMARY = '{"skills":["Python","C++"],"interests":["Machine learning"]}'
+GO_OPPORTUNITY = "Backend assistant. Python, Go and Docker. 2 years of Docker is a plus."
+GO_SHARED = "Shared with your CV summary: Python."
+
+
+@pytest.mark.parametrize(
+    "fit, gap, reason",
+    [
+        # a short name in the fit must be an item of the summary, in the exact case
+        ("Your Go skill fits this opportunity.", "", GO_SHARED),
+        ("Python and C fit.", "", GO_SHARED),
+        ("You know JS.", "", GO_SHARED),
+        ("Go'da deneyiminiz var.", "", GO_SHARED),
+        # not a short name: "C++", "R&D", a small letter; "ML" is another spelling of an item
+        ("Your C++ fits R&D work.", "", "Your C++ fits R&D work."),
+        ("Your Python can go into this.", "", "Your Python can go into this."),
+        ("Your ML interest fits.", "", "Your ML interest fits."),
+        # a gap: a short name and a number of the opportunity only
+        (
+            "Python fits.",
+            "The summary does not show Go.",
+            "Python fits. The summary does not show Go.",
+        ),
+        ("Python fits.", "The summary does not show R.", "Python fits."),
+        ("Python fits.", "It does not show 10 years of Docker.", "Python fits."),
+        (
+            "Python fits.",
+            "It does not show 2 years of Docker.",
+            "Python fits. It does not show 2 years of Docker.",
+        ),
+    ],
+)
+def test_short_names_and_numbers_need_their_text(fit, gap, reason):
+    found = checked_reason(fit, gap, GO_SUMMARY, GO_OPPORTUNITY, "en")
+    assert found == (reason, reason == GO_SHARED)
+
+
 @pytest.mark.parametrize(
     "language, sentence",
     [

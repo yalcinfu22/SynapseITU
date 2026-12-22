@@ -800,3 +800,36 @@ async def test_a_denied_or_failed_similarity_step_adds_no_named_document():
         embedder=ScriptedEmbedder([AIProviderError("down", retryable=False)]),
     )
     assert failed.mode == "full_text" and result_ids(failed) == [UUID(int=1)]
+
+
+@pytest.mark.parametrize(
+    "terms, titles",
+    [
+        # an English interest and Turkish titles, and the other direction
+        (
+            ("Computer vision", "Data science"),
+            ["Veri bilimi stajyeri", "Bilgisayarlı görü ve veri bilimi asistanı", "Kaynakçı"],
+        ),
+        (
+            ("Bilgisayarlı görü", "Veri bilimi"),
+            ["Data science intern", "Computer vision and data science", "Welder"],
+        ),
+        # two names of one interest in a document count once
+        (
+            ("Computer vision", "Data science"),
+            ["Data science / Veri bilimi", "Computer vision, data science", "Welder"],
+        ),
+    ],
+)
+async def test_both_full_text_paths_find_the_other_language(terms, titles):
+    candidates = [
+        make_candidate(i, title=title, description="Assistant work.")
+        for i, title in enumerate(titles, start=1)
+    ]
+    failing = ScriptedEmbedder([AIProviderError("down", retryable=False)])
+
+    for embedder in (None, failing):
+        result = await rank_discovery(terms, candidates, embedder=embedder)
+
+        assert result.mode == "full_text"
+        assert result_ids(result) == [UUID(int=2), UUID(int=1)]
