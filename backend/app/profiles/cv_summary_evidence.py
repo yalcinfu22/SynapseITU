@@ -180,8 +180,25 @@ _INTRODUCES = (
     r"(?:^[^\w\n]*|\b(?:here|these|those|this|below|following)\s+(?:is|are)\s+)"
     r"(?:the\s+)?(?:technical\s+)?"
 )
-# A clear statement that the listed skills are not the person's own. A label with a colon
-# ("Skills of my colleague:") is a heading, see ``names_another_person``.
+# The skills that a statement points at ("the following skills", "bu beceriler").
+_LISTED = (
+    rf"(?:(?:these|those|the\s+(?:following|above|listed))\s+(?:technical\s+)?"
+    rf"(?:{_QUALIFICATION}|technologies|tools)|"
+    rf"(?:the\s+)?(?:technical\s+)?(?:{_QUALIFICATION}|technologies|tools)\s+(?:listed\s+)?"
+    r"(?:below|above))"
+)
+_LISTED_TR = (
+    r"(?:bu|şu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?"
+    r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg]|teknoloji|araç)\w*"
+)
+_WANTS_TO_LEARN = (
+    r"(?:(?:want|hope|plan|planning|like|aim|intend|wish)\s+to\s+(?:learn|study|gain|acquire)|"
+    r"learning)"
+)
+_HAS_TR = r"(?:sahip(?:tir)?|biliyor|bilir|kullaniyor|kullanir)\b"
+# A clear statement that the listed skills are not the person's own, or that the person only
+# wants to learn them. A label with a colon ("Skills of my colleague:") is a heading, see
+# ``names_another_person``.
 _OWNERSHIP_DENIAL = re.compile(
     rf"(?:{_ABOUT_QUALIFICATION})\s+(?:"
     r"(?:(?:are|is|were|was)\s+not|aren't|isn't)\s+"
@@ -199,7 +216,19 @@ _OWNERSHIP_DENIAL = re.compile(
     r"\b(?:bu|aşa[ğg]idaki|yukaridaki)\s+(?:teknik\s+)?"
     r"(?:beceri|yetene[kğg]|yetkinli[kğg]|niteli[kğg])\w*\s+sahip\s+de[ğg]il\w*|"
     rf"\bbana\s+ait\s+olmayan\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b|"
-    rf"\b{_ANOTHER_TR}n?in\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b(?!\s*:)",
+    rf"\b{_ANOTHER_TR}n?in\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b(?!\s*:)|"
+    rf"\b{_ANOTHER}s?\s+(?:\w+\s+)?(?:has|have|had|knows?|uses?)\s+{_LISTED}\b(?!\s*:)|"
+    rf"\b{_WANTS_TO_LEARN}\s+(?:{_LISTED}\b(?!\s*:)|(?:these|those|the\s+following)\s*[.!]?$)|"
+    rf"(?:{_ABOUT_QUALIFICATION})\s+are\s+what\s+i\s+(?:would\s+)?{_WANTS_TO_LEARN}\b|"
+    # on one line: "EXPERIENCE" and "My colleague has ..." below it are not one statement
+    rf"{_INTRODUCES}{_QUALIFICATION}[ ](?:that\s+|which\s+)?(?:"
+    rf"i\s+(?:would\s+|am\s+(?:currently\s+)?)?{_WANTS_TO_LEARN}|{_ANOTHER}\s+has)\b(?!\s*:)|"
+    rf"\b{_ANOTHER_TR}\s+(?:\w+\s+)?{_LISTED_TR}\s+{_HAS_TR}|"
+    rf"\b{_LISTED_TR}\s+(?:\w+\s+)?{_ANOTHER_TR}\s+{_HAS_TR}|"
+    rf"\b{_LISTED_TR}\s+(?:\w+\s+)?(?:ö[ğg]reniyorum|ö[ğg]renece[ğg]im|"
+    r"(?:ö[ğg]renmek|kazanmak|edinmek)\s+isti\w+)|"
+    rf"\bö[ğg]renm(?:ek\s+istedi[ğg]im|ekte\s+oldu[ğg]um)\s+(?:teknik\s+)?{_QUALIFICATION_TR}\b"
+    r"(?!\s*:)",
     re.MULTILINE,
 )
 _OTHER_PERSON = re.compile(
@@ -243,7 +272,9 @@ def _fold_lines(text: str) -> str:
 
 def denies_ownership(text: str) -> bool:
     """A clear statement in the text that the skills it lists are not the person's own ("These
-    skills are not mine.", "Bu beceriler arkadaşıma aittir."). It can go over a line end."""
+    skills are not mine.", "My colleague has these skills.", "Bu beceriler arkadaşıma aittir."),
+    or that the person only wants to learn them ("I want to learn the following skills."). It
+    can go over a line end."""
     return _OWNERSHIP_DENIAL.search(_fold_lines(text)) is not None
 
 
