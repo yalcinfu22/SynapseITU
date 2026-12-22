@@ -28,6 +28,8 @@ from test_cv_summary_integration import summary_transactions as summary_transact
 from test_database_baseline import psql
 
 from app.cv_summary.models import CvSummary, InterestAnswer, MatchingAnswer
+from app.profiles.cv_consent import CvConsentPolicy
+from app.profiles.cv_summary_reader import CvSummaryReader
 from app.profiles.cv_summary_repository import MAX_SUMMARY_ATTEMPTS
 from app.profiles.cv_summary_worker import CvSummaryWorker
 
@@ -151,7 +153,11 @@ async def test_the_worker_adds_the_checked_paragraph_and_the_inferred_interests(
     result = await matching.reader.get(matching.user_id)
     assert result.summary == FULL
     assert await stored(matching) == FULL.model_dump()
-    assert json.loads(await matching.reader.text(str(matching.user_id))) == FULL.model_dump()
+    student = str(matching.user_id)
+    assert json.loads(await matching.reader.local_text(student)) == FULL.model_dump()
+    assert json.loads(await matching.reader.text(student)) == LISTS.model_dump(
+        include={"skills", "interests"}
+    )
 
     # The first call is as before. The second call gets the CV text without the name.
     assert matching.generator.calls == [EVIDENCE]
@@ -160,6 +166,43 @@ async def test_the_worker_adds_the_checked_paragraph_and_the_inferred_interests(
     assert "built a line follower robot with Python and OpenCV" in sent
     receipts = await matching.scalar("SELECT count(*) FROM cv_summary_dispatch_intents")
     assert receipts == 0  # each of the two attempts has a settled receipt
+
+
+async def test_a_cv_under_the_old_consent_does_not_enter_the_new_processing(matching):
+    student = str(matching.user_id)
+    document = await matching.upload()  # pending, with the consent of the old revision
+    new_policy = CvConsentPolicy(revision="summary-integration-v2", external_services=())
+    old_worker = matching.worker
+    matching.worker = CvSummaryWorker(
+        transactions=matching.summary_transactions,
+        storage=matching.storage,
+        extractor=matching.extractor,
+        generator=matching.generator,
+        switches=matching.switches,
+        consent_policy=new_policy,
+        lease_duration=LEASE,
+        retry_delay=RETRY_DELAY,
+    )
+    reader = CvSummaryReader(transactions=matching.summary_transactions, consent_policy=new_policy)
+
+    assert await matching.worker.run_once() == "idle"
+    assert await matching.attempts(document.id) == 0
+    assert matching.generator.calls == [] and matching.generator.matching_calls == []
+
+    # A summary that was ready before shows nothing under the new revision.
+    assert await old_worker.run_once() == "ready"
+    assert await reader.get(matching.user_id) == PENDING
+    assert await reader.text(student) is None and await reader.local_text(student) is None
+
+    # The student agrees again with a new upload: now both calls run.
+    matching.generator.calls.clear()
+    matching.generator.matching_calls.clear()
+    matching.service._consent_policy = new_policy
+    matching.consent = matching.consent.model_copy(update={"consent_version": new_policy.version})
+    await matching.upload()
+    assert await matching.worker.run_once() == "ready"
+    assert len(matching.generator.matching_calls) == 1
+    assert (await reader.get(matching.user_id)).summary == FULL
 
 
 async def test_a_failed_matching_call_is_tried_again_and_the_last_attempt_keeps_the_lists(

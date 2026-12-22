@@ -111,6 +111,44 @@ def test_a_university_name_is_removed_and_the_degree_stays():
         assert "Ornek City" not in text and stays in text, line
 
 
+ADDRESSES = (
+    "Home address: 123 Example Street, District Nine",
+    "Address - Flat 4, 12 Oak Road, Leeds LS1 4AB",
+    "Lives at 7 Elm Avenue",
+    "Contact | Address: Leeds",
+    "Oak Street No. 5, Apt 3",
+    "Ev adresi: Ornek Mah. Deneme Sok. No: 12 Daire 5",
+    "İkametgâh: Örnek Mahallesi, Sarıyer",
+    "Örnek Mahallesi Deneme Caddesi 14, Kat: 3",
+    "ATATÜRK BULVARI NO: 7",
+    "34467 Sarıyer/İstanbul",
+)
+
+
+@pytest.mark.parametrize("address", ADDRESSES)
+def test_a_home_address_is_not_read_and_not_kept(address):
+    work = "Developed Python scripts to analyze sensor data for a campus robotics research project."
+    source = f"Skills: Python\nEXPERIENCE\n{work}\n{address}\nEDUCATION\nBSc Physics"
+
+    assert prepare_matching_text(source, "Deniz Student") == source.replace(f"{address}\n", "")
+    # The model can also join the line with a sentence of the CV. The check knows the source.
+    joined = with_matching(LISTS, answer(f"{work} {address}."), source, "Deniz Student")
+    assert address.split()[-1] not in (joined.highlights or "")
+
+
+def test_an_address_over_two_lines_goes_and_ordinary_lines_stay():
+    source = "Address:\n123 Example Street\nDistrict Nine\nEDUCATION\nBSc Physics"
+    assert prepare_matching_text(source, NAME) == "EDUCATION\nBSc Physics"
+    ordinary = (
+        "- Trained a model on 12,000 images of street signs\n"
+        "- Used AutoCAD and CAD. Drew road plans for 3 streets\n"
+        "- Addressed 40 user requests; read IP address tables\n"
+        "- Mahalle halkı için bir uygulama yazdım, 12 kat hızlı\n"
+        "- Built 5 Google Drive integrations"
+    )
+    assert prepare_matching_text(ordinary, NAME) == ordinary
+
+
 def test_nothing_after_the_references_heading_is_read():
     assert "REFERENCES" not in SOURCE and "Ahmet" not in SOURCE and "0212" not in SOURCE
     turkish = prepare_matching_text(
