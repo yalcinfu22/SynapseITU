@@ -23,7 +23,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, create_model, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from app.ai.errors import AIError, AIResponseError, AITimeoutError
+from app.ai.errors import AIError, AIResponseError, AITimeoutError, FeatureSwitchedOff
 from app.ai.llm import LLMGateway, Message
 from app.ai.tools import ToolCall, tool_result_message
 from app.chatbot.ports import Allowance, ChatTools, FeatureSwitch
@@ -159,10 +159,6 @@ class _ToolFailure(Exception):
     """A tool store failed. It is an error, never "not in our data" (R5)."""
 
 
-class _SwitchedOff(Exception):
-    """An admin turned the chatbot off during the turn (FR-15)."""
-
-
 class ChatService:
     def __init__(
         self,
@@ -218,7 +214,7 @@ class ChatService:
             try:
                 async with asyncio.timeout(self.turn_timeout_s):
                     reply = await self._answer(history, text)
-            except _SwitchedOff:
+            except FeatureSwitchedOff:
                 return ChatResult(Outcome.SWITCH_OFF, conversation_id)
             except TimeoutError as err:
                 raise ChatUnavailable(conversation_id) from AITimeoutError(str(err))
@@ -250,6 +246,11 @@ class ChatService:
             raise ConversationNotFound(conversation_id)
         return await self.store.messages(conversation_id, last=2 * MAX_QUESTIONS)
 
+    async def _admit_attempt(self) -> bool:
+        if await self.switch.is_on(FEATURE) is not True:
+            raise FeatureSwitchedOff
+        return True
+
     async def _answer(self, history: list[StoredMessage], question: str) -> _Reply:
         messages: list[Message] = [{"role": "system", "content": SYSTEM_PROMPT}]
         # The student's texts lose e-mail addresses and phone numbers on the way out (NFR-07).
@@ -266,11 +267,11 @@ class ChatService:
         done: set[tuple[str, str]] = set()
 
         for step_no in range(1, MAX_ROUNDS + 1):
-            if step_no > 1 and not await self.switch.is_on(FEATURE):
-                raise _SwitchedOff
             tools = list(self.tools.definitions) if step_no < MAX_ROUNDS else []
             schema = answer_schema(list(found), allow_clarify, known)
-            step = await self.gateway.call_with_tools(messages, tools, schema, feature=FEATURE)
+            step = await self.gateway.call_with_tools(
+                messages, tools, schema, feature=FEATURE, before_attempt=self._admit_attempt
+            )
             if not step.tool_calls:
                 out: Any = step.output
                 sources = [found[source_id] for source_id in out.source_ids]
