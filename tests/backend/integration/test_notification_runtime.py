@@ -122,6 +122,24 @@ async def test_notification_runtime_routes():
                 for headers, enabled in ((recipient, False), (other, True)):
                     result = await api.get("/notifications/preferences", headers=headers)
                     assert result.status_code == 200, result.text
-                    assert {"category": category, "enabled": enabled} in result.json()["items"]
+                    expected = {"category": category, "enabled": enabled, "email": True}
+                    assert expected in result.json()["items"]
+
+                # The e-mail switch is its own write and leaves the in-app switch alone.
+                path = f"/notifications/preferences/{category}/email"
+                assert (await api.put(path, json={"enabled": False})).status_code == 401
+                email = await api.put(path, headers=recipient, json={"enabled": False})
+                assert email.status_code == 200, email.text
+                assert email.json() == {"category": category, "enabled": False, "email": False}
+                assert query(
+                    database,
+                    "SELECT enabled, email_enabled FROM notification_preferences "
+                    "WHERE user_id=$1 AND event_type=$2",
+                    recipient_id,
+                    category,
+                )[0] == (False, False)
+                other_view = await api.get("/notifications/preferences", headers=other)
+                expected = {"category": category, "enabled": True, "email": True}
+                assert expected in other_view.json()["items"]
     finally:
         drop_database(database)

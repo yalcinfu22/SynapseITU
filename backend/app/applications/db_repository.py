@@ -113,6 +113,23 @@ class SqlPeople:
         return [Member(row.id, row.name, row.since) for row in rows]
 
 
+class SqlContacts:
+    """Name and e-mail address of the two people of interest requests (FR-33). The service
+    shows the address only once a request is accepted."""
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    async def contacts(self, user_ids: list[UUID]) -> dict[UUID, tuple[str, str]]:
+        if not user_ids:
+            return {}
+        rows = await self._database.session().execute(
+            text("SELECT id, name, email FROM users WHERE id = ANY(:ids)"),
+            {"ids": list(user_ids)},
+        )
+        return {row.id: (row.name, row.email) for row in rows}
+
+
 class SqlApplicationRepository:
     def __init__(self, database: Database) -> None:
         self._database = database

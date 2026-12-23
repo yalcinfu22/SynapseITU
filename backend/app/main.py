@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.ai_usage import UsageReader, create_ai_usage_router
 from app.admin.api import create_admin_router
 from app.admin.moderation_api import moderation_router
 from app.admin.moderation_delivery import deliver_moderation_notices
@@ -26,6 +27,7 @@ from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
+    SqlContacts,
     SqlInterestRequestRepository,
     SqlPeople,
 )
@@ -67,6 +69,7 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
+from app.notifications.email import NotificationMailer, deliver_notification_mails
 from app.notifications.producers import (
     ApplicationNotifications,
     BoardNotifications,
@@ -119,6 +122,7 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    ai_usage_reader: UsageReader | None = None,
     chat_config: ChatRuntimeConfig | None = None,
     discovery_gateway: DiscoveryGateway | None = None,
 ) -> FastAPI:
@@ -251,6 +255,7 @@ def create_app(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            contacts=SqlContacts(database),
             events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
@@ -301,6 +306,7 @@ def create_app(
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.include_router(create_ai_usage_router(ai_usage_reader or app.state.ai_usage_reader))
         app.state.background_jobs.append(
             lambda: deliver_import_failure_notices(session_factory(engine))
         )
@@ -319,6 +325,11 @@ def create_app(
         app.include_router(create_admin_import_router(import_status_connection))
         sessions = session_factory(engine)
         app.include_router(create_admin_router(sessions))
+        if notification_delivery and mailer is not None:
+            # E-mail copies of the notices that the delivery worker created.
+            notice_mailer = NotificationMailer(sessions, mailer, auth.transport.origin)
+            app.state.notification_mailer = notice_mailer
+            app.state.background_jobs.append(lambda: deliver_notification_mails(notice_mailer))
         if moderation_enabled:
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
