@@ -26,8 +26,17 @@ class ApplicationStatusEvent(_RecipientEvent):
     transition_id: UUID
 
 
+class ApplicationSubmittedEvent(_RecipientEvent):
+    """A new application: the owner receives it and the student gets a confirmation."""
+
+    application_id: UUID
+    side: Literal["owner", "student"]
+
+
 class AnswerEvent(_RecipientEvent):
     reply_id: UUID
+    # Older payloads have no parent kind: they were all replies to questions.
+    parent_kind: Literal["question", "discussion"] = "question"
 
 
 class InterestEvent(_RecipientEvent):
@@ -62,6 +71,7 @@ class BoostEvent(_RecipientEvent):
 
 type NotificationEvent = (
     ApplicationStatusEvent
+    | ApplicationSubmittedEvent
     | AnswerEvent
     | InterestEvent
     | DeadlineEvent
@@ -72,6 +82,7 @@ type NotificationEvent = (
 
 _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
     "application.status_changed": ApplicationStatusEvent,
+    "application.submitted": ApplicationSubmittedEvent,
     "board.answer_created": AnswerEvent,
     "interest.changed": InterestEvent,
     "deadline.approaching": DeadlineEvent,
@@ -124,8 +135,14 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             category, kind = "application_status", "application_status"
             key = f"application-status:{event.transition_id}"
             target = ObjectReference("application", event.application_id)
+        case ApplicationSubmittedEvent():
+            category = "application_status"
+            kind = "application_received" if event.side == "owner" else "application_sent"
+            key = f"application-submitted:{event.application_id}:{event.side}"
+            target = ObjectReference("application", event.application_id)
         case AnswerEvent():
-            category, kind = "answers", "answer"
+            category = "answers"
+            kind = "answer" if event.parent_kind == "question" else "reply"
             key = f"answer:{event.reply_id}"
             target = ObjectReference("post", event.reply_id)
         case InterestEvent():
