@@ -8,6 +8,7 @@ of the running application.
 
 import time
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -17,6 +18,10 @@ from postgres import alembic, drop_database, new_database, query, requires_postg
 import app.ai.usage_store as usage_store
 from app.ai.usage import Usage, log_usage
 from app.ai.usage_store import KEEP, PostgresUsageStore, usage_reader
+from app.auth.browser import CookieTransport
+from app.auth.current_user import CurrentUser, authenticate
+from app.auth.runtime import AuthSettings
+from app.auth.tokens import AccessTokenConfig
 from app.db import create_engine
 from app.main import create_app
 
@@ -104,5 +109,35 @@ def test_the_running_application_stores_the_ai_calls_and_reads_them_back(monkeyp
         # After shutdown the recorder keeps nothing.
         log_usage(usage("after_shutdown"))
         assert query(name, "SELECT count(*) AS n FROM ai_usage")[0]["n"] == 1
+    finally:
+        drop_database(name)
+
+
+def test_admin_dashboard_reads_real_30_day_postgres_usage():
+    name = new_database()
+    try:
+        app = create_app(
+            database_url=url(name),
+            auth=AuthSettings(
+                AccessTokenConfig(b"u" * 32, "usage-test", "usage-test"),
+                CookieTransport("https://usage.example"),
+            ),
+        )
+        app.dependency_overrides[authenticate] = lambda: CurrentUser(uuid4(), "admin", True)
+        query(
+            name,
+            "INSERT INTO ai_usage (occurred_at,feature,kind,model,prompt_tokens,"
+            "completion_tokens,attempts,seconds,ok) VALUES "
+            "(now() - interval '2 days','chatbot','llm','synthetic',12,4,1,0.1,true),"
+            "(now() - interval '40 days','old','llm','synthetic',99,99,1,0.1,true)",
+        )
+        with TestClient(app) as client:
+            response = client.get("/admin/ai-usage")
+        assert response.status_code == 200
+        report = response.json()
+        assert report["totals"]["calls"] == 1
+        assert report["totals"]["prompt_tokens"] == 12
+        assert report["items"][0]["feature"] == "chatbot"
+        assert len(report["items"]) == 1
     finally:
         drop_database(name)

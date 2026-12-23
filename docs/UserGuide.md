@@ -84,7 +84,7 @@ CV Adaptor generation remains disabled by default and requires the approved reci
 3. Open **My applications** to check the saved status and history (Submitted, Under review, Accepted, Rejected or Withdrawn).
 4. Before a final decision, select **Withdraw** only if you really want to cancel. Withdrawal is final for that application; you cannot send it again for the same opportunity.
 
-Use **Send an interest request** on an available opportunity to contact its owner, with an optional message. In **Interest requests**, you can see sent and received requests, accept or decline an incoming pending request, or withdraw your own pending request. An interest request does not substitute for an application.
+Use **Send an interest request** on an available opportunity to contact its owner, with an optional message. In **Interest requests**, you can see sent and received requests, accept or decline an incoming pending request, or withdraw your own pending request. Each request shows the other person's name. Once a request is accepted, both of you see each other's e-mail address on the request, so you can continue the conversation directly. An interest request does not substitute for an application.
 
 ## 3. Opportunity Owner guide
 
@@ -93,7 +93,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 ### 3.1 Create, publish and maintain an opportunity
 
 1. Select **New opportunity**, enter a title, description, available institution and future application deadline.
-2. Add structured requirements using the required skill, language, degree, field of study or grade fields. Mark mandatory requirements as **Must have**; a plus requirement contributes to ranking rather than blocking eligibility. Use clear, accurate data and review the deadline.
+2. Add structured requirements using the required skill, language, degree, field of study or grade fields. Give each requirement an importance: **Required** means students who do not meet it cannot apply; **Preferred** and **Optional** are pluses that do not block applying, and Preferred is shown to students as preferred. Choose a language requirement by its name and set the minimum CEFR level (for example English, B2). Use clear, accurate data and review the deadline.
 3. Select **Save as draft** to keep it private or **Publish** to make it visible. Publishing also creates the associated Questions & Discussions board.
 4. Open **Manage** from your opportunity list. Review saved requirements, edit allowed fields, and use **View public page** to inspect the student-facing page after publication.
 5. Use **Close** to stop accepting applications; **Reopen** is available only with a future deadline. Confirm **Archive** only for an opportunity you no longer intend to modify or reopen.
