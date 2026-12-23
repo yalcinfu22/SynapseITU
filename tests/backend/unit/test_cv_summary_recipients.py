@@ -237,10 +237,12 @@ async def test_a_paragraph_with_no_list_needs_two_local_recipients(urls):
 
 async def test_the_ranker_of_the_application_connects_directly_to_a_local_server(make_ranker):
     local = AISettings(llm_base_url=LOCAL, embedding_base_url=LOCAL)
-    assert build_ranker(local).reads_local_text()
-    hosted_llm = build_ranker(replace(local, llm_base_url=HOSTED))
+    switch = FakeSwitch()
+    ranker = build_ranker(local, switch)
+    assert ranker.reads_local_text() and ranker.switch is switch
+    hosted_llm = build_ranker(replace(local, llm_base_url=HOSTED), switch)
     assert hosted_llm.reads_local_text() and not hosted_llm.only_local()
-    hosted = build_ranker(replace(local, llm_base_url=HOSTED, embedding_base_url=HOSTED))
+    hosted = build_ranker(replace(local, llm_base_url=HOSTED, embedding_base_url=HOSTED), switch)
     assert not hosted.reads_local_text()
 
     # An unknown backend never gets the local text, also when a caller gives it.
