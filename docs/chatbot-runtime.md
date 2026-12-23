@@ -26,7 +26,10 @@ http://127.0.0.1:11434/v1, http://localhost:11434/v1 and
 http://host.docker.internal:11434/v1 (Compose host alias) and
 http://ollama:11434/v1 (Compose Ollama service); no API key.
 
-Hosted providers are outside this PR and require a separate ADR and privacy review.
+The chatbot is local-only for this release, including staging and production if
+enabled. ADR-0001's hosted DeepInfra deployment is not enabled for chatbot turns;
+hosted chatbot providers are outside this PR and require a separate ADR and
+privacy review. Leave the chatbot disabled where an approved local model is unavailable.
 
 ## Limits and acceptance
 
@@ -38,7 +41,13 @@ the browser's 60-second request timeout for database acquisition and settlement;
 under database contention total HTTP latency is not guaranteed. MC-06 remains a
 measured target. `FOR NO KEY UPDATE NOWAIT` serializes student turns and account
 changes while allowing unrelated foreign-key inserts; read-only history takes
-no exclusive row lock. The transaction still occupies a connection until settlement.
+no exclusive row lock. Account writes that update the user's row (for example
+password changes) may wait until settlement or hit the configured lock timeout.
+The transaction still occupies a connection until settlement. Each backend process
+admits at most three simultaneous message turns; further turns get 409 `chat_busy`
+without opening a turn transaction. This leaves headroom with the default 5+5
+connection pool; smaller custom pools or other heavy traffic can still contend.
+Conversation creation and read-only history are not subject to the turn cap.
 Measure concurrency and latency before production and consider a durable leased-turn design.
 For the demo computer, configure the local Ollama model with an 8192-token
 context (num_ctx=8192); the review measured prompt exhaustion at 4096 and found

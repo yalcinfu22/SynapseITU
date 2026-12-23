@@ -1,9 +1,12 @@
+import asyncio
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from app.ai import AISettings
-from app.chatbot.runtime import ChatRuntimeConfig
+from app.chatbot.runtime import ChatRuntimeConfig, PostgresChat
+from app.errors import ApiError
 from app.main import create_app
 
 
@@ -32,12 +35,10 @@ def test_chat_needs_postgres():
 
 
 async def test_successful_receipts_are_scoped_to_request_content():
-    from unittest.mock import AsyncMock
     from uuid import uuid4
 
     from app.chatbot.postgres import PostgresConversationStore
     from app.chatbot.service import ChatResult, Outcome
-    from app.errors import ApiError
 
     student, key, conversation = str(uuid4()), str(uuid4()), str(uuid4())
     driver = AsyncMock()
@@ -98,3 +99,45 @@ def test_chat_refuses_hosted_model_even_with_credentials():
                 "LLM_API_KEY": "test-key",
             }
         )
+
+
+async def test_excess_turns_are_rejected_before_database_work_and_slots_reopen(monkeypatch):
+    runtime = PostgresChat(None, None, None, 45)
+    entered = asyncio.Queue()
+    release = asyncio.Event()
+
+    async def hold(student_id, *_):
+        entered.put_nowait(student_id)
+        await release.wait()
+        return student_id
+
+    send = AsyncMock(side_effect=hold)
+    monkeypatch.setattr(runtime, "_send", send)
+    tasks = [asyncio.create_task(runtime.send(str(i), None, "question", "key")) for i in range(3)]
+    try:
+        for _ in tasks:
+            await asyncio.wait_for(entered.get(), timeout=2)
+        with pytest.raises(ApiError) as error:
+            await runtime.send("overflow", None, "question", "key")
+        assert (error.value.status, error.value.code) == (409, "chat_busy")
+        assert send.await_count == 3
+
+        tasks[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[0]
+        replacement = asyncio.create_task(runtime.send("replacement", None, "question", "key"))
+        tasks.append(replacement)
+        assert await asyncio.wait_for(entered.get(), timeout=2) == "replacement"
+        release.set()
+        assert await replacement == "replacement"
+    finally:
+        release.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    send.side_effect = RuntimeError("failed turn")
+    with pytest.raises(RuntimeError, match="failed turn"):
+        await runtime.send("failure", None, "question", "key")
+    send.side_effect = None
+    send.return_value = "ok"
+    assert await runtime.send("retry", None, "question", "key") == "ok"
+    assert runtime._active_turns == 0

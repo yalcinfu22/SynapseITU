@@ -81,6 +81,8 @@ class ChatRuntimeConfig:
 
 
 class PostgresChat:
+    MAX_ACTIVE_TURNS = 3
+
     def __init__(
         self, database: Database, opportunities, gateway: LLMGateway, turn_timeout_s: float
     ):
@@ -88,6 +90,7 @@ class PostgresChat:
         self.opportunities = opportunities
         self.gateway = gateway
         self.turn_timeout_s = turn_timeout_s
+        self._active_turns = 0
 
     @asynccontextmanager
     async def service(
@@ -156,6 +159,17 @@ class PostgresChat:
             return await chat.history(student_id, conversation_id)
 
     async def send(self, student_id: str, conversation_id: str | None, question: str, key: str):
+        # One runtime per application process/event loop. There is no await between
+        # checking and claiming a slot, so excess turns never acquire a DB connection.
+        if self._active_turns >= self.MAX_ACTIVE_TURNS:
+            raise ApiError(409, "chat_busy", "The assistant is busy. Please try again.")
+        self._active_turns += 1
+        try:
+            return await self._send(student_id, conversation_id, question, key)
+        finally:
+            self._active_turns -= 1
+
+    async def _send(self, student_id: str, conversation_id: str | None, question: str, key: str):
         failure = None
         async with self.service(student_id) as chat:
             if conversation_id is not None:
