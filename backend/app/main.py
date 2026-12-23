@@ -80,6 +80,7 @@ from app.profiles.runtime_dependencies import install_profile_runtime_dependenci
 from app.security_headers import install_security_headers
 from app.university_import.admin_api import create_admin_import_router
 from app.university_import.admin_runtime import ImportStatusReader
+from app.university_import.failure_notifications import deliver_import_failure_notices
 from app.verification.api import router as verification_router
 
 
@@ -257,6 +258,9 @@ def create_app(
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.state.background_jobs.append(
+            lambda: deliver_import_failure_notices(session_factory(engine))
+        )
 
     @app.get("/health", tags=["ops"])
     async def health() -> dict[str, str]:
