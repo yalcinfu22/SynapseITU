@@ -60,3 +60,13 @@ class NotificationRepository(Protocol):
     async def save_preference(self, recipient: UUID, category: Category, enabled: bool) -> bool:
         """Upsert an explicit preference and return False if the recipient is unavailable."""
         ...
+
+    async def read_email_preferences(self, recipient: UUID) -> Mapping[Category, bool]:
+        """Read the recipient's explicit e-mail switches."""
+        ...
+
+    async def save_email_preference(
+        self, recipient: UUID, category: Category, enabled: bool, *, default_enabled: bool
+    ) -> bool:
+        """Upsert the e-mail switch only. A new row takes ``default_enabled`` for in-app."""
+        ...

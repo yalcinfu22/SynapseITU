@@ -172,7 +172,7 @@ describe("applying on the opportunity page (FR-30)", () => {
     fireEvent.click(await screen.findByRole("button", { name: t.apply }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(t.notEligible)).toBeTruthy();
-    expect(within(alert).getByText(/EN ≥ C1/)).toBeTruthy();
+    expect(within(alert).getByText(/İngilizce \(EN\) ≥ C1/)).toBeTruthy();
     expect(within(alert).queryByText(/Python/)).toBeNull();
   });
 
@@ -337,6 +337,26 @@ describe("interest requests (FR-33)", () => {
     expect(await screen.findAllByRole("button", { name: t.withdrawRequest })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: t.accept })).toBeNull();
     expect(screen.getByText(t.interestStatus.declined)).toBeTruthy();
+  });
+
+  it("names the other person and shows their e-mail once the request is accepted", async () => {
+    routes({
+      "/interest-requests/mine": () => ({
+        items: [interest({ other_party: { name: "Owner Person", email: null } })],
+      }),
+      "/interest-requests/ir-1/decision": () => interest({
+        status: "accepted", other_party: { name: "Owner Person", email: "owner@itu.edu.tr" },
+      }),
+    });
+    render(<InterestRequestsPage />);
+    expect(await screen.findByText(t.withPerson("Owner Person"))).toBeTruthy();
+    expect(screen.getByText(t.contactAfterAccept)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "owner@itu.edu.tr" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.accept }));
+    const mail = await screen.findByRole("link", { name: "owner@itu.edu.tr" });
+    expect(mail.getAttribute("href")).toBe("mailto:owner@itu.edu.tr");
+    expect(screen.getByText(t.contactShared)).toBeTruthy();
+    expect(screen.queryByText(t.contactAfterAccept)).toBeNull();
   });
 
   it("explains a request that was answered meanwhile", async () => {
