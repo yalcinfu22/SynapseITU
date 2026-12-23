@@ -72,7 +72,7 @@ e-mails, names and text and checks that none of them is in the zip.
 
 **Not exported yet** (named in the README): CV file and summary (WBS-3.1/4.2), credits and AI
 allowance (WBS-11.1, #172), notifications and preferences (WBS-12.1, #174), AI runs and chatbot
-conversations (held only in memory today).
+conversations (WBS-10.3, exporter tracked in #253).
 
 ## Adding an exporter
 
