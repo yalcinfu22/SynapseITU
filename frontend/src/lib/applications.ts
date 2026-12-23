@@ -42,6 +42,8 @@ export interface InterestRequest {
   created_at: string;
   updated_at: string;
   decided_at: string | null;
+  /** The other person for the reader: the e-mail only once the request is accepted. */
+  other_party?: { name: string; email: string | null } | null;
 }
 
 type Request = <T>(path: string, options?: AuthenticatedRequestOptions) => Promise<T>;
