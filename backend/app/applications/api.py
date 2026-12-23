@@ -122,15 +122,19 @@ async def send_interest_request(
     """A student writes to the opportunity's owner; the owner writes to a student
     (``student_id``). 201 new, or 200 with the pending request of the two (FR-33)."""
     interest, created = await service.send(user, opportunity_id, data)
+    other = await service.other_parties(user, [interest])
     if not created:
         response.status_code = status.HTTP_200_OK
-    return InterestRequestOut.of(interest)
+    return InterestRequestOut.of(interest, other.get(interest.id))
 
 
 @router.get("/interest-requests/mine", responses=error_responses(401, 403, 503))
 async def my_interest_requests(user: User, service: InterestService) -> InterestRequestList:
-    """Sent and received, newest first."""
-    return InterestRequestList(items=[InterestRequestOut.of(r) for r in await service.mine(user)])
+    """Sent and received, newest first. Each carries the other person's name, and the
+    e-mail address once the request is accepted."""
+    requests = await service.mine(user)
+    other = await service.other_parties(user, requests)
+    return InterestRequestList(items=[InterestRequestOut.of(r, other.get(r.id)) for r in requests])
 
 
 @router.get("/interest-requests/{request_id}", responses=error_responses(401, 403, 404, 422, 503))
@@ -138,7 +142,9 @@ async def get_interest_request(
     request_id: UUID, user: User, service: InterestService
 ) -> InterestRequestOut:
     """For its two people only."""
-    return InterestRequestOut.of(await service.get(user, request_id))
+    interest = await service.get(user, request_id)
+    other = await service.other_parties(user, [interest])
+    return InterestRequestOut.of(interest, other.get(interest.id))
 
 
 @router.post(
@@ -148,5 +154,8 @@ async def get_interest_request(
 async def decide_interest_request(
     request_id: UUID, data: InterestDecision, user: User, service: InterestService
 ) -> InterestRequestOut:
-    """The receiver accepts or declines; the sender withdraws; only while pending."""
-    return InterestRequestOut.of(await service.decide(user, request_id, data.decision))
+    """The receiver accepts or declines; the sender withdraws; only while pending.
+    Accepting shares both e-mail addresses between the two people."""
+    interest = await service.decide(user, request_id, data.decision)
+    other = await service.other_parties(user, [interest])
+    return InterestRequestOut.of(interest, other.get(interest.id))

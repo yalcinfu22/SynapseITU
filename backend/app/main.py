@@ -27,6 +27,7 @@ from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
+    SqlContacts,
     SqlInterestRequestRepository,
 )
 from app.applications.export import ApplicationsExporter
@@ -251,6 +252,7 @@ def create_app(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            contacts=SqlContacts(database),
             events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
