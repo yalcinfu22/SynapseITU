@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.chatbot.schemas import HistoryMessageOut, HistoryOut, SendIn, SendOut, StartOut
@@ -18,7 +18,7 @@ async def no_store(response: Response) -> None:
 
 router = APIRouter(prefix="/chat", tags=["chat"], dependencies=[Depends(no_store)])
 
-ERRORS = error_responses(401, 403, 404, 422, 503)
+ERRORS = error_responses(401, 403, 404, 409, 422, 503)
 
 
 async def require_chat_student(
@@ -35,10 +35,13 @@ async def require_chat_student(
 
 async def get_chat_service(
     _: Annotated[CurrentUser, Depends(require_chat_student)],
+    request: Request,
 ) -> ChatService:
-    """Replaced when the ports have adapters: the tools (#59), the switches (2.2), the AI
-    limit (11.1) and the conversation tables. The app wires no stand-in data (R3)."""
-    raise ApiError(503, "not_configured", "The chatbot is not available yet.")
+    """Use the configured real runtime; otherwise fail closed without stand-in data (R3)."""
+    service = getattr(request.app.state, "chat_service", None)
+    if service is None:
+        raise ApiError(503, "not_configured", "The chatbot is not available yet.")
+    return service
 
 
 Student = Annotated[CurrentUser, Depends(require_chat_student)]
@@ -53,7 +56,7 @@ def _not_found(err: ConversationNotFound) -> ApiError:
     "/conversations",
     status_code=201,
     response_model=StartOut,
-    responses=error_responses(401, 403, 503),
+    responses=error_responses(401, 403, 409, 503),
 )
 async def start_conversation(student: Student, chat: Chat) -> StartOut:
     """An empty conversation (no AI run). The page starts one before the first question, so a
