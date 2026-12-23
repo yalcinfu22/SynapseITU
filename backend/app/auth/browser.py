@@ -13,16 +13,28 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _DNS = re.compile(rf"(?:{_LABEL}\.)+[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])?")
 _LOCAL_UI = "http://localhost:3000"
 _LOCAL_API = "http://localhost:8000"
+_DEMO_ORIGIN = "http://localhost"
+_DEMO_PREFIX = "/backend"
 
 
 @dataclass(frozen=True)
 class CookieTransport:
     origin: str
     local_development: bool = False
+    local_demo: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.local_development) is not bool or not isinstance(self.origin, str):
+        if (
+            type(self.local_development) is not bool
+            or type(self.local_demo) is not bool
+            or not isinstance(self.origin, str)
+            or (self.local_development and self.local_demo)
+        ):
             raise ValueError("Invalid browser transport configuration.")
+        if self.local_demo:
+            if self.origin != _DEMO_ORIGIN:
+                raise ValueError("Demo transport requires the exact loopback proxy origin.")
+            return
         if self.local_development:
             if self.origin != _LOCAL_UI:
                 raise ValueError("Local browser transport requires the loopback Compose origin.")
@@ -41,10 +53,14 @@ class CookieTransport:
 
     @property
     def cookie_name(self) -> str:
+        if self.local_demo:
+            return "synapse-demo-refresh"
         return "synapse-local-refresh" if self.local_development else "__Host-synapse-refresh"
 
     @property
     def cookie_path(self) -> str:
+        if self.local_demo:
+            return _DEMO_PREFIX + "/auth/sessions"
         return "/auth/sessions" if self.local_development else "/"
 
     def check_request(self, request: Request) -> None:
@@ -56,6 +72,7 @@ class CookieTransport:
             or request.headers.getlist("origin") != [self.origin]
             or request.headers.getlist("x-synapse-request") != ["browser"]
             or request.scope["query_string"]
+            or (self.local_demo and request.scope.get("root_path") != _DEMO_PREFIX)
         ):
             raise ApiError(403, "forbidden", "Browser request denied.")
 
@@ -88,7 +105,7 @@ class CookieTransport:
             self.cookie_name,
             token,
             path=self.cookie_path,
-            secure=not self.local_development,
+            secure=not (self.local_development or self.local_demo),
             httponly=True,
             samesite="strict",
         )
@@ -97,7 +114,7 @@ class CookieTransport:
         response.delete_cookie(
             self.cookie_name,
             path=self.cookie_path,
-            secure=not self.local_development,
+            secure=not (self.local_development or self.local_demo),
             httponly=True,
             samesite="strict",
         )
