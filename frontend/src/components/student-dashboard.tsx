@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { APPLICATION_TONE } from "@/components/apply-panel";
 import { useOpportunityTitles } from "@/components/use-opportunity-titles";
+import { HomeHero } from "@/components/home-hero";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -202,10 +203,7 @@ export function StudentDashboard() {
   return (
     <main id="main-content" tabIndex={-1}
       className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">{t.title}</h1>
-        <p className="mt-2 text-[var(--muted)]">{t.intro}</p>
-      </header>
+      <HomeHero title={t.title} text={t.intro} />
       {!ready ? <LoadingState message={commonTexts[language].loading} />
         : unavailable || user?.role !== "student" ? (
           <Card><p>{t.sessionUnavailable}</p><Link href="/login" className={LINK}>{commonTexts[language].login}</Link></Card>

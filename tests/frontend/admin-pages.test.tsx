@@ -67,7 +67,9 @@ it.each(["success","rejected"])("requires confirmation and handles %s user updat
   expect(state.patch).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Confirm change"}));
   await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/users/"+target.id+"/suspension",{suspended:true,confirmed:true}));
-  await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  const result=await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  // The dialog is gone and the list is read again: the focus is on the message of the result.
+  await waitFor(()=>expect(document.activeElement).toBe(result));
 });
 it("disables self changes and offers no admin promotion action",async()=>{
   state.get.mockResolvedValue({items:[{...target,id:"admin",role:"admin"}]});
@@ -90,6 +92,19 @@ it("validates numeric boundaries and saves switches as booleans",async()=>{
   const chatbot=screen.getByLabelText("Chatbot");
   fireEvent.change(chatbot,{target:{value:"true"}});fireEvent.submit(chatbot.closest("form")!);
   await waitFor(()=>expect(state.patch).toHaveBeenCalledWith("/admin/settings/ai_feature.chatbot",{value:true}));
+});
+
+it("shows and saves the Knowledge Search switch in both languages", async () => {
+  state.get.mockResolvedValue({ items: [{ key: "ai_feature.knowledge_search", value: false }] });
+  renderAdmin(<AdminSettings />);
+  await screen.findByLabelText("Knowledge search");
+  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  const setting = screen.getByLabelText("Bilgi arama");
+  fireEvent.change(setting, { target: { value: "true" } });
+  fireEvent.submit(setting.closest("form")!);
+  await waitFor(() =>
+    expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/settings/ai_feature.knowledge_search", { value: true }),
+  );
 });
 it.each(numericKeys)("enforces semantics for %s",key=>{
   expect(validSetting(key,"2147483647")).toBe(true);expect(validSetting(key,"2147483648")).toBe(false);

@@ -47,7 +47,8 @@ class OpenOpportunities(Protocol):
 
 
 def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) -> Opportunity:
-    """The stored opportunity as the rules read it. The deadline is its calendar day in UTC."""
+    """The stored opportunity as the rules read it: the instant of the deadline for the rule,
+    and its calendar day in UTC for the pages."""
     return Opportunity(
         id=str(record.id),
         title=record.title,
@@ -55,6 +56,7 @@ def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) 
         institution=names.get(record.institution_id),
         status=record.status,
         deadline=record.deadline.date(),
+        closes_at=record.deadline,
         requirements=[
             Requirement(
                 id=str(r.id),

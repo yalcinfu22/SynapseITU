@@ -273,6 +273,9 @@ describe("the owner's applicants (FR-31)", () => {
     expect(state.request).toHaveBeenCalledWith("/applications/app-1/status", {
       method: "POST", body: { status: "under_review" },
     });
+    // The pressed button was disabled and is gone: the focus is on the text of the result.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(t.statusChanged)));
+    (document.activeElement as HTMLElement).blur();
 
     fireEvent.click(screen.getByRole("button", { name: t.setStatus.accepted }));
     const dialog = await openDialog();
@@ -281,6 +284,8 @@ describe("the owner's applicants (FR-31)", () => {
     await waitFor(() => expect(state.request).toHaveBeenCalledWith("/applications/app-1/status", {
       method: "POST", body: { status: "accepted" },
     }));
+    // The same after the confirm dialog.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(t.statusChanged)));
   });
 
   it("sends an interest request to an applicant", async () => {

@@ -9,6 +9,10 @@ class AIError(Exception):
     """Base class: the AI call did not give a usable result."""
 
 
+class FeatureSwitchedOff(AIError):
+    """The active feature policy denied a new provider call."""
+
+
 class AITimeoutError(AIError):
     """The call took longer than its timeout (LLM 12 s, embedding 4 s by default)."""
 

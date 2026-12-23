@@ -75,6 +75,7 @@ export function AdminAiUsage() {
     <Feedback loading={state.status === "loading"} error={state.status === "error" ? state.error : null} />
     {state.status === "pending" && <p role="status">{t.usagePending}</p>}
     {state.status === "loaded" && <>
+      <p className="text-[var(--muted)]">{t.usageScope}</p>
       <p className="text-[var(--muted)]">
         <time dateTime={state.report.starts_at}>{formatDateTime(state.report.starts_at, language)}</time>
         {" \u2013 "}

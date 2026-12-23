@@ -41,10 +41,12 @@ it("links to usage and renders localized aggregates", async () => {
   render(page());
   expect(screen.getByRole("link", { name: "AI usage" }).getAttribute("aria-current")).toBe("page");
   const table = await screen.findByRole("table", { name: "AI usage" });
+  expect(screen.getByText("Backend-recorded AI usage only. Usage from separate processes, including Discovery and university imports, is not included.")).toBeTruthy();
   expect(state.get).toHaveBeenCalledExactlyOnceWith("/admin/ai-usage");
   expect(within(table).getByRole("columnheader", { name: "Input tokens" })).toBeTruthy();
   expect(within(table).getAllByText("1,234")).toHaveLength(2);
   fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  expect(screen.getByText("Yalnızca arka uçta kaydedilen YZ kullanımı. Keşif ve üniversite veri aktarımları dahil ayrı süreçlerin kullanımı bu rapora dahil değildir.")).toBeTruthy();
   expect(screen.getByRole("table", { name: "YZ kullanımı" })).toBeTruthy();
   expect(within(table).getByRole("columnheader", { name: "Girdi belirteçleri" })).toBeTruthy();
   expect(within(table).getAllByText("1.234")).toHaveLength(2);
@@ -62,6 +64,7 @@ it("distinguishes pending integration, reader errors and an empty source", async
   await screen.findByText("Could not load this page. Please try again.");
   fireEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
   await screen.findByText("No AI calls were recorded for this period.");
+  expect(screen.getByText("Backend-recorded AI usage only. Usage from separate processes, including Discovery and university imports, is not included.")).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
 });
 

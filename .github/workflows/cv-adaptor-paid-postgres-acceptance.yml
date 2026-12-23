@@ -1,0 +1,62 @@
+name: Paid CV Adaptor PostgreSQL acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      # Runtime and shared dependencies that can affect paid adaptation.
+      - 'backend/app/cv_adaptor/**'
+      - 'backend/app/credits/**'
+      - 'backend/app/admin/**'
+      - 'backend/app/ai/**'
+      - 'backend/app/ai_search/**'
+      - 'backend/app/auth/**'
+      - 'backend/app/cv_summary/**'
+      - 'backend/app/eligibility/**'
+      - 'backend/app/opportunities/**'
+      - 'backend/app/profiles/**'
+      - 'backend/app/*.py'
+      # The tests use migrated PostgreSQL and the mounted application.
+      - 'backend/migrations/**'
+      - 'backend/alembic.ini'
+      - 'backend/pyproject.toml'
+      - 'backend/uv.lock'
+      - 'backend/.env.example'
+      - 'compose.yml'
+      - '.env.example'
+      - 'tests/backend/integration/test_cv_adaptor_runtime.py'
+      - 'tests/backend/integration/test_cv_adaptor_storage.py'
+      - 'tests/backend/integration/postgres.py'
+      - 'tests/backend/conftest.py'
+      - 'tests/backend/ai_search_fakes.py'
+      - '.github/workflows/cv-adaptor-paid-postgres-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: cv-adaptor-paid-acceptance
+      SYNAPSEITU_TEST_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.6'
+      - name: Install pinned uv
+        run: python -m pip install uv==0.13.0
+      - name: Start isolated Compose database
+        run: docker compose up -d --wait db
+      - name: Run Paid CV Adaptor PostgreSQL acceptance
+        working-directory: backend
+        run: >-
+          uv run --locked --all-groups python -m pytest -c pyproject.toml -q
+          ../tests/backend/integration/test_cv_adaptor_runtime.py
+          ../tests/backend/integration/test_cv_adaptor_storage.py
+      - name: Dispose isolated Compose database
+        if: always()
+        run: docker compose down -v
