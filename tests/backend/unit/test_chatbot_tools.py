@@ -174,7 +174,9 @@ def records() -> FakeRecords:
 @pytest.fixture
 def tools() -> ChatbotTools:
     return ChatbotTools(
-        opportunities=FakeOpportunities(opportunities()), records=records(), today=lambda: TODAY
+        opportunities=FakeOpportunities(opportunities()),
+        records=records(),
+        today=lambda: TODAY,
     )
 
 
@@ -216,7 +218,10 @@ async def test_there_are_five_tools_and_an_unknown_tool_comes_back_as_data(tools
 async def test_no_tool_takes_the_student(tools):
     """NFR-07 by structure: a tool has no input for the student, so no result is personal."""
     for name, arguments in CALLS.items():
-        extra = ("not_found",) if name == "compare_opportunities" else ()
+        extra = {
+            "compare_opportunities": ("not_found",),
+            "search_opportunities": ("total_matches",),
+        }.get(name, ())
         assert_frame(await tools.call(name, arguments), *extra)
         for field in ("student_id", "user_id", "profile"):
             result = await tools.call(name, {**arguments, field: "student-42"})
@@ -226,7 +231,9 @@ async def test_no_tool_takes_the_student(tools):
 async def test_a_failing_store_is_an_error_not_an_empty_answer():
     """A store failure must not become "not in our data" (D-10.3-08)."""
     broken = ChatbotTools(
-        opportunities=BrokenOpportunities(opportunities()), records=records(), today=lambda: TODAY
+        opportunities=BrokenOpportunities(opportunities()),
+        records=records(),
+        today=lambda: TODAY,
     )
     with pytest.raises(RuntimeError, match="database is down"):
         await broken.call("search_opportunities", {"query": "python"})
@@ -239,6 +246,7 @@ async def test_search_opportunities_by_keywords(tools):
     result = await tools.call("search_opportunities", {"query": "segmentation"})
     assert result == {
         "found": True,
+        "total_matches": 1,
         "results": [
             {
                 "id": "vision",
@@ -261,7 +269,10 @@ async def test_search_opportunities_by_keywords(tools):
 
 async def test_search_leaves_out_closed_opportunities_and_passed_deadlines(tools):
     """ "old" and "closed" also have the word Python (D-10.3-06)."""
-    assert ids(await tools.call("search_opportunities", {"query": "python"})) == ["nlp", "power"]
+    assert ids(await tools.call("search_opportunities", {"query": "python"})) == [
+        "nlp",
+        "power",
+    ]
     # More shared terms come first; letter case does not matter.
     result = await tools.call("search_opportunities", {"query": "PYTHON power systems"})
     assert ids(result) == ["power", "nlp"]
@@ -269,15 +280,17 @@ async def test_search_leaves_out_closed_opportunities_and_passed_deadlines(tools
 
 async def test_search_without_a_query_lists_all_by_nearest_deadline(tools):
     result = await tools.call("search_opportunities", {})
-    assert_frame(result)
+    assert_frame(result, "total_matches")
     assert ids(result) == ["power", "vision", "nlp"]  # no deadline comes last
-    assert ids(await tools.call("search_opportunities", {"limit": 1})) == ["power"]
+    limited = await tools.call("search_opportunities", {"limit": 1})
+    assert ids(limited) == ["power"]
+    assert limited["total_matches"] == 3
 
 
 async def test_search_with_no_match_says_not_found(tools):
     """FR-54: the chat then answers "not in our data"."""
     result = await tools.call("search_opportunities", {"query": "astronomy telescope"})
-    assert result == {"found": False, "results": [], "sources": []}
+    assert result == {"found": False, "results": [], "sources": [], "total_matches": 0}
 
 
 async def test_search_filters_alone_and_with_keywords(tools):
@@ -290,7 +303,10 @@ async def test_search_filters_alone_and_with_keywords(tools):
         ({"query": "python", "institution": "ITU"}, ["nlp"]),
         ({"query": "python", "deadline_from": "2026-12-15"}, ["nlp"]),
         ({"query": "segmentation", "institution": "Other University"}, []),
-        ({"query": "python", "institution": "ITU", "deadline_from": "2027-01-01"}, ["nlp"]),
+        (
+            {"query": "python", "institution": "ITU", "deadline_from": "2027-01-01"},
+            ["nlp"],
+        ),
     ]
     for arguments, expected in cases:
         assert ids(await tools.call("search_opportunities", arguments)) == expected, arguments
@@ -328,7 +344,11 @@ async def test_get_opportunity_gives_the_details_and_the_requirements(tools):
             "deadline": "2026-12-31",
             "description": "PyTorch models for MRI segmentation.",
             "requirements": [
-                {"rule_type": "skill", "threshold": {"skill": "PyTorch"}, "must_have": True},
+                {
+                    "rule_type": "skill",
+                    "threshold": {"skill": "PyTorch"},
+                    "must_have": True,
+                },
                 {
                     "rule_type": "skill",
                     "threshold": {"skill": "medical imaging"},
@@ -342,7 +362,11 @@ async def test_get_opportunity_gives_the_details_and_the_requirements(tools):
 async def test_get_opportunity_finds_only_opportunities_that_accept_applications(tools):
     for opportunity_id in ("nope", "old", "closed"):
         result = await tools.call("get_opportunity", {"id": opportunity_id})
-        assert result == {"found": False, "results": [], "sources": []}, opportunity_id
+        assert result == {
+            "found": False,
+            "results": [],
+            "sources": [],
+        }, opportunity_id
 
 
 async def test_compare_gives_the_same_fields_in_the_order_of_the_ids(tools):
@@ -360,7 +384,12 @@ async def test_compare_keeps_the_records_it_has_and_names_the_missing_ids(tools)
     assert ids(result) == ["vision"] and result["not_found"] == ["nope", "old"]
 
     none = await tools.call("compare_opportunities", {"ids": ["nope", "closed"]})
-    assert none == {"found": False, "results": [], "sources": [], "not_found": ["nope", "closed"]}
+    assert none == {
+        "found": False,
+        "results": [],
+        "sources": [],
+        "not_found": ["nope", "closed"],
+    }
 
 
 async def test_compare_needs_2_to_5_different_ids(tools):
@@ -440,7 +469,14 @@ async def test_no_staff_data_of_a_payload_reaches_a_result(tools):
     ]
     for name, arguments in calls:
         text = json.dumps(await tools.call(name, arguments))
-        for personal in ("Ayse", "Yilmaz", "Demir", "@mail.example", "+90", "supervisor"):
+        for personal in (
+            "Ayse",
+            "Yilmaz",
+            "Demir",
+            "@mail.example",
+            "+90",
+            "supervisor",
+        ):
             assert personal not in text, (arguments, personal)
         assert "lab_id" not in text and "program_id" not in text  # links, not details
 
@@ -515,7 +551,10 @@ async def test_the_institution_filter_takes_words_and_initials_and_names_the_kno
         ("i.t.u.", [0, 2]),
         ("istanbul technical", [0]),  # all words of the filter are in the name
         ("University, Istanbul", [0]),
-        ("Istanbul Technical University", [0, 2]),  # "ITU" has the initials of the filter
+        (
+            "Istanbul Technical University",
+            [0, 2],
+        ),  # "ITU" has the initials of the filter
         ("odtü", [1]),
         ("teknik üniversite", [1]),
     ]
@@ -530,8 +569,14 @@ async def test_the_institution_filter_takes_words_and_initials_and_names_the_kno
     # No institution matches: this is not "not in our data". The model gets the names.
     for name, arguments in [
         ("search_opportunities", {"institution": "Ankara University"}),
-        ("search_opportunities", {"query": "python", "institution": "Istanbul Medical"}),
-        ("search_university_records", {"query": "python", "institution": "Ankara University"}),
+        (
+            "search_opportunities",
+            {"query": "python", "institution": "Istanbul Medical"},
+        ),
+        (
+            "search_university_records",
+            {"query": "python", "institution": "Ankara University"},
+        ),
     ]:
         result = await tools.call(name, arguments)
         assert error_code(result) == "unknown_institution", arguments
@@ -540,7 +585,7 @@ async def test_the_institution_filter_takes_words_and_initials_and_names_the_kno
 
     # The institution exists and nothing matches the keywords: the usual "not found".
     result = await tools.call("search_opportunities", {"query": "astronomy", "institution": "ITU"})
-    assert result == {"found": False, "results": [], "sources": []}
+    assert result == {"found": False, "results": [], "sources": [], "total_matches": 0}
 
 
 async def test_detail_descriptions_are_cut_and_summaries_keep_their_length():
@@ -587,7 +632,12 @@ async def test_personal_data_inside_an_allowed_field_does_not_reach_a_result():
                 institution="ITU, office@mail.example",
                 deadline=date(2026, 12, 31),
                 requirements=[
-                    requirement("r1", "skill", skill="PyTorch (demir@mail.example)", note="Demir"),
+                    requirement(
+                        "r1",
+                        "skill",
+                        skill="PyTorch (demir@mail.example)",
+                        note="Demir",
+                    ),
                     requirement("r2", "grade", min=3.0, scale=4.0, contact="0532 555 01 02"),
                     requirement("r3", "field_of_study", fields=["Physics", "a@mail.example"]),
                 ],
@@ -637,8 +687,16 @@ async def test_personal_data_inside_an_allowed_field_does_not_reach_a_result():
     assert detail["id"] == RECORD_ID and detail["deadline"] == "2026-12-31"
     assert detail["description"].startswith("PyTorch work. Call [removed] or [removed], or")
     assert detail["requirements"] == [
-        {"rule_type": "skill", "threshold": {"skill": "PyTorch ([removed])"}, "must_have": True},
-        {"rule_type": "grade", "threshold": {"min": 3.0, "scale": 4.0}, "must_have": True},
+        {
+            "rule_type": "skill",
+            "threshold": {"skill": "PyTorch ([removed])"},
+            "must_have": True,
+        },
+        {
+            "rule_type": "grade",
+            "threshold": {"min": 3.0, "scale": 4.0},
+            "must_have": True,
+        },
         {
             "rule_type": "field_of_study",
             "threshold": {"fields": ["Physics", "[removed]"]},
@@ -657,3 +715,65 @@ async def test_personal_data_inside_an_allowed_field_does_not_reach_a_result():
         "position_type": "RA, [removed]",
         "application_deadline": "2026-12-20",
     }
+
+
+async def test_total_open_matches_is_not_the_page_size():
+    items = [
+        Opportunity(id=f"o{i}", title="Internship", description="Work.", institution="ITU")
+        for i in range(25)
+    ]
+    tools = tools_with(items, [])
+    result = await tools.call("search_opportunities", {"limit": 10})
+    assert len(result["results"]) == 10
+    assert result["total_matches"] == 25
+
+
+async def test_named_internship_search_uses_both_stores_and_never_another_institution():
+    tools = tools_with(
+        [
+            Opportunity(
+                id="other",
+                title="Internship",
+                description="Other.",
+                institution="Other University",
+                deadline=date(2027, 6, 1),
+            ),
+        ],
+        [
+            UniversityRecord(
+                id="target",
+                kind="position",
+                name="Research Internship",
+                description="Work.",
+                institution="Demo University",
+                source_url="https://demo.test/position",
+                details={
+                    "application_deadline": "2027-04-15",
+                    "position_type": "internship",
+                    "contact_email": "private@example.test",
+                },
+            ),
+            UniversityRecord(
+                id="different",
+                kind="position",
+                name="Internship",
+                description="Work.",
+                institution="Other University",
+                source_url="https://other.test/position",
+                details={"application_deadline": "2027-03-01"},
+            ),
+        ],
+    )
+    result = await tools.named_internships("What is the internship deadline at Demo University?")
+    assert result is not None
+    assert result["total_matches"] == 1
+    assert ids(result) == ["target"]
+    assert result["results"][0]["details"]["application_deadline"] == "2027-04-15"
+    assert "private@example.test" not in json.dumps(result)
+    assert await tools.named_internships("What is an internship?") is None
+    assert (
+        await tools.named_internships("Compare internships at Demo University and Other University")
+        is None
+    )
+    other = await tools.named_internships("Internships at Other University")
+    assert other is not None and set(ids(other)) == {"other", "different"}
