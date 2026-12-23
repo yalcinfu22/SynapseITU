@@ -45,9 +45,10 @@ test "$("${compose[@]}" exec -T university-agent printenv UNIVERSITY_IMPORT_RETR
 output=$(docker run --rm --network host \
   -e SYNAPSEITU_TEST_POSTGRES=1 -e DB_PORT -e POSTGRES_USER -e POSTGRES_PASSWORD \
   synapseitu-backend:test uv run --locked --all-groups python -m pytest -q \
-  -c pyproject.toml ../tests/backend/integration/test_university_scheduled_demo.py 2>&1) || {
+  -c pyproject.toml ../tests/backend/integration/test_university_scheduled_demo.py \
+  ../tests/backend/integration/test_university_import_failure_notices.py 2>&1) || {
   printf '%s\n' "$output"
   exit 1
 }
 printf '%s\n' "$output"
-grep -Eq '(^|[[:space:]])1 passed([[:space:],]|$)' <<<"$output"
+grep -Eq '(^|[[:space:]])2 passed([[:space:],]|$)' <<<"$output"

@@ -8,7 +8,7 @@ export const english = {
   enabled: "On", disabled: "Off", save: "Save preference", saved: "Preference saved.",
   unavailable: "The update could not be confirmed. Reload before trying again.",
   preferenceIntro: "Choose which categories appear in your in-app inbox.",
-  unknown: "Notification",
+  unknown: "Notification", importDetails: "Review import run",
   count: (count: number) => `${count} unread notifications`,
   kinds: {
     application_status: "An application status changed.",
@@ -21,11 +21,13 @@ export const english = {
     post_hidden: "A moderator hid your post.",
     user_warned: "A moderator issued a warning.",
     question_boost: "You received a question boost payout.",
+    university_import_failed: "A university data import failed or partially failed.",
   } satisfies Record<NotificationKind, string>,
   categories: {
     application_status: "Application status", answers: "Answers to your questions",
     interest_requests: "Interest requests", deadlines: "Approaching deadlines",
     moderation_outcomes: "Moderation outcomes", question_boosts: "Question boost payouts",
+    university_import_failures: "University import failures",
   } satisfies Record<Category, string>,
 };
 
@@ -37,7 +39,7 @@ export const turkish: typeof english = {
   enabled: "Açık", disabled: "Kapalı", save: "Tercihi kaydet", saved: "Tercih kaydedildi.",
   unavailable: "Güncelleme doğrulanamadı. Tekrar denemeden önce sayfayı yenileyin.",
   preferenceIntro: "Uygulama içi gelen kutunuzda gösterilecek bildirim türlerini seçin.",
-  unknown: "Bildirim",
+  unknown: "Bildirim", importDetails: "Aktarım ayrıntılarını incele",
   count: count => `${count} okunmamış bildirim`,
   kinds: {
     application_status: "Bir başvurunun durumu değişti.",
@@ -50,10 +52,12 @@ export const turkish: typeof english = {
     post_hidden: "Bir moderatör gönderinizi gizledi.",
     user_warned: "Bir moderatör uyarı verdi.",
     question_boost: "Soru desteğinden kredi kazandınız.",
+    university_import_failed: "Bir üniversite veri aktarımı tamamen veya kısmen başarısız oldu.",
   },
   categories: {
     application_status: "Başvuru durumu", answers: "Sorularınıza verilen yanıtlar",
     interest_requests: "İlgi istekleri", deadlines: "Yaklaşan son başvuru tarihleri",
     moderation_outcomes: "Moderasyon sonuçları", question_boosts: "Soru desteği ödemeleri",
+    university_import_failures: "Üniversite veri aktarımı hataları",
   },
 };
