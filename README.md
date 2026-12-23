@@ -23,6 +23,7 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
 | `backend/app/eligibility/` | Eligibility engine and filtered search (WBS-7.1). |
+| `backend/app/profiles/` | Student profiles and private CV lifecycle (WBS-3.1). See [module documentation](docs/profile-management.md) and [opt-in synthetic-data demo](docs/student-profile-integration.md). |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
@@ -174,6 +175,16 @@ docker compose down -v        # stop and delete the data
 | Backend API docs | http://localhost:8000/docs |
 | Mailpit (caught e-mails) | http://localhost:8025 |
 | PostgreSQL | `localhost:5432`, user and password from `.env` |
+
+**University data demo (UC-18).** After migrations, start the independent Dummy University API and explicitly register its import source:
+
+```bash
+docker compose --profile university up -d --build --wait dummy-university
+docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
+docker compose up -d --build university-agent
+```
+
+See [university data import](docs/university-program-import.md) for optional public-page setup, one-off runs and retry settings. The dummy source needs no AI model.
 
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
 

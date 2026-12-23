@@ -3,6 +3,8 @@
 import argparse
 import asyncio
 import logging
+import math
+import os
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
@@ -18,6 +20,14 @@ from app.university_import.public_page import fetch_public_program
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 4
 LOCK_KEY = "synapseitu.university_import"
+DEFAULT_RETRY_DELAY = 1.0
+
+
+def retry_delay(value: str) -> float:
+    delay = float(value)
+    if not math.isfinite(delay) or delay <= 0:
+        raise ValueError("initial retry delay must be finite and positive")
+    return delay
 
 
 async def import_source(
@@ -55,6 +65,7 @@ async def run_source(
     importer: Callable[..., Awaitable[CatalogueResult]],
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    initial_delay: float = DEFAULT_RETRY_DELAY,
 ) -> bool:
     source_id = source["id"]
     # The database driver is installed in the agent/migration image.
@@ -111,7 +122,7 @@ async def run_source(
         else:
             return True
         if attempt < MAX_ATTEMPTS:
-            await sleep(2 ** (attempt - 1))
+            await sleep(initial_delay * 2 ** (attempt - 1))
 
     await connection.execute(
         """
@@ -128,7 +139,9 @@ async def run_source(
     return False
 
 
-async def run_all(connection, importer, *, sleep=asyncio.sleep) -> str:
+async def run_all(
+    connection, importer, *, sleep=asyncio.sleep, initial_delay: float = DEFAULT_RETRY_DELAY
+) -> str:
     if not await connection.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", LOCK_KEY):
         return "skipped"
     run_id = uuid4()
@@ -159,7 +172,9 @@ async def run_all(connection, importer, *, sleep=asyncio.sleep) -> str:
         )
         successes = 0
         for source in sources:
-            successes += await run_source(connection, run_id, source, importer, sleep=sleep)
+            successes += await run_source(
+                connection, run_id, source, importer, sleep=sleep, initial_delay=initial_delay
+            )
 
         if not sources:
             outcome = "failed"
@@ -178,7 +193,7 @@ async def run_all(connection, importer, *, sleep=asyncio.sleep) -> str:
         await connection.execute("SELECT pg_advisory_unlock(hashtext($1))", LOCK_KEY)
 
 
-async def run_agent(interval: int | None) -> int:
+async def run_agent(interval: int | None, initial_delay: float = DEFAULT_RETRY_DELAY) -> int:
     settings = AISettings.from_env()
     async with httpx.AsyncClient(timeout=10.0) as client:
         gateway = LLMGateway(
@@ -193,7 +208,7 @@ async def run_agent(interval: int | None) -> int:
         while True:
             connection = await connect_database()
             try:
-                outcome = await run_all(connection, importer)
+                outcome = await run_all(connection, importer, initial_delay=initial_delay)
             finally:
                 await connection.close()
             logger.info("University import run %s", outcome)
@@ -207,11 +222,17 @@ def main() -> None:
     parser.add_argument(
         "--interval-seconds", type=int, help="wait this long between runs; omit to run once"
     )
+    parser.add_argument(
+        "--retry-delay-seconds",
+        type=retry_delay,
+        default=os.environ.get("UNIVERSITY_IMPORT_RETRY_DELAY_SECONDS", "1"),
+        help="initial retry delay (doubles for each retry; default: 1 second)",
+    )
     args = parser.parse_args()
     if args.interval_seconds is not None and args.interval_seconds <= 0:
         parser.error("--interval-seconds must be positive")
     logging.basicConfig(level=logging.INFO)
-    raise SystemExit(asyncio.run(run_agent(args.interval_seconds)))
+    raise SystemExit(asyncio.run(run_agent(args.interval_seconds, args.retry_delay_seconds)))
 
 
 if __name__ == "__main__":

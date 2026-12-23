@@ -1,0 +1,61 @@
+# Opt-in Docker Desktop demo. See docs/compose-ai-demo.md for one-time setup.
+# Use with compose.yml, independently of the host bind mount in compose.profile-demo.yml.
+x-demo-settings: &demo-settings
+  DATABASE_URL: postgresql://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+  AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set the demo signing key}
+  AUTH_ISSUER: ${AUTH_ISSUER:-synapseitu}
+  AUTH_AUDIENCE: ${AUTH_AUDIENCE:-synapseitu-api}
+  AUTH_BROWSER_ORIGIN: ${AUTH_BROWSER_ORIGIN:-http://localhost:3000}
+  AUTH_LOCAL_DEVELOPMENT: ${AUTH_LOCAL_DEVELOPMENT:-true}
+  SYNAPSEITU_PROFILES_ENABLED: "1"
+  SYNAPSEITU_PROFILES_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+  SYNAPSEITU_PRIVATE_CV_ROOT: /var/lib/synapseitu/private-cv
+  SYNAPSEITU_PRIVATE_CV_STORAGE_ID: ${SYNAPSEITU_PRIVATE_CV_STORAGE_ID:?Set the provisioned storage UUID}
+  SYNAPSEITU_CV_CONSENT_REVISION: local-demo-v1
+  SYNAPSEITU_CV_EXTERNAL_SERVICES: ${SYNAPSEITU_CV_EXTERNAL_SERVICES:-[]}
+  SYNAPSEITU_LOCAL_AI_COMPOSE: "1"
+  LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+
+services:
+  backend:
+    environment:
+      <<: *demo-settings
+      SYNAPSEITU_CV_SUMMARY_ENABLED: "1"
+      SYNAPSEITU_CV_ADAPTOR_ENABLED: "1"
+      SYNAPSEITU_DISCOVERY_GATEWAY_ENABLED: "1"
+      SYNAPSEITU_DISCOVERY_ROUTE: compose
+    volumes:
+      - synapseitu_cv:/var/lib/synapseitu/private-cv
+    depends_on:
+      discovery:
+        condition: service_healthy
+
+  discovery:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: discovery
+    # Only the API gets the private volume. No published host port or full .env here.
+    environment:
+      <<: *demo-settings
+      SYNAPSEITU_DISCOVERY_ENABLED: "1"
+      SYNAPSEITU_DISCOVERY_EMBEDDINGS_ENABLED: ${SYNAPSEITU_DISCOVERY_EMBEDDINGS_ENABLED:-1}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-${LLM_BASE_URL:-http://host.docker.internal:11434/v1}}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
+      DISCOVERY_EMBEDDING_ALLOWED_RECIPIENTS:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_DISCOVERY_ENABLED: "true"
+
+volumes:
+  synapseitu_cv:
+    external: true

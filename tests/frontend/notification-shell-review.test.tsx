@@ -37,7 +37,7 @@ function show(preferences = false) {
     <JoinButton />
     <NotificationPage preferences={preferences} />
   </CurrentUserShell></NotificationProvider></AuthProvider></LanguageProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
 }
 
 it("uses the shared Turkish/English setting for inbox navigation, unread count and preferences", async () => {
@@ -51,7 +51,7 @@ it("uses the shared Turkish/English setting for inbox navigation, unread count a
   expect(badge.getAttribute("href")).toBe("/inbox");
   expect(badge.getAttribute("aria-current")).toBe("page");
   const setting = await screen.findByRole("switch", { name: "Answers to your questions" });
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByRole("link", { name: new RegExp(turkish.count(2)) })).toBe(badge);
   expect(setting.getAttribute("aria-checked")).toBe("false");
   expect(setting.textContent).not.toContain("Answers to your questions");

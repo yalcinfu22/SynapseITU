@@ -20,6 +20,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -34,6 +35,7 @@ from app.ai_search.ranking import FEATURE, Ranker
 from app.credits.profile_runtime import AllowanceQueries, SettingsSnapshots
 from app.credits.service import PostgresCredits
 from app.eligibility.service import EligibilityService
+from app.profiles.service import ProfileAccessDenied
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +201,15 @@ class RuntimeCvSummaries:
         runtime = getattr(self._state, "profile_runtime", None)
         if runtime is None:
             return None
-        return await runtime.summary_reader.text(student_id)
+        try:
+            UUID(student_id)
+        except (ValueError, TypeError, AttributeError):
+            return None
+        try:
+            return await runtime.summary_reader.text(student_id)
+        except ProfileAccessDenied:
+            # The account may have been suspended or erased since eligibility selection.
+            return None
 
 
 def build_ai_search(
