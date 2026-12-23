@@ -126,6 +126,7 @@ class _Answer(BaseModel):
 
 class OpportunitiesAnswer(_Answer):
     results: list[OpportunitySummary]
+    total_matches: int = Field(ge=0)
 
 
 class OpportunityAnswer(_Answer):

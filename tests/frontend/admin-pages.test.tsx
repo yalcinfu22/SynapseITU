@@ -91,6 +91,19 @@ it("validates numeric boundaries and saves switches as booleans",async()=>{
   fireEvent.change(chatbot,{target:{value:"true"}});fireEvent.submit(chatbot.closest("form")!);
   await waitFor(()=>expect(state.patch).toHaveBeenCalledWith("/admin/settings/ai_feature.chatbot",{value:true}));
 });
+
+it("shows and saves the Knowledge Search switch in both languages", async () => {
+  state.get.mockResolvedValue({ items: [{ key: "ai_feature.knowledge_search", value: false }] });
+  renderAdmin(<AdminSettings />);
+  await screen.findByLabelText("Knowledge search");
+  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  const setting = screen.getByLabelText("Bilgi arama");
+  fireEvent.change(setting, { target: { value: "true" } });
+  fireEvent.submit(setting.closest("form")!);
+  await waitFor(() =>
+    expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/settings/ai_feature.knowledge_search", { value: true }),
+  );
+});
 it.each(numericKeys)("enforces semantics for %s",key=>{
   expect(validSetting(key,"2147483647")).toBe(true);expect(validSetting(key,"2147483648")).toBe(false);
   expect(validSetting(key,"-1")).toBe(false);expect(validSetting(key,"1.2")).toBe(false);

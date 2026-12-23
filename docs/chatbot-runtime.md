@@ -40,9 +40,20 @@ measured target. `FOR NO KEY UPDATE NOWAIT` serializes student turns and account
 changes while allowing unrelated foreign-key inserts; read-only history takes
 no exclusive row lock. The transaction still occupies a connection until settlement.
 Measure concurrency and latency before production and consider a durable leased-turn design.
+For the demo computer, configure the local Ollama model with an 8192-token
+context (num_ctx=8192); the review measured prompt exhaustion at 4096 and found
+8192 fits the demo hardware. Re-run the original questions on the actual model;
+this is a demo setting, not a change to shared gateway defaults.
 Short single-record follow-ups about deadlines or language requirements refresh the
-previous cited record. Numeric claims must be present in the cited record data,
-and clear question-language signals constrain the response. The demo's internal
+previous cited record; ambiguous multi-record follow-ups ask which record is meant.
+A simple deadline follow-up uses the refreshed exact date directly. Numeric
+validation rejects invented numbers and numbers belonging only to uncited records,
+while allowing numbers in the current question, verified result counts and
+consecutive list numbering. Named-institution internship questions look in both
+the platform opportunity and imported university position stores, restrict
+evidence to that institution, and answer a simple unique-record deadline directly.
+Open platform notice counts use the full filtered total before the result limit,
+not the displayed page size. Clear question-language signals constrain the response. The demo's internal
 dummy-university record links use the loopback published port (default 8001,
 configured with DUMMY_UNIVERSITY_PORT at Compose build). These checks do not
 prove that every textual claim is true; mixed or ambiguous language and

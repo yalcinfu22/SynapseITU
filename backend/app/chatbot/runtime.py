@@ -123,9 +123,11 @@ class PostgresChat:
                 catalogue = PostgresUniversityRecords(
                     driver, UniversityRecord.model_validate, RecordLink.model_validate
                 )
+                tools = ChatbotTools(self.opportunities, catalogue)
                 yield ChatService(
                     gateway=self.gateway,
-                    tools=ChatbotTools(self.opportunities, catalogue),
+                    tools=tools,
+                    named_internships=tools.named_internships,
                     store=PostgresConversationStore(driver),
                     switch=settings,
                     allowance=allowance,

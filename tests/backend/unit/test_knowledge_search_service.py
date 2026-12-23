@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from ai_search_fakes import FakeSwitch
 
 from app.ai.embeddings import EmbeddingBatch, EmbeddingClient
 from app.ai.errors import AIProviderError
@@ -53,7 +54,49 @@ def make(*, fail=False, embeddings=True):
     repo = InMemoryKnowledgeSearchRepository()
     backend = TopicEmbedder(fail=fail)
     client = EmbeddingClient(backend, on_usage=lambda usage: None) if embeddings else None
-    return repo, backend, KnowledgeSearchService(repo, client, clock=lambda: NOW)
+    return (
+        repo,
+        backend,
+        KnowledgeSearchService(repo, client, switch=FakeSwitch(), clock=lambda: NOW),
+    )
+
+
+async def test_missing_or_unavailable_policy_preserves_full_text_without_provider_calls():
+    repo, backend, service = make()
+    post_id = ask(repo, "Housing", "Housing applications opened")
+
+    class UnavailableSwitch:
+        async def is_on(self, _feature):
+            raise OSError("settings unavailable")
+
+    for switch in (None, FakeSwitch(False), UnavailableSwitch()):
+        service.switch = switch
+        result = await service.search("Housing")
+        assert result.mode == "full_text"
+        assert [item.post_id for item in result.snippets] == [post_id]
+        assert await service.index_pending() == 0
+    assert not backend.calls
+
+
+async def test_disabling_during_an_index_batch_stops_the_next_batch():
+    repo, _, _ = make()
+    ask(repo, "Housing", "Housing applications opened")
+    ask(repo, "Deadlines", "Application deadline")
+    switch = FakeSwitch()
+
+    class DisablingEmbedder(TopicEmbedder):
+        async def embed(self, texts):
+            result = await super().embed(texts)
+            switch.on = False
+            return result
+
+    backend = DisablingEmbedder()
+    service = KnowledgeSearchService(repo, EmbeddingClient(backend), switch=switch)
+    assert await service.index_all(batch_size=1) == 1
+    assert len(backend.calls) == 1
+    switch.on = True
+    assert await service.index_all(batch_size=1) == 1
+    assert len(backend.calls) == 2
 
 
 def ask(repo, title, body, **kw):
@@ -148,7 +191,7 @@ async def test_the_question_gets_4_seconds_even_when_the_client_allows_more():
     repo = InMemoryKnowledgeSearchRepository()
     post = ask(repo, "GPA limit", "Is a GPA of 2.8 enough?")
     slow = EmbeddingClient(FakeEmbedder(delay_s=5), timeout_s=30, on_usage=lambda usage: None)
-    service = KnowledgeSearchService(repo, slow, query_timeout_s=0.05)
+    service = KnowledgeSearchService(repo, slow, switch=FakeSwitch(), query_timeout_s=0.05)
 
     result = await service.search("gpa")
 
@@ -295,7 +338,9 @@ async def test_an_embedding_is_not_saved_for_a_post_that_changed_during_the_call
             repo.posts[post].visibility = "hidden"
 
     backend = EditingEmbedder(change)
-    service = KnowledgeSearchService(repo, EmbeddingClient(backend, on_usage=lambda u: None))
+    service = KnowledgeSearchService(
+        repo, EmbeddingClient(backend, on_usage=lambda u: None), switch=FakeSwitch()
+    )
 
     assert await service.index_pending() == 0
     assert (post, "topic-embedder") not in repo.embeddings

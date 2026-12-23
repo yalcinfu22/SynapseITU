@@ -30,14 +30,24 @@ from app.chatbot.store import InMemoryConversationStore, StoredMessage
 STUDENT = "student-elif-42"
 OTHER = "student-can-7"
 
-LAB = {"type": "lab", "id": "r1", "title": "Robotics Lab", "source_url": "https://uni.test/r1"}
-FOUND = {"found": True, "results": [{"id": "r1", "name": "Robotics Lab"}], "sources": [LAB]}
+LAB = {
+    "type": "lab",
+    "id": "r1",
+    "title": "Robotics Lab",
+    "source_url": "https://uni.test/r1",
+}
+FOUND = {
+    "found": True,
+    "results": [{"id": "r1", "name": "Robotics Lab"}],
+    "sources": [LAB],
+}
 NOTHING = {"found": False, "results": [], "sources": []}
 
 
 def answer(kind: str = "answer", text: str = "Robotics Lab works on robots.", ids=("lab:r1",)):
     return json.dumps(
-        {"kind": kind, "language": "en", "text": text, "source_ids": list(ids)}, ensure_ascii=False
+        {"kind": kind, "language": "en", "text": text, "source_ids": list(ids)},
+        ensure_ascii=False,
     )
 
 
@@ -304,7 +314,8 @@ class LooseGateway:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    async def call_with_tools(self, messages, tools, schema, *, feature):
+    async def call_with_tools(self, messages, tools, schema, *, feature, before_attempt):
+        await before_attempt()
         usage = Usage(feature, "llm", "fake", 0, 0, 1, 0.0, True)
         return ToolStep(None, [ToolCall("c1", self.name, {}, "{}")], usage)
 
@@ -347,6 +358,34 @@ async def test_switching_off_during_a_turn_stops_the_next_ai_call():
     assert w.allowance.released == ["reservation-1"]
 
 
+async def test_switching_off_before_first_dispatch_makes_no_provider_call():
+    w = world([NOT_IN_DATA])
+    append = w.store.append
+
+    async def save_question(conversation_id, message):
+        await append(conversation_id, message)
+        w.switch.on = False
+
+    w.store.append = save_question
+    assert (await ask(w)).outcome is Outcome.SWITCH_OFF
+    assert not w.llm.calls
+    assert w.allowance.released == ["reservation-1"]
+
+
+async def test_switching_off_after_provider_error_stops_tool_gateway_retry():
+    w = world([AIProviderError("retryable", retryable=True), NOT_IN_DATA])
+    complete = w.llm.complete_with_tools
+
+    async def disable_then_error(messages, tools, schema):
+        w.switch.on = False
+        return await complete(messages, tools, schema)
+
+    w.llm.complete_with_tools = disable_then_error
+    assert (await ask(w)).outcome is Outcome.SWITCH_OFF
+    assert len(w.llm.calls) == 1
+    assert w.allowance.released == ["reservation-1"]
+
+
 async def test_a_new_conversation_uses_one_run_and_a_follow_up_uses_none():
     w = world([search(), answer(), search(), answer()])
     first = await ask(w)
@@ -357,13 +396,24 @@ async def test_a_new_conversation_uses_one_run_and_a_follow_up_uses_none():
 
 async def test_a_failed_first_turn_counts_the_run_on_the_next_answer():
     # Furkan's finding on #93: after a failed first turn the conversation had no counted run.
-    w = world([AIProviderError("503", retryable=False), search(), answer(), search(), answer()])
+    w = world(
+        [
+            AIProviderError("503", retryable=False),
+            search(),
+            answer(),
+            search(),
+            answer(),
+        ]
+    )
     with pytest.raises(ChatUnavailable) as err:
         await ask(w)
     conversation = err.value.conversation_id
     await ask(w, "Which labs work on robotics?", conversation=conversation, key="k2")
     await ask(w, "And the next one?", conversation=conversation, key="k3")
-    assert w.allowance.reserved == [(STUDENT, "chatbot", "k1"), (STUDENT, "chatbot", "k2")]
+    assert w.allowance.reserved == [
+        (STUDENT, "chatbot", "k1"),
+        (STUDENT, "chatbot", "k2"),
+    ]
     assert w.allowance.released == ["reservation-1"]
     assert w.allowance.settled == ["reservation-2"]
 
@@ -455,7 +505,15 @@ async def test_a_started_conversation_gets_its_first_question():
 
 
 async def test_the_conversation_stays_after_a_failure():
-    w = world([search(), answer(), AIProviderError("503", retryable=False), search(), answer()])
+    w = world(
+        [
+            search(),
+            answer(),
+            AIProviderError("503", retryable=False),
+            search(),
+            answer(),
+        ]
+    )
     first = await ask(w)
     with pytest.raises(ChatUnavailable):
         await ask(w, "And the next one?", conversation=first.conversation_id, key="k2")
@@ -542,7 +600,12 @@ async def test_the_history_of_another_student_is_not_found():
 
 
 async def test_followup_refreshes_the_exact_previous_record():
-    opportunity = {"type": "opportunity", "id": "o1", "title": "Internship", "source_url": None}
+    opportunity = {
+        "type": "opportunity",
+        "id": "o1",
+        "title": "Internship",
+        "source_url": None,
+    }
     summary = {"found": True, "results": [{"id": "o1"}], "sources": [opportunity]}
     detail = {
         "found": True,
@@ -612,3 +675,142 @@ async def test_turkish_question_rejects_english_reply():
     )
     w = world([search(), answer(), turkish])
     assert (await ask(w, "Hangi laboratuvar robotik için uygun?")).language == "tr"
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        (
+            "Which notices close before 2028?",
+            "NLP intern closes before 2028, on 29 January 2027.",
+        ),
+        (
+            "Which notices are open?",
+            "There are 2 open notices: NLP intern and CV intern.",
+        ),
+        ("Which notices are open?", "1. NLP intern 2. CV intern"),
+        (
+            "I am a 3rd year student; which notice fits?",
+            "As a 3rd year student, NLP intern fits you.",
+        ),
+    ],
+)
+async def test_valid_question_numbers_counts_and_numbered_lists_are_not_refused(question, reply):
+    both = {
+        "found": True,
+        "results": [
+            {"id": "r1", "deadline": "2027-01-29"},
+            {"id": "r2", "deadline": "2027-05-15"},
+        ],
+        "sources": [LAB, {**LAB, "id": "r2"}],
+    }
+    w = world(
+        [search(), answer(text=reply, ids=["lab:r1", "lab:r2"])],
+        tools=FakeTools([both]),
+    )
+    assert (await ask(w, question)).text == reply
+    assert len(w.llm.calls) == 2
+
+
+async def test_exact_total_count_uses_search_metadata_not_page_length():
+    source = {**LAB, "type": "opportunity"}
+    tools = FakeTools(
+        [
+            {
+                "found": True,
+                "results": [{"id": "r1"}],
+                "sources": [source],
+                "total_matches": 25,
+            }
+        ]
+    )
+    tools.definitions.append(Spec("search_opportunities", "Search notices.", {"type": "object"}))
+    w = world([], tools=tools)
+    result = await ask(w, "Kaç açık ilan var?")
+    assert result.text == "25 açık ilan var. Örnek ilan aşağıdadır."
+    assert result.language == "tr"
+    assert tools.calls == [("search_opportunities", {"limit": 1})]
+    assert not w.llm.calls
+
+
+async def test_named_internship_deadline_is_read_from_the_exact_imported_record():
+    source = {**LAB, "type": "position", "title": "Demo internship"}
+
+    async def lookup(question):
+        assert "Demo University" in question
+        return {
+            "found": True,
+            "results": [
+                {
+                    "id": "r1",
+                    "kind": "position",
+                    "details": {"application_deadline": "2027-04-15"},
+                }
+            ],
+            "sources": [source],
+            "total_matches": 1,
+            "simple_deadline": True,
+        }
+
+    w = world([], named_internships=lookup)
+    result = await ask(w, "What is the internship deadline at Demo University?")
+    assert result.text == "Demo internship: application deadline 2027-04-15."
+    assert result.sources[0].type == "position"
+    assert not w.llm.calls
+
+
+async def test_turkish_deadline_followup_reads_refreshed_record_not_previous_answer():
+    source = {**LAB, "type": "opportunity"}
+    summary = {
+        "found": True,
+        "results": [{"id": "r1", "deadline": "2027-03-01"}],
+        "sources": [source],
+    }
+    detail = {
+        "found": True,
+        "results": [{"id": "r1", "deadline": "2027-04-15"}],
+        "sources": [source],
+    }
+    tools = FakeTools([summary, detail])
+    tools.definitions.append(Spec("get_opportunity", "Get exact record.", {"type": "object"}))
+    w = world(
+        [search(), answer(text="Apply by 1 March 2027.", ids=["opportunity:r1"])],
+        tools=tools,
+    )
+    first = await ask(w)
+    second = await ask(w, "Son başvuru tarihi nedir?", conversation=first.conversation_id, key="k2")
+    assert second.text == "Son başvuru tarihi: 2027-04-15."
+    assert second.language == "tr"
+    assert tools.calls[-1] == ("get_opportunity", {"id": "r1"})
+    assert len(w.llm.calls) == 2
+
+
+async def test_turkish_explicit_language_followup_refreshes_exact_record():
+    source = {**LAB, "type": "opportunity"}
+    summary = {"found": True, "results": [{"id": "r1"}], "sources": [source]}
+    detail = {
+        "found": True,
+        "results": [{"id": "r1", "requirements": [{"threshold": {"skill": "Python"}}]}],
+        "sources": [source],
+    }
+    tools = FakeTools([summary, detail])
+    tools.definitions.append(Spec("get_opportunity", "Get exact record.", {"type": "object"}))
+    turkish = json.dumps(
+        {
+            "kind": "answer",
+            "language": "tr",
+            "text": "Python zorunlu.",
+            "source_ids": ["opportunity:r1"],
+        }
+    )
+    w = world([search(), answer(ids=["opportunity:r1"]), turkish], tools=tools)
+    first = await ask(w)
+    second = await ask(
+        w,
+        "Peki o ilanda hangi programlama dili zorunlu?",
+        conversation=first.conversation_id,
+        key="k2",
+    )
+    assert second.text == "Python zorunlu."
+    assert tools.calls[-1] == ("get_opportunity", {"id": "r1"})
+    assert not w.llm.calls[-1]["tools"]
