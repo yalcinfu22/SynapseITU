@@ -27,6 +27,7 @@ from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
+    SqlContacts,
     SqlInterestRequestRepository,
 )
 from app.applications.export import ApplicationsExporter
@@ -67,6 +68,7 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
+from app.notifications.email import NotificationMailer, deliver_notification_mails
 from app.notifications.producers import (
     ApplicationNotifications,
     BoardNotifications,
@@ -85,6 +87,7 @@ from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
 from app.profiles.cv_summary_api import router as cv_summary_router
 from app.profiles.cv_summary_repository import CvSummaryGenerator
+from app.profiles.export import CvExporter
 from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
@@ -251,6 +254,7 @@ def create_app(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            contacts=SqlContacts(database),
             events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
@@ -265,6 +269,13 @@ def create_app(
             [
                 AccountExporter(database),
                 ProfileExporter(database),
+                CvExporter(
+                    database,
+                    lambda: getattr(app.state.profile_runtime, "cv_storage", None),
+                    consent_version=profile_config.consent_policy.version
+                    if profile_config
+                    else None,
+                ),
                 ApplicationsExporter(database),
                 OpportunitiesExporter(database),
                 BoardsExporter(database),
@@ -320,6 +331,11 @@ def create_app(
         app.include_router(create_admin_import_router(import_status_connection))
         sessions = session_factory(engine)
         app.include_router(create_admin_router(sessions))
+        if notification_delivery and mailer is not None:
+            # E-mail copies of the notices that the delivery worker created.
+            notice_mailer = NotificationMailer(sessions, mailer, auth.transport.origin)
+            app.state.notification_mailer = notice_mailer
+            app.state.background_jobs.append(lambda: deliver_notification_mails(notice_mailer))
         if moderation_enabled:
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))

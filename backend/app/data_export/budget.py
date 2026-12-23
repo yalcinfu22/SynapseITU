@@ -34,13 +34,22 @@ class _Budget:
         self.max_bytes = max_bytes
         self.used = 0
 
-    def count(self, row: dict[str, Any]) -> None:
-        self.used += sum(len(str(v).encode()) for v in row.values() if v is not None)
+    def count(self, size: int) -> None:
+        self.used += size
         if self.used > self.max_bytes:
             raise too_large()
 
 
 _current: ContextVar[_Budget | None] = ContextVar("data_export_budget", default=None)
+
+
+def count_bytes(size: int) -> None:
+    """Charge a file against the same limit as the rows before reading it."""
+    if size < 0:
+        raise ValueError("A file size cannot be negative.")
+    current = _current.get()
+    if current is not None:
+        current.count(size)
 
 
 @contextmanager
@@ -64,7 +73,7 @@ async def read_rows(
         async for mapping in result.mappings():
             row = dict(mapping)
             if current is not None:
-                current.count(row)
+                current.count(sum(len(str(v).encode()) for v in row.values() if v is not None))
             rows.append(row)
     finally:  # also when the budget stops the export: release the server-side cursor
         await result.close()
