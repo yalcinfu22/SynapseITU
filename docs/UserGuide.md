@@ -1,16 +1,16 @@
 # SynapseITU — User Guide
 
 **The Goats · BLG411E Software Engineering · Fall 2026**  
-**WBS-16.6 · Draft for team review · 21 December 2026**  
+**WBS-16.6 · Pre-freeze review candidate · 23 December 2026**  
 Prepared by Ahmet Yusuf Kurukız, UI Manager.
 
-This guide describes how Students, Opportunity Owners and Administrators use SynapseITU, an academic and research opportunity platform. It is based on the interface and module configuration in `dev` at [27058a6](https://github.com/yalcinfu22/SynapseITU/commit/27058a6663cc50071d21217f29592fa9c88fd034). It does not certify that all features have passed deployed release acceptance. Controls and services marked conditional below may be unavailable in an ordinary installation.
+This guide describes how Students, Opportunity Owners and Administrators use SynapseITU, an academic and research opportunity platform. It is based on the interface and configuration in `dev` at [6ea326c](https://github.com/yalcinfu22/SynapseITU/commit/6ea326cbd11c1f4c2662cee1fab038631aaab3ee). This is a pre-freeze candidate: the intended `v1.0.0` tag has not been created. Before release, recheck the guide against its actual target and verify the navigation and configuration of all three roles. Conditional controls depend on the installation.
 
 ## 1. Getting started
 
 ### Open the application and choose a language
 
-Open the address supplied by your deployment administrator. For a local installation, the default frontend address is `http://localhost:3000` (see the [README setup instructions](../README.md)). The guide uses English button labels; the shared language selector switches the interface between English (EN) and Turkish (TR). Use the menu on narrow screens and the keyboard-accessible **Skip to main content** link to reach the page content.
+Open the address supplied by your deployment administrator. For local development the default frontend address is `http://localhost:3000`. With the opt-in [Compose sign-in demo](auth-demo.md), open `http://localhost` without a port. See the [README setup instructions](../README.md) and [local AI Compose settings](compose-ai-demo.md). The guide uses English button labels; the shared language selector switches the interface between English (EN) and Turkish (TR). Use the menu on narrow screens and the keyboard-accessible **Skip to main content** link to reach the page content.
 
 | English navigation | Turkish navigation | Page |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ Open the address supplied by your deployment administrator. For a local installa
 | Discussions | Tartışmalar | `/boards` |
 | Notifications | Bildirimler | `/inbox` |
 | Administration | Yönetim | `/administration` |
+| Assistant (verified student) | Asistan | `/chat` |
 | Account | Hesabım | `/account` |
 
 The navigation depends on your role and verification state. Public opportunity details and discussions can be read without a verified account; protected actions require the appropriate active account. An administrator account is provisioned through the approved administrative process, not public registration.
@@ -59,11 +60,11 @@ The private profile/CV runtime and CV Summary generation are opt-in. Use synthet
 
 ### 2.3 Find opportunities
 
-**Filtered search:** Open **Search opportunities** and enter keywords, institution or eligibility filters. Read the requirement and eligibility explanations: Eligible, Not eligible or Cannot check. Where data is missing, correct your profile; the result is not a guarantee of selection. Open a result for its description, deadline and requirements. Use **Not interested** to hide a result and **Show hidden** to find or restore hidden items where the controls are available.
+**Filtered search:** Open **Search opportunities** and enter keywords, institution or eligibility filters. Read the requirement and eligibility explanations: Eligible, Not eligible or Cannot check. Where data is missing, correct your profile; the result is not a guarantee of selection. Open a result for its description, deadline and requirements. Use **Not interested** to hide a result, **Show hidden** to find hidden items and **Show again** to restore one.
 
 **Most fitting for me:** A verified student with a ready CV summary can open this page to rank eligible, open opportunities, subject to the AI feature and monthly allowance. Opening the page can start a run; a reload or return may reuse the existing result. Use **Run again** only when you intend another ranking request. Read the reasons and missing plus qualifications. If the AI fails, a simpler similarity or full-text ranking may be displayed. A fallback or failed run does not consume a successful-ranking allowance; review the displayed mode and remaining runs. Ranking is advisory, not an application or acceptance decision.
 
-**Discovery (conditional):** If **Also interesting** is visible on the Most Fitting page, choose **Search with CV summary** or **Discover by interests**. Review the match mode, publication status and source links. The results may include closed or ineligible opportunities; they are not eligibility verdicts. When off, the section is hidden; when temporarily unavailable, the main search remains usable. An enabled Discovery service needs its own approved runtime and routing.
+**Discovery (conditional):** If **Also interesting** is visible on the Most Fitting page, choose **Search with CV summary** or **Discover by interests**. Read the match mode: semantic matching compares meaning; keyword matching is the fallback when embeddings are unavailable or the four-second shared embedding budget expires. A first search after the local model has been unloaded can fall back even when later searches use semantic matching. Review the publication status and source links. A fallback result does not establish that semantic search completed. The results may include closed or ineligible opportunities; they are not eligibility verdicts. When off, the section is hidden; when temporarily unavailable, the main search remains usable. An enabled Discovery service needs its own approved runtime and routing.
 
 ### 2.4 Adapt your CV to an opportunity (conditional)
 
@@ -105,7 +106,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 3. Confirm a final acceptance or rejection only after reviewing the applicant. Do not treat AI matching as an automatic hiring or academic decision. Account identities may be presented by a reference where the user-directory display is unavailable.
 4. Use the applicant's interest-request action, when available, to contact them; review responses separately on **Interest requests**.
 
-Candidate ranking has an AI service and a frontend component in the referenced revision, but the current opportunity management view does not mount that ranking panel. Do not expect a ranking button in this revision. When the team integrates and enables it, scores and supporting evidence are advisory and the owner must still decide each application manually.
+Candidate ranking is not mounted on the opportunity management page at the referenced revision. [#235](https://github.com/yalcinfu22/SynapseITU/pull/235) proposes the integration and was still open at this check. Review applicants manually with the controls above. If the integration is included in the final release, verify its actual action, required settings and availability before changing these instructions. Scores and evidence remain advisory.
 
 ## 4. Administrator guide
 
@@ -117,6 +118,7 @@ Use an approved, active Administrator account and select **Administration** (`/a
 | Manual verification (`/administration/verification`) | When an exhausted email-delivery request appears, independently confirm institutional identity before approving. Deny without granting verification when evidence is insufficient. Both decisions are audited. Follow the approved proof and retention procedures. |
 | Moderation (`/administration/moderation`) | Filter reports by status and target, review the reason, post and previous outcomes. Confirm one applicable action: hide/remove a post, warn/suspend an account or dismiss the report. Closed reports are read-only. |
 | AI and credit settings (`/administration/settings`) | Review current limits, reward amounts, extra CV Adaptor cost and feature switches. Enter whole numbers within displayed ranges or select enabled/disabled; save allowed changes for new requests. A switch alone does not authorize or configure an AI runtime. |
+| AI usage (`/administration/ai-usage`) | Select **Refresh usage** to review recorded calls, failures and tokens by feature. The report covers the backend's recorded AI usage and does not establish the usage of independent processes such as Discovery. |
 | Audit history (`/administration/audit`) | Inspect time, action and target references using the available filters and detail view. Audit records are read-only. |
 | University data imports (`/administration/university-import`) | Review recent import runs, last successful updates, source outcomes and failure reasons. The page monitors imports; schedule/configure recovery using the approved operator procedure, not by modifying data here. |
 
@@ -128,7 +130,8 @@ If an administrative update is uncertain, reload the current record and verify i
 - **Search past answers:** Enter a question in the board's search box. Follow the returned post links; when there is no result, consider asking it on the board. If semantic search fails, linked word-matching results may still be available.
 - **Question boost (when available):** The asker can review the balance/held credits and minimum boost, enter a whole-credit amount and confirm the reservation. Review the confirmation before closing a boosted question; the eligible answer with the most upvotes is paid, or the amount refunded if no eligible answer exists.
 - **Notifications:** Open the notification indicator or inbox, read items and select **Mark as read**. Use **Notification preferences** to choose in-app categories and save each preference. Deadline reminders and boost payouts depend on their separately configured activation; do not rely on notifications alone to meet a deadline.
-- **Assistant:** The chat page and backend exist, but the navigation item is disabled at this revision. Once integrated and enabled for the intended role, a verified student can ask about platform records, examine linked sources and start a new conversation. The assistant is not an external web search or decision maker.
+- **Assistant (conditional):** Verified students can open **Assistant** from the menu. When the runtime and administrator feature switch are enabled, enter a question about platform records, choose **Send**, read linked **Sources** and use **New conversation** to start over. If unavailable, use filtered search. The assistant is not an external web search or decision maker.
+- **Account data export:** In **Account**, use **Export my data**, enter your password and select **Download the zip file**. Keep the archive private and read its bilingual `README.txt` to see what is included. A new request is allowed after at least one minute. The direct download does not yet implement the full background-export workflow. At this revision original CV and summary export is pending [#254](https://github.com/yalcinfu22/SynapseITU/pull/254); do not assume every area is included. See [data export documentation](data-export.md).
 - **Account:** Check your identity, follow verification guidance, switch account or sign out. Account deletion is not exposed in the current account view; full account erasure remains a team acceptance gate. Contact the authorized administrator for an account-removal request; do not assume logout or CV deletion erases the account.
 
 ## 6. Troubleshooting and availability
@@ -143,6 +146,6 @@ If an administrative update is uncertain, reload the current record and verify i
 | Service unavailable / hidden feature | Respect disabled controls; contact the deployment administrator. Do not attempt to bypass runtime or authorization checks. |
 | Account changed / uncertain save | Reopen the page with the intended account and reload the authoritative result before retrying. |
 
-**Release boundaries:** Private profiles, CV Summary, CV Adaptor and Discovery have opt-in runtime configuration. Discovery also requires its independent service boundary. The current source contains these workflows, but final live/synthetic acceptance and actual AI recipient, retention and erasure approvals are not inferred from this guide. In development, use synthetic accounts and CVs; never enter another person's data in a CV, chat, post or interest request.
+**Release boundaries:** Private profiles, CV Summary, CV Adaptor and Discovery have opt-in runtime configuration. Discovery also requires its independent service boundary, the frontend Discovery flag, the approved local recipient and the administrator feature switch. The chatbot requires its runtime (`SYNAPSEITU_CHATBOT_ENABLED=1`) and AI feature switch. The Compose AI overlay and auth proxy are local-demo configurations; do not reuse demo credentials or activation choices in production. The current source contains these workflows, but final live/synthetic acceptance and actual AI recipient, retention and erasure approvals are not inferred from this guide. In development, use synthetic accounts and CVs; never enter another person's data in a CV, chat, post or interest request.
 
 For setup and operator-specific configuration, see the [README](../README.md), [profile management](profile-management.md), [CV Adaptor core](cv-adaptor-core.md), [Discovery frontend](discovery-frontend.md), [AI allowance](ai-allowance.md) and [university data imports](university-program-import.md). The system's implementers and deployment owners maintain those technical contracts.
