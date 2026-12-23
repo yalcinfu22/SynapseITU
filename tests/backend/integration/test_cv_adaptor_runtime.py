@@ -12,6 +12,7 @@ from sqlalchemy import make_url
 
 from app.ai import AISettings
 from app.auth.current_user import CurrentUser, authenticate
+from app.credits.ledger import Transfer, post_transfer, user_account
 from app.cv_adaptor.execution import RequestIdentity, RunClaim
 from app.cv_adaptor.runtime import CvAdaptorConfig
 from app.cv_summary.local_backend import LOCAL_CV_BASE_URL
@@ -105,10 +106,14 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
     )
 
     calls = []
+    fail_next = []
 
     def provider(request):
         assert str(request.url) == LOCAL_CV_BASE_URL + "/chat/completions"
         calls.append(1)
+        if fail_next:
+            fail_next.pop()
+            return httpx.Response(400, json={"error": {"message": "synthetic rejection"}})
 
         draft = {
             "assessments": [
@@ -377,6 +382,11 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
 
             assert len(calls) == 1
 
+            if not with_summary:
+                await check_paid_workflow(
+                    connection, client, student_id, opportunity_id, pdf, calls, fail_next
+                )
+
             if with_summary:
                 await connection.execute(
                     """UPDATE app_settings SET value = 'false'::jsonb
@@ -400,3 +410,186 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
 
     finally:
         await connection.close()
+
+
+async def check_paid_workflow(
+    connection, client, student_id, opportunity_id, pdf, calls, fail_next
+):
+    """UC-24: mounted admission, paid replay, export and durable refund."""
+
+    async def options():
+        response = await client.get("/credits/ai-allowance")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    async def run_for(request):
+        return await connection.fetchrow(
+            """SELECT id, state, cost, quota_id, escrow_key
+               FROM credit_cv_runs WHERE user_id = $1 AND request_key = $2""",
+            student_id,
+            request["key"],
+        )
+
+    async def set_setting(key, value):
+        await connection.execute(
+            """INSERT INTO app_settings (key, value, updated_at)
+               VALUES ($1, $2::jsonb, now())
+               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""",
+            key,
+            json.dumps(value),
+        )
+
+    async def assert_settlement(run, kind):
+        assert run["quota_id"] is None
+        assert run["cost"] == cost
+        assert run["escrow_key"] is not None
+        assert (
+            await connection.fetchval(
+                "SELECT balance FROM credit_accounts WHERE key = $1", run["escrow_key"]
+            )
+            == 0
+        )
+        assert (
+            await connection.fetchval(
+                "SELECT kind FROM credit_transactions WHERE event_key = $1",
+                f"cv-finish:{run['id']}",
+            )
+            == kind
+        )
+        assert (
+            await connection.fetchval(
+                "SELECT sum(amount) FROM credit_entries WHERE event_key = $1",
+                f"cv-finish:{run['id']}",
+            )
+            == 0
+        )
+
+    # The preceding real ordinary run used one allowance; recovery released the
+    # interrupted second ordinary claim. Lower the limit through persisted policy.
+    start = await options()
+    cost = start["credit_balance"] + 10
+    await set_setting("monthly_limit", 1)
+    await set_setting("extra_cv_adaptor_run_cost", cost)
+
+    request = {"opportunity_id": str(opportunity_id), "key": str(uuid4())}
+    confirmed = {**request, "confirmed_cost": cost}
+    before_calls = len(calls)
+
+    quote = await client.post("/cv-adaptations/preflight", json=request)
+    assert quote.status_code == 200, quote.text
+    assert quote.json() == {
+        "outcome": "insufficient_credits",
+        "remaining_runs": 0,
+        "credit_balance": start["credit_balance"],
+        "extra_run_cost": cost,
+    }
+    denied = await client.post("/cv-adaptations", json=confirmed)
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["error"]["code"] == "insufficient_credits"
+    assert await run_for(request) is None
+    assert len(calls) == before_calls
+
+    # Synthetic funding uses the real append-only ledger, not a balance UPDATE.
+    async with connection.transaction():
+        account = await user_account(connection, student_id)
+        await post_transfer(
+            connection,
+            Transfer(f"test-funding:{student_id}", "profile_reward", "treasury", account, 2 * cost),
+        )
+
+    funded = start["credit_balance"] + 2 * cost
+    quote = await client.post("/cv-adaptations/preflight", json=request)
+    assert quote.status_code == 200, quote.text
+    assert quote.json() == {
+        "outcome": "confirmation_required",
+        "remaining_runs": 0,
+        "credit_balance": funded,
+        "extra_run_cost": cost,
+    }
+    for unconfirmed in (request, {**request, "confirmed_cost": cost - 1}):
+        denied = await client.post("/cv-adaptations", json=unconfirmed)
+        assert denied.status_code == 409, denied.text
+        assert denied.json()["error"]["code"] == "confirmation_required"
+    assert await run_for(request) is None
+    assert len(calls) == before_calls
+    assert (await options())["credit_balance"] == funded
+
+    ready = await client.post("/cv-adaptations/preflight", json=confirmed)
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["outcome"] == "ready_paid"
+    assert await run_for(request) is None
+
+    success = await client.post("/cv-adaptations", json=confirmed)
+    assert success.status_code == 201, success.text
+    replay = await client.post("/cv-adaptations", json=confirmed)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == success.json()
+    assert len(calls) == before_calls + 1
+    charged = await run_for(request)
+    assert charged["state"] == "succeeded"
+    await assert_settlement(charged, "cv_charge")
+    assert (await options())["credit_balance"] == funded - cost
+
+    resource = f"/cv-adaptations/{success.json()['id']}"
+    accepted = await client.patch(resource + "/suggestions/0", json={"decision": "accepted"})
+    assert accepted.status_code == 200, accepted.text
+    export = await client.get(resource + "/export")
+    assert export.status_code == 200, export.text
+    assert export.headers["content-type"].startswith("text/html")
+    rejected = await client.patch(resource + "/suggestions/0", json={"decision": "rejected"})
+    assert rejected.status_code == 200, rejected.text
+    original = await client.get(resource + "/export")
+    assert original.status_code == 200
+    assert original.content == pdf
+    assert (await options())["credit_balance"] == funded - cost
+
+    # Once model dispatch is recorded, the runtime keeps the hold until the
+    # bounded recovery lease expires, even for a provider error. Advance the
+    # claim clock explicitly to exercise the real recovery worker without sleep.
+    failure = {**confirmed, "key": str(uuid4())}
+    fail_next.append(True)
+    unavailable = await client.post("/cv-adaptations", json=failure)
+    assert unavailable.status_code == 503, unavailable.text
+    assert unavailable.json()["error"]["code"] == "adaptation_unavailable"
+    assert len(calls) == before_calls + 2
+    held = await run_for(failure)
+    assert held["state"] == "reserved"
+    assert (await options())["credit_balance"] == funded - 2 * cost
+    await connection.execute(
+        """UPDATE cv_adaptor_claims
+           SET admitted_at = clock_timestamp() - interval '10 minutes',
+               dispatched_at = clock_timestamp() - interval '9 minutes',
+               lease_until = clock_timestamp() - interval '5 minutes'
+           WHERE run_id = $1""",
+        held["id"],
+    )
+    async with asyncio.timeout(10):
+        for _ in range(100):
+            failed = await run_for(failure)
+            if failed["state"] == "failed":
+                break
+            await asyncio.sleep(0.1)
+        else:
+            pytest.fail("Paid failure was not refunded by recovery")
+    await assert_settlement(failed, "cv_refund")
+    assert (await options())["credit_balance"] == funded - cost
+    assert not await connection.fetchval(
+        "SELECT 1 FROM cv_adaptations WHERE credit_run_id = $1", failed["id"]
+    )
+    assert not await connection.fetchval(
+        "SELECT 1 FROM cv_adaptor_claims WHERE run_id = $1", failed["id"]
+    )
+    repeated = await client.post("/cv-adaptations", json=failure)
+    assert repeated.status_code == 409, repeated.text
+    assert len(calls) == before_calls + 2
+    assert (await options())["credit_balance"] == funded - cost
+    assert (await options())["remaining_runs"] == 0
+
+    await set_setting("ai_feature.cv_adaptor", False)
+    disabled = {**confirmed, "key": str(uuid4())}
+    unavailable = await client.post("/cv-adaptations", json=disabled)
+    assert unavailable.status_code == 503, unavailable.text
+    assert unavailable.json()["error"]["code"] == "switch_off"
+    assert await run_for(disabled) is None
+    assert len(calls) == before_calls + 2
+    assert (await options())["credit_balance"] == funded - cost

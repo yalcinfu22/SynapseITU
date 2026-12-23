@@ -162,6 +162,25 @@ class Database:
             yield
 
     @asynccontextmanager
+    async def snapshot(self) -> AsyncIterator[None]:
+        """A read-only transaction of its own in which every statement sees the same committed
+        data (REPEATABLE READ): for a reader that must not see a change in the middle, such as
+        the data export (review of #183). The usual READ COMMITTED of ``transaction()`` stays
+        as it is for every other module. It cannot join an open transaction, because the
+        isolation level is fixed when a transaction starts."""
+        if self._current.get() is not None:
+            raise RuntimeError("snapshot() starts its own transaction; open it outside one")
+        async with self._top_level():
+            # Before the first statement, so the transaction starts with these options.
+            await self.session().connection(
+                execution_options={
+                    "isolation_level": "REPEATABLE READ",
+                    "postgresql_readonly": True,
+                }
+            )
+            yield
+
+    @asynccontextmanager
     async def savepoint(self) -> AsyncIterator[None]:
         """Inside a transaction: a step that may fail without spoiling the transaction. On an
         exception, only the step's changes are undone and the exception is raised again."""

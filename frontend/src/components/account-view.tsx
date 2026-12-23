@@ -7,6 +7,7 @@ import { navigateTo } from "@/lib/auth-navigation";
 import { Fragment, useRef, useState } from "react";
 import { authMessage, useAuth } from "./auth-provider";
 import { ApiRequestError } from "@/lib/api";
+import { DataExport } from "./data-export";
 
 export function AccountView() {
   const t = authTexts[useLanguage().language];
@@ -39,6 +40,7 @@ export function AccountView() {
         <Link href="/search" className="text-action">{t.browse}</Link>
         {user.role === "student" && user.verified && <Link href="/most-fitting" className="text-action">{t.mostFitting}</Link>}
       </nav>
+      <DataExport key={user.id} />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--border)] pt-5">
         <button disabled={pending} onClick={() => void act(true)} className="min-h-11 rounded-full border border-[var(--input-border)] px-5 py-2 font-semibold hover:bg-[var(--surface-hover)] disabled:opacity-50">{pending ? t.wait : t.logout}</button>
         <Link href="/login" className="text-action">{t.switch}</Link>
