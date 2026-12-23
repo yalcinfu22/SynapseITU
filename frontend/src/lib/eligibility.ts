@@ -8,7 +8,10 @@ export interface OpportunityOut {
   title: string;
   description: string;
   institution: string | null;
+  /** The calendar day of the deadline in UTC. For a text, use `closes_at` when it is there. */
   deadline: string | null;
+  /** The instant of the deadline (ISO 8601 with a zone); not in an answer with only a day. */
+  closes_at?: string | null;
 }
 
 export interface RequirementOut {
