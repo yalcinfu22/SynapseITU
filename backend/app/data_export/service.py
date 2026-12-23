@@ -4,9 +4,12 @@ The user confirms the password again, as for account deletion (FR-09). Every exp
 one transaction, so the files agree with each other. When an exporter fails, the user gets an
 error and no zip: never a partial export. No AI provider is called and no allowance is used.
 
-The first phase answers at once, so the service bounds the work of one request (review of
-#183): one export at a time for each user, a pause after each export, and a size limit for the
-files. The limits live in the memory of one backend process. The background job, the
+The first phase answers at once, so the service bounds the work of one request (reviews of
+#183): one export at a time for each user, a pause after each accepted password (also when the
+export then fails), and a size budget that is counted while the rows are read
+(app.data_export.budget), so a large export stops early. The exporters read from one
+read-only snapshot (``Database.snapshot``), so a change in the middle of an export cannot
+make its files disagree. The limits live in the memory of one backend process. The background job, the
 notification when the file is ready and the 24-hour private storage follow when the shared
 outbox (#174) and file storage exist; that job will replace the size limit.
 """
@@ -23,6 +26,7 @@ from uuid import UUID
 from app.auth.current_user import CurrentUser
 from app.auth.passwords import verify_password
 from app.data_export.archive import ExportFile, build_archive
+from app.data_export.budget import budget, too_large
 from app.errors import ApiError, FieldError
 
 logger = logging.getLogger(__name__)
@@ -82,11 +86,9 @@ class DataExportService:
             )
         self._running.add(user.id)
         try:
-            archive = await self._export(user, password)
+            return await self._export(user, password)
         finally:
             self._running.discard(user.id)
-        self._last_export[user.id] = self._clock()
-        return archive
 
     async def _export(self, user: CurrentUser, password: str) -> Archive:
         stored = await self._credentials.password_hash(user.id)
@@ -100,12 +102,18 @@ class DataExportService:
                 "The password was not accepted.",
                 [FieldError(field="password", code="invalid_password", message="Wrong password.")],
             )
+        # The pause starts once the password is accepted, so a failed or too large export
+        # cannot be repeated at once either (second review of #183).
+        self._last_export[user.id] = self._clock()
 
         files: list[ExportFile] = []
         try:
-            async with self._transaction():
-                for exporter in self._exporters:
-                    files += await exporter.export(user)
+            with budget(self._max_content_bytes):
+                async with self._transaction():
+                    for exporter in self._exporters:
+                        files += await exporter.export(user)
+                        if sum(len(f.content) for f in files) > self._max_content_bytes:
+                            raise too_large()
         except ApiError:
             raise
         except Exception:
@@ -115,12 +123,6 @@ class DataExportService:
                 503, "export_unavailable", "Your data could not be exported. Try again later."
             ) from None
 
-        if sum(len(f.content) for f in files) > self._max_content_bytes:
-            raise ApiError(
-                503,
-                "export_too_large",
-                "Your data is too large for an immediate export. Contact the support team.",
-            )
         names = [f.name for f in files]
         if len(names) != len(set(names)):
             raise RuntimeError("Two exporters wrote a file with the same name.")

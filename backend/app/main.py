@@ -235,7 +235,7 @@ def create_app(
         knowledge_search_service = KnowledgeSearchService(
             SqlKnowledgeSearchRepository(database), build_embedding_client()
         )
-        # Each module exports its own tables (#140); one transaction for all of them.
+        # Each module exports its own tables (#140), all from one read-only snapshot.
         data_export_service = DataExportService(
             SqlCredentials(database),
             [
@@ -245,7 +245,7 @@ def create_app(
                 OpportunitiesExporter(database),
                 BoardsExporter(database),
             ],
-            transaction=database.transaction,
+            transaction=database.snapshot,
         )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.

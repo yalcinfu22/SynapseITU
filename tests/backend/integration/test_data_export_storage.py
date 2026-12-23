@@ -12,9 +12,16 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from postgres import drop_database, new_database, query, requires_postgres, url
+from sqlalchemy import text
 
+from app.applications import export as applications_export
 from app.auth.current_user import CurrentUser, authenticate
 from app.auth.passwords import hash_password
+from app.boards import export as boards_export
+from app.data_export.account import SqlCredentials
+from app.data_export.service import DataExportService
+from app.db import Database, create_engine
+from app.errors import ApiError
 from app.main import create_app
 
 pytestmark = requires_postgres
@@ -324,3 +331,128 @@ def test_a_deleted_account_cannot_export(seeded):
     db, _, _ = seeded
     resp = export(db, uuid4(), "student")
     assert (resp.status_code, resp.json()["error"]["code"]) == (401, "not_authenticated")
+
+
+# --- One snapshot and a budget while reading (second review of #183) ---
+
+
+async def test_the_snapshot_is_read_only_repeatable_and_does_not_change_other_transactions(seeded):
+    db, _, _ = seeded
+    engine = create_engine(url(db))
+    database = Database(engine)
+    try:
+        async with database.snapshot():
+            session = database.session()
+            assert await session.scalar(text("SHOW transaction_isolation")) == "repeatable read"
+            assert await session.scalar(text("SHOW transaction_read_only")) == "on"
+            with pytest.raises(RuntimeError):
+                async with database.snapshot():
+                    pass
+        async with database.transaction():  # the same pooled connection is back to normal
+            session = database.session()
+            assert await session.scalar(text("SHOW transaction_isolation")) == "read committed"
+            assert await session.scalar(text("SHOW transaction_read_only")) == "off"
+    finally:
+        await engine.dispose()
+
+
+async def test_an_application_saved_during_the_export_is_not_seen_half(seeded, monkeypatch):
+    """Between the read of the applications and of their history, another request saves an
+    application and its first event. With READ COMMITTED the history had an application that
+    the first read had not seen (KeyError, then 503). The snapshot sees neither of them."""
+    db, ids, hashed = seeded
+    deniz, application = uuid4(), uuid4()
+    query(
+        db,
+        "INSERT INTO users (id, email, name, password_hash, role, institution_id, verified_at)"
+        " VALUES ($1, 'deniz@itu.edu.tr', 'Deniz Person', $2, 'student', $3, $4)",
+        deniz,
+        hashed,
+        ids["itu"],
+        T0,
+    )
+    real = applications_export.read_rows
+    reads = []
+
+    async def save_between(session, statement, params):
+        rows = await real(session, statement, params)
+        reads.append(statement)
+        if len(reads) == 1:  # after the applications, before their history
+            query(
+                db,
+                "INSERT INTO applications (id, opportunity_id, student_id, status, created_at,"
+                " updated_at) VALUES ($1, $2, $3, 'submitted', $4, $4)",
+                application,
+                ids["opp"],
+                deniz,
+                at(9),
+            )
+            query(
+                db,
+                "INSERT INTO application_events (id, application_id, actor_id, previous_status,"
+                " new_status, occurred_at) VALUES ($1, $2, $3, NULL, 'submitted', $4)",
+                uuid4(),
+                application,
+                deniz,
+                at(9),
+            )
+        return rows
+
+    monkeypatch.setattr(applications_export, "read_rows", save_between)
+    engine = create_engine(url(db))
+    database = Database(engine)
+    try:
+        service = DataExportService(
+            SqlCredentials(database),
+            [applications_export.ApplicationsExporter(database)],
+            transaction=database.snapshot,
+        )
+        archive = await service.export(CurrentUser(deniz, "student", True), PASSWORD)
+    finally:
+        await engine.dispose()
+        query(db, "DELETE FROM application_events WHERE application_id = $1", application)
+        query(db, "DELETE FROM applications WHERE id = $1", application)
+        query(db, "DELETE FROM users WHERE id = $1", deniz)
+
+    assert len(reads) == 3
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as files:
+        names = files.namelist()
+    # The export shows the moment it started: Deniz had no application yet.
+    assert "applications.json" not in names
+    assert "application_history.csv" not in names
+
+
+async def test_a_large_export_stops_while_its_first_rows_are_read(seeded, monkeypatch):
+    db, ids, _ = seeded
+    real = boards_export.read_rows
+    reads = []
+
+    async def counted(session, statement, params):
+        reads.append(statement)
+        return await real(session, statement, params)
+
+    monkeypatch.setattr(boards_export, "read_rows", counted)
+
+    class Later:
+        calls = 0
+
+        async def export(self, user):
+            Later.calls += 1
+            return []
+
+    engine = create_engine(url(db))
+    database = Database(engine)
+    try:
+        service = DataExportService(
+            SqlCredentials(database),
+            [boards_export.BoardsExporter(database), Later()],
+            transaction=database.snapshot,
+            max_content_bytes=10,
+        )
+        with pytest.raises(ApiError) as err:
+            await service.export(CurrentUser(ids["ayse"], "student", True), PASSWORD)
+    finally:
+        await engine.dispose()
+    assert (err.value.status, err.value.code) == (503, "export_too_large")
+    assert len(reads) == 1  # the posts query passed the budget: votes, memberships and
+    assert Later.calls == 0  # reports were never read, and no later module ran

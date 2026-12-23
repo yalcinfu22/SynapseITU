@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from app.auth.current_user import CurrentUser
 from app.data_export.archive import Description, ExportFile, list_files
+from app.data_export.budget import read_rows
 from app.db import Database
 
 # The board of a post as words: "general", "institution: …" or "opportunity: …".
@@ -80,7 +81,7 @@ class BoardsExporter:
         params = {"id": user.id}
 
         async def rows(query):
-            return [dict(r) for r in (await session.execute(query, params)).mappings()]
+            return await read_rows(session, query, params)
 
         return [
             *list_files(

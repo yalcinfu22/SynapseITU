@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from app.auth.current_user import CurrentUser
 from app.data_export.archive import Description, ExportFile, list_files
+from app.data_export.budget import read_rows
 from app.db import Database
 
 _APPLICATIONS = text("""
@@ -52,9 +53,9 @@ class ApplicationsExporter:
     async def export(self, user: CurrentUser) -> list[ExportFile]:
         session = self._database.session()
         params = {"id": user.id}
-        applications = [dict(r) for r in (await session.execute(_APPLICATIONS, params)).mappings()]
-        history = [dict(r) for r in (await session.execute(_HISTORY, params)).mappings()]
-        interest = [dict(r) for r in (await session.execute(_INTEREST, params)).mappings()]
+        applications = await read_rows(session, _APPLICATIONS, params)
+        history = await read_rows(session, _HISTORY, params)
+        interest = await read_rows(session, _INTEREST, params)
 
         titles = {a["id"]: a["opportunity"] for a in applications}
         steps: dict[object, list[dict]] = {}

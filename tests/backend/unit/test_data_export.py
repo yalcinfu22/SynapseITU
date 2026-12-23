@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.auth.current_user import CurrentUser, authenticate
 from app.auth.passwords import hash_password
@@ -21,6 +22,7 @@ from app.data_export.archive import (
     json_file,
     list_files,
 )
+from app.data_export.budget import budget, read_rows
 from app.data_export.service import DataExportService
 from app.errors import ApiError
 from app.main import create_app
@@ -322,3 +324,84 @@ def test_the_route_answers_429_for_a_second_export():
     assert route.post({"password": PASSWORD}).status_code == 200
     resp = route.post({"password": PASSWORD})
     assert (resp.status_code, resp.json()["error"]["code"]) == (429, "export_rate_limited")
+
+
+async def test_a_too_large_or_failed_export_also_starts_the_pause():
+    big = json_file("board_posts.json", ["x" * 600], DESC)
+    for exporter in (Exporter(big), Exporter(fail=RuntimeError("db down"))):
+        export = DataExportService(Credentials(), [exporter], clock=Clock(), max_content_bytes=500)
+        with pytest.raises(ApiError) as err:
+            await export.export(USER, PASSWORD)
+        assert err.value.status == 503
+        with pytest.raises(ApiError) as err:  # repeating it at once does no work again
+            await export.export(USER, PASSWORD)
+        assert err.value.code == "export_rate_limited"
+        assert len(exporter.calls) == 1
+
+
+async def test_the_exporters_after_the_size_limit_do_not_run():
+    big = json_file("board_posts.json", ["x" * 600], DESC)
+    later = Exporter()
+    export = DataExportService(
+        Credentials(), [Exporter(big), later], clock=Clock(), max_content_bytes=500
+    )
+    with pytest.raises(ApiError) as err:
+        await export.export(USER, PASSWORD)
+    assert err.value.code == "export_too_large"
+    assert later.calls == []
+
+
+class StreamedRows:
+    """What ``AsyncSession.stream`` gives: rows that arrive one by one, and a close."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.read = 0
+        self.closed = False
+
+    def mappings(self):
+        return self
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.read == len(self.rows):
+            raise StopAsyncIteration
+        self.read += 1
+        return self.rows[self.read - 1]
+
+    async def close(self):
+        self.closed = True
+
+
+class StreamingSession:
+    def __init__(self, rows):
+        self.result = StreamedRows(rows)
+
+    async def stream(self, query, params):
+        return self.result
+
+
+async def test_the_budget_stops_reading_at_the_row_that_passes_the_limit():
+    session = StreamingSession([{"body": "x" * 40, "n": None}] * 5)
+    with budget(100), pytest.raises(ApiError) as err:
+        await read_rows(session, text("SELECT 1"), {})
+    assert (err.value.status, err.value.code) == (503, "export_too_large")
+    assert session.result.read == 3  # 40 + 40 + 40 bytes: the third row passes 100
+    assert session.result.closed
+
+
+async def test_one_budget_counts_the_rows_of_every_query_and_counts_utf8_bytes():
+    with budget(10):
+        assert await read_rows(StreamingSession([{"t": "ğü"}]), text("SELECT 1"), {}) == [
+            {"t": "ğü"}
+        ]  # 4 bytes
+        with pytest.raises(ApiError):
+            await read_rows(StreamingSession([{"t": "abcdefg"}]), text("SELECT 1"), {})
+
+
+async def test_without_a_budget_the_rows_are_not_limited():
+    session = StreamingSession([{"body": "x" * 1000}] * 3)
+    assert len(await read_rows(session, text("SELECT 1"), {})) == 3
+    assert session.result.closed

@@ -4,6 +4,7 @@ from sqlalchemy import text
 
 from app.auth.current_user import CurrentUser
 from app.data_export.archive import Description, ExportFile, list_files
+from app.data_export.budget import read_rows
 from app.db import Database
 
 _OPPORTUNITIES = text("""
@@ -29,10 +30,9 @@ class OpportunitiesExporter:
     async def export(self, user: CurrentUser) -> list[ExportFile]:
         session = self._database.session()
         params = {"id": user.id}
-        rows = [dict(r) for r in (await session.execute(_OPPORTUNITIES, params)).mappings()]
+        rows = await read_rows(session, _OPPORTUNITIES, params)
         requirements: dict[object, list[dict]] = {}
-        for r in (await session.execute(_REQUIREMENTS, params)).mappings():
-            item = dict(r)
+        for item in await read_rows(session, _REQUIREMENTS, params):
             requirements.setdefault(item.pop("opportunity_id"), []).append(item)
         for row in rows:
             row["requirements"] = requirements.get(row.pop("id"), [])

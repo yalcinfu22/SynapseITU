@@ -11,6 +11,7 @@ from sqlalchemy import TextClause, text
 
 from app.auth.current_user import CurrentUser
 from app.data_export.archive import Description, ExportFile, json_file
+from app.data_export.budget import read_rows
 from app.db import Database
 
 _ACCOUNT = text("""
@@ -26,9 +27,8 @@ _PROFILE = text("""
 
 
 async def _one(database: Database, query: TextClause, user_id: UUID) -> dict[str, Any] | None:
-    result = await database.session().execute(query, {"id": user_id})
-    row = result.mappings().one_or_none()
-    return dict(row) if row is not None else None
+    rows = await read_rows(database.session(), query, {"id": user_id})
+    return rows[0] if rows else None
 
 
 class SqlCredentials:
