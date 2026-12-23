@@ -170,11 +170,31 @@ export function changeStatus(request: Request, id: string, action: Action): Prom
 
 // --- The requirement rows of the form ---------------------------------------------------
 
+/** How much a requirement counts. "required" blocks applying when it is not met (eligibility,
+ * WBS-7.1); the other two are plus requirements, which only ranking may use. */
+export type Importance = "required" | "preferred" | "optional";
+export const IMPORTANCES: Importance[] = ["required", "preferred", "optional"];
+
+/** Each level as the stored pair (opportunities/schemas.py): no new field, so every module
+ * that reads must_have and weight keeps working. "optional" keeps the old default weight. */
+export const IMPORTANCE_VALUES: Record<Importance, { must_have: boolean; weight: number }> = {
+  required: { must_have: true, weight: 1 },
+  preferred: { must_have: false, weight: 2 },
+  optional: { must_have: false, weight: 1 },
+};
+
+/** The level of a stored requirement: a plus requirement with weight 2 or more is preferred. */
+export function importanceOf(requirement: { must_have: boolean; weight: number }): Importance {
+  if (requirement.must_have) return "required";
+  return requirement.weight >= IMPORTANCE_VALUES.preferred.weight ? "preferred" : "optional";
+}
+
 /** One editable requirement row: every rule type's inputs as text, so typing never loses input. */
 export interface RequirementRow {
   key: string;
   rule_type: RuleType;
-  must_have: boolean;
+  importance: Importance;
+  /** Kept from the stored requirement until the owner chooses another level. */
   weight: string;
   skill: string;
   language: string;
@@ -192,8 +212,8 @@ export function emptyRow(rule_type: RuleType = "skill"): RequirementRow {
   return {
     key: `row-${rowCounter}`,
     rule_type,
-    must_have: true,
-    weight: "1",
+    importance: "required",
+    weight: String(IMPORTANCE_VALUES.required.weight),
     skill: "",
     language: "",
     level: "B2",
@@ -220,11 +240,16 @@ export function thresholdOf(row: RequirementRow): Record<string, unknown> {
   }
 }
 
+/** The row with another level: its preset weight replaces the stored one. */
+export function withImportance(row: RequirementRow, importance: Importance): RequirementRow {
+  return { ...row, importance, weight: String(IMPORTANCE_VALUES[importance].weight) };
+}
+
 export function requirementOf(row: RequirementRow): RequirementInput {
   return {
     rule_type: row.rule_type,
     threshold: thresholdOf(row),
-    must_have: row.must_have,
+    must_have: IMPORTANCE_VALUES[row.importance].must_have,
     weight: Number(row.weight),
   };
 }
@@ -233,7 +258,7 @@ export function requirementOf(row: RequirementRow): RequirementInput {
 export function rowOf(requirement: Requirement): RequirementRow {
   const t = requirement.threshold;
   const row = emptyRow(requirement.rule_type);
-  row.must_have = requirement.must_have;
+  row.importance = importanceOf(requirement);
   row.weight = String(requirement.weight);
   if (requirement.rule_type === "skill") row.skill = String(t.skill ?? "");
   if (requirement.rule_type === "language") {

@@ -16,11 +16,14 @@ import {
   deadlineToApi,
   deadlineToInput,
   emptyRow,
+  importanceOf,
   requirementOf,
   rowOf,
   thresholdOf,
+  withImportance,
   type Requirement,
 } from "@/lib/opportunities";
+import { languageLabel, languageOptions, LANGUAGE_CODES } from "@/lib/languages";
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -128,6 +131,40 @@ describe("requirement rows and dates", () => {
     });
   });
 
+  it("stores each importance level as must_have and weight, and reads it back", () => {
+    const row = emptyRow("skill");
+    expect(row.importance).toBe("required");
+    expect(requirementOf({ ...row, skill: "Python" })).toMatchObject({ must_have: true, weight: 1 });
+    expect(requirementOf(withImportance(row, "preferred"))).toMatchObject({ must_have: false, weight: 2 });
+    expect(requirementOf(withImportance(row, "optional"))).toMatchObject({ must_have: false, weight: 1 });
+    expect(importanceOf({ must_have: true, weight: 0 })).toBe("required");
+    expect(importanceOf({ must_have: false, weight: 2 })).toBe("preferred");
+    expect(importanceOf({ must_have: false, weight: 7.5 })).toBe("preferred");
+    expect(importanceOf({ must_have: false, weight: 1 })).toBe("optional");
+  });
+
+  it("keeps a stored weight until the owner chooses another level", () => {
+    const stored: Requirement = {
+      id: "r", rule_type: "skill", threshold: { skill: "Go" }, must_have: false, weight: 40,
+    };
+    const row = rowOf(stored);
+    expect(row.importance).toBe("preferred");
+    expect(requirementOf(row)).toMatchObject({ must_have: false, weight: 40 });
+    expect(requirementOf(withImportance(row, "optional"))).toMatchObject({ weight: 1 });
+  });
+
+  it("names every language next to its code, in the page language", () => {
+    expect(LANGUAGE_CODES).toHaveLength(183);
+    expect(languageLabel("en", "en")).toBe("en — English");
+    expect(languageLabel("EN", "tr")).toBe("en — İngilizce");
+    // A code without a name (old data) is shown as it is.
+    expect(languageLabel("e1", "en")).toBe("e1");
+    const { common, others } = languageOptions("en");
+    expect(common.slice(0, 2).map((o) => o.code)).toEqual(["tr", "en"]);
+    expect(others.some((o) => o.code === "tr")).toBe(false);
+    expect(common.length + others.length).toBe(183);
+  });
+
   it("sends the deadline with a time zone and shows it in local time", () => {
     const iso = deadlineToApi("2027-01-31T15:30");
     expect(iso).toMatch(/Z$/);
@@ -183,6 +220,42 @@ describe("creating an opportunity (FR-25)", () => {
       requirements: [{ rule_type: "skill", threshold: { skill: "Python" }, must_have: true, weight: 1 }],
     });
     expect(options.body.deadline).toMatch(/Z$/);
+  });
+
+  it("offers the importance levels with a hint and sends the chosen one", async () => {
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    const importance = screen.getByLabelText(t.importance) as HTMLSelectElement;
+    expect([...importance.options].map((o) => o.textContent)).toEqual([
+      t.importances.required, t.importances.preferred, t.importances.optional,
+    ]);
+    expect(screen.getByText(t.importanceHints.required)).toBeTruthy();
+    fireEvent.change(importance, { target: { value: "preferred" } });
+    expect(screen.getByText(t.importanceHints.preferred)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body.requirements).toEqual([
+      { rule_type: "skill", threshold: { skill: "Python" }, must_have: false, weight: 2 },
+    ]);
+  });
+
+  it("chooses a language by its name and sends its code", async () => {
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(screen.getByLabelText(t.ruleType), { target: { value: "language" } });
+    const select = screen.getByLabelText(new RegExp(`^${t.language}`)) as HTMLSelectElement;
+    expect(within(select).getByRole("option", { name: "en — İngilizce" })).toBeTruthy();
+    fireEvent.change(select, { target: { value: "en" } });
+    fireEvent.change(screen.getByLabelText(t.level), { target: { value: "C1" } });
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body.requirements[0]).toMatchObject({
+      rule_type: "language", threshold: { code: "en", min: "C1" },
+    });
   });
 
   it("saves a draft", async () => {
@@ -496,7 +569,10 @@ describe("the public page (UI-05)", () => {
     render(<OpportunityPage />);
     expect(await screen.findByRole("heading", { name: "Vision lab assistant" })).toBeTruthy();
     expect(screen.getByText("Python")).toBeTruthy();
-    expect(screen.getByText("EN ≥ B2")).toBeTruthy();
+    expect(screen.getByText("İngilizce (EN) ≥ B2")).toBeTruthy();
+    // One badge per level: r1 is required, r2 (a plus with weight 2) preferred.
+    expect(screen.getByText(t.importanceBadges.required)).toBeTruthy();
+    expect(screen.getByText(t.importanceBadges.preferred)).toBeTruthy();
     expect(await screen.findByText(new RegExp(ITU.name))).toBeTruthy();
     expect(state.request).not.toHaveBeenCalled();
     expect(screen.queryByRole("link", { name: t.manage })).toBeNull();
