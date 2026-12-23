@@ -22,6 +22,8 @@ from app.applications.models import (
     Application,
     ApplicationEvent,
     ApplicationView,
+    Member,
+    MemberView,
     Status,
 )
 from app.applications.repository import ApplicationRepository
@@ -39,6 +41,16 @@ class OpportunityReader(Protocol):
     async def get(
         self, user: CurrentUser | None, opportunity_id: UUID, *, for_update: bool = False
     ) -> Opportunity: ...
+
+
+class People(Protocol):
+    """Names of accounts and the current members of an opportunity (``memberships``)."""
+
+    async def names(self, user_ids: list[UUID]) -> dict[UUID, str]: ...
+
+    async def members(self, opportunity_id: UUID, today: date) -> list[Member]:
+        """Current members, once each, the earliest first."""
+        ...
 
 
 class StudentProfiles(Protocol):
@@ -92,6 +104,7 @@ class ApplicationService:
         *,
         profiles: StudentProfiles | None = None,
         memberships: MembershipRecorder | None = None,
+        people: People | None = None,
         events: ApplicationEvents | None = None,
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
@@ -99,6 +112,7 @@ class ApplicationService:
         self.opportunities = opportunities
         self.profiles = profiles
         self.memberships = memberships
+        self.people = people
         self.events = events or NoApplicationEvents()
         self.clock = clock
 
@@ -227,7 +241,25 @@ class ApplicationService:
             opportunity = await self.opportunities.get(user, opportunity_id)
             if opportunity.owner_id != user.id:
                 raise ApiError(403, "not_owner", "Only the opportunity's owner sees applicants.")
-            return await self._views(await self.repository.list_by_opportunity(opportunity.id))
+            views = await self._views(await self.repository.list_by_opportunity(opportunity.id))
+            if self.people is not None and views:
+                names = await self.people.names([v.application.student_id for v in views])
+                for view in views:
+                    view.student_name = names.get(view.application.student_id)
+            return views
+
+    async def members(self, user: CurrentUser | None, opportunity_id: UUID) -> MemberView:
+        """How many accepted students the opportunity has; who they are only for its owner
+        and for the members themselves (names, no contact data)."""
+        async with self.repository.transaction():
+            opportunity = await self.opportunities.get(user, opportunity_id)
+            if self.people is None:
+                return MemberView(count=0, members=None)
+            members = await self.people.members(opportunity.id, self.clock().date())
+        insider = user is not None and (
+            user.id == opportunity.owner_id or any(m.user_id == user.id for m in members)
+        )
+        return MemberView(count=len(members), members=members if insider else None)
 
     # --- Helpers ---
 

@@ -18,10 +18,11 @@ from app.applications.schemas import (
     InterestDecision,
     InterestRequestList,
     InterestRequestOut,
+    MemberList,
     StatusChange,
 )
 from app.applications.service import ApplicationService
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
 from app.errors import ApiError, error_responses
 
 router = APIRouter(tags=["applications"])
@@ -36,6 +37,7 @@ def get_application_service(request: Request) -> ApplicationService:
 
 Service = Annotated[ApplicationService, Depends(get_application_service)]
 User = Annotated[CurrentUser, Depends(get_current_user)]
+Visitor = Annotated[CurrentUser | None, Depends(get_optional_user)]
 
 
 @router.post(
@@ -71,6 +73,13 @@ async def applicants(opportunity_id: UUID, user: User, service: Service) -> Appl
     """The applications to one opportunity, for its owner (UI-06), newest first."""
     views = await service.applicants(user, opportunity_id)
     return ApplicationList(items=[ApplicationOut.of(v) for v in views])
+
+
+@router.get("/opportunities/{opportunity_id}/members", responses=error_responses(404, 422, 503))
+async def members(opportunity_id: UUID, user: Visitor, service: Service) -> MemberList:
+    """How many accepted students work in the opportunity (FR-50). Its owner and its members
+    also see their names; everyone else gets ``members: null``."""
+    return MemberList.of(await service.members(user, opportunity_id))
 
 
 @router.get("/applications/{application_id}", responses=error_responses(401, 403, 404, 422, 503))

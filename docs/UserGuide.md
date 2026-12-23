@@ -102,7 +102,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 
 1. Open **Manage** for one of your published opportunities and find **Applicants**.
 2. Review the application history. A pending application may be moved to **Under review**, **Accept** or **Reject** as allowed by its status.
-3. Confirm a final acceptance or rejection only after reviewing the applicant. Do not treat AI matching as an automatic hiring or academic decision. Account identities may be presented by a reference where the user-directory display is unavailable.
+3. Confirm a final acceptance or rejection only after reviewing the applicant. Do not treat AI matching as an automatic hiring or academic decision. Each applicant is shown by name. Accepted students become members: the **Members** section of the manage page and of the public page lists them by name for you and for the members, while other visitors see only how many students work in the opportunity.
 4. Use the applicant's interest-request action, when available, to contact them; review responses separately on **Interest requests**.
 
 Candidate ranking has an AI service and a frontend component in the referenced revision, but the current opportunity management view does not mount that ranking panel. Do not expect a ranking button in this revision. When the team integrates and enables it, scores and supporting evidence are advisory and the owner must still decide each application manually.

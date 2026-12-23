@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplicantList } from "@/components/applicant-list";
+import { MemberList } from "@/components/member-list";
 import { useAuth } from "@/components/auth-provider";
 import { OpportunityForm } from "@/components/opportunity-form";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
@@ -133,6 +134,8 @@ function Manage({ id }: { id: string }) {
           </Link>
         )}
       </Card>
+
+      {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} />}
 
       {opportunity.status !== "draft" && (
         <section aria-labelledby="applicants-heading">

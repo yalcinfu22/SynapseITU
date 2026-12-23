@@ -95,12 +95,13 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-[var(--muted)]">{t.namesLater}</p>
       <ul className="flex flex-col gap-3">
         {items.map((a, index) => (
           <Card as="li" key={a.id}>
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="min-w-0 font-medium">{t.applicant(index + 1, shortId(a.student_id))}</h3>
+              <h3 className="min-w-0 font-medium">
+                {a.student_name || t.applicant(index + 1, shortId(a.student_id))}
+              </h3>
               <StatusBadge tone={APPLICATION_TONE[a.status]}>{t.status[a.status]}</StatusBadge>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
