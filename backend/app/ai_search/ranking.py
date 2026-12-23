@@ -1,7 +1,19 @@
 """Ranks opportunities by fit with a CV summary (WBS-8.2, D-8.2-03 to D-8.2-05, D-8.2-09).
 
-The Ranker never sees the student: it gets only the CV summary text and the
-opportunities, so no personal data can go into the prompt (NFR-07).
+The Ranker gets the CV summary text of one student and the opportunities. It does not get the
+CV, the profile or the account of the student. The CV summary is personal data of the student,
+and the Ranker sends it to two model servers:
+
+- to the LLM of the ranker settings (``app.ai_search.runtime.ranker_settings``): the CV summary,
+  and the id, the title, the institution and the first 1000 characters of the description of
+  each opportunity of the shortlist (``prompt``);
+- to the embedding model: the CV summary, and the title, the description and the institution
+  of each opportunity of the pool that has no vector in the cache of the Ranker.
+
+Before it sends a text, the Ranker removes e-mail addresses and phone numbers from it
+(``remove_contacts``, NFR-07). It does not check a text for names or for other personal data.
+That the summary has only skills and interests is a rule of the summary worker of the profile
+module, not of the Ranker.
 """
 
 import asyncio

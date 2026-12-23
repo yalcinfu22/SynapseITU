@@ -16,7 +16,7 @@ import {
   type SearchItem,
   type SearchQuery,
 } from "@/lib/eligibility";
-import { formatDate } from "@/lib/format-date";
+import { formatDate, formatDateTime } from "@/lib/format-date";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
 import { commonTexts } from "@/i18n/resources/common";
@@ -60,14 +60,22 @@ const BADGE_ICON: Record<SearchItem["verdict"], IconName> = {
 const MAIN = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6";
 const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)]";
 
+// Rule types that the profile has no field for. For such a requirement the server answers
+// "missing_profile_data" to every student, and the profile page cannot repair it. Remove a
+// type from this list in the change that gives the profile its field.
+const NO_PROFILE_FIELD: ReadonlySet<string> = new Set(["language"]);
+
+function hasNoProfileField(r: RequirementOut): boolean {
+  return r.reason === "missing_profile_data" && NO_PROFILE_FIELD.has(r.rule_type);
+}
+
 function reasonParts(
   r: RequirementOut,
   t: Texts,
 ): { label: string; detail: string } {
-  const label =
-    t.reasons[r.reason as keyof typeof t.reasons] ??
-    r.reason ??
-    "";
+  const label = hasNoProfileField(r)
+    ? t.noProfileField.reason
+    : (t.reasons[r.reason as keyof typeof t.reasons] ?? r.reason ?? "");
 
   return { label, detail: requirementDetail(r) };
 }
@@ -156,9 +164,11 @@ function Result({
 
   const { opportunity: o } = item;
 
-  // Only missing profile data can be fixed on the profile page.
+  // Only missing profile data can be fixed on the profile page, and only when the profile
+  // has a field for it. For the other case the student gets the effect and a way to ask.
+  const noProfileField = item.cannot_check.some(hasNoProfileField);
   const needsProfile = item.cannot_check.some(
-    (r) => r.reason === "missing_profile_data",
+    (r) => r.reason === "missing_profile_data" && !hasNoProfileField(r),
   );
   const hasReasons =
     item.blockers.length > 0 ||
@@ -185,10 +195,16 @@ function Result({
 
         {o.institution && <p className="text-sm">{o.institution}</p>}
 
-        {o.deadline && (
+        {/* The instant, in the time zone of the browser, as on the opportunity's page. The
+            day alone (`deadline`) is the UTC day: only for an answer with no instant. */}
+        {(o.closes_at || o.deadline) && (
           <p className="text-[0.8125rem] text-[var(--muted)]">
             {t.deadline}:{" "}
-            <time dateTime={o.deadline}>{formatDate(o.deadline, language)}</time>
+            {o.closes_at ? (
+              <time dateTime={o.closes_at}>{formatDateTime(o.closes_at, language)}</time>
+            ) : (
+              <time dateTime={o.deadline ?? ""}>{formatDate(o.deadline ?? "", language)}</time>
+            )}
           </p>
         )}
 
@@ -232,11 +248,22 @@ function Result({
           </ul>
         )}
 
-        {(needsProfile || (marking && item.hidden)) && (
+        {noProfileField && (
+          <p className="mt-2 text-sm text-[var(--muted)]">{t.noProfileField.note}</p>
+        )}
+
+        {(needsProfile || noProfileField || (marking && item.hidden)) && (
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
             {needsProfile && (
               <Link href="/profile" className="text-action text-sm">
                 {t.completeProfile}
+              </Link>
+            )}
+
+            {noProfileField && (
+              // The board of the opportunity (FR-27), as on the opportunity's page.
+              <Link href={`/boards?opportunity=${o.id}`} className="text-action text-sm">
+                {t.noProfileField.ask}
               </Link>
             )}
 
@@ -322,8 +349,18 @@ function SearchForm() {
     kind: "idle",
   });
 
-  async function run(query: SearchQuery) {
-    setState({ kind: "loading" });
+  // The last search, so that a "Show again" in the panel can read the results again.
+  const lastQuery = useRef<SearchQuery | null>(null);
+
+  // Each search takes a number. Only the answer of the latest search is shown: an older
+  // answer that comes late is dropped.
+  const latestRun = useRef(0);
+
+  /** Searches. `quiet` keeps the current results on screen until the answer replaces them. */
+  async function run(query: SearchQuery, quiet = false) {
+    const number = ++latestRun.current;
+    lastQuery.current = query;
+    if (!quiet) setState({ kind: "loading" });
 
     try {
       let items: SearchItem[] = [];
@@ -331,8 +368,10 @@ function SearchForm() {
         items = (await searchOpportunities(session, query)).items;
       });
 
+      if (number !== latestRun.current) return;
       setState({ kind: "done", items });
     } catch (err) {
+      if (number !== latestRun.current) return;
       if (
         err instanceof ApiRequestError &&
         err.status === 401
@@ -410,16 +449,20 @@ function SearchForm() {
     }
   }
 
-  /** A "Show again" in the hidden panel: the entry in the results is no longer hidden. */
+  /**
+   * A "Show again" in the hidden panel. An entry already in the results loses its label;
+   * without "Show hidden" the entry was not in the results, so the last search runs again.
+   */
   function shownInPanel(id: string) {
-    setState((s) =>
-      s.kind !== "done"
-        ? s
-        : {
-            kind: "done",
-            items: s.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
-          },
-    );
+    if (state.kind !== "done") return;
+    if (state.items.some((i) => i.opportunity.id === id)) {
+      setState({
+        kind: "done",
+        items: state.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
+      });
+    } else if (lastQuery.current) {
+      void run(lastQuery.current, true);
+    }
   }
 
   /** The two switches. The server applies them; after a search, ask it again. */

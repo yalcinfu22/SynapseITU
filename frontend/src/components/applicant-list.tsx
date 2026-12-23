@@ -3,7 +3,7 @@
 // The applicants of one opportunity, for its owner (WBS-6.1, FR-31, FR-33; UI-06). The owner
 // moves an application to under review, accepted or rejected; accepting and rejecting are
 // final, so they ask first. The owner can also send an interest request to an applicant.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { APPLICATION_TONE } from "@/components/apply-panel";
 import { ApplicationHistory } from "@/components/application-history";
@@ -45,7 +45,19 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
     return () => { live = false; };
   }, [request, opportunityId]);
 
+  // The buttons of a card are disabled while its request works, so the pressed button loses
+  // the focus. When the answer is there, the focus moves to the text of the result.
+  const noteRefs = useRef<Record<string, HTMLParagraphElement | null>>({});
+  const pendingFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current === null || busy !== null) return;
+    noteRefs.current[pendingFocus.current]?.focus();
+    pendingFocus.current = null;
+  });
+
   function note(id: string, ok: boolean, text: string) {
+    pendingFocus.current = id;
     setNotes((n) => ({ ...n, [id]: { ok, text } }));
   }
 
@@ -112,7 +124,8 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
               </Button>
             </div>
             {notes[a.id] && (
-              <p role={notes[a.id].ok ? "status" : "alert"}
+              <p ref={(element) => { noteRefs.current[a.id] = element; }} tabIndex={-1}
+                role={notes[a.id].ok ? "status" : "alert"}
                 className={`mt-2 text-sm ${notes[a.id].ok ? "text-[var(--success-foreground)]" : "text-[var(--error-foreground)]"}`}>
                 {notes[a.id].text}
               </p>

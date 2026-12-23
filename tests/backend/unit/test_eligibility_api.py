@@ -193,6 +193,7 @@ def test_an_eligible_result_has_the_opportunity_fields_and_no_reasons(s):
             "description": "PyTorch models for MRI segmentation.",
             "institution": "ITU",
             "deadline": "2026-12-31",
+            "closes_at": None,  # this store has only the day
         },
         "verdict": "eligible",
         "blockers": [],

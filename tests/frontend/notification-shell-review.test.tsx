@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import { CurrentUserShell } from "@/components/layout/app-shell";
@@ -18,6 +18,11 @@ vi.mock("@/lib/browser-session", () => ({
   },
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/inbox/preferences" }));
+
+// The shell is in the page within some 25 ms, but one role query over the whole shell costs
+// 50 to 250 ms here, more when the machine is busy, so the default wait of 1 s can run out
+// before the second try. This file waits longer; a wait ends as soon as the element is there.
+configure({ asyncUtilTimeout: 5000 });
 
 const student = { role: "student", verified: true, suspended: false };
 beforeEach(() => {
