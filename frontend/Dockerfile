@@ -25,8 +25,10 @@ FROM base AS build
 # NEXT_PUBLIC_* values are inlined at build time, so pass them as build args.
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ARG NEXT_PUBLIC_AUTH_LOCAL_DEMO=false
+ARG NEXT_PUBLIC_DISCOVERY_ENABLED=false
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 ENV NEXT_PUBLIC_AUTH_LOCAL_DEMO=$NEXT_PUBLIC_AUTH_LOCAL_DEMO
+ENV NEXT_PUBLIC_DISCOVERY_ENABLED=$NEXT_PUBLIC_DISCOVERY_ENABLED
 COPY --from=deps /app/frontend/node_modules ./node_modules
 COPY frontend/ ./
 RUN npm run build

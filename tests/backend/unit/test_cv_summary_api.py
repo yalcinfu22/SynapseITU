@@ -185,6 +185,17 @@ def test_pending_summary_returns_200(
     reader.get.assert_awaited_once_with(student.id)
 
 
+@pytest.mark.parametrize("status", ["unsupported", "exhausted"])
+def test_terminal_summary_returns_safe_status(client, reader, status):
+    reader.get.return_value = CvSummaryResult(status=status)
+
+    response = client.get(SUMMARY_URL)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": status, "summary": None}
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_empty_ready_summary_is_valid(
     client,
     reader,

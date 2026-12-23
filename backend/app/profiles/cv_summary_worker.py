@@ -30,6 +30,7 @@ SummaryWorkerOutcome = Literal[
     "ready",
     "retry_scheduled",
     "exhausted",
+    "unsupported",
     "stale",
 ]
 
@@ -107,6 +108,9 @@ class CvSummaryWorker:
 
         if result.status == "ready":
             return "ready"
+
+        if result.status == "unsupported":
+            return "unsupported"
 
         if claim.attempt_count >= MAX_SUMMARY_ATTEMPTS:
             return "exhausted"
@@ -207,7 +211,9 @@ class CvSummaryWorker:
 
         evidence = select_summary_evidence(cv_text)
         if not evidence:
-            return await self._finish(claim, CvSummaryResult(status="pending"))
+            # The immutable document failed local evidence selection. Retrying
+            # the identical text cannot help and must never dispatch it.
+            return await self._finish(claim, CvSummaryResult(status="unsupported"))
 
         if not self._recipient_authorized():
             return await self._release_unused_claim(claim, outcome="not_configured")
