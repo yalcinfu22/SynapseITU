@@ -82,7 +82,7 @@ async def test_semantic_ranking_orders_by_similarity():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         candidates,
         embedder=embedder,
     )
@@ -154,7 +154,7 @@ async def test_low_similarity_results_are_excluded():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         [
             make_candidate(1),
             make_candidate(2),
@@ -179,7 +179,7 @@ async def test_successful_empty_similarity_does_not_fallback():
     )
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         [candidate],
         embedder=embedder,
     )
@@ -725,3 +725,111 @@ async def test_similarity_response_exposes_no_vectors_or_scores():
         "deadline",
         "link",
     }
+
+
+# --- The semantic matches first, then each opportunity that names an interest ---------------
+# The similarity of a short Turkish text and an English interest is often under 0.50. A
+# document that names an interest, by its English or its Turkish catalogue name, is added
+# after the semantic matches. The label stays "similarity" and the embedding calls stay.
+
+
+async def test_documents_that_name_an_interest_follow_the_semantic_matches():
+    candidates = [
+        make_candidate(1, title="Assistant", description="Autonomous systems."),
+        make_candidate(2, title="Robotics lab", description="Lab work."),
+        make_candidate(3, title="Robotics and vision", description="Robotics work."),
+        make_candidate(4, title="Welding", description="Metal work."),
+        make_candidate(5, title="Robotics helper", description="Robotics and Robotics."),
+    ]
+    embedder = ScriptedEmbedder(
+        [
+            [[1.0, 0.0]],
+            [[0.8, 0.6], [0.0, 1.0], [0.9, 0.4359], [0.0, 1.0], [0.0, 1.0]],
+        ]
+    )
+
+    result = await rank_discovery(("Robotics", "Computer vision"), candidates, embedder=embedder)
+
+    # 3 and 1 by similarity; then 3 is not added again; then 2 and 5 by the name, by id.
+    # 4 has neither a similarity nor a name.
+    assert result.mode == "similarity"
+    assert result_ids(result) == [UUID(int=3), UUID(int=1), UUID(int=2), UUID(int=5)]
+    assert [call[1] for call in embedder.calls] == ["query", "document"]
+    assert embedder.calls[0][0] == ["Robotics\nComputer vision"]
+
+    second = ScriptedEmbedder([[[1.0, 0.0]], [[0.8, 0.6]] + [[0.0, 1.0]] * 4])
+    limited = await rank_discovery(("Robotics",), candidates, embedder=second, limit=2)
+    assert len(second.calls) == 2  # the limit adds no call
+    assert result_ids(limited) == [UUID(int=1), UUID(int=2)]
+
+
+async def test_the_turkish_name_of_an_english_interest_finds_a_document():
+    candidates = [
+        make_candidate(1, title="Bilgisayarlı görü proje asistanı", description="Görüntü işleme."),
+        make_candidate(2, title="Veri bilimi stajyeri", description="Veri analizi."),
+        make_candidate(3, title="Frontend geliştirici stajı", description="Arayüz."),
+    ]
+    embedder = ScriptedEmbedder([[[1.0, 0.0]], [[0.0, 1.0]] * 3])
+
+    result = await rank_discovery(
+        ("Computer vision", "Data science"), candidates, embedder=embedder
+    )
+
+    assert result.outcome == "ok"
+    assert result.mode == "similarity"
+    assert result_ids(result) == [UUID(int=1), UUID(int=2)]
+
+
+async def test_a_denied_or_failed_similarity_step_adds_no_named_document():
+    candidates = [make_candidate(1, title="Robotics lab", description="Lab work.")]
+
+    async def denied():
+        return False
+
+    switched_off = await rank_discovery(
+        ("Robotics",),
+        candidates,
+        embedder=ScriptedEmbedder([[[1.0, 0.0]]]),
+        before_dispatch=denied,
+    )
+    assert switched_off.outcome == "switch_off" and switched_off.items == []
+
+    failed = await rank_discovery(
+        ("Robotics",),
+        candidates,
+        embedder=ScriptedEmbedder([AIProviderError("down", retryable=False)]),
+    )
+    assert failed.mode == "full_text" and result_ids(failed) == [UUID(int=1)]
+
+
+@pytest.mark.parametrize(
+    "terms, titles",
+    [
+        # an English interest and Turkish titles, and the other direction
+        (
+            ("Computer vision", "Data science"),
+            ["Veri bilimi stajyeri", "Bilgisayarlı görü ve veri bilimi asistanı", "Kaynakçı"],
+        ),
+        (
+            ("Bilgisayarlı görü", "Veri bilimi"),
+            ["Data science intern", "Computer vision and data science", "Welder"],
+        ),
+        # two names of one interest in a document count once
+        (
+            ("Computer vision", "Data science"),
+            ["Data science / Veri bilimi", "Computer vision, data science", "Welder"],
+        ),
+    ],
+)
+async def test_both_full_text_paths_find_the_other_language(terms, titles):
+    candidates = [
+        make_candidate(i, title=title, description="Assistant work.")
+        for i, title in enumerate(titles, start=1)
+    ]
+    failing = ScriptedEmbedder([AIProviderError("down", retryable=False)])
+
+    for embedder in (None, failing):
+        result = await rank_discovery(terms, candidates, embedder=embedder)
+
+        assert result.mode == "full_text"
+        assert result_ids(result) == [UUID(int=2), UUID(int=1)]
