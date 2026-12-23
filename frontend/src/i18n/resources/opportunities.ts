@@ -48,8 +48,8 @@ const en = {
   },
   importanceHints: {
     required: "Students who do not meet it cannot apply.",
-    preferred: "A plus that counts more in ranking. Students can apply without it.",
-    optional: "A small plus. Students can apply without it.",
+    preferred: "Shown to students as preferred. They can apply without it.",
+    optional: "A plus. Students can apply without it.",
   },
   skill: "Skill, for example Python",
   language: "Language",
@@ -168,8 +168,8 @@ const tr: Texts = {
   },
   importanceHints: {
     required: "Karşılamayan öğrenciler başvuramaz.",
-    preferred: "Sıralamada daha çok sayılan bir artı. Öğrenciler onsuz da başvurabilir.",
-    optional: "Küçük bir artı. Öğrenciler onsuz da başvurabilir.",
+    preferred: "Öğrencilere tercih edilen olarak gösterilir. Onsuz da başvurabilirler.",
+    optional: "Bir artı. Öğrenciler onsuz da başvurabilir.",
   },
   skill: "Beceri, örneğin Python",
   language: "Dil",
