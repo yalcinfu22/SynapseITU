@@ -167,6 +167,22 @@ button:disabled {
   }
 }
 
+/* The home banner: a few stars twinkle slowly and one ring turns very slowly. */
+.twinkle {
+  animation: twinkle-soft 5s ease-in-out infinite both;
+}
+
+.orbit-slow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: star-turn 180s linear infinite;
+}
+
+@keyframes twinkle-soft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 /* The AI symbol makes one turn when a ranking starts. */
 .spark-pop {
   animation: spark-pop 0.9s var(--ease-out-soft);
@@ -217,6 +233,8 @@ button:disabled {
   .rise,
   .dialog-panel[open],
   .spark-pop,
+  .twinkle,
+  .orbit-slow,
   .turning-stars path {
     animation: none;
   }

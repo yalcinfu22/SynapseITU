@@ -16,7 +16,7 @@ The tools search by keywords only, with no embedding call, so NFR-17 does not ap
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -43,7 +43,7 @@ from app.chatbot_tools.schemas import (
     Source,
 )
 from app.eligibility.models import Opportunity
-from app.eligibility.rules import accepts_applications
+from app.eligibility.rules import accepts_applications, clocks
 from app.redaction import remove_contacts
 from app.text import best_matches, fold, tokenize
 
@@ -99,11 +99,12 @@ class ChatbotTools:
         self,
         opportunities: Opportunities,
         records: UniversityRecords,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] | None = None,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self._opportunities = opportunities
         self._records = records
-        self._today = today
+        self._now, self._today = clocks(today, now)
         self._tools = {
             "search_opportunities": _Tool(
                 "Search the open opportunities by keywords, institution and deadline. "
@@ -169,16 +170,17 @@ class ChatbotTools:
     # --- Opportunities -----------------------------------------------------------------------
 
     async def _open(self) -> list[Opportunity]:
-        today = self._today()
+        today, now = self._today(), self._now and self._now()
         return [
             o
             for o in await self._opportunities.open_opportunities()
-            if accepts_applications(o, today)
+            if accepts_applications(o, today, now)
         ]
 
     async def _opportunity(self, opportunity_id: str) -> Opportunity | None:
         found = await self._opportunities.opportunity(opportunity_id)
-        return found if found and accepts_applications(found, self._today()) else None
+        now = self._now and self._now()
+        return found if found and accepts_applications(found, self._today(), now) else None
 
     async def _search_opportunities(self, p: SearchOpportunitiesIn) -> OpportunitiesAnswer:
         items = await self._open()

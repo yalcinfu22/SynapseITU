@@ -233,8 +233,9 @@ def create_app(
         eligibility_store = SqlEligibilityStore(database, opportunity_service)
         eligibility_service = EligibilityService(
             eligibility_store,
-            today=lambda: datetime.now(UTC).date(),
             hidden=SqlHiddenOpportunities(database),
+            # The instant: a deadline ends at its time, as in the opportunity module.
+            now=lambda: datetime.now(UTC),
         )
         # Use the same profile read for applications and search.
         application_service = ApplicationService(
