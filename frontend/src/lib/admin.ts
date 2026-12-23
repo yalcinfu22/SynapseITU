@@ -10,7 +10,7 @@ export const numericKeys = [
   "monthly_limit", "answer_upvote_reward", "accepted_answer_reward", "profile_completion_reward",
   "verified_user_post_reward", "minimum_question_boost", "extra_cv_adaptor_run_cost",
 ] as const;
-export const features = ["ai_search", "cv_adaptor", "cv_summary", "discovery", "candidate_ranking", "chatbot"] as const;
+export const features = ["ai_search", "cv_adaptor", "cv_summary", "discovery", "candidate_ranking", "chatbot", "knowledge_search"] as const;
 export function validSetting(key: string, value: string) {
   const minimum = key === "minimum_question_boost" ? 1 : 0;
   return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) &&

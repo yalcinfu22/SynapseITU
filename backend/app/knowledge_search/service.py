@@ -6,7 +6,7 @@ A question is searched two ways and the lists are merged with reciprocal rank fu
   embeddings of the posts (pgvector, cosine distance);
 - full-text search: the words of the question are looked up in the posts (PostgreSQL).
 
-When the embedding call fails or times out, or no embedding client is configured, the answer
+When semantic search is off, unavailable or times out, the answer
 comes from the full-text search alone and says so (``mode="full_text"``, FR-52). The answer
 is a list of snippets that each link to their post; an empty list means no answer was found.
 """
@@ -17,8 +17,11 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.ai.embeddings import EmbeddingClient
 from app.ai.errors import AIError
+from app.ai_search.ports import FeatureSwitch
 from app.knowledge_search.models import Hit, Mode, PostView, SearchResult, Snippet
 from app.knowledge_search.repository import KnowledgeSearchRepository
 from app.redaction import remove_contacts
@@ -103,11 +106,13 @@ class KnowledgeSearchService:
         repository: KnowledgeSearchRepository,
         embeddings: EmbeddingClient | None,
         *,
+        switch: FeatureSwitch | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         query_timeout_s: float = QUERY_TIMEOUT_S,
     ) -> None:
         self.repository = repository
         self.embeddings = embeddings
+        self.switch = switch
         self.clock = clock
         self.query_timeout_s = query_timeout_s
 
@@ -130,8 +135,15 @@ class KnowledgeSearchService:
         snippets = [snippet(views[p], terms) for p in post_ids if p in views]
         return SearchResult(snippets, mode)
 
+    async def _semantic_enabled(self) -> bool:
+        # Settings failure must keep remote processing off and lexical search available.
+        try:
+            return self.switch is not None and await self.switch.is_on(FEATURE) is True
+        except (SQLAlchemyError, OSError):
+            return False
+
     async def _embed_question(self, question: str) -> list[float] | None:
-        if self.embeddings is None:
+        if self.embeddings is None or not await self._semantic_enabled():
             return None
         try:
             async with asyncio.timeout(self.query_timeout_s):
@@ -168,11 +180,11 @@ class KnowledgeSearchService:
 
     async def _index_batch(self, batch_size: int) -> tuple[int, int]:
         """(posts read, embeddings saved) of one batch."""
-        if self.embeddings is None or self.model is None:
+        if self.embeddings is None or self.model is None or not await self._semantic_enabled():
             return 0, 0
         async with self.repository.transaction():
             pending = await self.repository.pending_posts(self.model, batch_size)
-        if not pending:
+        if not pending or not await self._semantic_enabled():
             return 0, 0
         try:
             # Contact data never leaves for the provider (NFR-07). The content hash stays the
