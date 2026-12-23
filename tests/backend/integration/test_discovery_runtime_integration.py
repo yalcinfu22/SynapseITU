@@ -204,8 +204,13 @@ async def test_standalone_auth_current_sources_catalogue_and_switch(
                ON CONFLICT (key) DO UPDATE SET value = 'true', updated_at = now()"""
         )
         app = create_app(runtime_config=config)
+        pause_forward = False
+        forward_entered, release_forward = asyncio.Event(), asyncio.Event()
 
         async def loopback(request):
+            if pause_forward and request.url.path == "/discovery/interests":
+                forward_entered.set()
+                await release_forward.wait()
             assert str(request.url).startswith(LOCAL_DISCOVERY_URL + "/discovery/")
             # Separate ASGI applications with real token/session and data checks;
             # MockTransport substitutes only the network hop in this regression.
@@ -273,13 +278,30 @@ async def test_standalone_auth_current_sources_catalogue_and_switch(
                 assert (await search("/discovery/availability")).json() == {"enabled": False}
                 assert (await search()).json()["outcome"] == "switch_off"
                 await connection.execute(
-                    "UPDATE users SET suspended_at = now() WHERE id = $1", student
+                    "UPDATE users SET suspended_at = now() WHERE id = $1", other
                 )
-                assert (await search()).status_code == 403
+                assert (await search(auth=other_headers)).status_code == 403
                 await connection.execute(
                     "UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1", other
                 )
                 assert (await search(auth=other_headers)).status_code == 401
+                if not real_process:
+                    # The gateway has already admitted this request. Deletion must
+                    # still be checked by the independent Discovery boundary.
+                    pause_forward = True
+                    pending = asyncio.create_task(search("/discovery/interests"))
+                    try:
+                        await asyncio.wait_for(forward_entered.wait(), timeout=5)
+                        await connection.execute("DELETE FROM users WHERE id = $1", student)
+                    finally:
+                        release_forward.set()
+                    stale = await asyncio.wait_for(pending, timeout=5)
+                    assert stale.status_code == 401
+                    assert "items" not in stale.json()
+                else:
+                    await connection.execute("DELETE FROM users WHERE id = $1", student)
+                assert (await search()).status_code == 401
+                assert (await search("/discovery/interests")).status_code == 401
             if real_process:
                 # Use a fresh, valid student session so failure is from the
                 # dead Discovery process, not authentication.

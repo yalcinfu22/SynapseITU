@@ -10,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from test_account_erasure_storage import (
     CONFIG,
+    OPPORTUNITY,
+    OWNER,
     PASSWORD,
     STUDENT,
     delete_test_account,
@@ -20,6 +22,7 @@ from test_account_erasure_storage import erasure_sessions as erasure_sessions
 from app.auth.deletion import AccountDeletion, SqlAccountDeletion
 from app.credits import ledger
 from app.credits.erasure import prepare_credit_erasure
+from app.credits.service import CreditSettings, PostgresCredits
 from app.errors import ApiError
 
 UID = STUDENT.id
@@ -215,6 +218,196 @@ async def test_credit_blockers_leave_the_user_and_ledger_intact(credits, blocker
         await read(credits, "SELECT user_id FROM credit_accounts WHERE user_id=:id", id=UID) == UID
     )
     assert await read(credits, "SELECT count(*) FROM account_erasure_log") == 0
+
+
+@pytest.mark.parametrize(
+    "kind,amount", [("profile", 0), ("profile", 10), ("upvote", 0), ("upvote", 2)]
+)
+async def test_real_reward_methods_block_identifying_history_even_without_a_balance(
+    credits, kind, amount
+):
+    service = PostgresCredits(None, None)
+    answer = uuid4()
+    async with credits.begin() as db:
+        connection = await driver(db)
+        if kind == "profile":
+            assert (
+                await service.reward_profile(
+                    connection, policy=CreditSettings(profile_completion_reward=amount), user_id=UID
+                )
+                == amount
+            )
+            if amount:
+                account = await ledger.user_account(connection, UID)
+                await ledger.post_transfer(
+                    connection, ledger.Transfer("spent", "cv_charge", account, "treasury", amount)
+                )
+        else:
+            assert (
+                await service.reward_upvote(
+                    connection,
+                    policy=CreditSettings(answer_upvote_reward=amount),
+                    answer_id=answer,
+                    voter_id=UID,
+                    author_id=OWNER,
+                )
+                == amount
+            )
+    with pytest.raises(ApiError) as blocked:
+        await erase(credits)
+    assert blocked.value.code == "deletion_blocked"
+    assert await read(credits, "SELECT count(*) FROM users WHERE id=:uid", uid=UID) == 1
+    assert await read(credits, "SELECT count(*) FROM credit_reward_events") == 1
+
+
+@pytest.mark.parametrize("kind", ["profile", "upvote"])
+async def test_reward_writer_cannot_pass_deletion_after_the_source_is_locked(credits, kind):
+    service = PostgresCredits(None, None)
+    pair = await login(credits, STUDENT)
+    prepared, release = asyncio.Event(), asyncio.Event()
+
+    async def pause(db, user_id):
+        await prepare_credit_erasure(db, user_id)
+        prepared.set()
+        await release.wait()
+        return ()
+
+    async def award(db):
+        connection = await driver(db)
+        if kind == "profile":
+            return await service.reward_profile(
+                connection, policy=CreditSettings(profile_completion_reward=0), user_id=UID
+            )
+        return await service.reward_upvote(
+            connection,
+            policy=CreditSettings(answer_upvote_reward=0),
+            answer_id=uuid4(),
+            voter_id=UID,
+            author_id=OWNER,
+        )
+
+    deletion = asyncio.create_task(delete_test_account(credits, STUDENT, pair.access_token, pause))
+    try:
+        await asyncio.wait_for(prepared.wait(), timeout=5)
+        with pytest.raises(asyncpg.LockNotAvailableError):
+            async with credits.begin() as db:
+                await db.execute(text("SET LOCAL lock_timeout='300ms'"))
+                await award(db)
+    finally:
+        release.set()
+    assert await asyncio.wait_for(deletion, timeout=5) == "deleted"
+    with pytest.raises(ledger.CreditError, match="no longer active"):
+        async with credits.begin() as db:
+            await award(db)
+    assert await read(credits, "SELECT count(*) FROM credit_reward_events") == 0
+
+
+async def test_adaptation_claim_blocks_then_settled_result_cascades_with_durable_cv_cleanup(
+    credits,
+):
+    document, storage_key, run, adaptation = (uuid4() for _ in range(4))
+    digest = "a" * 64
+    async with credits.begin() as db:
+        await db.execute(
+            text("""
+                INSERT INTO cv_documents
+                    (id,user_id,storage_key,size_bytes,consent_version,consented_at,uploaded_at)
+                VALUES (:document,:uid,:storage,1000,:digest,now(),now())
+            """),
+            {"document": document, "uid": UID, "storage": storage_key, "digest": digest},
+        )
+        await db.execute(
+            text(
+                "INSERT INTO credit_cv_runs(id,user_id,request_key,cost) VALUES (:run,:uid,'adapt',0)"
+            ),
+            {"run": run, "uid": UID},
+        )
+        await db.execute(
+            text("""
+                INSERT INTO cv_adaptor_claims
+                    (run_id,student_id,cv_document_id,opportunity_id,consent_version,requirements_digest)
+                VALUES (:run,:uid,:document,:opportunity,:digest,:digest)
+            """),
+            {
+                "run": run,
+                "uid": UID,
+                "document": document,
+                "opportunity": OPPORTUNITY,
+                "digest": digest,
+            },
+        )
+
+    with pytest.raises(ApiError) as blocked:
+        await erase(credits)
+    assert blocked.value.code == "deletion_blocked"
+    assert await read(credits, "SELECT count(*) FROM cv_adaptor_claims") == 1
+    assert await read(credits, "SELECT count(*) FROM account_erasure_log") == 0
+
+    async with credits.begin() as db:
+        await db.execute(text("DELETE FROM cv_adaptor_claims WHERE run_id=:run"), {"run": run})
+        await db.execute(
+            text("UPDATE credit_cv_runs SET state='succeeded' WHERE id=:run"), {"run": run}
+        )
+        await db.execute(
+            text("""
+                INSERT INTO cv_adaptations
+                    (id,student_id,cv_document_id,opportunity_id,credit_run_id,
+                     consent_version,source_digest,requirements_digest,assessments)
+                VALUES (:adaptation,:uid,:document,:opportunity,:run,
+                        :digest,:digest,:digest,'[{}]'::jsonb)
+            """),
+            {
+                "adaptation": adaptation,
+                "uid": UID,
+                "document": document,
+                "opportunity": OPPORTUNITY,
+                "run": run,
+                "digest": digest,
+            },
+        )
+        await db.execute(
+            text(
+                "INSERT INTO cv_suggestions(adaptation_id,ordinal,payload) VALUES (:id,0,'{}'::jsonb)"
+            ),
+            {"id": adaptation},
+        )
+
+    assert await erase(credits) == "deletion_in_progress"
+    for table in (
+        "cv_documents",
+        "credit_cv_runs",
+        "cv_adaptations",
+        "cv_suggestions",
+        "cv_adaptor_claims",
+    ):
+        assert await read(credits, f"SELECT count(*) FROM {table}") == 0
+    assert (
+        await read(
+            credits,
+            "SELECT count(*) FROM cv_file_intents WHERE storage_key=:key",
+            key=storage_key,
+        )
+        == 1
+    )
+    with pytest.raises(DBAPIError):
+        async with credits.begin() as db:
+            await db.execute(
+                text("""
+                    INSERT INTO cv_adaptations
+                        (id,student_id,cv_document_id,opportunity_id,credit_run_id,
+                         consent_version,source_digest,requirements_digest,assessments)
+                    VALUES (:adaptation,:uid,:document,:opportunity,:run,
+                            :digest,:digest,:digest,'[{}]'::jsonb)
+                """),
+                {
+                    "adaptation": uuid4(),
+                    "uid": UID,
+                    "document": document,
+                    "opportunity": OPPORTUNITY,
+                    "run": run,
+                    "digest": digest,
+                },
+            )
 
 
 async def test_confirmation_failure_rolls_back_credit_detachment_and_cleanup(credits):

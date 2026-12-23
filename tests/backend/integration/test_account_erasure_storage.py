@@ -138,6 +138,22 @@ async def seed(conn):
         STUDENT.id,
         POST,
     )
+    conversation = uuid4()
+    await conn.execute(
+        "INSERT INTO conversations(id,student_id) VALUES ($1,$2)", conversation, STUDENT.id
+    )
+    await conn.execute(
+        "INSERT INTO chat_messages(conversation_id,role,text) VALUES ($1,'user','Private question')",
+        conversation,
+    )
+    await conn.execute(
+        """INSERT INTO chat_turn_receipts
+           (student_id,request_id,conversation_id,question,result)
+           VALUES ($1,$2,$3,'Private question','{}'::jsonb)""",
+        STUDENT.id,
+        uuid4(),
+        conversation,
+    )
 
 
 async def login(sessions, actor):
@@ -187,6 +203,8 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
             ("notification_preferences", "user_id"),
             ("notification_receipts", "recipient_id"),
             ("notifications", "recipient_id"),
+            ("conversations", "student_id"),
+            ("chat_turn_receipts", "student_id"),
             ("applications", "student_id"),
             ("interest_requests", "student_id"),
         ]:
@@ -207,6 +225,7 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
 
     async with sessions() as db:
         assert await db.scalar(text("SELECT count(*) FROM application_events")) == 0
+        assert await db.scalar(text("SELECT count(*) FROM chat_messages")) == 0
         assert await db.scalar(text("SELECT count(*) FROM post_embeddings")) == 1
         post = (
             await db.execute(text("SELECT author_id, body, search_document::text FROM posts"))
