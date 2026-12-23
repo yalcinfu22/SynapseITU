@@ -52,10 +52,6 @@ PENDING_AREAS: tuple[Description, ...] = (
         "Sohbet asistanı konuşmalarınız: sistem bunları kalıcı olarak saklamıyor (WBS-10.3)",
         "Your chatbot conversations: the system does not store them permanently (WBS-10.3)",
     ),
-    Description(
-        "Gizlediğiniz fırsatlar (#139)",
-        "Opportunities you hid (#139)",
-    ),
 )
 
 _NEVER = Description(

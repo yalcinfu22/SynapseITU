@@ -62,6 +62,7 @@ JSON keeps every text as it is stored. The README says this in both languages.
 | `interest_requests.*` | `applications/export.py` (WBS-6.1) | Requests sent and received; the other person only by role |
 | `opportunities.*` | `opportunities/export.py` (WBS-5.1) | An owner's opportunities with their requirements |
 | `board_posts.*`, `board_votes.*`, `board_memberships.*`, `reports.*` | `boards/export.py` (WBS-9.1) | Own posts, votes, memberships and the reports the user made |
+| `hidden_opportunities.*` | `eligibility/export.py` (WBS-7.1, #139) | The opportunities a student hid: title, institution and time. A closed one stays; a deleted one is gone with its mark |
 
 **Never in the zip:** password hashes, tokens and other secrets; another user's e-mail, name, id
 or post text (their posts appear only by thread title and link, as on the pages); an owner does
@@ -70,8 +71,8 @@ audit entries; embeddings. The PostgreSQL test seeds a second student and an own
 e-mails, names and text and checks that none of them is in the zip.
 
 **Not exported yet** (named in the README): CV file and summary (WBS-3.1/4.2), credits and AI
-allowance (WBS-11.1, #172), notifications and preferences (WBS-12.1, #174), AI runs, chatbot
-conversations (held only in memory today) and hidden opportunities (#139: Furkan's #145).
+allowance (WBS-11.1, #172), notifications and preferences (WBS-12.1, #174), AI runs and chatbot
+conversations (held only in memory today).
 
 ## Adding an exporter
 
