@@ -4,6 +4,7 @@
 // Each answer links the records it used (NFR-24). A failure keeps the conversation, and the
 // student can send the question again (FR-54). Page body only: the layout comes with WBS-14.4.
 import Link from "next/link";
+import { useAuth } from "@/components/auth-provider";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/chat";
@@ -38,6 +39,7 @@ function errorKey(err: unknown): ErrorKey {
   if (err.status === 401) return "loginRequired";
   if (err.code === "not_verified") return "notVerified";
   if (err.code === "not_configured") return "notConfigured";
+  if (err.code === "chat_busy") return "busy";
   if (err.code === "ai_unavailable") return "ai_unavailable";
   return "general";
 }
@@ -63,9 +65,9 @@ function Message({ entry, t }: { entry: Entry; t: Texts }) {
   const mine = entry.role === "user";
   return (
     <li className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-      <div className={`max-w-[80%] rounded-lg px-4 py-2 ${mine ? "bg-gray-900 text-white" : "bg-gray-100"}`}>
+      <div className={`min-w-0 max-w-[95%] sm:max-w-[80%] rounded-xl px-4 py-3 ${mine ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "border border-[var(--border)] bg-[var(--surface)]"}`}>
         <p className="sr-only">{mine ? t.you : t.assistant}</p>
-        <p className="whitespace-pre-wrap">{entry.text}</p>
+        <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.text}</p>
         {entry.sources && entry.sources.length > 0 && (
           <div className="mt-2 text-sm">
             <p className="font-medium">{t.sources}</p>
@@ -84,10 +86,28 @@ function Message({ entry, t }: { entry: Entry; t: Texts }) {
 }
 
 export default function ChatPage() {
+  const { user, ready } = useAuth();
+  const { language } = useLanguage();
+  const t = texts[language];
+  if (!ready || !user || user.role !== "student" || !user.verified || user.suspended) {
+    return <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8">
+      <h1 className="text-2xl font-semibold">{t.title}</h1>
+      <p className="mt-4">{!ready ? t.loading : !user ? t.errors.loginRequired :
+        user.suspended || user.role !== "student" ? t.errors.studentOnly : t.errors.notVerified}</p>
+      {ready && !user && <Link href="/login" className="underline">{t.login}</Link>}
+    </main>;
+  }
+  return <ChatView key={`${user.id}:${user.sessionGeneration}:${user.role}`} />;
+}
+
+function ChatView() {
+  const { user, request, isCurrentIdentity } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   // A new conversation makes the answers of older requests stale (#95 review).
   const generation = useRef(0);
+  const busy = useRef(false);
+  const retryKey = useRef<string | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -95,24 +115,30 @@ export default function ChatPage() {
   const sending = status.kind === "sending";
 
   async function send(question: string, again = false) {
+    if (busy.current || !user) return;
+    busy.current = true;
     const current = generation.current;
-    const stale = () => current !== generation.current;
+    const stale = () => current !== generation.current ||
+      !isCurrentIdentity(user.id, user.sessionGeneration, user.role);
+    const key = again && retryKey.current ? retryKey.current : crypto.randomUUID();
+    retryKey.current = key;
     if (!again) setEntries((list) => [...list, { role: "user", text: question }]);
     setStatus({ kind: "sending" });
     try {
       // The conversation exists before the question, so a failed first question keeps it.
       let id = conversationId;
       if (id === null) {
-        id = (await startConversation()).conversation_id;
+        id = (await startConversation(request)).conversation_id;
         if (stale()) return;
         setConversationId(id);
       }
-      const result = await sendMessage({ conversationId: id, text: question, key: crypto.randomUUID() });
+      const result = await sendMessage(request, { conversationId: id, text: question, key });
       if (stale()) return;
       if (result.outcome !== "ok" || !result.message) {
         setStatus({ kind: "outcome", outcome: result.outcome as Exclude<ChatOutcome, "ok"> });
         return;
       }
+      retryKey.current = null;
       const { kind, text, sources } = result.message;
       setEntries((list) => [...list, { role: "assistant", text, kind, sources }]);
       setStatus({ kind: "idle" });
@@ -120,6 +146,8 @@ export default function ChatPage() {
       if (stale()) return;
       // The question stays on the page and in the conversation (FR-54).
       setStatus({ kind: "failed", error: errorKey(err), question });
+    } finally {
+      if (current === generation.current) busy.current = false;
     }
   }
 
@@ -145,6 +173,8 @@ export default function ChatPage() {
 
   function newConversation() {
     generation.current += 1;
+    busy.current = false;
+    retryKey.current = null;
     setEntries([]);
     setConversationId(null);
     setDraft("");
@@ -152,14 +182,14 @@ export default function ChatPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-8">
+    <main id="main-content" tabIndex={-1} className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-8">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t.title}</h1>
         <button type="button" onClick={newConversation} className="rounded border px-3 py-1 text-sm">
           {t.newConversation}
         </button>
       </div>
-      <p className="text-sm text-gray-600">{t.intro}</p>
+      <p className="text-sm text-[var(--muted)]">{t.intro}</p>
 
       <ol className="flex flex-col gap-3" aria-live="polite">
         {entries.map((entry, n) => (
@@ -167,12 +197,12 @@ export default function ChatPage() {
         ))}
       </ol>
 
-      {sending && <p className="text-sm text-gray-600">{t.writing}</p>}
+      {sending && <p className="text-sm text-[var(--muted)]">{t.writing}</p>}
       {status.kind === "outcome" && <p className="rounded bg-yellow-50 p-2 text-sm">{t.outcomes[status.outcome]}</p>}
       {status.kind === "failed" && (
         <div className="flex flex-col gap-2 rounded bg-red-50 p-2 text-sm">
           <p>{t.errors[status.error]}</p>
-          {status.error === "ai_unavailable" && (
+          {["ai_unavailable", "busy", "general"].includes(status.error) && (
             <button
               type="button"
               onClick={() => void send(status.question, true)}
@@ -200,7 +230,7 @@ export default function ChatPage() {
         <button
           type="submit"
           disabled={sending || !draft.trim()}
-          className="self-end rounded bg-gray-900 px-4 py-1 text-white disabled:opacity-50"
+          className="self-end rounded bg-[var(--primary)] px-4 py-2 text-[var(--primary-foreground)] disabled:opacity-50"
         >
           {t.send}
         </button>
