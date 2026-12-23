@@ -811,6 +811,34 @@ describe("hide and show again (#139)", () => {
     expect(screen.queryByRole("link", { name: MSC.opportunity.title })).toBeNull();
   });
 
+  it("brings an opportunity back that is shown again while a search is loading", async () => {
+    backend(["vision"]);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const showAgain = await screen.findByRole("button", { name: t.showAgain });
+
+    // The server answers the search before the "Show again", and the answer arrives after the click.
+    const server = fetchMock.getMockImplementation()!;
+    let release!: () => void;
+    let gate: Promise<void> | null = new Promise((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const response = await server(input, init);
+      if (new URL(input).pathname === "/eligibility/opportunities" && gate) {
+        const wait = gate;
+        gate = null;
+        await wait;
+      }
+      return response;
+    });
+    search();
+    await waitFor(() => expect(gate).toBeNull());
+    fireEvent.click(showAgain);
+    await act(async () => { release(); });
+
+    await waitFor(() => expect(marks.has("vision")).toBe(false));
+    expect(await screen.findByRole("link", { name: VISION.opportunity.title })).toBeTruthy();
+  });
+
   it("removes an entry from the hidden list with Show again", async () => {
     backend(["vision", "msc"]);
     await open();

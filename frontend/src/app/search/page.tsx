@@ -452,10 +452,11 @@ function SearchForm() {
   /**
    * A "Show again" in the hidden panel. An entry already in the results loses its label;
    * without "Show hidden" the entry was not in the results, so the last search runs again.
+   * It also runs again when it is still loading: its answer can be from before the "Show again".
    */
   function shownInPanel(id: string) {
-    if (state.kind !== "done") return;
-    if (state.items.some((i) => i.opportunity.id === id)) {
+    if (state.kind !== "done" && state.kind !== "loading") return;
+    if (state.kind === "done" && state.items.some((i) => i.opportunity.id === id)) {
       setState({
         kind: "done",
         items: state.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
