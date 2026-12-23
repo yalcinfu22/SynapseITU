@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.ai_usage import UsageReader, create_ai_usage_router
 from app.admin.api import create_admin_router
 from app.admin.moderation_api import moderation_router
 from app.admin.moderation_delivery import deliver_moderation_notices
@@ -38,7 +39,9 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.export import BoardsExporter
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
+from app.catalogue.api import router as catalogue_router
 from app.chatbot.api import router as chatbot_router
+from app.chatbot.runtime import ChatRuntimeConfig, open_chat_runtime
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
@@ -117,6 +120,8 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    ai_usage_reader: UsageReader | None = None,
+    chat_config: ChatRuntimeConfig | None = None,
     discovery_gateway: DiscoveryGateway | None = None,
 ) -> FastAPI:
     """``database_url`` connects the modules to PostgreSQL (``DATABASE_URL`` for the running
@@ -139,6 +144,10 @@ def create_app(
         and profile_config.database_url != make_url(async_database_url(database_url))
     ):
         raise ValueError("profile and application runtime must use the same database")
+    if chat_config is not None and (
+        database_url is None or opportunity_service is not None or board_service is not None
+    ):
+        raise ValueError("Chatbot requires the real PostgreSQL opportunity runtime")
     if cv_adaptor_config is not None and profile_config is None:
         raise ValueError("CV Adaptor requires the private profile runtime")
     if cv_summary_config is not None:
@@ -169,11 +178,16 @@ def create_app(
                             cv_summary_config=cv_summary_config,
                         )
                     )
+                if chat_config is not None:
+                    app.state.chat_service = await stack.enter_async_context(
+                        open_chat_runtime(chat_config, database, eligibility_store)
+                    )
                 jobs = [asyncio.create_task(job()) for job in app.state.background_jobs]
                 try:
                     yield
                 finally:
                     app.state.profile_runtime = None
+                    app.state.chat_service = None
         finally:  # also when startup or shutdown fails (review of #68)
             for job in jobs:
                 job.cancel()
@@ -187,6 +201,7 @@ def create_app(
     install_security_headers(app)
     app.state.background_jobs = []
     app.state.profile_runtime = None
+    app.state.chat_service = None
     if profile_config is not None:
         install_profile_runtime_dependencies(app)
 
@@ -221,8 +236,9 @@ def create_app(
         eligibility_store = SqlEligibilityStore(database, opportunity_service)
         eligibility_service = EligibilityService(
             eligibility_store,
-            today=lambda: datetime.now(UTC).date(),
             hidden=SqlHiddenOpportunities(database),
+            # The instant: a deadline ends at its time, as in the opportunity module.
+            now=lambda: datetime.now(UTC),
         )
         # Use the same profile read for applications and search.
         application_service = ApplicationService(
@@ -293,6 +309,7 @@ def create_app(
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.include_router(create_ai_usage_router(ai_usage_reader or app.state.ai_usage_reader))
         app.state.background_jobs.append(
             lambda: deliver_import_failure_notices(session_factory(engine))
         )
@@ -338,6 +355,7 @@ def create_app(
     )
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
+    app.include_router(catalogue_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
@@ -353,6 +371,7 @@ app = create_app(
     moderation_enabled=os.environ.get("SYNAPSEITU_MODERATION") == "enabled",
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
+    chat_config=ChatRuntimeConfig.from_env(),
     cv_adaptor_config=CvAdaptorConfig.from_env(),
     cv_summary_config=CvSummaryConfig.from_env(),
     discovery_gateway=DiscoveryGateway.from_env(),

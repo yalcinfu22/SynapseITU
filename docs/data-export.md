@@ -69,7 +69,9 @@ the rest of the archive as usual. For a current CV, the exporter reads the origi
 from the verified private volume. It includes
 the stored summary only when ready under the current consent revision. It does not generate
 a new summary or include storage keys. A student who uploaded under an older revision still
-receives the original PDF.
+receives the original PDF. The bilingual archive README explains that a summary
+created under older consent terms may still be stored and is omitted. Exporting data
+does not delete that summary or renew consent.
 
 The recorded PDF size counts toward the shared 20 MiB limit before the file is opened.
 The read checks that size and runs off the event loop. If a CV exists but the private
@@ -84,7 +86,7 @@ e-mails, names and text and checks that none of them is in the zip.
 
 **Not exported yet** (named in the README): credits and AI
 allowance (WBS-11.1, #172), notifications and preferences (WBS-12.1, #174), AI runs, chatbot
-conversations (held only in memory today) and hidden opportunities (#139: Furkan's #145).
+conversations (WBS-10.3, exporter tracked in #253) and hidden opportunities (#139: Furkan's #145).
 
 ## Adding an exporter
 

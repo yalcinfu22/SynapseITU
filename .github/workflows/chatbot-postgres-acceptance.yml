@@ -1,0 +1,40 @@
+name: Chatbot PostgreSQL acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'backend/**'
+      - 'tests/backend/integration/test_chatbot_runtime_integration.py'
+      - '.github/workflows/chatbot-postgres-acceptance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: synapseitu
+          POSTGRES_PASSWORD: synapseitu-local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U synapseitu"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build backend test image
+        run: docker build -f backend/Dockerfile --target test -t synapseitu-chatbot:test .
+      - name: Real PostgreSQL chatbot acceptance
+        run: >-
+          docker run --rm --network host -e SYNAPSEITU_TEST_POSTGRES=1
+          synapseitu-chatbot:test uv run --locked --all-groups python -m pytest
+          -c pyproject.toml -q ../tests/backend/integration/test_chatbot_runtime_integration.py

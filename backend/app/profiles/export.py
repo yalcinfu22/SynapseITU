@@ -65,7 +65,14 @@ class CvExporter:
             ExportFile(
                 "cv.pdf",
                 content,
-                Description("Yüklediğiniz orijinal CV.", "Your original uploaded CV."),
+                Description(
+                    "Yüklediğiniz orijinal CV. Arşiv yalnızca güncel onay kapsamında hazır "
+                    "olan özeti içerir. Sistem önceki onay kapsamında oluşturulan bir özeti "
+                    "saklıyor olsa bile bu arşive eklemez.",
+                    "Your original uploaded CV. The archive includes a summary only when it "
+                    "is ready under the current consent terms. A summary from older consent "
+                    "terms may still be stored but is excluded from this archive.",
+                ),
             )
         ]
         if row["summary"] is not None:

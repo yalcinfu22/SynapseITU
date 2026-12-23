@@ -148,6 +148,9 @@ def test_pending_or_old_consent_exports_only_the_pdf(database, config, ready, ve
     files = unpack(download(database, user, config))
     assert files["cv.pdf"] == pdf
     assert "cv_summary.json" not in files
+    note = files["README.txt"].decode()
+    assert "older consent" in note and "önceki onay" in note
+    assert "Python" not in note
 
 
 @pytest.mark.parametrize("failure", ["disabled", "missing", "short", "long"])

@@ -27,7 +27,10 @@ import {
   LanguageProvider,
   useLanguage,
 } from "@/i18n/language-provider";
+import { texts as mostFittingTexts } from "@/i18n/resources/most-fitting";
+import { texts as opportunityTexts } from "@/i18n/resources/opportunities";
 import { texts } from "@/i18n/resources/search";
+import { formatDateTime } from "@/lib/format-date";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
@@ -79,6 +82,21 @@ const NLP = item("nlp", "Turkish NLP intern", "cannot_check", {
   cannot_check: [
     requirement("r1", "language", { code: "tr", min: "C1" }, "cannot_check", "missing_profile_data"),
   ],
+});
+// The profile page can take a grade, so the student can repair this one.
+const THESIS = item("thesis", "Thesis student in control systems", "cannot_check", {
+  cannot_check: [
+    requirement("r1", "grade", { min: 3, scale: 4 }, "cannot_check", "missing_profile_data"),
+  ],
+});
+const BOTH = item("both", "Exchange research assistant", "cannot_check", {
+  cannot_check: [
+    requirement("r1", "language", { code: "de", min: "B1" }, "cannot_check", "missing_profile_data"),
+    requirement("r2", "grade", { min: 3, scale: 4 }, "cannot_check", "missing_profile_data"),
+  ],
+});
+const GERMAN = item("german", "German-taught seminar tutor", "not_eligible", {
+  unmet: [requirement("r1", "language", { code: "de", min: "B2" }, "not_met", "language_too_low")],
 });
 
 function json(status: number, body: Json): Response {
@@ -218,7 +236,7 @@ describe("search form", () => {
 
 describe("results", () => {
   beforeEach(async () => {
-    answer(() => json(200, { items: [VISION, MSC, OLD, NLP, BROKEN], hint: null }));
+    answer(() => json(200, { items: [VISION, MSC, OLD, NLP, BROKEN, THESIS], hint: null }));
     await open();
     search();
   });
@@ -245,15 +263,132 @@ describe("results", () => {
   });
 
   it("asks the student to complete the profile when a requirement cannot be checked", async () => {
-    const nlp = await result(NLP.opportunity.title);
-    expect(within(nlp).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
-    const link = within(nlp).getByRole("link", { name: t.completeProfile });
+    const thesis = await result(THESIS.opportunity.title);
+    expect(within(thesis).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
+    const link = within(thesis).getByRole("link", { name: t.completeProfile });
     expect(link.getAttribute("href")).toBe("/profile");
 
     // A fault in the opportunity data is not the student's task: a neutral text, no link.
     const broken = await result(BROKEN.opportunity.title);
     expect(within(broken).getByText(t.reasons.invalid_requirement, { exact: false })).toBeTruthy();
     expect(within(broken).queryByRole("link", { name: t.completeProfile })).toBeNull();
+  });
+});
+
+// The profile has no field for languages, so the server cannot check a language requirement
+// for any student. The page must not send the student to the profile page for it.
+describe("a requirement that the profile has no field for (FR-36)", () => {
+  beforeEach(async () => {
+    answer(() => json(200, { items: [NLP, THESIS, BOTH, GERMAN], hint: null }));
+    await open();
+    search();
+  });
+
+  it("says that the profile has no field for it, with the value of the requirement", async () => {
+    const nlp = await result(NLP.opportunity.title);
+    const reason = within(nlp).getByText(t.noProfileField.reason, { exact: false });
+    expect(reason.closest("li")?.textContent).toContain("TR C1");
+    expect(within(nlp).queryByText(t.reasons.missing_profile_data, { exact: false })).toBeNull();
+  });
+
+  it("does not send the student to the profile page for it", async () => {
+    const nlp = await result(NLP.opportunity.title);
+    expect(within(nlp).queryByRole("link", { name: t.completeProfile })).toBeNull();
+  });
+
+  it("says what follows for the student", async () => {
+    const nlp = await result(NLP.opportunity.title);
+    expect(within(nlp).getByText(t.noProfileField.note)).toBeTruthy();
+  });
+
+  it("links to the board of this opportunity, where the student can ask the owner", async () => {
+    const nlp = await result(NLP.opportunity.title);
+    const link = within(nlp).getByRole("link", { name: t.noProfileField.ask });
+    expect(link.getAttribute("href")).toBe("/boards?opportunity=nlp");
+  });
+
+  it("keeps the profile link, with no note, for data that the profile page can take", async () => {
+    const thesis = await result(THESIS.opportunity.title);
+    expect(within(thesis).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
+    expect(within(thesis).getByRole("link", { name: t.completeProfile })).toBeTruthy();
+    expect(within(thesis).queryByText(t.noProfileField.note)).toBeNull();
+    expect(within(thesis).queryByRole("link", { name: t.noProfileField.ask })).toBeNull();
+  });
+
+  it("shows the profile link and the note when a result has both kinds", async () => {
+    const both = await result(BOTH.opportunity.title);
+    expect(within(both).getByText(t.noProfileField.reason, { exact: false })).toBeTruthy();
+    expect(within(both).getByText(t.reasons.missing_profile_data, { exact: false })).toBeTruthy();
+    expect(within(both).getByRole("link", { name: t.completeProfile })).toBeTruthy();
+    expect(within(both).getAllByText(t.noProfileField.note)).toHaveLength(1);
+    const ask = within(both).getByRole("link", { name: t.noProfileField.ask });
+    expect(ask.getAttribute("href")).toBe("/boards?opportunity=both");
+  });
+
+  it("shows a language requirement that the server did check as a normal reason", async () => {
+    const german = await result(GERMAN.opportunity.title);
+    const reason = within(german).getByText(t.reasons.language_too_low, { exact: false });
+    expect(reason.closest("li")?.textContent).toContain("DE B2");
+    expect(within(german).queryByText(t.noProfileField.note)).toBeNull();
+  });
+
+  it.each(["tr", "en"] as const)(
+    "names the two pages as the application names them (%s)",
+    (language) => {
+      const own = texts[language].noProfileField;
+      expect(own.note).toContain(mostFittingTexts[language].title);
+      expect(own.ask).toContain(opportunityTexts[language].boardLink);
+    },
+  );
+});
+
+// The server gives the instant of a deadline (`closes_at`). `deadline` is its calendar day in
+// UTC, which is the day before for a deadline from 00:00 to 02:59 in Istanbul.
+describe("the deadline in the time of the student", () => {
+  const INSTANT = "2026-12-19T22:00:00Z"; // 20 December 01:00 in Istanbul
+  const REACT = {
+    ...item("react", "React assistant", "eligible"),
+    opportunity: {
+      id: "react", title: "React assistant", description: "d", institution: "ITU",
+      deadline: "2026-12-19", closes_at: INSTANT,
+    },
+  };
+
+  async function shown(zone: string): Promise<HTMLElement> {
+    vi.stubEnv("TZ", zone);
+    answer(() => json(200, { items: [REACT, VISION], hint: null }));
+    await open();
+    search();
+    return result(REACT.opportunity.title);
+  }
+
+  it.each([
+    ["Europe/Istanbul", "20 Aralık 2026 01:00"],
+    ["UTC", "19 Aralık 2026 22:00"],
+    ["America/New_York", "19 Aralık 2026 17:00"],
+  ])("shows the day and the time of the instant in %s", async (zone, text) => {
+    const react = await shown(zone);
+    expect(within(react).getByText(text)).toBeTruthy();
+  });
+
+  it("does not show the UTC day to a student in Istanbul", async () => {
+    const react = await shown("Europe/Istanbul");
+    expect(within(react).queryByText("19 Aralık", { exact: false })).toBeNull();
+  });
+
+  it("marks the text with the instant, and shows it as the opportunity's page does", async () => {
+    const react = await shown("Europe/Istanbul");
+    const time = react.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(INSTANT);
+    expect(time?.textContent).toBe(formatDateTime(INSTANT, DEFAULT_LANGUAGE));
+  });
+
+  it("shows the day as before when the answer has no instant", async () => {
+    await shown("Europe/Istanbul");
+    const vision = await result(VISION.opportunity.title);
+    const time = vision.querySelector("time");
+    expect(time?.textContent).toBe("31 Aralık 2026");
+    expect(time?.getAttribute("datetime")).toBe("2026-12-31");
   });
 });
 
@@ -636,6 +771,44 @@ describe("hide and show again (#139)", () => {
     search();
     const vision = await result(VISION.opportunity.title);
     expect(within(vision).queryByRole("button", { name: t.notInterested })).toBeNull();
+  });
+
+  it("brings a shown opportunity back without Show hidden, and drops a late answer of an older search", async () => {
+    backend(["vision"]);
+    await open();
+    search();
+    await result(MSC.opportunity.title);
+    const vision = () => screen.queryByRole("link", { name: VISION.opportunity.title });
+    const searches = () => paths().filter((path) => path === "/eligibility/opportunities").length;
+    expect(vision()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const panel = screen.getByRole("region", { name: t.hiddenTitle });
+
+    // "Show again" in the panel sends the last search again, and the opportunity is back.
+    fireEvent.click(await within(panel).findByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(vision()).toBeTruthy());
+    expect(searches()).toBe(2);
+
+    // Hide it again. From here the answers of the searches wait.
+    fireEvent.click(within(vision()!.closest("li")!).getByRole("button", { name: t.notInterested }));
+    const showAgain = await within(panel).findByRole("button", { name: t.showAgain });
+    const server = fetchMock.getMockImplementation()!;
+    const waiting: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation((input: string, init?: RequestInit) =>
+      new URL(input).pathname === "/eligibility/opportunities"
+        ? new Promise<Response>((resolve) => { waiting.push(resolve); })
+        : server(input, init));
+    fireEvent.click(showAgain);
+    await waitFor(() => expect(waiting).toHaveLength(1));
+
+    // A newer search starts. The answer of the older one comes now and is not shown.
+    search({ keywords: "vision" });
+    await act(async () => { waiting[0](json(200, { items: [MSC], hint: null })); });
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    expect(screen.queryByRole("link", { name: MSC.opportunity.title })).toBeNull();
+    await act(async () => { waiting[1](json(200, { items: [VISION], hint: null })); });
+    await waitFor(() => expect(vision()).toBeTruthy());
+    expect(screen.queryByRole("link", { name: MSC.opportunity.title })).toBeNull();
   });
 
   it("removes an entry from the hidden list with Show again", async () => {
