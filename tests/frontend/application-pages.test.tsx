@@ -339,6 +339,26 @@ describe("interest requests (FR-33)", () => {
     expect(screen.getByText(t.interestStatus.declined)).toBeTruthy();
   });
 
+  it("names the other person and shows their e-mail once the request is accepted", async () => {
+    routes({
+      "/interest-requests/mine": () => ({
+        items: [interest({ other_party: { name: "Owner Person", email: null } })],
+      }),
+      "/interest-requests/ir-1/decision": () => interest({
+        status: "accepted", other_party: { name: "Owner Person", email: "owner@itu.edu.tr" },
+      }),
+    });
+    render(<InterestRequestsPage />);
+    expect(await screen.findByText(t.withPerson("Owner Person"))).toBeTruthy();
+    expect(screen.getByText(t.contactAfterAccept)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "owner@itu.edu.tr" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.accept }));
+    const mail = await screen.findByRole("link", { name: "owner@itu.edu.tr" });
+    expect(mail.getAttribute("href")).toBe("mailto:owner@itu.edu.tr");
+    expect(screen.getByText(t.contactShared)).toBeTruthy();
+    expect(screen.queryByText(t.contactAfterAccept)).toBeNull();
+  });
+
   it("explains a request that was answered meanwhile", async () => {
     routes({
       "/interest-requests/mine": () => ({ items: [interest()] }),

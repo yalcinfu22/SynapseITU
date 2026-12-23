@@ -104,7 +104,7 @@ it("renders actual preferences and requires reload before retrying a rejected up
     { items: [{ category: "answers", enabled: false }, { category: "deadlines", enabled: true }] });
   auth.updateNotification.mockRejectedValueOnce(new ApiRequestError(503, "unavailable"));
   render(<Page preferences />);
-  const setting = await screen.findByRole("switch", { name: "Answers to your questions" });
+  const setting = await screen.findByRole("switch", { name: "Replies to your questions and discussions" });
   expect(setting.getAttribute("aria-checked")).toBe("false");
   expect(screen.getByRole("switch", { name: "Approaching deadlines" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(setting);
@@ -113,11 +113,44 @@ it("renders actual preferences and requires reload before retrying a rejected up
   expect(setting).toHaveProperty("disabled", true);
   expect(auth.updateNotification).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-  const reloaded = await screen.findByRole("switch", { name: "Answers to your questions" });
+  const reloaded = await screen.findByRole("switch", { name: "Replies to your questions and discussions" });
   auth.updateNotification.mockResolvedValueOnce({ category: "answers", enabled: true });
   fireEvent.click(reloaded);
   await screen.findByText("Preference saved.");
   expect(reloaded.getAttribute("aria-checked")).toBe("true");
+});
+
+it("turns the e-mail copy of a category on and off apart from the inbox switch", async () => {
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 0 } :
+    { items: [
+      { category: "answers", enabled: true, email: true },
+      { category: "deadlines", enabled: false, email: true },
+    ] });
+  auth.updateNotification.mockResolvedValueOnce({ category: "answers", enabled: true, email: false });
+  render(<Page preferences />);
+  const email = await screen.findByRole("switch", { name: "Replies to your questions and discussions: by e-mail" });
+  expect(email.getAttribute("aria-checked")).toBe("true");
+  // No in-app notice means no copy: the e-mail switch shows off and cannot be used.
+  const deadlines = screen.getByRole("switch", { name: "Approaching deadlines: by e-mail" });
+  expect(deadlines.getAttribute("aria-checked")).toBe("false");
+  expect(deadlines).toHaveProperty("disabled", true);
+  fireEvent.click(email);
+  await screen.findByText("Preference saved.");
+  expect(auth.updateNotification).toHaveBeenCalledWith({ kind: "email", category: "answers", enabled: false });
+  expect(email.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("switch", { name: "Replies to your questions and discussions" }).getAttribute("aria-checked")).toBe("true");
+});
+
+it("names the new kinds of notices", async () => {
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 3 } : { items: [
+    { ...notice, id: "1", kind: "application_received", target: { kind: "application", id: "a" } },
+    { ...notice, id: "2", kind: "application_sent", target: { kind: "application", id: "a" } },
+    { ...notice, id: "3", kind: "reply" },
+  ] });
+  render(<Page />);
+  expect(await screen.findByText("A student applied to your opportunity.")).toBeTruthy();
+  expect(screen.getByText("Your application was sent.")).toBeTruthy();
+  expect(screen.getByText("Someone replied to your discussion.")).toBeTruthy();
 });
 
 it("drops stale count and inbox responses on cross-tab account change or logout", async () => {

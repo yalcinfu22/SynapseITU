@@ -5,7 +5,18 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Column, DateTime, MetaData, Table, Text, insert, select, update
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    DateTime,
+    MetaData,
+    Table,
+    Text,
+    insert,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -69,6 +80,23 @@ _INTEREST_FIELDS = (
     "updated_at",
     "decided_at",
 )
+
+
+class SqlContacts:
+    """Name and e-mail address of the two people of interest requests (FR-33). The service
+    shows the address only once a request is accepted."""
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    async def contacts(self, user_ids: list[UUID]) -> dict[UUID, tuple[str, str]]:
+        if not user_ids:
+            return {}
+        rows = await self._database.session().execute(
+            text("SELECT id, name, email FROM users WHERE id = ANY(:ids)"),
+            {"ids": list(user_ids)},
+        )
+        return {row.id: (row.name, row.email) for row in rows}
 
 
 class SqlApplicationRepository:

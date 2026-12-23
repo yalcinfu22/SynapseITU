@@ -35,7 +35,12 @@ async def test_drain_is_bounded_and_only_dispatches_wired_topics():
     await delivery_worker.process_once(queue)
     assert queue.process_notification.await_count == delivery_worker.MAX_EVENTS_PER_PASS
     queue.process_notification.assert_awaited_with(
-        ("application.status_changed", "board.answer_created", "interest.changed")
+        (
+            "application.status_changed",
+            "application.submitted",
+            "board.answer_created",
+            "interest.changed",
+        )
     )
 
 
