@@ -287,11 +287,17 @@ class LLMGateway:
         raise AIResponseError(f"no valid answer after {state['attempts']} attempts: {detail}")
 
 
+# Keywords that stand next to "properties" in the schema of the prompt.
+SCHEMA_KEYWORDS = {"$defs", "additionalProperties", "description", "required", "title", "type"}
+
+
 def _without_wrapper(content: str, schema: type[BaseModel]) -> str:
     """The answer in ``{"properties": {answer}}``, or the content as it is.
 
-    A step with tools shows the schema only in the prompt, and a small model can copy this key
-    of the schema. The caller validates the result as always.
+    A step with tools shows the schema only in the prompt, and a small model can copy its keys:
+    "properties", "title", "type". It can also put a field of the answer next to "properties";
+    a field inside counts more. With any other key the content stays as it is. The caller
+    validates the result as always, so a wrong or a missing field is still refused.
     """
     if "properties" in schema.model_fields:
         return content
@@ -299,8 +305,11 @@ def _without_wrapper(content: str, schema: type[BaseModel]) -> str:
         answer = json.loads(content)
     except (ValueError, RecursionError):
         return content
-    inner = answer.get("properties") if isinstance(answer, dict) and len(answer) == 1 else None
-    return json.dumps(inner) if isinstance(inner, dict) else content
+    if not isinstance(answer, dict) or not isinstance(answer.get("properties"), dict):
+        return content
+    inner = answer.pop("properties")
+    outer = {name: value for name, value in answer.items() if name not in SCHEMA_KEYWORDS}
+    return json.dumps(outer | inner) if outer.keys() <= schema.model_fields.keys() else content
 
 
 def safe_errors(err: ValidationError, schema: type[BaseModel]) -> str:
