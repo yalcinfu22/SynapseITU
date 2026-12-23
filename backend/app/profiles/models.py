@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from app.eligibility.models import CEFR_LEVELS, DEGREE_LEVELS
+from app.languages import ISO_639_1
 
 NonBlankText = Annotated[
     str,
@@ -112,6 +113,13 @@ class LanguageEntry(ProfileModel):
         ),
     ]
     level: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, to_upper=True)]
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        if value not in ISO_639_1:
+            raise ValueError("Unknown language code.")
+        return value
 
     @field_validator("level")
     @classmethod

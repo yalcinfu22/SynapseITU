@@ -108,15 +108,9 @@ const ADMIN_ITEMS: NavigationItem[] = [
 
 const BOARDS: NavigationItem = { label: "boards", href: "/boards", available: true, icon: "boards", primary: true };
 
-const COMMON_ITEMS: NavigationItem[] = [
-  BOARDS,
-  {
-    label: "chat",
-    href: "/chat",
-    available: false,
-    icon: "assistant",
-  },
-];
+const COMMON_ITEMS: NavigationItem[] = [BOARDS];
+
+const CHAT: NavigationItem = { label: "chat", href: "/chat", available: true, icon: "assistant" };
 
 const ACCOUNT: NavigationItem = { label: "account", href: "/account", available: true, icon: "settings" };
 
@@ -126,7 +120,7 @@ function navigationFor(
 ): NavigationItem[] {
   switch (role) {
     case "student":
-      return [HOME, ...STUDENT_ITEMS.filter(item => verified || item.label !== "mostFitting"), ...COMMON_ITEMS, ACCOUNT];
+      return [HOME, ...STUDENT_ITEMS.filter(item => verified || item.label !== "mostFitting"), ...COMMON_ITEMS, ...(verified ? [CHAT] : []), ACCOUNT];
 
     case "owner":
       return [HOME, ...OWNER_ITEMS, ...COMMON_ITEMS, ACCOUNT];
@@ -294,3 +288,4 @@ export function RoleNavigation({
     </nav>
   );
 }
+

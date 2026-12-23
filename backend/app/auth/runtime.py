@@ -65,6 +65,9 @@ class AuthSettings:
         local = env.get("AUTH_LOCAL_DEVELOPMENT", "false")
         if local not in ("true", "false"):
             raise ValueError("AUTH_LOCAL_DEVELOPMENT must be true or false")
+        demo = env.get("AUTH_LOCAL_DEMO", "false")
+        if demo not in ("true", "false"):
+            raise ValueError("AUTH_LOCAL_DEMO must be true or false")
         try:
             issuer, audience = env["AUTH_ISSUER"], env["AUTH_AUDIENCE"]
             origin = env["AUTH_BROWSER_ORIGIN"]
@@ -72,7 +75,7 @@ class AuthSettings:
             raise ValueError(f"{missing.args[0]} is not set") from None
         return cls(
             tokens=AccessTokenConfig(key.encode(), issuer, audience),
-            transport=CookieTransport(origin, local == "true"),
+            transport=CookieTransport(origin, local == "true", demo == "true"),
             reset_delivery_key=env.get("AUTH_RESET_DELIVERY_KEY", "").encode() or None,
         )
 
