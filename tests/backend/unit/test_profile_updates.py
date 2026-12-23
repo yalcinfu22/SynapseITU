@@ -238,3 +238,25 @@ def test_update_preserves_explicit_empty_values():
     assert "education" not in payload
     assert "projects" not in payload
     assert "interests" not in payload
+
+
+def test_languages_do_not_change_completeness(complete_profile):
+    # FR-18 counts five sections; languages are eligibility data.
+    with_languages = apply_profile_update(
+        complete_profile, ProfileUpdate(languages=[{"code": "en", "level": "B2"}])
+    )
+
+    assert profile_completeness(with_languages) == profile_completeness(complete_profile)
+    assert profile_completeness(ProfileData(languages=[{"code": "en", "level": "B2"}])) == (
+        profile_completeness(ProfileData())
+    )
+
+
+def test_a_languages_update_keeps_the_other_sections(complete_profile):
+    result = apply_profile_update(
+        complete_profile, ProfileUpdate(languages=[{"code": "de", "level": "A2"}])
+    )
+
+    assert [(entry.code, entry.level) for entry in result.languages] == [("de", "A2")]
+    assert result.skills == complete_profile.skills
+    assert result.education == complete_profile.education

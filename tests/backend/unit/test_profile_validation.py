@@ -226,3 +226,34 @@ def test_complete_profile_can_round_trip_through_json():
     restored = ProfileData.model_validate_json(profile.model_dump_json())
 
     assert restored == profile
+
+
+def test_languages_are_normalized_iso_codes_with_cefr_levels():
+    profile = ProfileData(
+        languages=[{"code": " EN ", "level": "b2"}, {"code": "tr", "level": "C2"}]
+    )
+
+    assert [(entry.code, entry.level) for entry in profile.languages] == [
+        ("en", "B2"),
+        ("tr", "C2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"code": "english", "level": "B2"},
+        {"code": "e1", "level": "B2"},
+        {"code": "en", "level": "native"},
+        {"code": "en"},
+        {"code": "en", "level": "B2", "certificate": "IELTS"},
+    ],
+)
+def test_invalid_language_entries_are_rejected(entry):
+    with pytest.raises(ValidationError):
+        ProfileData(languages=[entry])
+
+
+def test_a_language_can_be_listed_once():
+    with pytest.raises(ValidationError, match="once"):
+        ProfileData(languages=[{"code": "en", "level": "B1"}, {"code": "EN", "level": "C1"}])
