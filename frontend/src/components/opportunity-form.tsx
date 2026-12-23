@@ -12,9 +12,11 @@ import { ErrorState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
+import { languageLabel, languageOptions } from "@/lib/languages";
 import {
   CEFR_LEVELS,
   DEGREE_LEVELS,
+  IMPORTANCES,
   RULE_TYPES,
   deadlineToApi,
   deadlineToInput,
@@ -25,7 +27,9 @@ import {
   type Opportunity,
   type OpportunityInput,
   type RequirementRow,
+  type Importance,
   type RuleType,
+  withImportance,
 } from "@/lib/opportunities";
 
 const INPUT =
@@ -43,9 +47,11 @@ interface SelectProps {
   children: ReactNode;
   error?: string;
   required?: boolean;
+  hint?: string;
 }
 
-function Select({ id, label, value, onChange, children, error, required }: SelectProps) {
+function Select({ id, label, value, onChange, children, error, required, hint }: SelectProps) {
+  const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ");
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
@@ -57,18 +63,49 @@ function Select({ id, label, value, onChange, children, error, required }: Selec
         value={value}
         required={required}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={describedBy || undefined}
         onChange={(e) => onChange(e.target.value)}
         className={`${INPUT} ${border(error)}`}
       >
         {children}
       </select>
+      {hint && (
+        <p id={`${id}-hint`} className="text-sm text-[var(--muted)]">
+          {hint}
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} className="text-sm text-[var(--error-foreground)]">
           {error}
         </p>
       )}
     </div>
+  );
+}
+
+/** The languages with their names (en — English); a stored code outside the list stays. */
+function LanguageSelect({ id, label, value, onChange }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (code: string) => void;
+}) {
+  const { language } = useLanguage();
+  const t = texts[language];
+  const { common, others } = languageOptions(language);
+  const code = value.trim().toLowerCase();
+  const known = [...common, ...others].some((o) => o.code === code);
+  return (
+    <Select id={id} label={label} value={code} required onChange={onChange}>
+      <option value="">{t.chooseLanguage}</option>
+      {code && !known && <option value={code}>{languageLabel(code, language)}</option>}
+      <optgroup label={t.commonLanguages}>
+        {common.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+      </optgroup>
+      <optgroup label={t.allLanguages}>
+        {others.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+      </optgroup>
+    </Select>
   );
 }
 
@@ -93,8 +130,8 @@ function RowInputs({
     case "language":
       return (
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField id={id("language")} label={t.languageCode} value={row.language} required
-            maxLength={2} onChange={(e) => update({ language: e.target.value })} />
+          <LanguageSelect id={id("language")} label={t.language} value={row.language}
+            onChange={(language) => update({ language })} />
           <Select id={id("level")} label={t.level} value={row.level}
             onChange={(level) => update({ level })}>
             {CEFR_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
@@ -254,20 +291,18 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
           <Card key={row.key} as="section" aria-label={t.requirement(index + 1)}
             className={rowHasError(index) ? "border-[var(--error-foreground)]" : ""}>
             <div className="flex flex-col gap-3">
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto_8rem] sm:items-end">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
                 <Select id={`requirement-${index}-type`} label={t.ruleType} value={row.rule_type}
                   onChange={(value) => updateRow(row.key, { rule_type: value as RuleType })}>
                   {RULE_TYPES.map((r) => <option key={r} value={r}>{t.ruleTypes[r]}</option>)}
                 </Select>
-                <label className="flex min-h-11 items-center gap-2 text-sm" title={t.mustHaveHint}>
-                  <input type="checkbox" checked={row.must_have}
-                    onChange={(e) => updateRow(row.key, { must_have: e.target.checked })}
-                    className="size-4 shrink-0 accent-[var(--primary)]" />
-                  {t.mustHave}
-                </label>
-                <FormField id={`requirement-${index}-weight`} label={t.weight} type="number" min="0"
-                  max="100" step="0.1" value={row.weight}
-                  onChange={(e) => updateRow(row.key, { weight: e.target.value })} />
+                <Select id={`requirement-${index}-importance`} label={t.importance}
+                  value={row.importance} hint={t.importanceHints[row.importance]}
+                  onChange={(value) =>
+                    setRows((current) => current.map((r) =>
+                      r.key === row.key ? withImportance(r, value as Importance) : r))}>
+                  {IMPORTANCES.map((i) => <option key={i} value={i}>{t.importances[i]}</option>)}
+                </Select>
               </div>
               <RowInputs row={row} index={index} t={t} update={(change) => updateRow(row.key, change)} />
               {rowHasError(index) && (

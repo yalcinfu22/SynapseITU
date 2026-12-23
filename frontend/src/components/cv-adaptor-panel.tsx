@@ -329,7 +329,7 @@ function Panel({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">
                         {requirement
-                          ? requirementText(requirement, opportunityTexts[language])
+                          ? requirementText(requirement, opportunityTexts[language], language)
                           : assessment.requirement_id}
                       </span>
                       <StatusBadge tone={
