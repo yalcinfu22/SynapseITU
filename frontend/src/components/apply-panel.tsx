@@ -182,7 +182,7 @@ export function ApplyPanel({ opportunity }: { opportunity: Opportunity }) {
                   <ul className="list-disc pl-5">
                     {unmet.map((r) => (
                       <li key={r.id} className="text-[var(--error-foreground)]">
-                        {ot.ruleTypes[r.rule_type]}: {requirementText(r, ot)}
+                        {ot.ruleTypes[r.rule_type]}: {requirementText(r, ot, language)}
                       </li>
                     ))}
                   </ul>

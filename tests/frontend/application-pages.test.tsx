@@ -172,7 +172,7 @@ describe("applying on the opportunity page (FR-30)", () => {
     fireEvent.click(await screen.findByRole("button", { name: t.apply }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(t.notEligible)).toBeTruthy();
-    expect(within(alert).getByText(/EN ≥ C1/)).toBeTruthy();
+    expect(within(alert).getByText(/İngilizce \(EN\) ≥ C1/)).toBeTruthy();
     expect(within(alert).queryByText(/Python/)).toBeNull();
   });
 
