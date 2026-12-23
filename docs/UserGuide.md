@@ -84,7 +84,7 @@ CV Adaptor generation remains disabled by default and requires the approved reci
 3. Open **My applications** to check the saved status and history (Submitted, Under review, Accepted, Rejected or Withdrawn).
 4. Before a final decision, select **Withdraw** only if you really want to cancel. Withdrawal is final for that application; you cannot send it again for the same opportunity.
 
-Use **Send an interest request** on an available opportunity to contact its owner, with an optional message. In **Interest requests**, you can see sent and received requests, accept or decline an incoming pending request, or withdraw your own pending request. An interest request does not substitute for an application.
+Use **Send an interest request** on an available opportunity to contact its owner, with an optional message. In **Interest requests**, you can see sent and received requests, accept or decline an incoming pending request, or withdraw your own pending request. Each request shows the other person's name. Once a request is accepted, both of you see each other's e-mail address on the request, so you can continue the conversation directly. An interest request does not substitute for an application.
 
 ## 3. Opportunity Owner guide
 
