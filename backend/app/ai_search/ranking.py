@@ -173,7 +173,7 @@ class Ranker:
         # The code decides what a reason may name; the model only writes it. No new call.
         reasons = {
             o.id: checked_reason(
-                *scores[o.id][1:], summary, sent_text(o), language, required_entries(o)
+                *scores[o.id][1:], for_llm, sent_text(o), language, required_entries(o)
             )
             for o in ranked
         }

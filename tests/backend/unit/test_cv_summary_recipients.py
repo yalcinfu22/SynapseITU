@@ -136,7 +136,8 @@ async def test_an_unsafe_stored_paragraph_is_not_read():
 class Wire:
     """A model server without a network: it keeps what each of the two calls sends."""
 
-    def __init__(self) -> None:
+    def __init__(self, fit: str | None = None) -> None:
+        self.fit = fit  # what the ranker says about the student; None: the ranker fails
         self.sent = {"embeddings": "", "completions": ""}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -148,7 +149,11 @@ class Wire:
                 {"index": i, "embedding": [1.0] + [0.0] * 1023} for i in range(len(body["input"]))
             ]
             return httpx.Response(200, json={"data": vectors})
-        return httpx.Response(500)  # the prompt is what the test reads
+        if self.fit is None:
+            return httpx.Response(500)  # the prompt is what the test reads
+        row = {"opportunity_id": "o00", "score": 80, "fit": self.fit, "gap": ""}
+        content = json.dumps({"rankings": [row]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
 
 class Summaries:
@@ -166,8 +171,8 @@ class Eligibility:
         return [Row()]
 
 
-async def most_fitting(reader, llm_url: str, embedding_url: str):
-    wire = Wire()
+async def most_fitting(reader, llm_url: str, embedding_url: str, fit: str | None = None):
+    wire = Wire(fit)
     client = httpx.AsyncClient(transport=httpx.MockTransport(wire), trust_env=False)
     settings = AISettings(llm_base_url=llm_url, embedding_base_url=embedding_url)
     chat, embedding = backends(settings, client)
@@ -195,6 +200,17 @@ async def test_each_call_gets_the_paragraph_only_when_its_recipient_is_local(
         assert "Python" in sent and "Robotics" in sent
         assert ("sensor data" in sent) is (url == LOCAL)
         assert ("Data science" in sent) is (url == LOCAL)
+
+
+@pytest.mark.parametrize("llm_url", [LOCAL, HOSTED])
+async def test_a_reason_is_checked_against_the_text_that_the_ranker_got(llm_url):
+    reader = reader_with(**LISTS, highlights="Deployed two web services with Docker.")
+    fit = "Your Docker experience fits this position."
+
+    result, _, _ = await most_fitting(reader, llm_url, LOCAL, fit)
+
+    # Docker is only in the paragraph. A hosted ranker did not get it: it cannot know it.
+    assert (result.items[0].reason == fit) is (llm_url == LOCAL)
 
 
 async def test_an_address_of_a_stored_paragraph_reaches_no_call():
