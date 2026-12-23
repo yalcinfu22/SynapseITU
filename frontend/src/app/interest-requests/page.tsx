@@ -79,6 +79,7 @@ function Requests({ userId }: { userId: string }) {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="font-semibold">{titles[r.opportunity_id] ?? t.unknownOpportunity}</h2>
+                {r.other_party?.name && <p className="text-sm font-medium">{t.withPerson(r.other_party.name)}</p>}
                 <p className="text-sm text-[var(--muted)]">
                   {side === "sender" ? t.sentByYou : t.receivedByYou}
                   {" · "}
@@ -88,6 +89,17 @@ function Requests({ userId }: { userId: string }) {
               <StatusBadge tone={TONE[r.status]}>{t.interestStatus[r.status]}</StatusBadge>
             </div>
             {r.message && <p className="mt-2 whitespace-pre-line text-sm">{r.message}</p>}
+            {r.status === "accepted" && r.other_party?.email ? (
+              <div className="mt-3 rounded-md border border-[var(--border)] p-3 text-sm">
+                <p className="text-[var(--muted)]">{t.contactShared}</p>
+                <p className="mt-1">
+                  <span className="font-medium">{t.contactLabel}: </span>
+                  <a href={`mailto:${r.other_party.email}`} className={LINK}>{r.other_party.email}</a>
+                </p>
+              </div>
+            ) : pending ? (
+              <p className="mt-2 text-sm text-[var(--muted)]">{t.contactAfterAccept}</p>
+            ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {pending && side === "receiver" && (
                 <>
