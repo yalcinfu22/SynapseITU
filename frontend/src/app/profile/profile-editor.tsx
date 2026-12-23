@@ -11,6 +11,7 @@ import {
 
 import { useProfileApi } from "./use-profile-api";
 import { LanguageSelect } from "@/components/language-select";
+import { SuggestionList, useSuggestions } from "@/components/suggestions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
@@ -35,6 +36,7 @@ import {
   type ProfileOut,
   type ProjectEntry,
 } from "@/lib/profile";
+import type { SuggestionKind } from "@/lib/suggestions";
 import { CEFR_LEVELS } from "@/lib/opportunities";
 
 type Section = keyof ProfileData;
@@ -267,6 +269,38 @@ function SectionEditor<K extends Section, D>({
   );
 }
 
+/** The field of study, with known fields suggested under it; any other text is accepted. */
+function StudyField({
+  id,
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  const suggestions = useSuggestions("field_of_study", value);
+  return (
+    <>
+      <FormField
+        id={id}
+        label={label}
+        value={value}
+        required
+        autoComplete="off"
+        list={`${id}-suggestions`}
+        error={error}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <SuggestionList id={`${id}-suggestions`} items={suggestions} />
+    </>
+  );
+}
+
 interface EducationDraft
   extends Omit<
     EducationEntry,
@@ -430,17 +464,12 @@ function EducationFields({
               </div>
 
               <div className="sm:col-span-2">
-                <FormField
+                <StudyField
                   id={`${id}-field`}
                   label={t.field}
                   value={value.field}
-                  required
                   error={error(`${path}.field`)}
-                  onChange={(event) =>
-                    update(index, {
-                      field: event.target.value,
-                    })
-                  }
+                  onChange={(field) => update(index, { field })}
                 />
               </div>
 
@@ -812,6 +841,46 @@ function termsValue(draft: TermsDraft): string[] {
   return draft.map((item) => item.value.trim()).filter(Boolean);
 }
 
+function TermInput({
+  id,
+  label,
+  value,
+  error,
+  kind,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  kind?: SuggestionKind;
+  onChange: (value: string) => void;
+}) {
+  // Without a kind (locations, opportunity types) nothing is suggested.
+  const suggestions = useSuggestions(kind ?? "skill", kind ? value : "");
+  return (
+    <>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        aria-label={label}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        autoComplete="off"
+        list={kind ? `${id}-suggestions` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT_CLASS} ${
+          error
+            ? "border-[var(--error-foreground)]"
+            : "border-[var(--input-border)]"
+        }`}
+      />
+      {kind && <SuggestionList id={`${id}-suggestions`} items={suggestions} />}
+    </>
+  );
+}
+
 function TermListField({
   name,
   label,
@@ -819,9 +888,12 @@ function TermListField({
   values,
   onChange,
   error,
+  kind,
 }: {
   /** The section path of the server's field errors, for example "skills". */
   name: string;
+  /** Known terms of this kind are suggested in each box. */
+  kind?: SuggestionKind;
   label: string;
   addLabel: string;
   values: TermsDraft;
@@ -861,19 +933,13 @@ function TermListField({
         return (
           <div key={item.key} className="flex min-w-0 items-start gap-2">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <input
+              <TermInput
                 id={id}
-                type="text"
+                label={itemLabel}
                 value={item.value}
-                aria-label={itemLabel}
-                aria-invalid={Boolean(itemError)}
-                aria-describedby={itemError ? `${id}-error` : undefined}
-                onChange={(event) => update(index, event.target.value)}
-                className={`${INPUT_CLASS} ${
-                  itemError
-                    ? "border-[var(--error-foreground)]"
-                    : "border-[var(--input-border)]"
-                }`}
+                error={itemError}
+                kind={kind}
+                onChange={(value) => update(index, value)}
               />
               {itemError && (
                 <p id={`${id}-error`} className="text-sm text-[var(--error-foreground)]">
@@ -1051,6 +1117,7 @@ export function ProfileEditor({
         {(draft, change, error) => (
           <TermListField
             name="skills"
+            kind="skill"
             label={t.skills}
             addLabel={t.addSkill}
             values={draft}
@@ -1108,6 +1175,7 @@ export function ProfileEditor({
         {(draft, change, error) => (
           <TermListField
             name="interests"
+            kind="interest"
             label={t.interests}
             addLabel={t.addInterest}
             values={draft}

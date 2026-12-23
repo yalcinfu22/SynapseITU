@@ -22,6 +22,7 @@ import {
   type Requirement,
 } from "@/lib/opportunities";
 import { languageLabel, languageOptions, LANGUAGE_CODES } from "@/lib/languages";
+import { lastListItem } from "@/lib/suggestions";
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -254,6 +255,79 @@ describe("creating an opportunity (FR-25)", () => {
     expect(state.request.mock.calls[0][1].body.requirements[0]).toMatchObject({
       rule_type: "language", threshold: { code: "en", min: "C1" },
     });
+  });
+
+  it("suggests known skills and keeps a skill of the owner's own", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) {
+        expect(url.searchParams.get("kind")).toBe("skill");
+        expect(url.searchParams.get("lang")).toBe("tr");
+        return json(200, { items: [{ value: "Python", label: "Python" }, { value: "PyTorch", label: "PyTorch" }] });
+      }
+      return json(404, {});
+    }) as typeof fetch;
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    const skill = screen.getByLabelText(new RegExp(t.skill));
+    fireEvent.change(skill, { target: { value: "Py" } });
+
+    const list = document.getElementById(skill.getAttribute("list")!)!;
+    await waitFor(() =>
+      expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["Python", "PyTorch"]),
+    );
+    // Not a closed list: a skill that is not suggested is saved as typed.
+    fireEvent.change(skill, { target: { value: "Pyomo modelling" } });
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body.requirements[0].threshold).toEqual({ skill: "Pyomo modelling" });
+  });
+
+  it("suggests the next field of a comma-separated list without losing the earlier ones", async () => {
+    expect(lastListItem("EE, Comp")).toEqual(["EE, ", "Comp"]);
+    expect(lastListItem("Comp")).toEqual(["", "Comp"]);
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) {
+        expect(url.searchParams.get("q")).toBe("Comp");
+        return json(200, { items: [{ value: "Computer Engineering", label: "Computer Engineering" }] });
+      }
+      return json(404, {});
+    }) as typeof fetch;
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(screen.getByLabelText(t.ruleType), { target: { value: "field_of_study" } });
+    const fields = screen.getByLabelText(new RegExp(t.studyFields));
+    fireEvent.change(fields, { target: { value: "EE, Comp" } });
+
+    const list = document.getElementById(fields.getAttribute("list")!)!;
+    await waitFor(() =>
+      expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["EE, Computer Engineering"]),
+    );
+  });
+
+  it("shows no suggestions, and keeps the form, when the answer has another shape", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) return json(200, { unexpected: true });
+      return json(404, {});
+    }) as typeof fetch;
+    render(<NewOpportunityPage />);
+    await fillForm();
+    const skill = screen.getByLabelText(new RegExp(t.skill));
+    fireEvent.change(skill, { target: { value: "Py" } });
+
+    await waitFor(() =>
+      expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).includes("/suggestions")))
+        .toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.getElementById(skill.getAttribute("list")!)!.children).toHaveLength(0);
+    expect(screen.getByRole("button", { name: t.publish })).toBeTruthy();
   });
 
   it("saves a draft", async () => {
