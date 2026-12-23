@@ -68,6 +68,7 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
+from app.notifications.email import NotificationMailer, deliver_notification_mails
 from app.notifications.producers import (
     ApplicationNotifications,
     BoardNotifications,
@@ -322,6 +323,11 @@ def create_app(
         app.include_router(create_admin_import_router(import_status_connection))
         sessions = session_factory(engine)
         app.include_router(create_admin_router(sessions))
+        if notification_delivery and mailer is not None:
+            # E-mail copies of the notices that the delivery worker created.
+            notice_mailer = NotificationMailer(sessions, mailer, auth.transport.origin)
+            app.state.notification_mailer = notice_mailer
+            app.state.background_jobs.append(lambda: deliver_notification_mails(notice_mailer))
         if moderation_enabled:
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
