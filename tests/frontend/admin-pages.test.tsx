@@ -67,7 +67,9 @@ it.each(["success","rejected"])("requires confirmation and handles %s user updat
   expect(state.patch).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Confirm change"}));
   await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/users/"+target.id+"/suspension",{suspended:true,confirmed:true}));
-  await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  const result=await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  // The dialog is gone and the list is read again: the focus is on the message of the result.
+  await waitFor(()=>expect(document.activeElement).toBe(result));
 });
 it("disables self changes and offers no admin promotion action",async()=>{
   state.get.mockResolvedValue({items:[{...target,id:"admin",role:"admin"}]});

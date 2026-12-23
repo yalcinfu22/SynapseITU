@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from typing import Protocol
 
 from app.eligibility.models import Opportunity, Profile
-from app.eligibility.rules import Evaluation, Verdict, evaluate
+from app.eligibility.rules import Evaluation, Verdict, clocks, evaluate
 from app.text import best_matches, fold, tokenize
 
 
@@ -119,11 +119,13 @@ class EligibilityService:
     def __init__(
         self,
         store: Store,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] | None = None,
         hidden: HiddenOpportunities | None = None,
+        *,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self._store = store
-        self._today = today
+        self._now, self._today = clocks(today, now)
         self._hidden = hidden
 
     async def _profile(self, student_id: str) -> Profile:
@@ -157,8 +159,8 @@ class EligibilityService:
         if tokenize(query):
             opportunities = best_matches(query, opportunities, Opportunity.search_text)
 
-        today = self._today()
-        items = [evaluate(o, profile, today) for o in opportunities]
+        today, now = self._today(), self._now and self._now()
+        items = [evaluate(o, profile, today, now) for o in opportunities]
         if eligible_only:
             items = [e for e in items if e.verdict is Verdict.ELIGIBLE]
         hidden_ids = {e.opportunity.id for e in items if e.opportunity.id in marks}
@@ -183,8 +185,10 @@ class EligibilityService:
 
     async def _eligible(self, student_id: str) -> list[Evaluation]:
         profile = await self._profile(student_id)
-        today = self._today()
-        evaluations = [evaluate(o, profile, today) for o in await self._store.open_opportunities()]
+        today, now = self._today(), self._now and self._now()
+        evaluations = [
+            evaluate(o, profile, today, now) for o in await self._store.open_opportunities()
+        ]
         return [e for e in evaluations if e.verdict is Verdict.ELIGIBLE]
 
     async def hide(self, student_id: str, opportunity_id: str) -> None:

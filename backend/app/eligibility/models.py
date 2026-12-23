@@ -3,7 +3,7 @@
 The fields follow the data contract of WBS-14.7 (docs/database-design/data-contract.md).
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -32,6 +32,9 @@ class Opportunity(BaseModel):
     institution: str | None = None
     status: Literal["draft", "open", "closed", "archived"] = "open"
     deadline: date | None = None
+    # The instant of the deadline, when the source has it (the stored opportunity does).
+    # ``deadline`` is then its calendar day in UTC, for the pages.
+    closes_at: datetime | None = None
     requirements: list[Requirement] = []
 
     def search_text(self) -> str:
