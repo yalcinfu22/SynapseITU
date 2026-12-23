@@ -197,7 +197,7 @@ async def test_the_applicants_are_ranked_with_reasons_and_evidence():
     assert first.evidence == [Evidence("req-python", "Python")]
     # The explanation comes from the checked evidence, not from the model's text.
     assert (first.with_evidence, first.without_evidence) == (["req-python"], ["req-cpu"])
-    assert w.switch.asked == ["candidate_ranking"]
+    assert w.switch.asked == ["candidate_ranking", "candidate_ranking"]
 
 
 async def test_the_ranking_changes_no_application():
@@ -207,6 +207,24 @@ async def test_the_ranking_changes_no_application():
     await rank(w)
     assert w.applications.open == before
     assert w.applications.asked == [OPPORTUNITY]
+
+
+async def test_switch_change_during_summary_reads_stops_dispatch_and_can_be_reenabled():
+    w = world()
+    original = w.summaries.text
+
+    async def disable_on_read(student_id):
+        w.switch.on = False
+        return await original(student_id)
+
+    w.summaries.text = disable_on_read
+    assert (await rank(w)).outcome is Outcome.SWITCH_OFF
+    assert not w.llm.calls
+
+    w.summaries.text = original
+    w.switch.on = True
+    assert (await rank(w)).mode is Mode.LLM
+    assert len(w.llm.calls) == 1
 
 
 async def test_equal_scores_keep_the_order_of_the_applications():

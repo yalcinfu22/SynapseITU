@@ -14,7 +14,7 @@ function render(ui: Parameters<typeof renderBase>[0]) {
 
 const auth = vi.hoisted(() => ({
   ready: true,
-  user: { id: "first", suspended: false } as { id: string; suspended: boolean } | null,
+  user: { id: "first", suspended: false } as { id: string; suspended: boolean; role?: "admin" | "student" } | null,
   get: vi.fn(),
   updateNotification: vi.fn(),
 }));
@@ -187,4 +187,15 @@ it("keeps the inbox on its recovery page after an uncertain write", async () => 
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(auth.get.mock.calls.some(([path]) => path.includes("after_id"))).toBe(false);
   expect(auth.updateNotification).toHaveBeenCalledTimes(1);
+});
+
+it("links an administrator import failure notice to its authorized report", async () => {
+  auth.user = { id: "first", suspended: false, role: "admin" };
+  const failed: Notice = { ...notice, kind: "university_import_failed",
+    target: { kind: "university_import_run", id: "12345678-1234-4123-8123-123456789abc" } };
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 1 } : { items: [failed] });
+  render(<Page />);
+  expect(await screen.findByText("A university data import failed or partially failed.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Review import run" }).getAttribute("href"))
+    .toBe("/administration/university-import?run=12345678-1234-4123-8123-123456789abc");
 });

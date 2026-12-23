@@ -154,6 +154,7 @@ def test_retry_reuses_original_link_and_expired_tokens_are_not_sent(database):
 
 
 def test_reset_migration_round_trip(database):
+    # Target the reset migration itself, even when later revisions exist.
     alembic(database, "downgrade", "cv_summary_jobs")
     assert query(database, "SELECT version_num FROM alembic_version")[0][0] == "cv_summary_jobs"
     assert query(database, "SELECT to_regclass('password_reset_jobs')")[0][0] is None
@@ -161,8 +162,10 @@ def test_reset_migration_round_trip(database):
     alembic(database, "upgrade", "password_reset_jobs")
     assert query(database, "SELECT version_num FROM alembic_version")[0][0] == "password_reset_jobs"
     assert query(database, "SELECT count(*) FROM password_reset_jobs")[0][0] == 0
+    # Restore the complete current schema, also checking later migrations reapply.
     alembic(database, "upgrade", "head")
     assert query(database, "SELECT count(*) FROM password_reset_jobs")[0][0] == 0
+    assert query(database, "SELECT email FROM users")[0][0] == EMAIL
 
 
 async def test_reset_claim_fences_stale_acknowledgement(database):

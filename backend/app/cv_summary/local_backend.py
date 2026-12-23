@@ -1,18 +1,18 @@
 """Owned transport for the provisional local-only CV summary policy.
 
 This is a narrow deployment contract, not an attestation of the process
-listening on loopback. Only trusted application composition may construct
+serving a trusted local endpoint. Only trusted application composition may construct
 this adapter. The optional MockTransport is an offline test seam.
 """
 
 import httpx
 from pydantic import BaseModel
 
-from app.ai.config import AISettings
+from app.ai.config import LOOPBACK_OLLAMA_URL, AISettings
 from app.ai.errors import AIProviderError
 from app.ai.llm import ChatReply, Message, OpenAICompatibleChatBackend
 
-LOCAL_CV_BASE_URL = "http://127.0.0.1:11434/v1"
+LOCAL_CV_BASE_URL = LOOPBACK_OLLAMA_URL
 
 
 class LocalCvChatBackend(OpenAICompatibleChatBackend):
@@ -37,7 +37,7 @@ class LocalCvChatBackend(OpenAICompatibleChatBackend):
     def recipient_is_local(self) -> bool:
         """Deny unknown destinations and unapproved client replacement."""
         return (
-            self.settings.llm_base_url == LOCAL_CV_BASE_URL
+            self.settings.llm_base_url in self.settings.private_model_urls
             and not self.settings.llm_api_key
             and self.client is self._owned_client
             and not self.client.is_closed
