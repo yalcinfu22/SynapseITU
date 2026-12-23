@@ -55,11 +55,11 @@ it("uses the shared Turkish/English setting for inbox navigation, unread count a
   const badge = await screen.findByRole("link", { name: new RegExp(english.count(2)) });
   expect(badge.getAttribute("href")).toBe("/inbox");
   expect(badge.getAttribute("aria-current")).toBe("page");
-  const setting = await screen.findByRole("switch", { name: "Answers to your questions" });
+  const setting = await screen.findByRole("switch", { name: "Replies to your questions and discussions" });
   fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByRole("link", { name: new RegExp(turkish.count(2)) })).toBe(badge);
   expect(setting.getAttribute("aria-checked")).toBe("false");
-  expect(setting.textContent).not.toContain("Answers to your questions");
+  expect(setting.textContent).not.toContain("Replies to your questions and discussions");
   expect(screen.getAllByRole("main")).toHaveLength(1);
   const main = screen.getByRole("main");
   expect(main.id).toBe("main-content");
