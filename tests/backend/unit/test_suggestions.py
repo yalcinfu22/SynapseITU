@@ -25,11 +25,21 @@ async def test_catalogue_skills_match_the_start_of_any_spelling_first():
 
 
 async def test_a_match_inside_a_term_comes_after_the_matches_at_its_start():
-    service = SuggestionService(FakeTerms(skill=["Data analysis", "Analysis of variance"]))
+    # Neither is a catalogue entry.
+    service = SuggestionService(FakeTerms(skill=["Spectral zymography", "Zymography imaging"]))
 
-    values = [s.value for s in await service.suggest("skill", "analysis")]
+    values = [s.value for s in await service.suggest("skill", "zymograph")]
 
-    assert values.index("Analysis of variance") < values.index("Data analysis")
+    assert values == ["Zymography imaging", "Spectral zymography"]
+
+
+async def test_a_published_term_that_starts_with_the_text_is_not_crowded_out():
+    service = SuggestionService(FakeTerms(skill=["Quantum annealing"]))
+
+    values = [s.value for s in await service.suggest("skill", "q", limit=5)]
+
+    # Short texts match many catalogue entries inside a word; a start match still shows.
+    assert "Quantum annealing" in values
 
 
 async def test_the_label_is_in_the_page_language_and_the_value_is_the_catalogue_name():

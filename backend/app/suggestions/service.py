@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from app.catalogue import ENTRIES, key
+from app.catalogue import key
+from app.catalogue.lookup import search
 
 Kind = Literal["skill", "interest", "field_of_study"]
 KINDS: tuple[Kind, ...] = ("skill", "interest", "field_of_study")
@@ -38,35 +39,39 @@ class SuggestionService:
     async def suggest(
         self, kind: Kind, query: str, *, language: str = "en", limit: int = 10
     ) -> list[Suggestion]:
+        """Matches at the start of a term before matches inside one; inside each group the
+        catalogue entries come first, in the order of its picker (``app.catalogue.lookup.
+        search``, as ``GET /catalogue/terms``), then the published terms by name."""
         wanted = key(query)
         if not wanted:
             return []
-        candidates: list[tuple[Suggestion, tuple[str, ...]]] = []
+        limit = max(1, min(limit, MAX_LIMIT))
+        groups: dict[tuple[int, int], list[Suggestion]] = {
+            (rank, source): [] for rank in (0, 1) for source in (0, 1)
+        }
+        seen: set[str] = set()
         if kind != "field_of_study":
-            for entry in ENTRIES:
-                if kind in entry.kinds:
-                    label = entry.tr if language == "tr" else entry.name
-                    candidates.append((Suggestion(entry.name, label), entry.spellings))
+            for term, _ in search(kind, query, MAX_LIMIT):
+                starts = any(key(spelling).startswith(wanted) for spelling in term.spellings)
+                label = term.tr if language == "tr" else term.name
+                groups[(0 if starts else 1, 0)].append(Suggestion(term.name, label))
+                seen.add(key(term.name))
         if self.repository is not None:
+            published: list[tuple[int, str, str]] = []
             for term in await self.repository.terms(kind):
                 text = " ".join(term.split())
-                if text:
-                    candidates.append((Suggestion(text, text), (text,)))
-
-        ranked: list[tuple[int, str, Suggestion]] = []
-        seen: set[str] = set()
-        for suggestion, spellings in candidates:
-            identity = key(suggestion.value)
-            if identity in seen:
-                continue  # the catalogue comes first, so its name wins
-            keys = [key(spelling) for spelling in spellings]
-            if any(k.startswith(wanted) for k in keys):
-                rank = 0
-            elif any(wanted in k for k in keys):
-                rank = 1
-            else:
-                continue
-            seen.add(identity)
-            ranked.append((rank, suggestion.label.casefold(), suggestion))
-        ranked.sort(key=lambda item: (item[0], item[1]))
-        return [suggestion for _, _, suggestion in ranked[: max(1, min(limit, MAX_LIMIT))]]
+                identity = key(text)
+                if not identity or identity in seen:
+                    continue  # a catalogue entry keeps its own name
+                if identity.startswith(wanted):
+                    rank = 0
+                elif wanted in identity:
+                    rank = 1
+                else:
+                    continue
+                seen.add(identity)
+                published.append((rank, text.casefold(), text))
+            for rank, _, text in sorted(published):
+                groups[(rank, 1)].append(Suggestion(text, text))
+        ordered = [item for group in sorted(groups) for item in groups[group]]
+        return ordered[:limit]
