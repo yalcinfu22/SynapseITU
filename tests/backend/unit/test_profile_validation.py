@@ -244,6 +244,8 @@ def test_languages_are_normalized_iso_codes_with_cefr_levels():
     [
         {"code": "english", "level": "B2"},
         {"code": "e1", "level": "B2"},
+        {"code": "zz", "level": "B2"},  # two letters, but not an ISO 639-1 code
+        {"code": "QQ", "level": "B2"},
         {"code": "en", "level": "native"},
         {"code": "en"},
         {"code": "en", "level": "B2", "certificate": "IELTS"},
