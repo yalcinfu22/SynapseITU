@@ -538,13 +538,15 @@ describe("structured profile editor", () => {
   it("saves only the edited section and uses server completeness", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
+    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
 
-    fireEvent.change(skills, {
-      target: {
-        value: "Python\nPostgreSQL",
-      },
-    });
+    // One box per skill (no more one item per line).
+    fireEvent.change(skills, { target: { value: "Python" } });
+    fireEvent.click(screen.getByRole("button", { name: t.addSkill }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: `${t.skills} 2` }),
+      { target: { value: "PostgreSQL" } },
+    );
 
     saveSection(t.skills);
 
@@ -571,7 +573,7 @@ describe("structured profile editor", () => {
   it("preserves unsaved input in a different section", async () => {
     renderPage();
 
-    const interests = await screen.findByRole("textbox", { name: t.interests });
+    const interests = await screen.findByRole("textbox", { name: `${t.interests} 1` });
 
     fireEvent.change(interests, {
       target: {
@@ -580,7 +582,7 @@ describe("structured profile editor", () => {
     });
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: t.skills }),
+      screen.getByRole("textbox", { name: `${t.skills} 1` }),
       {
         target: {
           value: "Python",
@@ -594,7 +596,7 @@ describe("structured profile editor", () => {
 
     expect(
       (
-        screen.getByRole("textbox", { name: t.interests }) as HTMLTextAreaElement
+        screen.getByRole("textbox", { name: `${t.interests} 1` }) as HTMLInputElement
       ).value,
     ).toBe(
       "Unsaved machine learning interest",
@@ -620,7 +622,7 @@ describe("structured profile editor", () => {
 
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
+    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
 
     fireEvent.change(skills, {
       target: {
@@ -639,7 +641,7 @@ describe("structured profile editor", () => {
     ).toBe("true");
 
     expect(
-      (skills as HTMLTextAreaElement).value,
+      (skills as HTMLInputElement).value,
     ).toBe("Unaccepted skill");
 
     expect(
@@ -809,29 +811,76 @@ describe("structured profile editor", () => {
     expect(serverProfile.languages).toEqual([]);
   });
 
+  it("shows each saved item in its own box and skips empty boxes", async () => {
+    serverProfile.skills = ["Python", "SQL"];
+    renderPage();
+
+    const first = (await screen.findByRole("textbox", {
+      name: `${t.skills} 1`,
+    })) as HTMLInputElement;
+    expect(first.value).toBe("Python");
+    expect(
+      (screen.getByRole("textbox", { name: `${t.skills} 2` }) as HTMLInputElement).value,
+    ).toBe("SQL");
+
+    // Remove the first item, add an empty box: only the filled one is sent.
+    fireEvent.click(
+      screen.getByRole("button", { name: `${t.remove}: ${t.skills} 1` }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: t.addSkill }));
+    expect(screen.getAllByRole("textbox", { name: new RegExp(`^${t.skills} \\d$`) }))
+      .toHaveLength(2);
+    saveSection(t.skills);
+
+    await screen.findByText(t.saved);
+    expect(serverProfile.skills).toEqual(["SQL"]);
+  });
+
+  it("marks the box of the item the server rejects, counting only filled boxes", async () => {
+    patchFailure = {
+      status: 422,
+      code: "validation_failed",
+      fields: [{ field: "interests.1", code: "value_error", message: "Detail." }],
+    };
+    renderPage();
+
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: `${t.interests} 1` }),
+      { target: { value: "Robotics" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: t.addInterest }));
+    fireEvent.click(screen.getByRole("button", { name: t.addInterest }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: `${t.interests} 3` }),
+      { target: { value: "Rejected" } },
+    );
+    saveSection(t.interests);
+
+    await screen.findByText(t.invalidSection);
+    expect(
+      screen.getByRole("textbox", { name: `${t.interests} 3` }).getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(
+      screen.getByRole("textbox", { name: `${t.interests} 2` }).getAttribute("aria-invalid"),
+    ).toBe("false");
+  });
+
   it("saves both fields of the preferences section", async () => {
     renderPage();
 
     fireEvent.change(
-      await screen.findByLabelText(
-        t.locations,
-      ),
-      {
-        target: {
-          value: "Istanbul\nAnkara",
-        },
-      },
+      await screen.findByRole("textbox", { name: `${t.locations} 1` }),
+      { target: { value: "Istanbul" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: t.addLocation }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: `${t.locations} 2` }),
+      { target: { value: "Ankara" } },
     );
 
     fireEvent.change(
-      screen.getByLabelText(
-        t.opportunityTypes,
-      ),
-      {
-        target: {
-          value: "Internship",
-        },
-      },
+      screen.getByRole("textbox", { name: `${t.opportunityTypes} 1` }),
+      { target: { value: "Internship" } },
     );
 
     saveSection(t.preferences);
@@ -1282,7 +1331,7 @@ describe("profile localization", () => {
   it("changes language without fetching again or losing unsaved input", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: t.skills });
+    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
 
     await screen.findByText(t.noCv);
 
@@ -1308,7 +1357,7 @@ describe("profile localization", () => {
 
     expect(
       (
-        screen.getByRole("textbox", { name: profileTexts.en.skills }) as HTMLTextAreaElement
+        screen.getByRole("textbox", { name: `${profileTexts.en.skills} 1` }) as HTMLInputElement
       ).value,
     ).toBe("Unsaved Python");
 
@@ -1327,7 +1376,7 @@ describe("profile privacy hardening", () => {
     renderPage();
 
     const skills = await screen.findByRole("textbox", {
-      name: t.skills,
+      name: `${t.skills} 1`,
     });
 
     fireEvent.change(skills, {

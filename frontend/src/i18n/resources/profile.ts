@@ -63,7 +63,10 @@ const en = {
   preferences: "Preferences",
   locations: "Preferred locations",
   opportunityTypes: "Preferred opportunity types",
-  onePerLine: "Enter one item per line.",
+  addSkill: "Add skill",
+  addInterest: "Add interest",
+  addLocation: "Add location",
+  addOpportunityType: "Add opportunity type",
   remove: "Remove",
 
   cv: "Private CV",
@@ -203,7 +206,10 @@ const tr: ProfileTexts = {
   preferences: "Tercihler",
   locations: "Tercih edilen konumlar",
   opportunityTypes: "Tercih edilen fırsat türleri",
-  onePerLine: "Her satıra bir öğe girin.",
+  addSkill: "Beceri ekle",
+  addInterest: "İlgi alanı ekle",
+  addLocation: "Konum ekle",
+  addOpportunityType: "Fırsat türü ekle",
   remove: "Kaldır",
 
   cv: "Özel CV",

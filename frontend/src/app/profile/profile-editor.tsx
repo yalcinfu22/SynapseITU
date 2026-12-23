@@ -27,7 +27,6 @@ import {
   DEGREE_LEVELS,
   ProfileRequestError,
   fieldHasError,
-  parseTerms,
   type DegreeLevel,
   type EducationEntry,
   type LanguageEntry,
@@ -800,8 +799,118 @@ function LanguageFields({
   );
 }
 
-function termsDraft(values: string[]): string {
-  return values.join("\n");
+/** One box per item; the keys keep each box (and its focus) when another one is removed. */
+type TermsDraft = { key: number; value: string }[];
+
+function termsDraft(values: string[]): TermsDraft {
+  // An empty list still shows one box to type into.
+  const items = values.length > 0 ? values : [""];
+  return items.map((value, key) => ({ key, value }));
+}
+
+function termsValue(draft: TermsDraft): string[] {
+  return draft.map((item) => item.value.trim()).filter(Boolean);
+}
+
+function TermListField({
+  name,
+  label,
+  addLabel,
+  values,
+  onChange,
+  error,
+}: {
+  /** The section path of the server's field errors, for example "skills". */
+  name: string;
+  label: string;
+  addLabel: string;
+  values: TermsDraft;
+  onChange: (values: TermsDraft) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+  const prefix = useId();
+
+  // The server numbers only the saved items: empty boxes are not sent.
+  const positions = values.map((item, index) =>
+    item.value.trim()
+      ? values.slice(0, index).filter((before) => before.value.trim()).length
+      : null,
+  );
+
+  function update(index: number, value: string) {
+    onChange(values.map((item, position) => (position === index ? { ...item, value } : item)));
+  }
+
+  function remove(index: number) {
+    const rest = values.filter((_, position) => position !== index);
+    onChange(rest.length > 0 ? rest : [{ key: values[index].key + 1, value: "" }]);
+  }
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium">{label}</legend>
+
+      {values.map((item, index) => {
+        const id = `${prefix}-${item.key}`;
+        const position = positions[index];
+        const itemError = position === null ? undefined : error(`${name}.${position}`);
+        const itemLabel = `${label} ${index + 1}`;
+
+        return (
+          <div key={item.key} className="flex min-w-0 items-start gap-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <input
+                id={id}
+                type="text"
+                value={item.value}
+                aria-label={itemLabel}
+                aria-invalid={Boolean(itemError)}
+                aria-describedby={itemError ? `${id}-error` : undefined}
+                onChange={(event) => update(index, event.target.value)}
+                className={`${INPUT_CLASS} ${
+                  itemError
+                    ? "border-[var(--error-foreground)]"
+                    : "border-[var(--input-border)]"
+                }`}
+              />
+              {itemError && (
+                <p id={`${id}-error`} className="text-sm text-[var(--error-foreground)]">
+                  {itemError}
+                </p>
+              )}
+            </div>
+
+            <Button
+              variant="secondary"
+              aria-label={`${t.remove}: ${itemLabel}`}
+              onClick={() => remove(index)}
+            >
+              {t.remove}
+            </Button>
+          </div>
+        );
+      })}
+
+      {error(name) && (
+        <p className="text-sm text-[var(--error-foreground)]">{t.invalidField}</p>
+      )}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...values,
+            { key: Math.max(-1, ...values.map((item) => item.key)) + 1, value: "" },
+          ])
+        }
+      >
+        {addLabel}
+      </Button>
+    </fieldset>
+  );
 }
 
 export function ProfileEditor({
@@ -935,18 +1044,18 @@ export function ProfileEditor({
         title={t.skills}
         initial={profile.skills}
         fromValue={termsDraft}
-        toValue={parseTerms}
+        toValue={termsValue}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
-            id="profile-skills"
+          <TermListField
+            name="skills"
             label={t.skills}
-            hint={t.onePerLine}
-            value={draft}
+            addLabel={t.addSkill}
+            values={draft}
             onChange={change}
-            error={error("skills")}
+            error={error}
           />
         )}
       </SectionEditor>
@@ -992,18 +1101,18 @@ export function ProfileEditor({
         title={t.interests}
         initial={profile.interests}
         fromValue={termsDraft}
-        toValue={parseTerms}
+        toValue={termsValue}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
-            id="profile-interests"
+          <TermListField
+            name="interests"
             label={t.interests}
-            hint={t.onePerLine}
-            value={draft}
+            addLabel={t.addInterest}
+            values={draft}
             onChange={change}
-            error={error("interests")}
+            error={error}
           />
         )}
       </SectionEditor>
@@ -1019,38 +1128,31 @@ export function ProfileEditor({
           ),
         })}
         toValue={(draft) => ({
-          locations: parseTerms(draft.locations),
-          opportunity_types: parseTerms(
-            draft.opportunity_types,
-          ),
+          locations: termsValue(draft.locations),
+          opportunity_types: termsValue(draft.opportunity_types),
         })}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
           <>
-            <TextArea
-              id="profile-locations"
+            <TermListField
+              name="preferences.locations"
               label={t.locations}
-              hint={t.onePerLine}
-              value={draft.locations}
-              error={error("preferences.locations")}
-              onChange={(locations) =>
-                change({ ...draft, locations })
-              }
+              addLabel={t.addLocation}
+              values={draft.locations}
+              error={error}
+              onChange={(locations) => change({ ...draft, locations })}
             />
 
-            <TextArea
-              id="profile-opportunity-types"
+            <TermListField
+              name="preferences.opportunity_types"
               label={t.opportunityTypes}
-              hint={t.onePerLine}
-              value={draft.opportunity_types}
-              error={error("preferences.opportunity_types")}
+              addLabel={t.addOpportunityType}
+              values={draft.opportunity_types}
+              error={error}
               onChange={(opportunity_types) =>
-                change({
-                  ...draft,
-                  opportunity_types,
-                })
+                change({ ...draft, opportunity_types })
               }
             />
           </>
