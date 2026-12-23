@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.auth.api import recovery_router, registration_router, session_router
 from app.auth.browser import CookieTransport
 from app.auth.lifecycle import TokenPair
+from app.auth.runtime import AuthSettings
 from app.auth.tokens import generate_opaque_token
 from app.errors import ApiError
 from app.main import create_app
@@ -17,6 +18,25 @@ from app.main import create_app
 ORIGIN = "https://synapse.example"
 SID = UUID("a0000000-0000-4000-8000-000000000001")
 HEADERS = {"Origin": ORIGIN, "X-Synapse-Request": "browser", "X-Synapse-Session": str(SID)}
+
+
+def test_runtime_demo_transport_is_explicit_and_preserves_https_default():
+    base = {
+        "AUTH_SIGNING_KEY": "s" * 32,
+        "AUTH_ISSUER": "test",
+        "AUTH_AUDIENCE": "test",
+        "AUTH_BROWSER_ORIGIN": "http://localhost",
+    }
+    with pytest.raises(ValueError):
+        AuthSettings.from_env(base)
+    demo = AuthSettings.from_env({**base, "AUTH_LOCAL_DEMO": "true"})
+    assert demo is not None and demo.transport.local_demo
+    assert demo.transport.cookie_path == "/backend/auth/sessions"
+    with pytest.raises(ValueError):
+        AuthSettings.from_env({**base, "AUTH_LOCAL_DEMO": "true", "AUTH_LOCAL_DEVELOPMENT": "true"})
+    secure = AuthSettings.from_env({**base, "AUTH_BROWSER_ORIGIN": ORIGIN})
+    assert secure is not None and not secure.transport.local_demo
+    assert secure.transport.cookie_name == "__Host-synapse-refresh"
 
 
 @pytest.fixture
