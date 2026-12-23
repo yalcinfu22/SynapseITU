@@ -32,6 +32,8 @@ export interface ProjectEntry {
 export interface ProfilePreferences {
   locations: string[];
   opportunity_types: string[];
+  /** The working time the student looks for; the search marks the results that fit it. */
+  work_time?: "full_time" | "part_time" | "flexible" | null;
 }
 
 export interface ProfileData {
