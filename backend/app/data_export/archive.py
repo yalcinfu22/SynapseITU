@@ -49,8 +49,8 @@ PENDING_AREAS: tuple[Description, ...] = (
         "Your AI runs: feature, date and state (WBS-8.2, WBS-15.3)",
     ),
     Description(
-        "Sohbet asistanı konuşmalarınız: sistem bunları kalıcı olarak saklamıyor (WBS-10.3)",
-        "Your chatbot conversations: the system does not store them permanently (WBS-10.3)",
+        "Sohbet asistanı konuşmalarınız (WBS-10.3)",
+        "Your chatbot conversations (WBS-10.3)",
     ),
     Description(
         "Gizlediğiniz fırsatlar (#139)",
