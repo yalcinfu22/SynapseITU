@@ -2,14 +2,21 @@
 
 import json
 import logging
+from typing import Annotated
 
 import httpx
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 from app.ai.config import AISettings
 from app.ai.errors import AIProviderError, AIResponseError, AITimeoutError
-from app.ai.llm import LLMGateway, OpenAICompatibleChatBackend
+from app.ai.llm import (
+    MAX_CHAT_RESPONSE_BYTES,
+    LLMGateway,
+    OpenAICompatibleChatBackend,
+    request_schema,
+)
 from app.ai.testing import FakeLLM
 
 
@@ -40,7 +47,7 @@ async def test_invalid_answer_is_retried_with_feedback():
     assert result.output.skills == ["Python"]
     assert result.attempts == 2
     retry_messages = fake.calls[1]["messages"]
-    assert retry_messages[-2] == {"role": "assistant", "content": '{"skills": "Python"}'}
+    assert retry_messages[:-1] == fake.calls[0]["messages"]
     assert "schema" in retry_messages[-1]["content"]
 
 
@@ -100,6 +107,139 @@ async def test_default_usage_log_has_counts_but_no_prompt_text(caplog):
     await gateway(FakeLLM([VALID])).call("SECRET CV TEXT", CvSummary, feature="cv")
     assert "feature=cv" in caplog.text
     assert "SECRET CV TEXT" not in caplog.text
+
+
+# ---- safe retries (#119, NFR-07, NFR-19) ----------------------------------------------------
+# The rejected answer can hold personal data or text the model copied from the prompt. A retry
+# repeats the original messages and adds only safe feedback: field paths from the schema, the
+# Pydantic message of a schema constraint, or the error code of a feature's own check.
+
+SECRET = "ayse.yilmaz@mail.example"
+
+
+class Scored(BaseModel):
+    skills: list[str]
+    scores: dict[str, int] = {}
+
+    @field_validator("skills")
+    @classmethod
+    def no_unknown_skill(cls, skills: list[str]) -> list[str]:
+        if "Fortran" in skills:
+            raise ValueError(f"unknown skill in {skills}")
+        return skills
+
+
+class Copied(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def copied_from_the_text(cls, phrase: str) -> str:
+        if phrase != "Python":
+            raise PydanticCustomError("not_in_text", "copy a phrase from the text")
+        return phrase
+
+
+def sent_text(fake: FakeLLM) -> str:
+    return json.dumps([call["messages"] for call in fake.calls])
+
+
+async def retried_once(fake: FakeLLM, schema: type[BaseModel]) -> str:
+    """The feedback message of the retry."""
+    await gateway(fake).call("Summarize", schema, feature="test")
+    assert len(fake.calls) == 2
+    return fake.calls[1]["messages"][-1]["content"]
+
+
+async def test_a_retry_does_not_send_the_rejected_answer_back():
+    fake = FakeLLM([f'{{"skills": "{SECRET}"}}', '{"skills": ["Python"]}'])
+    await retried_once(fake, Scored)
+    assert SECRET not in sent_text(fake)
+    assert all(m["role"] != "assistant" for m in fake.calls[1]["messages"])
+
+
+async def test_the_feedback_names_the_field_and_the_schema_rule():
+    feedback = await retried_once(FakeLLM(['{"skills": "Python"}', VALID]), CvSummary)
+    assert "skills" in feedback and "valid array" in feedback
+    feedback = await retried_once(FakeLLM(['{"skills": []}', VALID]), CvSummary)
+    assert "interests" in feedback and "required" in feedback
+
+
+async def test_the_message_of_a_validator_with_values_is_not_sent():
+    fake = FakeLLM([f'{{"skills": ["Fortran", "{SECRET}"]}}', '{"skills": ["Python"]}'])
+    feedback = await retried_once(fake, Scored)
+    assert "skills" in feedback and "value_error" in feedback
+    assert SECRET not in sent_text(fake)
+
+
+async def test_a_check_of_the_feature_sends_its_code_not_its_message():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "Python"}'])
+    feedback = await retried_once(fake, Copied)
+    assert "phrase: not_in_text" in feedback
+    assert "copy a phrase" not in feedback
+    assert SECRET not in sent_text(fake)
+
+
+class Built(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def built_message(cls, phrase: str) -> str:
+        # #92 review: a message built with values has no ctx, but it is not fixed.
+        raise PydanticCustomError("not_in_text", f"{phrase} is not in the text")
+
+
+class OddCode(BaseModel):
+    phrase: str
+
+    @field_validator("phrase")
+    @classmethod
+    def odd_code(cls, phrase: str) -> str:
+        raise PydanticCustomError(f"bad {phrase}", "fixed")
+
+
+async def test_a_message_built_with_values_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}', '{"phrase": "x"}', '{"phrase": "y"}'])
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", Built, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: not_in_text" in str(error.value)
+
+
+async def test_a_code_that_is_not_a_plain_name_is_not_sent():
+    fake = FakeLLM([f'{{"phrase": "{SECRET}"}}'] * 3)
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", OddCode, feature="test")
+    assert SECRET not in sent_text(fake)
+    assert SECRET not in str(error.value)
+    assert "phrase: invalid" in str(error.value)
+
+
+async def test_keys_written_by_the_model_are_not_sent():
+    fake = FakeLLM([f'{{"skills": ["Python"], "scores": {{"{SECRET}": "high"}}}}', VALID])
+    feedback = await retried_once(fake, Scored)
+    assert "scores" in feedback
+    assert SECRET not in sent_text(fake)
+
+
+async def test_invalid_json_is_retried_without_the_text():
+    fake = FakeLLM([f"Sure! {SECRET}", VALID])
+    feedback = await retried_once(fake, CvSummary)
+    assert "json" in feedback.lower()
+    assert SECRET not in sent_text(fake)
+
+
+async def test_the_error_and_the_usage_log_have_no_values_from_the_answer(caplog):
+    caplog.set_level(logging.INFO, logger="app.ai.usage")
+    fake = FakeLLM([f'{{"skills": ["Fortran", "{SECRET}"]}}'] * 3)
+    with pytest.raises(AIResponseError) as error:
+        await gateway(fake).call("Summarize", Scored, feature="test")
+    assert "skills" in str(error.value)
+    assert SECRET not in str(error.value)
+    assert SECRET not in caplog.text
+    assert len(fake.calls) == 3  # the retry limit is unchanged
 
 
 async def test_system_prompt_comes_first():
@@ -190,6 +330,21 @@ async def test_http_backend_rejects_an_answer_without_content():
         await backend.complete([], CvSummary)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json at all",
+        b'["a list", "not an object"]',
+        b'{"choices": []}' + b" " * MAX_CHAT_RESPONSE_BYTES,  # too large
+    ],
+)
+async def test_http_backend_turns_a_malformed_body_into_a_response_error(body):
+    backend = backend_with(lambda request: httpx.Response(200, content=body))
+    with pytest.raises(AIResponseError) as error:
+        await backend.complete([], CvSummary)
+    assert "not json" not in str(error.value)
+
+
 # ---- settings ----------------------------------------------------------------------------
 
 
@@ -217,3 +372,127 @@ def test_settings_read_overrides_from_the_environment():
 
 def test_settings_repr_hides_the_api_keys():
     assert "secret-key" not in repr(AISettings.from_env({"LLM_API_KEY": "secret-key"}))
+
+
+# ---- request form for strict servers -----------------------------------------------------
+
+
+class StrictInner(BaseModel):
+    level: int = Field(ge=1, le=5)
+
+
+class StrictOuter(BaseModel):
+    count: int = Field(ge=0, le=10)
+    inner: StrictInner
+    others: list[StrictInner] = Field(min_length=1, max_length=3)
+
+
+class NamedBounds(BaseModel):
+    minimum: int = Field(ge=0)
+    maximum: int
+
+
+class Scores(BaseModel):
+    scores: dict[str, Annotated[int, Field(ge=0)]]
+
+
+def recording_backend(**env) -> tuple[OpenAICompatibleChatBackend, list[dict]]:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(VALID))
+
+    return backend_with(handler, **env), bodies
+
+
+async def test_http_backend_sends_a_strict_schema_with_closed_objects():
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], StrictOuter)
+
+    json_schema = bodies[0]["response_format"]["json_schema"]
+    assert json_schema["strict"] is True
+    assert json_schema["schema"]["additionalProperties"] is False
+    assert json_schema["schema"]["$defs"]["StrictInner"]["additionalProperties"] is False
+
+
+async def test_http_backend_removes_bounds_but_keeps_the_model_schema(monkeypatch):
+    own = StrictOuter.model_json_schema()
+    # The same dict on every call, so a change to it shows here.
+    monkeypatch.setattr(StrictOuter, "model_json_schema", lambda *args, **kwargs: own)
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], StrictOuter)
+
+    sent = bodies[0]["response_format"]["json_schema"]["schema"]
+    count = sent["properties"]["count"]
+    level = sent["$defs"]["StrictInner"]["properties"]["level"]
+    assert "minimum" not in count and "maximum" not in count
+    assert "minimum" not in level and "maximum" not in level
+    assert "maxItems" not in sent["properties"]["others"]
+    assert sent["properties"]["others"]["minItems"] == 1  # an accepted keyword stays
+    assert (own["properties"]["count"]["minimum"], own["properties"]["count"]["maximum"]) == (0, 10)
+    assert own["$defs"]["StrictInner"]["properties"]["level"]["maximum"] == 5
+    assert own["properties"]["others"]["maxItems"] == 3
+    assert "additionalProperties" not in own
+
+
+def test_request_schema_keeps_fields_named_minimum_and_maximum():
+    sent = request_schema(NamedBounds)
+
+    assert set(sent["properties"]) == {"minimum", "maximum"}
+    assert sent["required"] == ["minimum", "maximum"]
+    assert "minimum" not in sent["properties"]["minimum"]  # its own schema is walked
+    assert sent["properties"]["minimum"]["type"] == "integer"
+
+
+def test_request_schema_keeps_the_value_schema_of_a_dict_field():
+    sent = request_schema(Scores)
+
+    assert sent["additionalProperties"] is False
+    assert sent["properties"]["scores"]["additionalProperties"] == {"type": "integer"}
+
+
+async def test_http_backend_sends_temperature_zero_by_default():
+    backend, bodies = recording_backend()
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+
+    assert AISettings.from_env({}).llm_temperature == 0
+    assert bodies[0]["temperature"] == 0
+
+
+async def test_http_backend_leaves_out_an_empty_temperature_on_both_paths():
+    backend, bodies = recording_backend(LLM_TEMPERATURE="")
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+    await backend.complete_with_tools([{"role": "user", "content": "hi"}], [], CvSummary)
+
+    assert backend.settings.llm_temperature is None
+    assert len(bodies) == 2
+    assert all("temperature" not in body for body in bodies)
+
+
+class Walked(BaseModel):
+    maybe: Annotated[int, Field(ge=0)] | None  # anyOf
+    pair: tuple[Annotated[int, Field(le=9)], str]  # prefixItems
+    rows: list[Annotated[int, Field(ge=1)]]  # items
+
+
+def test_request_schema_removes_bounds_inside_unions_tuples_and_lists():
+    own = json.dumps(Walked.model_json_schema())
+    sent = json.dumps(request_schema(Walked))
+
+    assert '"minimum"' in own and '"maximum"' in own
+    assert '"minimum"' not in sent and '"maximum"' not in sent
+
+
+async def test_http_backend_sends_a_temperature_from_the_setting():
+    backend, bodies = recording_backend(LLM_TEMPERATURE="0.3")
+    await backend.complete([{"role": "user", "content": "hi"}], CvSummary)
+
+    assert bodies[0]["temperature"] == 0.3
+    assert settings(LLM_TEMPERATURE="  ").llm_temperature is None
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_settings_refuse_a_temperature_that_is_not_finite(value):
+    with pytest.raises(ValueError, match="LLM_TEMPERATURE"):
+        settings(LLM_TEMPERATURE=value)

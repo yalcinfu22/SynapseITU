@@ -4,9 +4,10 @@ The decisions D-8.2-03, 04, 05, 09 and 13 are in the decision log of issue #51.
 """
 
 import json
+import re
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     SUMMARY,
     ScoringLLM,
     ScriptedEmbedder,
@@ -19,6 +20,7 @@ from pydantic import ValidationError
 from app.ai.embeddings import QUERY_PREFIX
 from app.ai.errors import AIProviderError
 from app.ai.testing import FakeLLM
+from app.ai_search.prompts import PERSON_RULE
 from app.ai_search.ranking import Mode, batch_schema
 from app.eligibility.models import Opportunity
 
@@ -67,7 +69,7 @@ async def test_scores_of_separate_batches_are_merged_by_score(make_ranker):
 
 def answer(*rows: tuple[str, int, str]) -> str:
     return json.dumps(
-        {"rankings": [{"opportunity_id": i, "score": s, "reason": r} for i, s, r in rows]}
+        {"rankings": [{"opportunity_id": i, "score": s, "fit": r, "gap": ""} for i, s, r in rows]}
     )
 
 
@@ -78,8 +80,8 @@ INVALID_ANSWERS = {
     "duplicate-id": answer(("a", 50, "x"), ("a", 60, "x"), ("b", 50, "x")),
     "score-too-high": answer(("a", 101, "x"), ("b", 50, "x")),
     "score-too-low": answer(("a", -1, "x"), ("b", 50, "x")),
-    "empty-reason": answer(("a", 50, ""), ("b", 50, "x")),
-    "long-reason": answer(("a", 50, "x" * 401), ("b", 50, "x")),
+    "empty-fit": answer(("a", 50, ""), ("b", 50, "x")),
+    "long-fit": answer(("a", 50, "x" * 401), ("b", 50, "x")),
     "no-rankings": json.dumps({"rankings": []}),
 }
 
@@ -161,6 +163,36 @@ async def test_the_cv_summary_vector_is_never_cached(make_ranker):
     assert parts.embedder.query_texts == [QUERY_PREFIX + SUMMARY] * 2
 
 
+async def test_a_request_keeps_its_vectors_when_the_cache_drops_one_of_them(make_ranker):
+    """A full cache drops its oldest vector for a new one. The dropped one can be a vector
+    that the same request needs: the request must still rank, not fail."""
+    pool = numbered_pool(3)
+    # The LLM fails, so the result is the similarity order: it shows that each vector is right.
+    parts = make_ranker(
+        similarity=descending(pool), llm=ScoringLLM(fail_ids={"o00", "o02"}), cache_size=2
+    )
+    await parts.ranker.rank(SUMMARY, pool[:2])  # the cache has o00 and o01
+    await parts.ranker.rank(SUMMARY, pool[2:])  # o02 comes in, o00 goes
+    calls_before = len(parts.embedder.calls)
+
+    ranking = await parts.ranker.rank(SUMMARY, pool[:2])  # o00 comes in again, o01 goes
+
+    assert ranking.mode is Mode.SIMILARITY and ids(ranking) == ["o00", "o01"]
+    # Only the missing text was embedded: the vector of o01 was read before it left.
+    documents = [t for call in parts.embedder.calls[calls_before:] for t in call]
+    assert [t for t in documents if not t.startswith(QUERY_PREFIX)] == [pool[0].search_text()]
+    assert len(parts.ranker._cache) == 2
+
+
+async def test_a_pool_with_more_texts_than_the_cache_is_ranked(make_ranker):
+    pool = numbered_pool(5)
+    parts = make_ranker(similarity=descending(pool), llm=ScoringLLM(fail_ids={"o00"}), cache_size=2)
+    ranking = await parts.ranker.rank(SUMMARY, pool)
+    assert ranking.mode is Mode.SIMILARITY
+    assert ids(ranking) == ["o00", "o01", "o02", "o03", "o04"]
+    assert len(parts.ranker._cache) == 2  # the limit of the cache holds
+
+
 # --- Personal data and usage (NFR-07, D-8.2-13) ----------------------------------------------
 
 
@@ -205,6 +237,42 @@ async def test_the_prompt_has_the_summary_and_the_opportunity_fields(make_ranker
     assert ranking.mode == Mode.LLM and ranking.items[0].opportunity == pool[0]
 
 
+# --- A reason speaks about the CV summary, never about the CV (FR-38) -------------------------
+
+
+async def system_text(make_ranker, language: str) -> str:
+    """The system message of a ranking in this language; each call of the run has the same."""
+    pool = numbered_pool(7)  # two calls
+    parts = make_ranker(similarity=descending(pool))
+    await parts.ranker.rank(SUMMARY, pool, language=language)
+    assert {call["messages"][0]["role"] for call in parts.llm.calls} == {"system"}
+    [text] = {call["messages"][0]["content"] for call in parts.llm.calls}
+    return text
+
+
+@pytest.mark.parametrize(("language", "name"), [("en", "CV summary"), ("tr", "CV özeti")])
+async def test_the_model_is_told_that_it_has_the_summary_and_not_the_cv(
+    make_ranker, language, name
+):
+    """The summary is shorter than the CV: what it does not show can still be in the CV.
+
+    A reason that says "not stated in the CV" is thus a claim that the ranker cannot make.
+    """
+    system = await system_text(make_ranker, language)
+    assert "You have a summary of the CV, not the CV." in system
+    assert "Never write that the CV or the student lacks a thing" in system
+    # An absence is said only of the summary, with the name that the pages of the student use.
+    assert f'write only that the "{name}" does not show it' in system
+
+
+async def test_the_rule_of_the_reasons_is_the_same_in_both_languages(make_ranker):
+    english = await system_text(make_ranker, "en")
+    turkish = await system_text(make_ranker, "tr")
+    # Only the example of how a reason speaks to the student is in the language of the reasons.
+    turkish = turkish.replace(PERSON_RULE["tr"], PERSON_RULE["en"])
+    assert turkish.replace("CV özeti", "CV summary").replace("Turkish", "English") == english
+
+
 # --- At most 20 results in every mode (FR-38 shortlist, D-8.2-09) ----------------------------
 
 
@@ -242,3 +310,89 @@ async def test_a_failed_chunk_is_the_only_one_embedded_in_the_next_search(make_r
     assert second.mode is Mode.LLM
     new_texts = [t for call in embedder.calls[calls_before:] for t in call]
     assert sorted(t for t in new_texts if not t.startswith(QUERY_PREFIX)) == sorted(failed)
+
+
+# --- A fallback leaves one log line with its stage and cause (NFR-19) ------------------------
+
+
+def fallback_lines(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "app.ai_search.ranking"]
+
+
+async def test_an_llm_fallback_logs_the_stage_and_the_error_without_the_summary(
+    make_ranker, caplog
+):
+    pool = numbered_pool(3)
+    failure = AIProviderError(
+        "https://llm.test/v1/chat/completions returned HTTP 400", retryable=False
+    )
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    assert ranking.mode is Mode.SIMILARITY
+    [line] = fallback_lines(caplog)
+    assert "stage=llm" in line and "mode=similarity" in line
+    assert "error=AIProviderError" in line and "returned HTTP 400" in line
+    assert re.search(r" seconds=\d+\.\d ", line + " ")
+    assert SUMMARY not in caplog.text and "Python" not in caplog.text
+
+
+async def test_an_invalid_answer_logs_only_the_kind_of_the_error(make_ranker, caplog):
+    pool = numbered_pool(3)
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure="PRIVATE words of the model")
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert "stage=llm" in line and "error=AIResponseError" in line
+    assert "PRIVATE" not in caplog.text
+
+
+async def test_an_embedding_fallback_logs_its_stage(make_ranker, caplog):
+    embedder = ScriptedEmbedder(delay_s=1)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(embedder=embedder, embedding_timeout_s=0.05).ranker.rank(
+            "Skills: Python, PyTorch.", text_pool()
+        )
+
+    assert ranking.mode is Mode.FULL_TEXT
+    [line] = fallback_lines(caplog)
+    assert "stage=embedding" in line and "mode=full_text" in line
+    assert "error=AITimeoutError" in line
+
+
+async def test_a_fallback_line_keeps_no_secret_of_the_address_or_the_message(make_ranker, caplog):
+    pool = numbered_pool(3)
+    failure = AIProviderError(
+        "cannot reach https://user:pass@llm.test:8443/v1/chat/completions?key=SECRET1&x=1#frag:"
+        " Bearer SECRET2 api_key=SECRET3 token: SECRET4",
+        retryable=False,
+    )
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert "https://llm.test:8443/v1/chat/completions" in line
+    assert "SECRET" not in line and "user:pass" not in line
+    assert "#frag" not in line and "?" not in line
+
+
+async def test_the_detail_of_a_fallback_line_has_at_most_200_characters(make_ranker, caplog):
+    pool = numbered_pool(3)
+    failure = AIProviderError("no answer " + "x" * 500, retryable=False)
+    llm = ScoringLLM({}, fail_ids={"o00"}, failure=failure)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        await make_ranker(similarity=descending(pool), llm=llm).ranker.rank(SUMMARY, pool)
+
+    [line] = fallback_lines(caplog)
+    assert len(line.split(" detail=", 1)[1]) <= 200
+
+
+async def test_a_run_with_no_fallback_logs_nothing(make_ranker, caplog):
+    pool = numbered_pool(3)
+    with caplog.at_level("WARNING", logger="app.ai_search.ranking"):
+        ranking = await make_ranker(similarity=descending(pool)).ranker.rank(SUMMARY, pool)
+
+    assert ranking.mode is Mode.LLM and fallback_lines(caplog) == []

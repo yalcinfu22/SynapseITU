@@ -23,11 +23,12 @@ The Goats, BLG411E Software Engineering, Fall 2026. Roles from the Project Plan 
 | --- | --- |
 | `backend/` | FastAPI service (Python 3.13.6, uv 0.13.0). Feature modules add their routers under `backend/app/`. |
 | `backend/app/eligibility/` | Eligibility engine and filtered search (WBS-7.1). |
+| `backend/app/profiles/` | Student profiles and private CV lifecycle (WBS-3.1). See [module documentation](docs/profile-management.md) and [opt-in synthetic-data demo](docs/student-profile-integration.md). |
 | `backend/evaluation/` | Matching evaluation harness (WBS-15.4). See `docs/evaluation-harness.md`. |
 | `backend/app/ai_search/` | "Most fitting for me" AI search (WBS-8.2). |
 | `backend/app/chatbot_tools/` | Tools over platform data for the university chatbot (WBS-10.3). No HTTP API: the chat flow calls them in the backend. |
 | `frontend/` | Next.js app (TypeScript, Tailwind CSS, Vitest; Node 22). |
-| `tests/` | All tests (course rule): `tests/backend/` (pytest) and `tests/frontend/` (Vitest). |
+| `tests/` | All tests (course rule): `tests/backend/` (pytest, pytest-bdd) and `tests/frontend/` (Vitest, Playwright). |
 | `docs/` | All documents (course rule). `docs/adr/` has the architecture decision records. |
 | `.github/workflows/` | `ci.yml` (lint and tests on every PR) and `deploy.yml` (staging and production). |
 
@@ -132,7 +133,7 @@ Repeat this after small changes. **Docker does not need to be running for local 
 For faster feedback on one test file:
 
 ```bash
-uv run --locked python -m pytest ../tests/backend/unit/test_health.py
+uv run --locked python -m pytest -c pyproject.toml ../tests/backend/unit/test_health.py
 ```
 
 Run the full suite before the Docker check. All tests are in the root `tests/` folder (course rule): backend tests in `tests/backend/`, frontend tests in `tests/frontend/`. Use `test_*.py` and `test_` function names for Python, and `*.test.ts(x)` for TypeScript.
@@ -145,6 +146,15 @@ After pulling someone else's dependency changes, the normal `uv run --locked ...
 
 When your task intentionally adds a dependency, use `uv add PACKAGE` (or `uv add --group test PACKAGE` for a test dependency), replacing `PACKAGE` with the actual package name. If you edit dependencies in `pyproject.toml` manually, run `uv lock`. Review and commit both files when they change, then rerun the tests. Do not edit `uv.lock` by hand.
 
+See the [test plan](docs/test-plan.md) for requirements, test levels and how to record evidence. The backend pytest command includes Gherkin tests. To run the separate browser smoke test from the frontend directory:
+
+```sh
+npm exec -- playwright install --only-shell chromium
+npm run test:e2e
+```
+
+Playwright starts and stops Next.js on 127.0.0.1:3100 and needs no backend services. The browser check runs in its own CI job.
+
 ## Run the whole app with Docker Compose
 
 `compose.yml` starts the backend, the frontend, PostgreSQL with pgvector and Mailpit (it catches the e-mails the app sends in development). We use it for development and for the demo (WBS-14.6). Start Docker Desktop first. From the repository root:
@@ -152,6 +162,7 @@ When your task intentionally adds a dependency, use `uv add PACKAGE` (or `uv add
 ```bash
 cp .env.example .env          # once; all values have defaults
 docker compose up --build -d  # build and start in the background
+docker compose run --rm --build migrate upgrade head   # create or update the tables
 docker compose ps             # all services should be "healthy"
 docker compose logs -f backend
 docker compose down           # stop; the data stays
@@ -165,7 +176,21 @@ docker compose down -v        # stop and delete the data
 | Mailpit (caught e-mails) | http://localhost:8025 |
 | PostgreSQL | `localhost:5432`, user and password from `.env` |
 
+**University data demo (UC-18).** After migrations, start the independent Dummy University API and explicitly register its import source:
+
+```bash
+docker compose --profile university up -d --build --wait dummy-university
+docker compose run --rm --entrypoint python migrate -m app.university_import.demo_sources
+docker compose up -d --build university-agent
+```
+
+See [university data import](docs/university-program-import.md) for optional public-page setup, one-off runs and retry settings. The dummy source needs no AI model.
+
 **AI models.** The backend uses Ollama on your computer by default: install it from ollama.com, run `ollama serve`, then `ollama pull qwen3.5:4b-q4_K_M` and `ollama pull qwen3-embedding:0.6b`. To run Ollama in a container instead, set `LLM_BASE_URL=http://ollama:11434/v1` in `.env` and start with `docker compose --profile ollama up -d`. Unit tests never need Ollama.
+
+The Most Fitting ranker can use its own model server, apart from `LLM_*`: set `AI_SEARCH_LLM_BASE_URL`, `AI_SEARCH_LLM_MODEL` and, if the server needs it, `AI_SEARCH_LLM_API_KEY` (see `backend/.env.example`). The ranker gets only the student's CV summary (the lists of skills and interests) and the texts of the eligible opportunities, and it sends these to that model and to the embedding model. It does not get the CV, the profile or the account of the student, so it cannot send them. The summary has no name and no contact data for two reasons: the summary worker of the profile module stores only terms of its fixed list (`backend/app/profiles/cv_summary_evidence.py`), and the ranker removes e-mail addresses and phone numbers from each text before it sends it (`backend/app/redaction.py`). The ranker itself does not check a summary for names. The CV summary and the other AI features stay on `LLM_*`.
+
+A local model server unloads a model that nobody uses (Ollama: after 5 minutes). The first Most Fitting run after that waits for the load, and when the embedding limit (`EMBEDDING_TIMEOUT_SECONDS`) ends first, the result comes in the full-text order with a notice. Set `AI_SEARCH_KEEP_WARM_SECONDS=240` (see `backend/.env.example`): the backend then sends one small embedding request at its start and each 240 seconds. It sends no request to the chat model. The loop sends only the fixed text "warm-up", no data of a student or an opportunity. It starts with the setting, so it also runs when the AI search is switched off in the admin panel. Each backend process has its own loop: a hosted embedding provider gets one request each interval for each process.
 
 To run Python inside the backend container, use its environment: `docker compose exec backend /app/backend/.venv/bin/python`.
 
@@ -201,7 +226,7 @@ Once local tests and the Docker check pass:
 
 CI runs when a PR targeting `dev` or `main` is opened, reopened, or updated with new commits. Pushing a branch without an open PR does not trigger this workflow. No manual CI command is needed.
 
-GitHub Actions checks out the PR code and runs three jobs: **Backend lint and tests** and **Frontend lint, typecheck and tests** build the `test` stages (the same commands as the local check), then **Production images build** builds both production images. Any failure fails the check.
+GitHub Actions checks out the PR code and runs four jobs: **Backend lint and tests** and **Frontend lint, typecheck and tests** build the `test` stages (the same commands as the local check). **Production images build** builds both production images after those jobs. **Playwright Chromium smoke** runs independently. Any failure fails the check.
 
 ### Deployment
 

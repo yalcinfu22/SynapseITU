@@ -237,7 +237,17 @@ def test_missing_configuration_and_public_routes():
         response = client.get("/opportunities/mine", headers={"Authorization": "Bearer synthetic"})
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "not_configured"
-        assert not any(p.startswith("/auth") for p in client.get("/openapi.json").json()["paths"])
+        auth_delivery_paths = {
+            "/auth/registrations",
+            "/auth/password-resets",
+            "/auth/password-resets/complete",
+            "/auth/sessions",
+            "/auth/sessions/me",
+            "/auth/sessions/refresh",
+            "/auth/sessions/current",
+        }
+        mounted_paths = set(client.get("/openapi.json").json()["paths"])
+        assert auth_delivery_paths.isdisjoint(mounted_paths)
 
 
 async def test_wrong_subject_cannot_use_another_users_session(setup):
@@ -372,7 +382,6 @@ async def test_university_import_runs_checks_live_admin_identity(setup):
 
     from httpx import ASGITransport, AsyncClient
 
-    from app.auth.current_user import get_current_user
     from app.auth.tokens import validate_access_token
 
     try:
@@ -397,7 +406,7 @@ async def test_university_import_runs_checks_live_admin_identity(setup):
 
     app = create_app()
     app.state.auth_service_factory = factory
-    app.include_router(create_admin_import_router(get_current_user, get_connection))
+    app.include_router(create_admin_import_router(get_connection))
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="https://test.example",
