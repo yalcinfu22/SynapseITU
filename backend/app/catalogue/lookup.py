@@ -6,6 +6,7 @@ the application stores. A spelling is found by its key, so "Node.js", "NodeJS" a
 one spelling, and "makine ogrenmesi" finds "Machine learning".
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Literal
@@ -66,3 +67,44 @@ ENTRIES, _INDEX = _build()
 def find(kind: Kind, text: str) -> Term | None:
     """The entry of this kind that has this spelling, or None. Never a part of a longer text."""
     return _INDEX[kind].get(key(text))
+
+
+def entries(kind: Kind) -> list[Term]:
+    """All entries of the kind, by their English name."""
+    return sorted((t for t in ENTRIES if kind in t.kinds), key=lambda t: t.name.casefold())
+
+
+_WORD_BREAK = re.compile(r"[ ./_-]+")
+
+
+def _rank(spelling: str, typed: str) -> int | None:
+    """How well a spelling fits a typed key: 0 it is the spelling, 1 the spelling starts with
+    it, 2 a word of the spelling starts with it, 3 the spelling has it; None when it does not fit."""
+    spelling_key = key(spelling)
+    if spelling_key == typed:
+        return 0
+    if spelling_key.startswith(typed):
+        return 1
+    if any(key(word).startswith(typed) for word in _WORD_BREAK.split(spelling)):
+        return 2
+    return 3 if typed in spelling_key else None
+
+
+def search(kind: Kind, typed: str, limit: int) -> list[tuple[Term, str | None]]:
+    """The entries for a typed text, the best first, with the spelling that fits when it is not
+    the English name. For the picker: it finds a start and a part, where ``find`` needs the
+    whole spelling."""
+    typed_key = key(typed)
+    if not typed_key:
+        return []
+    found = []
+    for term in entries(kind):
+        best: tuple[int, str] | None = None
+        for spelling in term.spellings:  # the name first: on a tie it is the name that fits
+            rank = _rank(spelling, typed_key)
+            if rank is not None and (best is None or rank < best[0]):
+                best = (rank, spelling)
+        if best is not None:
+            found.append((best[0], term, None if best[1] == term.name else best[1]))
+    found.sort(key=lambda item: item[0])  # stable: the alphabet inside one rank
+    return [(term, matched) for _, term, matched in found[:limit]]

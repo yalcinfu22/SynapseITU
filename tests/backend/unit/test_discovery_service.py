@@ -1340,7 +1340,7 @@ async def test_catalogue_isolation_semantic_empty_is_degraded():
             return [[1.0, 0.0] if kind == "query" else [0.0, 1.0] for _ in texts]
 
     result = await rank_discovery(
-        ("Python",),
+        ("Chemistry",),  # no document names it: only the similarity decides
         [make_candidate(1), make_candidate(2, description="private.marker@example.test")],
         embedder=NoMatchEmbedder(),
     )

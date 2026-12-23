@@ -28,14 +28,17 @@ from app.applications.db_repository import (
     SqlApplicationRepository,
     SqlInterestRequestRepository,
 )
+from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
 from app.auth.runtime import AuthSettings, mailer_from_env, mount_sessions
 from app.auth.user_directory import SqlUserDirectory
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
+from app.boards.export import BoardsExporter
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
+from app.catalogue.api import router as catalogue_router
 from app.chatbot.api import router as chatbot_router
 from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
@@ -46,6 +49,9 @@ from app.credits.question_boosts import QuestionBoosts
 from app.cv_adaptor.api import create_cv_adaptor_router
 from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
+from app.data_export.account import AccountExporter, ProfileExporter, SqlCredentials
+from app.data_export.api import router as data_export_router
+from app.data_export.service import DataExportService
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.delivery_worker import ENABLE_ENV
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
@@ -69,6 +75,7 @@ from app.notifications.storage import PostgresNotifications
 from app.opportunities.api import institutions_router
 from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
+from app.opportunities.export import OpportunitiesExporter
 from app.opportunities.service import OpportunityService
 from app.outbox import PostgresOutbox, enqueue_notification, require_delivery_schema
 from app.profiles.api import router as profiles_router
@@ -92,6 +99,7 @@ def create_app(
     application_service: ApplicationService | None = None,
     interest_request_service: InterestRequestService | None = None,
     knowledge_search_service: KnowledgeSearchService | None = None,
+    data_export_service: DataExportService | None = None,
     *,
     database_url: str | None = None,
     notification_delivery: bool = False,
@@ -236,6 +244,18 @@ def create_app(
             build_embedding_client(),
             switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
+        # Each module exports its own tables (#140), all from one read-only snapshot.
+        data_export_service = DataExportService(
+            SqlCredentials(database),
+            [
+                AccountExporter(database),
+                ProfileExporter(database),
+                ApplicationsExporter(database),
+                OpportunitiesExporter(database),
+                BoardsExporter(database),
+            ],
+            transaction=database.snapshot,
+        )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
     if (
@@ -261,6 +281,7 @@ def create_app(
     app.state.application_service = application_service
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
+    app.state.data_export_service = data_export_service
 
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
@@ -310,9 +331,11 @@ def create_app(
     )
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
+    app.include_router(catalogue_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
+    app.include_router(data_export_router)
     return app
 
 
