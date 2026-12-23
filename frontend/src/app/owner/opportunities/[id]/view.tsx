@@ -43,6 +43,7 @@ function Manage({ id }: { id: string }) {
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
+  const [memberVersion, setMemberVersion] = useState(0);
   const [asking, setAsking] = useState<Action | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -135,14 +136,17 @@ function Manage({ id }: { id: string }) {
         )}
       </Card>
 
-      {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} />}
+      {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} version={memberVersion} />}
 
       {opportunity.status !== "draft" && (
         <section aria-labelledby="applicants-heading">
           <h2 id="applicants-heading" className="mb-3 text-lg font-semibold">
             {applicationTexts[language].applicantsTitle}
           </h2>
-          <ApplicantList opportunityId={opportunity.id} />
+          <ApplicantList
+            opportunityId={opportunity.id}
+            onAccepted={() => setMemberVersion((v) => v + 1)}
+          />
         </section>
       )}
 

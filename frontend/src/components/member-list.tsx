@@ -11,7 +11,14 @@ import { texts } from "@/i18n/resources/applications";
 import { formatDate } from "@/lib/format-date";
 import { opportunityMembers, type Members } from "@/lib/applications";
 
-export function MemberList({ opportunityId }: { opportunityId: string }) {
+export function MemberList({
+  opportunityId,
+  version = 0,
+}: {
+  opportunityId: string;
+  /** A new number reads the members again (after an acceptance on the same page). */
+  version?: number;
+}) {
   const { user, ready, request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -25,7 +32,7 @@ export function MemberList({ opportunityId }: { opportunityId: string }) {
       .then((result) => { if (live) setMembers(result); })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [opportunityId, ready, user, request]);
+  }, [opportunityId, ready, user, request, version]);
 
   // The members are extra information: when they cannot be loaded, the page goes on without.
   if (failed) return null;

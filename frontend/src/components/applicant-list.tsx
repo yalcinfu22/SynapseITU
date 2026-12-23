@@ -27,7 +27,14 @@ import {
 
 type Asking = { application: Application; status: "accepted" | "rejected" } | null;
 
-export function ApplicantList({ opportunityId }: { opportunityId: string }) {
+export function ApplicantList({
+  opportunityId,
+  onAccepted,
+}: {
+  opportunityId: string;
+  /** After an acceptance: the student is now a member, so a member list can read again. */
+  onAccepted?: () => void;
+}) {
   const { request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -66,8 +73,12 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
     setBusy(application.id);
     try {
       const updated = await changeApplicationStatus(request, application.id, status);
-      setItems((list) => list?.map((a) => (a.id === updated.id ? updated : a)) ?? null);
+      // The answer of a status change has no name (only the applicant list has it): keep it.
+      setItems((list) => list?.map((a) => (
+        a.id === updated.id ? { ...updated, student_name: updated.student_name ?? a.student_name } : a
+      )) ?? null);
       note(application.id, true, t.statusChanged);
+      if (updated.status === "accepted") onAccepted?.();
     } catch (err) {
       const code = err instanceof ApiRequestError ? err.code : "";
       note(application.id, false, t.changeError[code] ?? t.changeError.general);
