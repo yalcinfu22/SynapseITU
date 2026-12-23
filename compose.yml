@@ -121,6 +121,7 @@ services:
       args:
         # The browser calls the backend, so this is the address seen from your computer.
         NEXT_PUBLIC_API_BASE_URL: http://localhost:${BACKEND_PORT:-8000}
+        NEXT_PUBLIC_DUMMY_UNIVERSITY_PORT: ${DUMMY_UNIVERSITY_PORT:-8001}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:

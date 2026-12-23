@@ -15,7 +15,15 @@ class OpportunityBrief(BaseModel):
     title: str
     description: str
     institution: str | None
-    deadline: date | None
+    deadline: date | None = Field(
+        description="The calendar day of the deadline in UTC. For the text of a page, use "
+        "`closes_at`: in another time zone the day can be a different one."
+    )
+    closes_at: datetime | None = Field(
+        default=None,
+        description="The instant of the deadline, with a time zone. `null` when the source "
+        "has only a day.",
+    )
 
     @classmethod
     def of(cls, o: Opportunity) -> "OpportunityBrief":
@@ -25,6 +33,7 @@ class OpportunityBrief(BaseModel):
             description=o.description,
             institution=o.institution,
             deadline=o.deadline,
+            closes_at=o.closes_at,
         )
 
 
