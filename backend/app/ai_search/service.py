@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from app.ai.errors import FeatureSwitchedOff
 from app.ai_search.ports import Allowance, CvSummaries, FeatureSwitch
 from app.ai_search.ranking import FEATURE, Language, Mode, Ranker
 from app.eligibility.models import Opportunity
@@ -70,6 +71,8 @@ class AISearchService:
                 hidden = await self.eligibility.hidden_eligible_count(student_id)
                 return Result(Outcome.EMPTY_POOL, hidden_eligible=hidden)
 
+            if not await self.switch.is_on(FEATURE):
+                return Result(Outcome.SWITCH_OFF)
             ranking = await self.ranker.rank(
                 summary, [e.opportunity for e in pool], language=language
             )
@@ -83,6 +86,8 @@ class AISearchService:
                 Item(r.opportunity, r.reason, missing_plus[r.opportunity.id]) for r in ranking.items
             ]
             return Result(Outcome.OK, ranking.mode, items)
+        except FeatureSwitchedOff:
+            return Result(Outcome.SWITCH_OFF)
         finally:
             if not settled:
                 await self.allowance.release(reservation)

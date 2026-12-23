@@ -13,6 +13,9 @@ from fastapi import FastAPI
 from sqlalchemy import make_url
 
 from app.admin.api import create_admin_router
+from app.admin.moderation_api import moderation_router
+from app.admin.moderation_delivery import deliver_moderation_notices
+from app.admin.service import SettingsReader
 from app.ai import build_embedding_client
 from app.ai.usage_store import PostgresUsageStore, store_usage, usage_reader
 from app.ai_search.api import router as ai_search_router
@@ -40,7 +43,7 @@ from app.credits.api import CreditOptionsReader
 from app.credits.api import router as credits_router
 from app.credits.board_events import BoardCreditEvents
 from app.credits.boost_api import router as boost_router
-from app.credits.profile_runtime import bind_profile_reward, credit_options
+from app.credits.profile_runtime import SettingsSnapshots, bind_profile_reward, credit_options
 from app.credits.question_boosts import QuestionBoosts
 from app.cv_adaptor.api import create_cv_adaptor_router
 from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
@@ -73,7 +76,7 @@ from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.export import OpportunitiesExporter
 from app.opportunities.service import OpportunityService
-from app.outbox import require_delivery_schema
+from app.outbox import PostgresOutbox, enqueue_notification, require_delivery_schema
 from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
@@ -101,6 +104,7 @@ def create_app(
     notification_delivery: bool = False,
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
+    moderation_enabled: bool = False,
     profile_config: ProfileRuntimeConfig | None = None,
     profile_reward_factory: RewardFactory | None = None,
     cv_switches: FeatureSwitch | None = None,
@@ -118,6 +122,8 @@ def create_app(
     app). A module without storage answers 503 ``not_configured``: the running app has no
     stand-in data (Design Spec, Section 2, R3). Tests pass services with in-memory
     repositories."""
+    if moderation_enabled and (auth is None or not database_url):
+        raise ValueError("Moderation requires authentication and PostgreSQL.")
     if discovery_gateway is not None and (auth is None or not database_url):
         raise ValueError("Discovery gateway requires configured bearer authentication")
     if auth is not None and not database_url:
@@ -146,7 +152,7 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         jobs = []
         try:
-            if notification_delivery and engine is not None:
+            if (moderation_enabled or notification_delivery) and engine is not None:
                 await require_delivery_schema(engine)
             async with AsyncExitStack() as stack:
                 if profile_config is not None:
@@ -233,7 +239,9 @@ def create_app(
         )
         # Without an embedding service the search answers from full text alone (FR-52).
         knowledge_search_service = KnowledgeSearchService(
-            SqlKnowledgeSearchRepository(database), build_embedding_client()
+            SqlKnowledgeSearchRepository(database),
+            build_embedding_client(),
+            switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
         # Each module exports its own tables (#140), all from one read-only snapshot.
         data_export_service = DataExportService(
@@ -293,7 +301,12 @@ def create_app(
             return ImportStatusReader(engine)
 
         app.include_router(create_admin_import_router(import_status_connection))
-        app.include_router(create_admin_router(session_factory(engine)))
+        sessions = session_factory(engine)
+        app.include_router(create_admin_router(sessions))
+        if moderation_enabled:
+            queue = PostgresOutbox(sessions)
+            app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
+            app.state.background_jobs.append(lambda: deliver_moderation_notices(queue))
     if discovery_gateway is not None:
         app.add_middleware(DiscoveryCacheMiddleware)
         app.include_router(create_discovery_gateway_router(discovery_gateway))
@@ -329,6 +342,7 @@ app = create_app(
     notification_delivery=os.environ.get(ENABLE_ENV) == "enabled",
     auth=AuthSettings.from_env(),
     mailer=mailer_from_env(),
+    moderation_enabled=os.environ.get("SYNAPSEITU_MODERATION") == "enabled",
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
     cv_adaptor_config=CvAdaptorConfig.from_env(),

@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field, create_model, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.ai import EmbeddingClient, LLMGateway
-from app.ai.errors import AIError, AIResponseError
+from app.ai.errors import AIError, AIResponseError, FeatureSwitchedOff
+from app.ai_search.ports import FeatureSwitch
 from app.eligibility.models import Opportunity
 from app.redaction import remove_contacts
 from app.text import tokenize
@@ -181,6 +182,7 @@ class Ranker:
         batch_size: int = 5,
         chunk_size: int = 16,
         cache_size: int = 5000,
+        switch: FeatureSwitch | None = None,
     ) -> None:
         self.embedder = embedder
         self.llm = llm
@@ -188,6 +190,7 @@ class Ranker:
         self.batch_size = batch_size
         self.chunk_size = chunk_size
         self.cache_size = cache_size
+        self.switch = switch
         # Opportunity vectors only. The CV summary vector is personal data and is
         # never cached (NFR-06; data-contract.md, line 97).
         self._cache: dict[tuple[str, str], list[float]] = {}
@@ -202,6 +205,8 @@ class Ranker:
         started = time.perf_counter()
         try:
             similarity = await self._similarity(summary, pool)
+        except FeatureSwitchedOff:
+            raise
         except AIError as error:
             log_fallback("embedding", Mode.FULL_TEXT, error, time.perf_counter() - started)
             return self._full_text(summary, pool)
@@ -211,6 +216,8 @@ class Ranker:
         started = time.perf_counter()
         try:
             scores = await self._llm_scores(summary, shortlist, language)
+        except FeatureSwitchedOff:
+            raise
         except AIError as error:
             log_fallback("llm", Mode.SIMILARITY, error, time.perf_counter() - started)
             return Ranking(Mode.SIMILARITY, [Ranked(o, None) for o in shortlist])
@@ -221,15 +228,28 @@ class Ranker:
 
     # -- embeddings ----------------------------------------------------------------------
 
+    async def _admit_attempt(self) -> bool:
+        if self.switch is not None and await self.switch.is_on(FEATURE) is not True:
+            raise FeatureSwitchedOff
+        return True
+
+    async def _embed(
+        self, texts: list[str], *, kind: Literal["query", "document"]
+    ) -> list[list[float]]:
+        await self._admit_attempt()
+        return await self.embedder.embed(texts, kind=kind, feature=FEATURE)
+
     def _key(self, text: str) -> tuple[str, str]:
         return (self.embedder.backend.model, hashlib.sha256(text.encode()).hexdigest())
 
     async def _similarity(self, summary: str, pool: list[Opportunity]) -> list[float]:
         query, documents = await asyncio.gather(
-            self.embedder.embed([summary], kind="query", feature=FEATURE),
+            self._embed([summary], kind="query"),
             self._document_vectors([remove_contacts(o.search_text()) for o in pool]),
             return_exceptions=True,
         )
+        if isinstance(query, FeatureSwitchedOff) or isinstance(documents, FeatureSwitchedOff):
+            raise FeatureSwitchedOff
         for result in (query, documents):
             if isinstance(result, BaseException):
                 raise result
@@ -247,13 +267,14 @@ class Ranker:
         missing = [t for t in dict.fromkeys(texts) if t not in vectors]
         chunks = [missing[i : i + self.chunk_size] for i in range(0, len(missing), self.chunk_size)]
         results = await asyncio.gather(
-            *(self.embedder.embed(c, kind="document", feature=FEATURE) for c in chunks),
+            *(self._embed(c, kind="document") for c in chunks),
             return_exceptions=True,
         )
         failure = None
         for chunk, result in zip(chunks, results, strict=True):
             if isinstance(result, BaseException):
-                failure = failure or result
+                if isinstance(result, FeatureSwitchedOff) or failure is None:
+                    failure = result
                 continue
             for text, vector in zip(chunk, result, strict=True):
                 self._store(self._key(text), vector)
@@ -279,6 +300,8 @@ class Ranker:
             async with asyncio.TaskGroup() as group:
                 tasks = [group.create_task(self._rank_batch(summary, b, language)) for b in batches]
         except* AIError as errors:
+            if any(isinstance(error, FeatureSwitchedOff) for error in errors.exceptions):
+                raise FeatureSwitchedOff from None
             raise errors.exceptions[0] from None
         scores: dict[str, tuple[int, str]] = {}
         for task in tasks:
@@ -294,6 +317,7 @@ class Ranker:
             batch_schema(ids),
             feature=FEATURE,
             system=system_prompt(language),
+            before_attempt=self._admit_attempt,
         )
         return {r.opportunity_id: (r.score, r.reason) for r in result.output.rankings}
 
