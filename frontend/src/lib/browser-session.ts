@@ -189,6 +189,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
     accept?: (result: T) => void, method: "POST" | "PATCH" | "DELETE" = "POST",
     allFields = false, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     const url = resolveApiPath(path);
     const multipart = body instanceof FormData;
     const payload = body === undefined || multipart ? body as FormData | undefined : JSON.stringify(body);
@@ -201,9 +202,11 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
 
     const { pending, credential } = await locked(async () => {
       assertCurrent();
+      signal?.throwIfAborted();
       // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
       await issueLocked(undefined, expected);
       assertCurrent();
+      signal?.throwIfAborted();
       const credential = access;
       if (!credential) throw new ApiRequestError(401, "not_authenticated");
       const pending = fetch(url.href, {
@@ -228,11 +231,13 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     try {
       const received = await pending;
       assertCurrent();
+      signal?.throwIfAborted();
       if ("error" in received) throw received.error;
       const { response } = received;
       await check(response, allFields);
       const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
       assertCurrent();
+      signal?.throwIfAborted();
       accept?.(result);
       return result;
     } catch (error) {
@@ -318,6 +323,79 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     ): Promise<void> {
       // The reasons of the ranking come in the language of the page.
       await postJson<RunResult>("/ai-search/runs", { key, language }, AI_SEARCH_TIMEOUT_MS, accept);
+    },
+    async downloadCvAdaptation(adaptationId: string): Promise<{
+      blob: Blob;
+      filename: string;
+    }> {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(adaptationId)) {
+        throw new Error("Invalid adaptation ID.");
+      }
+
+      const url = resolveApiPath(`/cv-adaptations/${adaptationId}/export`);
+      const marker = reconcile();
+
+      if (!access) throw new ApiRequestError(401, "not_authenticated");
+
+      const expected = bound();
+
+      return locked(async () => {
+        if (reconcile() !== marker || bound() !== expected) throw changed();
+        if (!access) throw new ApiRequestError(401, "not_authenticated");
+
+        const read = () => fetch(url.href, {
+          signal: AbortSignal.timeout(15_000),
+          headers: {
+            Accept: "application/pdf, text/html",
+            Authorization: `Bearer ${access}`,
+          },
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+        });
+
+        let response = await read();
+
+        if (response.status === 401) {
+          if (reconcile() !== marker || bound() !== expected) throw changed();
+          await issueLocked(undefined, expected);
+          response = await read();
+        }
+
+        if (response.status === 401) publish();
+        if (response.status === 403) invalidate();
+
+        await check(response, true);
+
+        const contentType = response.headers.get("content-type")
+          ?.split(";")[0].trim().toLowerCase();
+
+        if (contentType !== "application/pdf" && contentType !== "text/html") {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        const length = Number(response.headers.get("content-length"));
+
+        if (length > 10_000_000) {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        const blob = await response.blob();
+
+        if (reconcile() !== marker || !access) throw changed();
+
+        if (blob.size === 0 || blob.size > 10_000_000) {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        return {
+          blob,
+          filename: contentType === "application/pdf"
+            ? "original-cv.pdf"
+            : "adapted-cv.html",
+        };
+      });
     },
     async get<T>(path: string, signal?: AbortSignal): Promise<T> {
       const url = resolveApiPath(path);

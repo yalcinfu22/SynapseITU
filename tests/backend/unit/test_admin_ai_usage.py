@@ -48,11 +48,11 @@ def test_unauthorized_requests_do_not_call_reader(actor, status_code):
     reader.assert_not_called()
 
 
-def test_runtime_without_reader_reports_unconfigured_instead_of_zero():
+def test_runtime_storage_failure_reports_unavailable_instead_of_zero():
     with TestClient(application(ADMIN)) as client:
         response = client.get(PATH)
         assert response.status_code == 503
-        assert response.json()["error"]["code"] == "ai_usage_not_configured"
+        assert response.json()["error"]["code"] == "ai_usage_unavailable"
 
 
 def test_returns_count_only_aggregates_and_is_read_only():

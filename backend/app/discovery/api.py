@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth.current_user import CurrentUser, get_current_user
-from app.discovery.models import DiscoveryIn, DiscoveryOut
+from app.discovery.models import DiscoveryAvailability, DiscoveryIn, DiscoveryOut
 from app.discovery.privacy import UnsafeSearchText
 from app.discovery.ranking import (
     DiscoveryCatalogueInvalid,
@@ -74,6 +74,23 @@ async def get_discovery_service(
         )
 
     return service
+
+
+@router.post(
+    "/availability",
+    response_model=DiscoveryAvailability,
+    responses=error_responses(401, 403, 500, 503),
+)
+async def discovery_availability(
+    service: Annotated[DiscoveryService, Depends(get_discovery_service)],
+) -> DiscoveryAvailability:
+    """Only verified students can check whether Discovery is available."""
+    try:
+        return DiscoveryAvailability(enabled=await service.available())
+    except (DiscoveryDispatchUnavailable, DiscoveryInvalidSwitch) as err:
+        raise ApiError(
+            503, "discovery_processing_unavailable", "Discovery is temporarily unavailable."
+        ) from err
 
 
 @router.post(

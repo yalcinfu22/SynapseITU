@@ -1,0 +1,44 @@
+name: Manual verification browser acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - '.github/workflows/manual-verification-browser.yml'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'tests/backend/integration/start_manual_verification_browser.sh'
+      - 'tests/frontend/e2e/manual-verification.live.spec.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-verification-browser-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Real PostgreSQL, browser and Mailpit outage/recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Start isolated migrated database and live backend
+        run: bash tests/backend/integration/start_manual_verification_browser.sh
+      - name: Install frontend and Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+      - name: Browser SMTP-outage acceptance
+        working-directory: frontend
+        run: npx playwright test --config playwright.verification.config.ts
+      - name: Dispose acceptance containers
+        if: always()
+        run: docker rm -f -v uc01-backend uc01-mailpit uc01-db || true
