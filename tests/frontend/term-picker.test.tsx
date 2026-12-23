@@ -180,8 +180,9 @@ describe("the list picker", () => {
     type("nodejs");
     enter();
     expect(chips()).toEqual(["Makine öğrenmesi", "nodejs"]);
-    await waitFor(() => expect(chips()).toEqual(["Makine öğrenmesi", "Node.js"]));
-    expect(changes).toHaveBeenLastCalledWith(["Machine learning", "Node.js"]);
+    // The chip shows the name first; the value changes right after it.
+    await waitFor(() => expect(changes).toHaveBeenLastCalledWith(["Machine learning", "Node.js"]));
+    expect(chips()).toEqual(["Makine öğrenmesi", "Node.js"]);
     expect(calls("/match")).toHaveLength(1);
   });
 
