@@ -5,6 +5,7 @@ import { PAGE_SIZE,queryPath,type Audit } from "@/lib/admin";
 import { useAuth } from "./auth-provider";
 import { useAdminLanguage } from "./admin-shell";
 import { Feedback,Pagination,errorKey, type FeedbackKey,inputStyle,primary,secondary,useAdminList } from "./admin-common";
+import { formatDateTime } from "@/lib/format-date";
 
 export function AdminAudit() {
   const {t,language}=useAdminLanguage();
@@ -16,7 +17,7 @@ export function AdminAudit() {
   const [message,setMessage]=useState<FeedbackKey | null>(null);
   const [pending,setPending]=useState(false);
   const sequence=useRef(0);
-  const descriptions:Record<string,string>={"user.role_changed":t.userChanged,"user.suspended":t.userSuspended,"user.reactivated":t.userReactivated,"settings.update":t.settingChanged};
+  const descriptions:Record<string,string>={"user.role_changed":t.userChanged,"user.suspended":t.userSuspended,"user.reactivated":t.userReactivated,"settings.update":t.settingChanged,"verification.approve":t.verificationApproved,"verification.deny":t.verificationDenied};
   function load(nextPath:string) {
     setPath(nextPath);
     sequence.current++;setDetail(null);setPending(false);setMessage(null);data.reload();
@@ -42,7 +43,7 @@ export function AdminAudit() {
     catch(error){if(sequence.current===started)setMessage(errorKey(error));}
     finally{if(sequence.current===started)setPending(false);}
   }
-  const time=(value:string)=>new Date(value).toLocaleString(language==="tr"?"tr-TR":"en-GB");
+  const time=(value:string)=>formatDateTime(value, language);
   return <section className="space-y-6"><h2 className="text-2xl font-semibold">{t.audit}</h2><p>{t.auditNote}</p>
     <form ref={form} onSubmit={e=>{e.preventDefault();applyFilters();}} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <label>{t.action}<input className={inputStyle} name="action" maxLength={100}/></label>

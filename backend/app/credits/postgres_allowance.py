@@ -6,7 +6,7 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from app.ai_search.ports import ReservationAlreadyClaimed
-from app.credits.allowance import AllowancePolicy, CreditOptions
+from app.credits.allowance import RESERVATION_LEASE, AllowancePolicy, CreditOptions
 
 
 class AllowanceConnection(Protocol):
@@ -22,23 +22,27 @@ class PostgresAllowance:
         settings: Callable[[], Awaitable[AllowancePolicy]],
         credit_balance: Callable[[str], Awaitable[int]],
         today: Callable[[], date] = lambda: datetime.now(UTC).date(),
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._connection = connection
         self._settings = settings
         self._credit_balance = credit_balance
         self._today = today
+        self._now = now
 
     async def reserve(self, student_id: str, feature: str, key: str) -> str | None:
         policy = await self._settings()
         claim_id = uuid4()
         reservation = await self._connection.fetchval(
-            "SELECT reserve_ai_allowance($1, $2, $3, $4, $5, $6)",
+            "SELECT reserve_ai_allowance($1, $2, $3, $4, $5, $6, $7, $8)",
             UUID(student_id),
             self._today().replace(day=1),
             feature,
             key,
             policy.monthly_limit,
             claim_id,
+            self._now(),
+            RESERVATION_LEASE,
         )
         if reservation is None:
             return None
@@ -67,13 +71,22 @@ class PostgresAllowance:
     async def options(self, student_id: str) -> CreditOptions:
         policy = await self._settings()
         balance = await self._credit_balance(student_id)
+        # A reservation older than the lease belongs to a run that stopped: not counted.
         occupied = await self._connection.fetchval(
             """
-            SELECT reserved_count::bigint + used_count FROM ai_monthly_usage
-            WHERE user_id = $1 AND month_start = $2
+            SELECT coalesce((
+                SELECT used_count FROM ai_monthly_usage
+                WHERE user_id = $1 AND month_start = $2
+            ), 0)::bigint + (
+                SELECT count(*) FROM ai_allowance_reservations
+                WHERE user_id = $1 AND month_start = $2 AND state = 'reserved'
+                  AND reserved_at > $3::timestamptz - $4::interval
+            )
             """,
             UUID(student_id),
             self._today().replace(day=1),
+            self._now(),
+            RESERVATION_LEASE,
         )
         remaining = max(0, policy.monthly_limit - (occupied or 0))
         return CreditOptions(

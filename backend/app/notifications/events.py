@@ -45,6 +45,10 @@ class ModerationEvent(_RecipientEvent):
     outcome: Literal["post_hidden", "user_warned"]
 
 
+class ImportFailureEvent(_RecipientEvent):
+    run_id: UUID
+
+
 class BoostEvent(_RecipientEvent):
     question_id: UUID
     event_key: str
@@ -63,6 +67,7 @@ type NotificationEvent = (
     | DeadlineEvent
     | ModerationEvent
     | BoostEvent
+    | ImportFailureEvent
 )
 
 _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
@@ -72,6 +77,7 @@ _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
     "deadline.approaching": DeadlineEvent,
     "moderation.outcome": ModerationEvent,
     "boost.settled": BoostEvent,
+    "university_import.failed": ImportFailureEvent,
 }
 NOTIFICATION_TOPICS = tuple(_EVENT_MODELS)
 
@@ -135,6 +141,10 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             category, kind = "moderation_outcomes", event.outcome
             key = f"moderation:{event.report_id}"
             target = ObjectReference("moderation_outcome", event.report_id)
+        case ImportFailureEvent():
+            category, kind = "university_import_failures", "university_import_failed"
+            key = f"university-import-failed:{event.run_id}"
+            target = ObjectReference("university_import_run", event.run_id)
         case BoostEvent():
             category, kind = "question_boosts", "question_boost"
             key = event.event_key

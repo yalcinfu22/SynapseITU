@@ -80,12 +80,15 @@ class NotificationService:
         return tuple(
             NotificationPreference(category, stored.get(category, DEFAULT_ENABLED))
             for category in CATEGORIES
+            if category != "university_import_failures" or (actor and actor.role == "admin")
         )
 
     async def set_preference(self, actor: CurrentUser | None, category: str, enabled: bool) -> None:
         recipient = _recipient(actor)
         if category not in CATEGORIES:
             raise _invalid("category", "Choose a known notification category.")
+        if category == "university_import_failures" and (actor is None or actor.role != "admin"):
+            raise ApiError(403, "forbidden", "Administrator access is required.")
         if not isinstance(enabled, bool):
             raise _invalid("enabled", "Choose true or false.")
         try:

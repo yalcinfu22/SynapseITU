@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { categories, inboxPageSize, inboxPath, type Notice, type Preference } from "@/lib/notifications";
 import { useAuth } from "./auth-provider";
 import { useNotificationLanguage } from "./notification-navigation";
+import { formatDateTime } from "@/lib/format-date";
 
 const primary = "rounded bg-[var(--foreground)] px-4 py-2 text-[var(--background)] disabled:opacity-50";
 const secondary = "rounded border px-4 py-2 disabled:opacity-50";
@@ -81,7 +82,7 @@ function Inbox() {
 
 function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Notice) => void }) {
   const { t, language, refreshBadge } = useNotificationLanguage();
-  const { updateNotification } = useAuth();
+  const { updateNotification, user } = useAuth();
   const data = useRows<Notice>(path);
   const busy = useRef(false);
   const isCurrent = useNotificationOperationFence();
@@ -115,9 +116,11 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
         <div className="space-y-1">
           <h2 className={item.read_at ? "font-normal" : "font-semibold"}>{t.kinds[item.kind] ?? t.unknown}</h2>
           <p className="text-sm"><span className="font-medium">{item.read_at ? t.read : t.unread}</span>
-            {" · "}<time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(language === "tr" ? "tr-TR" : "en-GB")}</time>
+            {" · "}<time dateTime={item.created_at}>{formatDateTime(item.created_at, language)}</time>
           </p>
         </div>
+        {user?.role === "admin" && item.kind === "university_import_failed" && item.target.kind === "university_import_run" &&
+          <Link className="underline" href={`/administration/university-import?run=${encodeURIComponent(item.target.id)}`}>{t.importDetails}</Link>}
         {!item.read_at && <button className={secondary} disabled={pending || failed}
           onClick={() => void markRead(item.id)}>{t.markRead}</button>}
       </li>)}

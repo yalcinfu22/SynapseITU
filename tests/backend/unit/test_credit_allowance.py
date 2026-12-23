@@ -1,17 +1,25 @@
 import asyncio
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from unittest import IsolatedAsyncioTestCase
 
 from app.ai_search.ports import ReservationAlreadyClaimed
-from app.credits.allowance import AllowancePolicy, CreditOptions, InMemoryAllowance
+from app.credits.allowance import (
+    RESERVATION_LEASE,
+    AllowancePolicy,
+    CreditOptions,
+    InMemoryAllowance,
+)
 
 
 class Context:
     def __init__(self, limit: int = 1) -> None:
         self.policy = AllowancePolicy(monthly_limit=limit)
         self.today = date(2026, 11, 29)
+        self.now = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
         self.balances = {"alice": 12, "bob": 3}
-        self.allowance = InMemoryAllowance(self.settings, self.balance, lambda: self.today)
+        self.allowance = InMemoryAllowance(
+            self.settings, self.balance, lambda: self.today, now=lambda: self.now
+        )
 
     async def settings(self) -> AllowancePolicy:
         return self.policy
@@ -78,3 +86,60 @@ class TestCreditAllowance(IsolatedAsyncioTestCase):
             monthly_limit=0, extra_cv_adaptor_run_cost=3, cv_adaptor_enabled=False
         )
         assert await context.allowance.options("bob") == CreditOptions(0, 3, 3, False)
+
+
+class TestReservationLease(IsolatedAsyncioTestCase):
+    """A run that dies keeps no run of the month: the same rule as PostgresAllowance."""
+
+    async def test_the_next_reserve_releases_a_reservation_at_or_after_the_lease(self):
+        context = Context()
+        allowance = context.allowance
+        dead = await allowance.reserve("alice", "ai_search", "same-request")
+        context.now += RESERVATION_LEASE - timedelta(seconds=1)
+        assert await allowance.reserve("alice", "ai_search", "other-request") is None
+
+        context.now += timedelta(seconds=1)
+        again = await allowance.reserve("alice", "ai_search", "same-request")
+
+        assert again is not None and again != dead
+        assert (await allowance.options("alice")).remaining_runs == 0
+
+    async def test_options_count_a_live_reservation_and_not_a_stale_one(self):
+        context = Context(limit=3)
+        allowance = context.allowance
+        await allowance.reserve("alice", "ai_search", "run-that-died")
+        context.now += timedelta(minutes=10)
+        await allowance.reserve("alice", "ai_search", "run-in-progress")
+
+        context.now += timedelta(minutes=6)
+
+        assert (await allowance.options("alice")).remaining_runs == 2
+
+    async def test_a_late_settle_of_a_released_reservation_counts_nothing(self):
+        context = Context()
+        allowance = context.allowance
+        slow = await allowance.reserve("alice", "ai_search", "slow-run")
+        context.now += RESERVATION_LEASE
+        fresh = await allowance.reserve("alice", "ai_search", "next-run")
+        await allowance.release(fresh)
+
+        await allowance.settle(slow)
+
+        assert (await allowance.options("alice")).remaining_runs == 1
+
+    async def test_a_stale_reservation_of_the_last_month_frees_that_month_and_others_stay(self):
+        context = Context()
+        allowance = context.allowance
+        context.today, context.now = date(2026, 11, 30), datetime(2026, 11, 30, 23, 40, tzinfo=UTC)
+        await allowance.reserve("alice", "ai_search", "november")
+        await allowance.reserve("bob", "ai_search", "november")
+
+        context.today, context.now = date(2026, 12, 1), datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+        assert await allowance.reserve("alice", "ai_search", "december") is not None
+
+        assert (await allowance.options("alice")).remaining_runs == 0
+        # Back in November, before the lease of bob's run ends: alice's November run was
+        # released; bob's was not (a release of it would show here as a free run).
+        context.today, context.now = date(2026, 11, 30), datetime(2026, 11, 30, 23, 41, tzinfo=UTC)
+        assert (await allowance.options("alice")).remaining_runs == 1
+        assert (await allowance.options("bob")).remaining_runs == 0

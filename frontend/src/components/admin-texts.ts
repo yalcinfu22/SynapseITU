@@ -1,5 +1,17 @@
 export const en = {
+  manualVerification: "Manual verification",
+  verificationReload: "Refresh requests",
+  verificationNote: "Review accounts whose verification email exhausted its retries. Approve only after independently confirming the person's institutional identity.",
+  verificationApprove: "Approve verification",
+  verificationDeny: "Deny verification",
+  verificationApproveText: "By confirming, you attest that you independently checked this account's institutional identity. The decision will be audited.",
+  verificationDenyText: "The account stays unverified. The decision will be audited; the user can request another email.",
+  verificationApproved: "Verification approved",
+  verificationDenied: "Verification denied",
+  verificationFailedAt: "Delivery exhausted",
+
   administration: "Administration", dashboard: "Dashboard", users: "Users", settings: "AI and credit settings",
+  importStatus: "University data imports",
   audit: "Audit history", language: "Language", loading: "Loading…", denied: "Administrator access is required.",
   login: "Sign in", empty: "No results found.", loadError: "Could not load this page. Please try again.",
   uncertain: "The update could not be confirmed. Reload current data and review before submitting again.",
@@ -47,7 +59,19 @@ export const en = {
 };
 
 export const tr: typeof en = {
+  manualVerification: "Manuel doğrulama",
+  verificationReload: "İstekleri yenile",
+  verificationNote: "Doğrulama e-postası için deneme hakkı tükenen hesapları inceleyin. Kurumsal kimliği bağımsız olarak doğrulamadan onay vermeyin.",
+  verificationApprove: "Doğrulamayı onayla",
+  verificationDeny: "Doğrulamayı reddet",
+  verificationApproveText: "Onaylayarak bu hesabın kurumsal kimliğini bağımsız olarak kontrol ettiğinizi beyan edersiniz. Karar denetim kaydına alınır.",
+  verificationDenyText: "Hesap doğrulanmamış kalır. Karar kaydedilir; kullanıcı yeni bir e-posta isteyebilir.",
+  verificationApproved: "Doğrulama onaylandı",
+  verificationDenied: "Doğrulama reddedildi",
+  verificationFailedAt: "Gönderim denemeleri tükendi",
+
   administration: "Yönetim", dashboard: "Genel bakış", users: "Kullanıcılar", settings: "YZ ve kredi ayarları",
+  importStatus: "Üniversite veri aktarımları",
   audit: "Denetim geçmişi", language: "Dil", loading: "Yükleniyor…", denied: "Yönetici erişimi gerekiyor.",
   login: "Giriş yap", empty: "Sonuç bulunamadı.", loadError: "Sayfa yüklenemedi. Lütfen tekrar deneyin.",
   uncertain: "Güncelleme doğrulanamadı. Yeniden göndermeden önce güncel veriyi yükleyip inceleyin.",

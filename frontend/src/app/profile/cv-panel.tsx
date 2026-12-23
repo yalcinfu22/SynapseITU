@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/states";
 
 import { useLanguage } from "@/i18n/language-provider";
+import { formatDateTime } from "@/lib/format-date";
 
 import {
   profileErrorKey,
@@ -383,9 +384,7 @@ export function CvPanel({
 
                       <dd>
                         <time dateTime={document.uploaded_at}>
-                          {new Date(
-                            document.uploaded_at,
-                          ).toLocaleString(locale)}
+                          {formatDateTime(document.uploaded_at, language)}
                         </time>
                       </dd>
                     </div>
@@ -617,6 +616,16 @@ export function CvPanel({
                   >
                     {t.refresh}
                   </Button>
+                </div>
+              ) : summary.status === "unsupported" || summary.status === "exhausted" ? (
+                <div role="status" className="flex flex-col items-start gap-3">
+                  <StatusBadge tone="warning">
+                    {t.summaryUnavailable}
+                  </StatusBadge>
+
+                  <p className="text-sm text-[var(--muted)]">
+                    {summary.status === "unsupported" ? t.unsupportedSummaryHint : t.exhaustedSummaryHint}
+                  </p>
                 </div>
               ) : (
                 <div className="flex flex-col items-start gap-4">
