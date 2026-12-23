@@ -51,6 +51,16 @@ class ApplicationView:
 
 # --- Interest requests (FR-33) ---
 
+
+@dataclass(frozen=True)
+class Contact:
+    """The other person of an interest request: the name always, the e-mail address only
+    once the request is accepted (accepting is the consent to share it)."""
+
+    name: str
+    email: str | None
+
+
 InterestStatus = Literal["pending", "accepted", "declined", "withdrawn"]
 Side = Literal["student", "owner"]
 

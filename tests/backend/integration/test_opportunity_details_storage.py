@@ -102,7 +102,7 @@ async def test_the_database_rejects_details_the_api_would_refuse(database):
 def test_the_migration_goes_down_and_up_again():
     name = new_database()
     try:
-        alembic(name, "downgrade", "chat_conversations")
+        alembic(name, "downgrade", "notification_email")
         columns = {
             row[0]
             for row in query(
