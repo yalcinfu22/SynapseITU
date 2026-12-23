@@ -145,6 +145,9 @@ const en = {
     save: "Save institution",
     saved: "Institution saved.",
     saveError: "The institution could not be saved. Check the website (it starts with https://) and try again.",
+    choose: "Institution",
+    chooseHint: "Choose an institution",
+    noInstitutions: "There is no institution yet.",
   },
 };
 
@@ -296,6 +299,9 @@ const tr: Texts = {
     save: "Kurumu kaydet",
     saved: "Kurum kaydedildi.",
     saveError: "Kurum kaydedilemedi. Web sitesini (https:// ile başlar) kontrol edip tekrar deneyin.",
+    choose: "Kurum",
+    chooseHint: "Bir kurum seçin",
+    noInstitutions: "Henüz kurum yok.",
   },
 };
 
