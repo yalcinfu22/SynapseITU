@@ -291,7 +291,10 @@ def test_anyone_lists_the_institutions_by_name():
     resp = TestClient(app).get("/institutions")
     assert resp.status_code == 200
     assert resp.json() == {
-        "items": [{"id": str(boun), "name": "Boğaziçi"}, {"id": str(itu), "name": "İTÜ"}]
+        "items": [
+            {"id": str(i), "name": n, "kind": None, "city": None, "website": None, "about": None}
+            for i, n in [(boun, "Boğaziçi"), (itu, "İTÜ")]
+        ]
     }
 
 
