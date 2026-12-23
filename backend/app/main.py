@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.ai_usage import UsageReader, create_ai_usage_router
 from app.admin.api import create_admin_router
 from app.admin.moderation_api import moderation_router
 from app.admin.moderation_delivery import deliver_moderation_notices
@@ -118,6 +119,7 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    ai_usage_reader: UsageReader | None = None,
     chat_config: ChatRuntimeConfig | None = None,
     discovery_gateway: DiscoveryGateway | None = None,
 ) -> FastAPI:
@@ -299,6 +301,7 @@ def create_app(
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.include_router(create_ai_usage_router(ai_usage_reader or app.state.ai_usage_reader))
         app.state.background_jobs.append(
             lambda: deliver_import_failure_notices(session_factory(engine))
         )
