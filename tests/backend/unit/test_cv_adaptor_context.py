@@ -486,3 +486,254 @@ def test_new_job_section_preserves_prior_affirmative_evidence():
     assert list(evidence.requirement_support["req-sql"].values()) == ["met"]
 
     assert evidence.requirement_support["req-python"] == {}
+
+
+# A real CV starts with the name of the student, and often a one-line headline, before its
+# first label or heading. These lines are not a context of the qualifications below them.
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Arda Yilmaz\nComputer Engineering student\nSkills: Python, SQL, React",
+        "Arda Yilmaz\n\nSkills\nSkills: Python, SQL, React",
+    ],
+)
+def test_the_name_and_headline_at_the_top_of_a_cv_keep_its_skills(cv_text):
+    evidence = build_evidence(
+        cv_text,
+        [requirement("skill", {"skill": "Python"})],
+    )
+
+    assert list(evidence.requirement_support["req-primary"].values()) == ["met"]
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Arda Yilmaz\nTarget job requirements\nSkills: Python",
+        "Arda Yilmaz\nHedef iş gereksinimleri\nSkills: Python",
+        "Arda Yilmaz\nUnknown heading:\nSkills: Python",
+        "Arda Yilmaz\nInterested in learning Python\nSkills: Python",
+        "Arda Yilmaz\nI have no Python experience\nSkills: Python",
+        "Arda Yilmaz\nI want to learn Python\nSkills: Python",
+        "Arda Yilmaz\nSkills: SQL\nSome text of another person\nSkills: Python",
+        "Arda Yilmaz\nSkills: SQL\nA line of unknown prose\nSkills: Python",
+    ],
+)
+def test_a_name_line_does_not_open_a_context_that_fails_closed(cv_text):
+    evidence = build_evidence(
+        cv_text,
+        [requirement("skill", {"skill": "Python"})],
+    )
+
+    assert evidence.requirement_support == {"req-primary": {}}
+
+
+# The text of a PDF CV has no blank lines: its section headings are the only boundaries.
+# Under a skills heading, a line with a sub-label ("Frontend: React") is a list of skills.
+# Prose or a doubt in another section (education, experience) does not take them away.
+
+CV_IN_SECTIONS = """Deniz Aydin
+Computer Engineering student building backend and AI tools
+EDUCATION
+Istanbul Technical University - B.Sc. Computer Engineering, 2023 - present
+TECHNICAL SKILLS
+Languages: Python, Java, C++
+Backend & AI: FastAPI, Flask, Docker
+Frontend: React, TypeScript
+Data & tools: SQL, Pandas, Git
+EXPERIENCE
+Software intern, Example Robotics Ltd., Summer 2025
+Rewrote a test service in FastAPI; the old one did not meet the latency requirements.
+SELECTED PROJECTS
+Campus robot: path planner in Python and C++ with a React dashboard
+INTERESTS: Robotics, Computer vision"""
+
+
+@pytest.mark.parametrize(
+    ("skill", "source_line"),
+    [
+        ("TypeScript", "Frontend: React, TypeScript"),
+        ("Python", "Languages: Python, Java, C++"),
+        ("SQL", "Data & tools: SQL, Pandas, Git"),
+    ],
+)
+def test_the_sub_labels_of_a_skills_section_are_evidence_in_a_cv_with_sections(skill, source_line):
+    evidence = build_evidence(CV_IN_SECTIONS, [requirement("skill", {"skill": skill})])
+
+    support = evidence.requirement_support["req-primary"]
+    assert list(support.values()) == ["met"]
+    [evidence_id] = support
+    assert CV_IN_SECTIONS[slice(*evidence.source_spans[evidence_id])] == source_line
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        # A sub-label outside a skills section is not a list of skills.
+        "Deniz Aydin\nFrontend: React, TypeScript",
+        "Deniz Aydin\nEXPERIENCE\nFrontend: React, TypeScript",
+        # A doubt in the skills section takes the whole section away.
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nNo experience with TypeScript",
+        "TECHNICAL SKILLS\nFrontend: React\nNot used: TypeScript",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nI did not use TypeScript, only React.",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nBackend: planning to learn Go",
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript, planning to learn Vue",
+        # A declared scope that is not the student's own still holds after a section heading.
+        "Target job requirements\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
+        "Hedef iş gereksinimleri:\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
+        # An ownership denial in a later section takes all evidence away.
+        "TECHNICAL SKILLS\nFrontend: React, TypeScript\nEXPERIENCE\nNot my qualifications",
+        "Not my qualifications\nTECHNICAL SKILLS\nFrontend: React, TypeScript",
+        # Unknown text in the skills section blocks it.
+        "TECHNICAL SKILLS\nA list of a friend\nFrontend: React, TypeScript",
+    ],
+)
+def test_a_skills_section_with_a_doubt_or_outside_its_scope_fails_closed(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "TypeScript"})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
+
+
+# Under a skills heading, a plain line with a list ("Python, Java, SQL", "Docker | Git",
+# "• Linux; Bash") is a list of skills too.
+
+CV_WITH_PLAIN_LISTS = """Deniz Aydin
+EDUCATION
+Istanbul Technical University - B.Sc. Computer Engineering, 2023 - present
+TECHNICAL SKILLS
+Python, Java, SQL
+Docker | Git
+• Linux; Bash
+Pandas, NumPy.
+EXPERIENCE
+Rewrote a test service; the old one did not meet the latency requirements."""
+
+
+@pytest.mark.parametrize(
+    ("skill", "source_line"),
+    [
+        ("SQL", "Python, Java, SQL"),
+        ("Git", "Docker | Git"),
+        ("Bash", "• Linux; Bash"),
+        ("Pandas", "Pandas, NumPy."),
+    ],
+)
+def test_a_plain_list_under_a_skills_heading_is_evidence(skill, source_line):
+    evidence = build_evidence(CV_WITH_PLAIN_LISTS, [requirement("skill", {"skill": skill})])
+
+    support = evidence.requirement_support["req-primary"]
+    assert list(support.values()) == ["met"]
+    [evidence_id] = support
+    assert CV_WITH_PLAIN_LISTS[slice(*evidence.source_spans[evidence_id])] == source_line
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        # A plain list outside a skills section is not a list of skills.
+        "Deniz Aydin\nEXPERIENCE\nPython, Java, SQL",
+        "Deniz Aydin\nPython, Java, SQL",
+        # A doubt or a wish to learn in the list takes the section away.
+        "TECHNICAL SKILLS\nPython, Java, SQL, planning to learn Rust",
+        "TECHNICAL SKILLS\nPython, Java, SQL\nlearning Rust, Go",
+        "TECHNICAL SKILLS\nPython, Java, SQL\nNo SQL, only NoSQL",
+        # A sentence is not a list, and it blocks the section.
+        "TECHNICAL SKILLS\nWrote the reports of a friend in SQL\nPython, Java, SQL",
+        "TECHNICAL SKILLS\nPython and SQL.",
+        "TECHNICAL SKILLS\nSQL, the reports that a friend wrote",
+    ],
+)
+def test_a_plain_list_with_a_doubt_or_outside_a_skills_section_fails_closed(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "SQL"})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
+
+
+# A denial of ownership goes across ordinary headings, until a section of the applicant.
+
+
+@pytest.mark.parametrize("skill", ["Python", "SQL"])
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "The following skills are not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "The following skills are not mine.\nSkills: Python, SQL",
+        "Here are the skills of my colleague.\nTECHNICAL SKILLS\nPython, SQL",
+        "Here are the skills of my colleague.\nSkills: Python, SQL",
+        "Aşağıdaki beceriler bana ait değildir.\nTEKNİK BECERİLER\nPython, SQL",
+        "İş arkadaşımın becerileri aşağıdadır.\nSkills: Python, SQL",
+        "None of these skills are mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerilere sahip değilim.\nTEKNİK BECERİLER\nPython, SQL",
+        "The skills below are not my skills.\nTECHNICAL SKILLS\nPython, SQL",
+        # another person has the skills, or the person only wants to learn them
+        "My colleague has these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I want to learn the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I am currently learning the skills below.\nTECHNICAL SKILLS\nPython, SQL",
+        "These are the skills that I want to learn.\nTECHNICAL SKILLS\nPython, SQL",
+        "İş arkadaşım bu becerilere sahip.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki becerileri öğrenmek istiyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu becerileri öğreniyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Öğrenmek istediğim beceriler aşağıdadır.\nTECHNICAL SKILLS\nPython, SQL",
+        "I will learn these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I have no experience with the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "I have never used the technologies below.\nTECHNICAL SKILLS\nPython, SQL",
+        "I do not yet have the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "The following skills are missing.\nTECHNICAL SKILLS\nPython, SQL",
+        "The employer expects the following skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "These are skills required for the job.\nTECHNICAL SKILLS\nPython, SQL",
+        "The skills below belong to my teammate.\nTECHNICAL SKILLS\nPython, SQL",
+        "My supervisor has all of these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu beceriler bende yok.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki teknolojileri bilmiyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Bu teknolojileri hiç kullanmadım.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki teknolojileri öğrenmeyi planlıyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "Aşağıdaki yetkinlikler ilanda isteniyor.\nTECHNICAL SKILLS\nPython, SQL",
+        "İş arkadaşımın bildiği teknolojiler aşağıdadır.\nTECHNICAL SKILLS\nPython, SQL",
+        # also over an empty line and a section between them
+        "The following skills are not\nmine.\n\nEDUCATION\nDegree: bachelor\n\nTECHNICAL SKILLS\nPython, SQL",
+        "Please note that the technical skills below are not\nmine.\nTECHNICAL SKILLS\nPython, SQL",
+        # after the skills, and as a heading
+        "TECHNICAL SKILLS\nPython, SQL\nThese skills are not mine.",
+        "Skills: Python, SQL\n\nBu beceriler bana ait değildir.",
+        "TECHNICAL SKILLS\nSkills I do not have:\n- Python, SQL",
+        "TECHNICAL SKILLS\nColleague:\n- Python, SQL",
+        "Arkadaşımın becerileri:\nTEKNİK BECERİLER\nPython, SQL",
+        "TECHNICAL SKILLS\nFriend: Python, SQL",
+    ],
+)
+def test_skills_of_another_person_are_not_evidence_after_a_heading(cv_text, skill):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": skill})])
+
+    assert evidence.requirement_support == {"req-primary": {}}
+
+
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "EXPERIENCE\nI did not need a new database.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI worked with a colleague on the new API.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI helped a friend; the design is not mine.\nTECHNICAL SKILLS\nPython, SQL",
+        "DENEYİM\nBir arkadaşımın projesinde çalıştım, yeni veritabanı gerekli değildi.\nBECERİLER\nPython, SQL",
+        "EXPERIENCE\nMy colleague has a robot; I want to improve these skills.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI used these skills with a colleague in a robot project.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nMy role needs these skills every day.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nThese technologies were not used in our school before my project.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nBu araçlar şirkette istenen hızı sağladı.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI taught these skills to a friend.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI learned these skills in three projects.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI do not only know these skills, I teach them.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nI built a service with these technologies and had no downtime.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nBu becerileri bir arkadaşımla birlikte geliştirdim.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nBu becerileri araştırmada kullanmak istiyorum.\nTECHNICAL SKILLS\nPython, SQL",
+        "EXPERIENCE\nBu teknolojilerle kurduğum sistemde hiç hata çıkmadı.\nTECHNICAL SKILLS\nPython, SQL",
+        # a section of the applicant ends the denial
+        "The following skills are not mine.\nTECHNICAL SKILLS\nJava\n\nMy skills:\nSkills: Python, SQL",
+        "İş arkadaşımın becerileri aşağıdadır.\nBECERİLER\nJava\n\nBecerilerim\nSkills: Python, SQL",
+    ],
+)
+def test_ordinary_text_and_an_owner_heading_keep_the_skills(cv_text):
+    evidence = build_evidence(cv_text, [requirement("skill", {"skill": "Python"})])
+
+    assert list(evidence.requirement_support["req-primary"].values()) == ["met"]

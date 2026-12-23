@@ -257,32 +257,50 @@ def test_tampered_source_span_is_rejected(
         )
 
 
-def test_conflicting_shared_line_decisions_are_rejected(
-    requirements,
-    result,
-):
-    text = "Skills: Python, Docker"
-
-    evidence = build_evidence(
-        text,
-        requirements,
-    )
-
+@pytest.mark.parametrize(
+    ("text", "accepted", "expected"),
+    [
+        ("Skills: Python, Docker", {0}, ["Python"]),
+        ("Skills: Python, Docker", {1}, ["Docker"]),
+        ("Name: A\r\n  Skill:  Python ,\tDocker  \r\n", {1}, ["Docker"]),
+        ("Skills: Python, Docker, Rust", {0, 1}, ["Python", "Docker"]),
+        ("Learning: Python, Docker", {1}, ["Docker"]),
+    ],
+)
+def test_shared_line_highlights_only_selected_terms(text, accepted, expected, requirements, result):
     data = result.draft.model_dump()
-    data["assessments"][1]["status"] = "met"
+    for assessment in data["assessments"]:
+        assessment["status"] = "partly_met" if text.startswith("Learning:") else "met"
 
     shared_result = AdaptationResult(
         draft=AdaptationDraft.model_validate(data),
-        evidence=evidence,
+        evidence=build_evidence(text, requirements),
     )
+    segments = build_highlight_preview(text, requirements, shared_result, accepted_indices=accepted)
 
-    with pytest.raises(ValueError):
-        build_highlight_preview(
-            text,
-            requirements,
-            shared_result,
-            accepted_indices={0},
-        )
+    assert "".join(segment.text for segment in segments) == text
+    assert [segment.text for segment in segments if segment.highlighted] == expected
+
+
+def test_shared_line_tracks_repeated_terms_by_position(requirements, result):
+    text = "Skills: Python, Docker, Python"
+    draft = result.draft.model_copy(deep=True)
+    draft.assessments[1].status = "met"
+    draft.suggestions[0].evidence_ids = ["ev-3"]
+    shared_result = AdaptationResult(draft=draft, evidence=build_evidence(text, requirements))
+
+    segments = build_highlight_preview(text, requirements, shared_result, accepted_indices={0})
+
+    assert [(s.text, s.highlighted) for s in segments] == [
+        ("Skills: Python, Docker, ", False),
+        ("Python", True),
+    ]
+
+
+def test_conflicting_decisions_for_the_same_evidence_are_rejected(cv_text, requirements, result):
+    result.draft.suggestions[1].evidence_ids = ["ev-1", "ev-2"]
+    with pytest.raises(ValueError, match="overlap"):
+        build_highlight_preview(cv_text, requirements, result, accepted_indices={0})
 
 
 def test_accepted_shared_line_is_highlighted_once(

@@ -13,9 +13,10 @@ The tools search by keywords only, with no embedding call, so NFR-17 does not ap
 (D-10.3-03). They never get the student (NFR-07, D-10.3-02).
 """
 
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -42,13 +43,14 @@ from app.chatbot_tools.schemas import (
     Source,
 )
 from app.eligibility.models import Opportunity
-from app.eligibility.rules import accepts_applications
+from app.eligibility.rules import accepts_applications, clocks
 from app.redaction import remove_contacts
 from app.text import best_matches, fold, tokenize
 
 SUMMARY_LENGTH = 300
 DETAIL_LENGTH = 1500
 INSTITUTIONS_IN_A_HINT = 20
+INTERNSHIP = re.compile(r"\b(?:intern(?:ship|ships|s)?|staj\w*)\b")
 
 # The detail fields that may go to the LLM provider, for each kind (NFR-07, C10-3).
 # From the 13.1 models in #40; Amr confirms them on #57. All other keys are dropped.
@@ -97,15 +99,17 @@ class ChatbotTools:
         self,
         opportunities: Opportunities,
         records: UniversityRecords,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] | None = None,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self._opportunities = opportunities
         self._records = records
-        self._today = today
+        self._now, self._today = clocks(today, now)
         self._tools = {
             "search_opportunities": _Tool(
                 "Search the open opportunities by keywords, institution and deadline. "
-                f"With no query, nearest deadline first. {_KEYWORDS} {_NOT_FOUND}",
+                f"With no query, nearest deadline first. total_matches is before the limit. "
+                f"Imported university positions are in search_university_records. {_KEYWORDS} {_NOT_FOUND}",
                 SearchOpportunitiesIn,
                 OpportunitiesAnswer,
                 self._search_opportunities,
@@ -124,7 +128,7 @@ class ChatbotTools:
                 self._compare_opportunities,
             ),
             "search_university_records": _Tool(
-                "Search the university programs, labs and positions by keywords. "
+                "Search imported university programs, labs and positions, including internships, by keywords. "
                 f"{_KEYWORDS} {_NOT_FOUND}",
                 SearchUniversityRecordsIn,
                 RecordsAnswer,
@@ -166,16 +170,17 @@ class ChatbotTools:
     # --- Opportunities -----------------------------------------------------------------------
 
     async def _open(self) -> list[Opportunity]:
-        today = self._today()
+        today, now = self._today(), self._now and self._now()
         return [
             o
             for o in await self._opportunities.open_opportunities()
-            if accepts_applications(o, today)
+            if accepts_applications(o, today, now)
         ]
 
     async def _opportunity(self, opportunity_id: str) -> Opportunity | None:
         found = await self._opportunities.opportunity(opportunity_id)
-        return found if found and accepts_applications(found, self._today()) else None
+        now = self._now and self._now()
+        return found if found and accepts_applications(found, self._today(), now) else None
 
     async def _search_opportunities(self, p: SearchOpportunitiesIn) -> OpportunitiesAnswer:
         items = await self._open()
@@ -187,8 +192,10 @@ class ChatbotTools:
             items = best_matches(p.query, items, Opportunity.search_text)
         else:
             items = sorted(items, key=lambda o: (o.deadline is None, o.deadline or date.max))
+        total_matches = len(items)
         items = items[: p.limit]
         return OpportunitiesAnswer(
+            total_matches=total_matches,
             found=bool(items),
             results=[
                 OpportunitySummary(
@@ -226,6 +233,109 @@ class ChatbotTools:
             sources=[_opportunity_source(o) for o in items],
             not_found=not_found,
         )
+
+    async def named_internships(self, question: str) -> dict[str, Any] | None:
+        """Internal restricted lookup for internship questions naming one exact institution.
+
+        Read both stores. Keep only internship records from that institution, never substitute
+        a different university. Return None for questions this narrow route cannot identify.
+        """
+        normalized = " ".join(re.findall(r"[a-z0-9]+", fold(question)))
+        if not INTERNSHIP.search(normalized):
+            return None
+        opportunities = await self._open()
+        records = await self._records.active("position")
+        names = {item.institution for item in [*opportunities, *records] if item.institution}
+        matches = {
+            name
+            for name in names
+            if re.search(
+                r"(?<!\w)" + re.escape(" ".join(re.findall(r"[a-z0-9]+", fold(name)))) + r"(?!\w)",
+                normalized,
+            )
+        }
+        if len(matches) != 1:
+            return None
+        institution = matches.pop()
+        # Only a simple deadline question permits a deterministic answer; a more
+        # specific role/field question still goes to the model with scoped evidence.
+        institution_words = " ".join(re.findall(r"[a-z0-9]+", fold(institution)))
+        remainder = re.sub(r"(?<!\w)" + re.escape(institution_words) + r"(?!\w)", "", normalized)
+        generic = {
+            "what",
+            "is",
+            "the",
+            "a",
+            "an",
+            "of",
+            "for",
+            "at",
+            "in",
+            "on",
+            "does",
+            "when",
+            "do",
+            "close",
+            "closes",
+            "application",
+            "deadline",
+            "date",
+            "internship",
+            "intern",
+            "internships",
+            "staj",
+            "stajin",
+            "stajyer",
+            "icin",
+            "son",
+            "basvuru",
+            "tarihi",
+            "nedir",
+            "ne",
+            "zaman",
+        }
+        simple_deadline = not (set(remainder.split()) - generic)
+        selected_opportunities = [
+            item
+            for item in opportunities
+            if item.institution == institution and INTERNSHIP.search(fold(item.title))
+        ]
+        selected_records = [
+            item
+            for item in records
+            if item.institution == institution
+            and INTERNSHIP.search(fold(f"{item.name} {item.details.get('position_type', '')}"))
+        ]
+        results: list[dict[str, Any]] = []
+        sources: list[Source] = []
+        for item in selected_opportunities[:5]:
+            results.append(
+                {
+                    **_opportunity_detail(item).model_dump(mode="json"),
+                    "description": _text(item.description, SUMMARY_LENGTH),
+                    "kind": "opportunity",
+                }
+            )
+            sources.append(_opportunity_source(item))
+        for item in selected_records[:5]:
+            results.append(
+                {
+                    "id": item.id,
+                    "kind": item.kind,
+                    "name": _text(item.name),
+                    "institution": _text(item.institution),
+                    "description": _text(item.description, SUMMARY_LENGTH),
+                    "details": _allowed(item.details, ALLOWED_DETAILS[item.kind]),
+                }
+            )
+            sources.append(_record_source(item))
+        return {
+            "found": bool(results),
+            "results": results,
+            "sources": [source.model_dump(mode="json") for source in sources],
+            "total_matches": len(selected_opportunities) + len(selected_records),
+            "simple_deadline": simple_deadline,
+        }
 
     # --- University records ------------------------------------------------------------------
 

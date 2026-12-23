@@ -1,6 +1,7 @@
 import { act, cleanup,fireEvent,render as renderBase,screen,waitFor,within } from "@testing-library/react";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import { AdminShell,Dashboard } from "@/components/admin-shell";
+import { AdminVerification } from "@/components/admin-verification";
 import { AdminUsers } from "@/components/admin-users";
 import { AdminSettings } from "@/components/admin-settings";
 import { AdminAudit } from "@/components/admin-audit";
@@ -66,7 +67,9 @@ it.each(["success","rejected"])("requires confirmation and handles %s user updat
   expect(state.patch).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Confirm change"}));
   await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/users/"+target.id+"/suspension",{suspended:true,confirmed:true}));
-  await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  const result=await screen.findByText(outcome==="success"?"Update saved.":/administrator protection/);
+  // The dialog is gone and the list is read again: the focus is on the message of the result.
+  await waitFor(()=>expect(document.activeElement).toBe(result));
 });
 it("disables self changes and offers no admin promotion action",async()=>{
   state.get.mockResolvedValue({items:[{...target,id:"admin",role:"admin"}]});
@@ -89,6 +92,19 @@ it("validates numeric boundaries and saves switches as booleans",async()=>{
   const chatbot=screen.getByLabelText("Chatbot");
   fireEvent.change(chatbot,{target:{value:"true"}});fireEvent.submit(chatbot.closest("form")!);
   await waitFor(()=>expect(state.patch).toHaveBeenCalledWith("/admin/settings/ai_feature.chatbot",{value:true}));
+});
+
+it("shows and saves the Knowledge Search switch in both languages", async () => {
+  state.get.mockResolvedValue({ items: [{ key: "ai_feature.knowledge_search", value: false }] });
+  renderAdmin(<AdminSettings />);
+  await screen.findByLabelText("Knowledge search");
+  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  const setting = screen.getByLabelText("Bilgi arama");
+  fireEvent.change(setting, { target: { value: "true" } });
+  fireEvent.submit(setting.closest("form")!);
+  await waitFor(() =>
+    expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/settings/ai_feature.knowledge_search", { value: true }),
+  );
 });
 it.each(numericKeys)("enforces semantics for %s",key=>{
   expect(validSetting(key,"2147483647")).toBe(true);expect(validSetting(key,"2147483648")).toBe(false);
@@ -201,4 +217,32 @@ it("provides exactly one focusable main landmark", () => {
   expect(main.id).toBe("main-content");
   main.focus();
   expect(document.activeElement).toBe(main);
+});
+
+it.each([true, false])("confirms an audited manual verification decision (%s)", async approved => {
+  const request = {request_id:"a".repeat(64),user_id:target.id,name:target.name,email:target.email,failed_at:"2026-12-19T10:00:00Z"};
+  state.get.mockResolvedValue({items:[request]});
+  renderAdmin(<AdminVerification/>);
+  await screen.findByText(target.email);
+  fireEvent.click(screen.getByRole("button",{name:approved?"Approve verification":"Deny verification"}));
+  expect(state.patch).not.toHaveBeenCalled();
+  const dialog = screen.getByRole("dialog");
+  if(approved) expect(within(dialog).getByText(/independently checked/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button",{name:"Confirm change"}));
+  await waitFor(()=>expect(state.patch).toHaveBeenCalledExactlyOnceWith("/admin/verification-requests/"+request.request_id,{approved,confirmed:true,identity_checked:approved}));
+  await screen.findByText("Update saved.");
+});
+
+it("refreshes the manual verification queue when another decision wins", async () => {
+  const request = {request_id:"a".repeat(64),user_id:target.id,name:target.name,email:target.email,failed_at:"2026-12-19T10:00:00Z"};
+  state.get.mockResolvedValueOnce({items:[request]}).mockResolvedValue({items:[]});
+  state.patch.mockRejectedValueOnce(new ApiRequestError(409,"verification_request_closed"));
+  renderAdmin(<AdminVerification/>);
+  await screen.findByText(target.email);
+  fireEvent.click(screen.getByRole("button",{name:"Approve verification"}));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Confirm change"}));
+  await screen.findByText("No results found.");
+  expect(screen.getByRole("alert").textContent).toMatch(/Reload and review/);
+  expect(screen.queryByText(target.email)).toBeNull();
+  expect(state.patch).toHaveBeenCalledTimes(1);
 });

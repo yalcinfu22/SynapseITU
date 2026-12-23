@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.registration import VerificationDeliveryIntent
 from app.db import Database
-from app.outbox import VERIFICATION_TOPIC, Claim, PostgresOutbox
+from app.outbox import VERIFICATION_TOPIC, Claim, PostgresOutbox, close_exhausted_verifications
 from app.outbox import enqueue_verification as enqueue_intent
 from app.verification.ports import DeliveryJob, TokenCheck
 
@@ -184,4 +184,5 @@ class SqlVerificationTokens:
             domain = row.email.rpartition("@")[2].lower()
             await session.execute(mark_user, {**values, "domain": domain})
             await session.execute(use_tokens, values)
+            await close_exhausted_verifications(session, row.user_id)
             return TokenCheck.VERIFIED

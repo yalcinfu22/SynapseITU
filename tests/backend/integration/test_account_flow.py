@@ -14,6 +14,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from postgres import add_user, alembic, drop_database, new_database, query, requires_postgres, url
@@ -305,5 +306,240 @@ def test_cutover_refuses_open_legacy_jobs():
             alembic(name, "upgrade", "012")
         query(name, "UPDATE verification_jobs SET state='done'")
         alembic(name, "upgrade", "012")
+    finally:
+        drop_database(name)
+
+
+@pytest.mark.parametrize("scenario", ["approve", "deny", "audit-rollback", "race", "delete"])
+def test_exhausted_delivery_creates_audited_manual_verification_request(scenario):
+    from app.auth.passwords import hash_password
+    from app.auth.tokens import digest_opaque_token, generate_opaque_token
+    from app.mailer import MailNotSubmittedError
+
+    class OfflineMailer(Outgoing):
+        offline = True
+
+        async def send(self, to, subject, text):
+            if self.offline:
+                raise MailNotSubmittedError("synthetic mail outage")
+            await super().send(to, subject, text)
+
+    name = new_database()
+    try:
+        institution = uuid4()
+        query(name, "INSERT INTO institutions (id,name) VALUES ($1,'ITU')", institution)
+        query(
+            name,
+            "INSERT INTO institution_domains (domain,institution_id) VALUES ('itu.edu.tr',$1)",
+            institution,
+        )
+        admin_id = uuid4()
+        query(
+            name,
+            "INSERT INTO users (id,email,name,password_hash,role,verified_at) VALUES ($1,'admin@itu.edu.tr','Admin',$2,'admin',now())",
+            admin_id,
+            hash_password(PASSWORD),
+        )
+        mailer = OfflineMailer()
+        app = create_app(database_url=url(name), auth=SETTINGS, mailer=mailer)
+        with TestClient(app, base_url="http://localhost:8000") as client:
+            assert (
+                client.post(
+                    "/auth/registrations",
+                    headers=BROWSER,
+                    json={
+                        "email": "manual@itu.edu.tr",
+                        "name": "Manual student",
+                        "password": PASSWORD,
+                        "role": "student",
+                    },
+                ).status_code
+                == 201
+            )
+            student_id = query(name, "SELECT id FROM users WHERE email='manual@itu.edu.tr'")[0][0]
+
+            def login(email):
+                client.cookies.clear()
+                response = client.post(
+                    "/auth/sessions", headers=BROWSER, json={"email": email, "password": PASSWORD}
+                )
+                assert response.status_code == 201, response.text
+                return bearer(response.json()["access_token"])
+
+            student = login("manual@itu.edu.tr")
+            admin = login("admin@itu.edu.tr")
+            path = "/admin/verification-requests"
+            assert client.get(path, headers=student).status_code == 403
+            for attempt in range(4):
+                query(name, "UPDATE outbox_events SET available_at=now() WHERE outcome IS NULL")
+                assert client.portal.call(app.state.verification_service.deliver_due) == 0
+                items = client.get(path, headers=admin).json()["items"]
+                assert len(items) == (1 if attempt == 3 else 0)
+            request = items[0]
+            assert request["user_id"] == str(student_id)
+            row = query(name, "SELECT subject_id,payload,outcome FROM outbox_events")[0]
+            assert (
+                row["subject_id"] == student_id
+                and row["payload"] is None
+                and row["outcome"] == "exhausted"
+            )
+            decision_path = path + "/" + request["request_id"]
+            approved = scenario != "deny"
+            body = {"approved": approved, "confirmed": True, "identity_checked": approved}
+            assert client.patch(decision_path, headers=student, json=body).status_code == 403
+            assert client.get("/auth/sessions/me", headers=student).json()["verified"] is False
+            if scenario == "delete":
+                # #179 is not mounted; exercise the actual migrated subject FK and stale decision.
+                query(name, "DELETE FROM users WHERE id=$1", student_id)
+                assert client.get(path, headers=admin).json() == {"items": []}
+                assert client.patch(decision_path, headers=admin, json=body).status_code == 409
+                assert tuple(
+                    query(name, "SELECT subject_id,payload,outcome FROM outbox_events")[0]
+                ) == (None, None, "exhausted")
+                assert (
+                    query(name, "SELECT count(*) FROM auth_tokens WHERE user_id=$1", student_id)[0][
+                        0
+                    ]
+                    == 0
+                )
+                assert query(name, "SELECT count(*) FROM admin_audit_events")[0][0] == 0
+                return
+
+            if scenario == "race":
+                # A still-valid normal link may coexist with a failed resend. Seed its digest
+                # without delivering or storing the raw credential.
+                token = generate_opaque_token()
+                query(
+                    name,
+                    "INSERT INTO auth_tokens(digest,user_id,purpose,issued_at,expires_at) "
+                    "VALUES($1,$2,'verify',now(),now()+interval '1 day')",
+                    digest_opaque_token(token),
+                    student_id,
+                )
+
+                async def concurrent_decisions():
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app),
+                        base_url="http://localhost:8000",
+                    ) as api:
+                        return await asyncio.wait_for(
+                            asyncio.gather(
+                                api.post("/auth/verify", json={"token": token}),
+                                api.patch(decision_path, headers=admin, json=body),
+                            ),
+                            timeout=10,
+                        )
+
+                normal, manual = client.portal.call(concurrent_decisions)
+                assert normal.status_code == 200, normal.text
+                if manual.status_code == 200:
+                    assert normal.json()["status"] == "already_verified"
+                    expected_audits = 1
+                else:
+                    assert manual.status_code == 409, manual.text
+                    assert manual.json()["error"]["code"] == "verification_request_closed"
+                    assert normal.json()["status"] == "verified"
+                    expected_audits = 0
+                assert (
+                    query(name, "SELECT count(*) FROM admin_audit_events")[0][0] == expected_audits
+                )
+                assert client.get(path, headers=admin).json() == {"items": []}
+                assert client.get("/auth/sessions/me", headers=student).json()["verified"] is True
+                assert query(name, "SELECT subject_id FROM outbox_events")[0][0] is None
+                assert (
+                    query(
+                        name,
+                        "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND purpose='verify' "
+                        "AND consumed_at IS NULL",
+                        student_id,
+                    )[0][0]
+                    == 0
+                )
+                return
+
+            if scenario == "audit-rollback":
+                # Force a real database audit INSERT failure after the account/token/outbox writes.
+                query(
+                    name,
+                    "ALTER TABLE admin_audit_events ADD CONSTRAINT test_reject_verification "
+                    "CHECK (action <> 'verification.approve')",
+                )
+                before_tokens = query(
+                    name,
+                    "SELECT digest,consumed_at FROM auth_tokens WHERE user_id=$1 ORDER BY digest",
+                    student_id,
+                )
+                refused = client.patch(decision_path, headers=admin, json=body)
+                assert refused.status_code == 503, refused.text
+                assert refused.json()["error"]["code"] == "admin_store_unavailable"
+                assert tuple(
+                    query(
+                        name, "SELECT verified_at,institution_id FROM users WHERE id=$1", student_id
+                    )[0]
+                ) == (None, None)
+                assert (
+                    query(
+                        name,
+                        "SELECT digest,consumed_at FROM auth_tokens WHERE user_id=$1 ORDER BY digest",
+                        student_id,
+                    )
+                    == before_tokens
+                )
+                assert client.get(path, headers=admin).json()["items"] == items
+                assert query(name, "SELECT count(*) FROM admin_audit_events")[0][0] == 0
+                query(
+                    name, "ALTER TABLE admin_audit_events DROP CONSTRAINT test_reject_verification"
+                )
+                # The same pending request remains safely retryable after the rollback.
+
+            result = client.patch(decision_path, headers=admin, json=body)
+            assert result.status_code == 200, result.text
+            assert client.get("/auth/sessions/me", headers=student).json()["verified"] is approved
+            assert client.get(path, headers=admin).json() == {"items": []}
+            assert client.patch(decision_path, headers=admin, json=body).status_code == 409
+            audit = query(
+                name,
+                "SELECT admin_id,target_ref,action FROM admin_audit_events WHERE target_ref=$1",
+                str(student_id),
+            )
+            assert len(audit) == 1
+            assert audit[0]["admin_id"] == admin_id and audit[0]["action"] == (
+                "verification.approve" if approved else "verification.deny"
+            )
+            assert query(name, "SELECT subject_id FROM outbox_events")[0][0] is None
+            if approved:
+                assert (
+                    query(name, "SELECT institution_id FROM users WHERE id=$1", student_id)[0][0]
+                    == institution
+                )
+                assert (
+                    query(
+                        name,
+                        "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND purpose='verify' AND consumed_at IS NULL",
+                        student_id,
+                    )[0][0]
+                    == 0
+                )
+            else:
+                # Denial is not suspension: after the cooldown and SMTP recovery the student
+                # may prove their address by the ordinary authenticated resend flow.
+                query(
+                    name,
+                    "UPDATE auth_tokens SET issued_at=now()-interval '2 minutes' "
+                    "WHERE user_id=$1 AND purpose='verify'",
+                    student_id,
+                )
+                mailer.offline = False
+                resent = client.post("/auth/verification/resend", headers=student)
+                assert resent.status_code == 202, resent.text
+                assert client.portal.call(app.state.verification_service.deliver_due) == 1
+                [(to, _, message)] = mailer.messages
+                assert to == "manual@itu.edu.tr"
+                link = re.search(r"/verify\?token=(\S+)", message)
+                assert link
+                assert client.post("/auth/verify", json={"token": link.group(1)}).json() == {
+                    "status": "verified"
+                }
+                assert client.get(path, headers=admin).json() == {"items": []}
     finally:
         drop_database(name)

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.db import AsyncSession
 from app.notifications.events import (
+    DeadlineEvent,
     InvalidNotificationEvent,
     delivery_for,
     parse_event,
@@ -24,7 +25,16 @@ from app.notifications.storage import record_delivery
 
 FILE_ERASURE_TOPIC = "account.file_erasure"
 VERIFICATION_TOPIC = "auth.verification_requested"
-DELIVERY_TOPICS = ("application.status_changed", "board.answer_created", "interest.changed")
+DELIVERY_TOPICS = (
+    "application.status_changed",
+    "board.answer_created",
+    "interest.changed",
+    "moderation.outcome",
+    "deadline.approaching",
+    "boost.settled",
+    "university_import.failed",
+)
+type DeadlineCheck = Callable[[AsyncSession, DeadlineEvent], Awaitable[bool]]
 
 
 async def require_delivery_schema(engine: AsyncEngine) -> None:
@@ -108,6 +118,8 @@ async def enqueue_notification(db: AsyncSession, topic: str, payload: str | byte
     if topic not in DELIVERY_TOPICS:
         raise ValueError("Unsupported notification topic.")
     event = parse_event(topic, payload)
+    if isinstance(event, DeadlineEvent):
+        event = event.model_copy(update={"deadline_at": event.deadline_at.astimezone(UTC)})
     delivery = delivery_for(event, datetime.now(UTC))
     await _insert(
         db,
@@ -140,6 +152,30 @@ async def enqueue_file_erasure(db: AsyncSession, object_id: UUID) -> None:
             ON CONFLICT (event_key) DO NOTHING
         """),
         {"key": key, "object": object_id},
+    )
+
+
+async def close_exhausted_verifications(db: AsyncSession, user_id: UUID) -> None:
+    """Close manual requests while the caller holds the user's row lock.
+
+    Lock all existing delivery rows first, so a concurrently exhausted intent
+    cannot retain a subject reference after normal or manual verification.
+    Workers do not acquire a user lock while holding these outbox row locks.
+    """
+    params = {"id": user_id, "topic": VERIFICATION_TOPIC}
+    await db.execute(
+        text("""
+            SELECT event_key FROM outbox_events WHERE subject_id=:id AND topic=:topic
+            ORDER BY event_key FOR UPDATE
+        """),
+        params,
+    )
+    await db.execute(
+        text("""
+            UPDATE outbox_events SET subject_id=NULL
+            WHERE subject_id=:id AND topic=:topic AND outcome='exhausted'
+        """),
+        params,
     )
 
 
@@ -274,12 +310,19 @@ class PostgresOutbox:
     @staticmethod
     async def _finish(db: AsyncSession, key: str, outcome: str) -> None:
         # Caller holds the row lock. Discard the payload once no worker needs it.
+        # Only an exhausted verification retains its account reference for manual review.
         await db.execute(
             text("""
             UPDATE outbox_events SET outcome=:outcome,finished_at=clock_timestamp(),payload=NULL,
-                claim_id=NULL,dispatch_started=false,subject_id=NULL WHERE event_key=:key
+                claim_id=NULL,dispatch_started=false,
+                subject_id=CASE WHEN topic=:verification_topic AND :outcome='exhausted'
+                    AND attempt_count=4 AND EXISTS (
+                        SELECT 1 FROM users WHERE id=outbox_events.subject_id
+                          AND verified_at IS NULL AND suspended_at IS NULL
+                          AND role IN ('student','owner')
+                    ) THEN subject_id ELSE NULL END WHERE event_key=:key
         """),
-            {"outcome": outcome, "key": key},
+            {"outcome": outcome, "key": key, "verification_topic": VERIFICATION_TOPIC},
         )
 
     @staticmethod
@@ -338,7 +381,14 @@ class PostgresOutbox:
         return True
 
     @_storage_boundary
-    async def process_notification(self, topics: Sequence[str]) -> bool:
+    async def process_notification(
+        self,
+        topics: Sequence[str],
+        *,
+        deadline_check: DeadlineCheck | None = None,
+    ) -> bool:
+        if deadline_check is None:
+            topics = tuple(topic for topic in topics if topic != "deadline.approaching")
         if not topics:
             return False
         claim = await self.claim(topics)
@@ -359,6 +409,11 @@ class PostgresOutbox:
                 return False
             if event is None:
                 outcome = "invalid_payload"
+            elif isinstance(event, DeadlineEvent) and (
+                deadline_check is None or not await deadline_check(db, event)
+            ):
+                # The occurrence is obsolete. Complete it without a visible notice.
+                outcome = "handled"
             else:
                 delivery = delivery_for(event, datetime.now(UTC))
                 outcome = (await record_delivery(db, delivery, DEFAULT_ENABLED)).value

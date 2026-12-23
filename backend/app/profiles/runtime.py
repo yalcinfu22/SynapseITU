@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.ai_search.ports import FeatureSwitch
+from app.cv_adaptor.runtime import CvAdaptorConfig, RunningCvAdaptor, build_cv_adaptor
 from app.cv_summary.runtime import CvSummaryConfig, open_cv_summary_runtime
 from app.errors import ApiError
 from app.profiles.cv_cleanup import CvCleanupWorker
@@ -146,6 +147,7 @@ class RunningProfileRuntime:
     summary_worker: CvSummaryWorker | None
 
     upload_gate: CvUploadGate
+    cv_adaptor: RunningCvAdaptor | None = None
 
 
 async def run_worker_loop(
@@ -258,6 +260,7 @@ async def open_profile_runtime(
     generator: CvSummaryGenerator | None = None,
     extractor: PdfTextExtractor | None = None,
     run_workers: bool = True,
+    cv_adaptor_config: CvAdaptorConfig | None = None,
     cv_summary_config: CvSummaryConfig | None = None,
 ) -> AsyncIterator[RunningProfileRuntime]:
     """Construct and safely dispose the configured profile runtime.
@@ -297,6 +300,7 @@ async def open_profile_runtime(
     stop = asyncio.Event()
 
     tasks: list[asyncio.Task[None]] = []
+    cv_adaptor = None
     summary_stack = AsyncExitStack()
 
     try:
@@ -386,7 +390,17 @@ async def open_profile_runtime(
                 retry_delay=config.summary_retry_delay,
             )
 
+        cv_adaptor = await build_cv_adaptor(
+            engine,
+            sessions,
+            storage=storage,
+            extractor=bounded_extractor,
+            consent=config.consent_policy,
+            config=cv_adaptor_config,
+        )
+
         runtime = RunningProfileRuntime(
+            cv_adaptor=cv_adaptor,
             profiles=profiles,
             cv_service=cv_service,
             summary_reader=summary_reader,
@@ -398,6 +412,18 @@ async def open_profile_runtime(
         )
 
         if run_workers:
+            if cv_adaptor is not None:
+                tasks.append(
+                    asyncio.create_task(
+                        run_worker_loop(
+                            name="cv_adaptor_recovery",
+                            operation=cv_adaptor.recover_once,
+                            stop=stop,
+                            poll_seconds=config.worker_poll_seconds,
+                        )
+                    )
+                )
+
             tasks.append(
                 asyncio.create_task(
                     run_worker_loop(
@@ -434,6 +460,10 @@ async def open_profile_runtime(
 
         finally:
             try:
-                await summary_stack.aclose()
+                if cv_adaptor is not None:
+                    await cv_adaptor.close()
             finally:
-                await engine.dispose()
+                try:
+                    await summary_stack.aclose()
+                finally:
+                    await engine.dispose()
