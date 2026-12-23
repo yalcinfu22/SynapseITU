@@ -57,7 +57,7 @@ JSON keeps every text as it is stored. The README says this in both languages.
 | File | Exporter (module) | Content |
 |---|---|---|
 | `account.json` | `data_export/account.py` (until WBS-1.1 gives its own) | Name, e-mail, role, institution, e-mail verification time |
-| `profile.json` | `data_export/account.py` (until WBS-3.1 gives its own) | Education, skills, projects, interests, preferences |
+| `profile.json` | `data_export/account.py` (until WBS-3.1 gives its own) | Education, skills, languages, projects, interests, preferences |
 | `applications.*`, `application_history.csv` | `applications/export.py` (WBS-6.1) | A student's applications and each status change, with who made it (you / opportunity owner) |
 | `interest_requests.*` | `applications/export.py` (WBS-6.1) | Requests sent and received; the other person only by role |
 | `opportunities.*` | `opportunities/export.py` (WBS-5.1) | An owner's opportunities with their requirements |
