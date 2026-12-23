@@ -61,7 +61,8 @@ async def database(database_url):
         await engine.dispose()
 
 
-async def _opportunity(database, status, requirements):
+async def _opportunity(database, status, requirements, *, published=None):
+    """``published``: whether it was ever published; by default, every status but a draft."""
     session = database.session()
     institution = (await session.execute(text("SELECT id FROM institutions LIMIT 1"))).scalar()
     if institution is None:
@@ -75,9 +76,14 @@ async def _opportunity(database, status, requirements):
         text(
             "INSERT INTO opportunities (id, institution_id, title, description, deadline,"
             " status, published_at) VALUES (:id, :institution, 'T', 'D', now() + interval"
-            " '30 days', :status, CASE WHEN :status = 'draft' THEN NULL ELSE now() END)"
+            " '30 days', :status, CASE WHEN :published THEN now() ELSE NULL END)"
         ),
-        {"id": opportunity, "institution": institution, "status": status},
+        {
+            "id": opportunity,
+            "institution": institution,
+            "status": status,
+            "published": status != "draft" if published is None else published,
+        },
     )
     for position, (rule_type, threshold) in enumerate(requirements):
         await session.execute(
@@ -112,6 +118,22 @@ async def test_terms_come_from_published_opportunities_and_programs_never_drafts
             "draft",
             [("skill", {"skill": "Secret draft skill"}), ("field_of_study", {"fields": ["Draft"]})],
         )
+        # A draft archived without ever being published stays private (review of #263).
+        await _opportunity(
+            database,
+            "archived",
+            [
+                ("skill", {"skill": "Never published skill"}),
+                ("field_of_study", {"fields": ["Never published field"]}),
+            ],
+            published=False,
+        )
+        # An opportunity that was published and then archived stays public.
+        await _opportunity(
+            database,
+            "archived",
+            [("skill", {"skill": "Archived skill"}), ("field_of_study", {"fields": ["Geology"]})],
+        )
         source = uuid4()
         session = database.session()
         await session.execute(
@@ -142,10 +164,11 @@ async def test_terms_come_from_published_opportunities_and_programs_never_drafts
 
     repository = SqlSuggestionRepository(database)
 
-    assert set(await repository.terms("skill")) == {"Quantum annealing"}
-    assert set(await repository.terms("field_of_study")) == {"Physics", "Chemistry"}
+    assert set(await repository.terms("skill")) == {"Quantum annealing", "Archived skill"}
+    assert set(await repository.terms("field_of_study")) == {"Physics", "Geology", "Chemistry"}
     assert await repository.terms("interest") == []
 
     service = SuggestionService(repository)
     assert [s.value for s in await service.suggest("skill", "quantum")] == ["Quantum annealing"]
     assert await service.suggest("skill", "secret") == []
+    assert await service.suggest("skill", "never") == []

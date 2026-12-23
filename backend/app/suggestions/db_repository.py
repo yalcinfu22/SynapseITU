@@ -1,5 +1,7 @@
 """Terms of public data for the suggestions: published opportunities and imported university
-programs (ADR-0003). Drafts are not public, so their terms are never suggested."""
+programs (ADR-0003). An opportunity is public once it was published (``published_at``), also
+when it is closed or archived later. A draft, also one archived without ever being published,
+is not, so its terms are never suggested (as in the Discovery catalogue)."""
 
 from collections.abc import Sequence
 
@@ -16,7 +18,7 @@ _SKILLS = text(
     SELECT DISTINCT r.threshold ->> 'skill' AS term
     FROM opportunity_requirements r
     JOIN opportunities o ON o.id = r.opportunity_id
-    WHERE o.status <> 'draft' AND r.rule_type = 'skill'
+    WHERE o.published_at IS NOT NULL AND r.rule_type = 'skill'
     LIMIT :limit
     """
 )
@@ -27,7 +29,7 @@ _FIELDS = text(
         SELECT jsonb_array_elements_text(r.threshold -> 'fields') AS term
         FROM opportunity_requirements r
         JOIN opportunities o ON o.id = r.opportunity_id
-        WHERE o.status <> 'draft' AND r.rule_type = 'field_of_study'
+        WHERE o.published_at IS NOT NULL AND r.rule_type = 'field_of_study'
         UNION
         SELECT payload ->> 'department' AS term
         FROM university_records
