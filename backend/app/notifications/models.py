@@ -27,7 +27,10 @@ CATEGORIES: tuple[Category, ...] = (
 
 type NotificationKind = Literal[
     "application_status",
+    "application_received",
+    "application_sent",
     "answer",
+    "reply",
     "interest_sent",
     "interest_accepted",
     "interest_declined",
@@ -73,6 +76,8 @@ class NotificationCursor:
 class NotificationPreference:
     category: Category
     enabled: bool
+    # An e-mail copy of each in-app notice of the category (on when no row is stored).
+    email: bool = True
 
 
 @dataclass(frozen=True)
