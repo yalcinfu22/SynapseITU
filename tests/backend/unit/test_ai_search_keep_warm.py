@@ -9,9 +9,10 @@ one small embedding request at its start and then again at this interval.
 import asyncio
 import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from ai_search_fakes import FakeSwitch
 
 from app.ai.errors import AIProviderError, AITimeoutError
 from app.ai_search.runtime import (
@@ -55,7 +56,7 @@ def sleeper(stop_after: int):
 async def run(embedder, interval=240, stop_after=3):
     sleep, waits = sleeper(stop_after)
     with pytest.raises(asyncio.CancelledError):
-        await keep_embedding_warm(embedder, interval, sleep=sleep)
+        await keep_embedding_warm(embedder, interval, FakeSwitch(), sleep=sleep)
     return waits
 
 
@@ -98,6 +99,19 @@ async def test_a_failed_request_is_logged_once_and_the_loop_goes_on(caplog):
     failed = [line for line in lines if "not warm" in line]
     assert len(failed) == 1 and "AIProviderError" in failed[0]  # not one line for each try
     assert sum("is warm" in line for line in lines) == 1  # the recovery, once
+
+
+async def test_warm_up_reads_the_switch_before_each_tick():
+    embedder = Embedder()
+    switch = AsyncMock()
+    switch.is_on.side_effect = [False, OSError("database unavailable"), True, False]
+    sleep, waits = sleeper(4)
+    with pytest.raises(asyncio.CancelledError):
+        await keep_embedding_warm(embedder, 240, switch, sleep=sleep)
+
+    assert waits == [240] * 4
+    assert [call.args for call in switch.is_on.await_args_list] == [("ai_search",)] * 4
+    assert len(embedder.calls) == 1
 
 
 async def test_an_unexpected_error_does_not_end_the_loop_and_shows_only_its_kind(caplog):
@@ -152,6 +166,10 @@ async def test_the_job_of_the_application_sends_the_request_to_the_embedding_ser
     monkeypatch.setenv("AI_SEARCH_KEEP_WARM_SECONDS", "240")
     monkeypatch.setenv("EMBEDDING_BASE_URL", "http://embedding.test/v1")
     monkeypatch.setenv("EMBEDDING_TIMEOUT_SECONDS", "4")
+    monkeypatch.setattr(
+        "app.ai_search.runtime.SettingsSnapshots.read_settings",
+        AsyncMock(return_value={"ai_feature.ai_search": True}),
+    )
     state = application_state()
     build_ai_search(state, MagicMock(), MagicMock())
 

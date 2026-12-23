@@ -64,10 +64,21 @@ def test_runtime_uses_same_database_and_local_consent(config):
     with pytest.raises(DiscoveryRuntimeError, match="local-only"):
         replace(config, embedding=AISettings(embedding_base_url="https://example.test/v1"))
     with pytest.raises(DiscoveryRuntimeError, match="local-only"):
-        replace(config, embedding=AISettings(embedding_base_url=LOCAL_URL, embedding_api_key="key"))
+        replace(
+            config,
+            embedding=AISettings(embedding_base_url=LOCAL_URL, embedding_api_key="key"),
+        )
 
 
-def test_explicit_environment_configuration(tmp_path):
+@pytest.mark.parametrize(
+    ("compose", "url"),
+    [
+        ("0", LOCAL_URL),
+        ("1", "http://ollama:11434/v1"),
+        ("1", "http://host.docker.internal:11434/v1"),
+    ],
+)
+def test_explicit_environment_configuration(tmp_path, compose, url):
     root = str(tmp_path)
     database = "postgresql+asyncpg://test:test@127.0.0.1/test"
     env = {
@@ -84,10 +95,15 @@ def test_explicit_environment_configuration(tmp_path):
         "AUTH_ISSUER": "synapseitu",
         "AUTH_AUDIENCE": "synapseitu",
         "AUTH_BROWSER_ORIGIN": "https://example.test",
-        "EMBEDDING_BASE_URL": LOCAL_URL,
+        "EMBEDDING_BASE_URL": url,
+        "SYNAPSEITU_LOCAL_AI_COMPOSE": compose,
     }
     config = DiscoveryRuntimeConfig.from_env(env)
-    assert config.embedding.embedding_base_url == LOCAL_URL
+    assert config.embedding.embedding_base_url == url
+    with pytest.raises(DiscoveryRuntimeError, match="local-only"):
+        DiscoveryRuntimeConfig.from_env({**env, "EMBEDDING_BASE_URL": "https://example.invalid/v1"})
+    with pytest.raises(DiscoveryRuntimeError, match="local-only"):
+        DiscoveryRuntimeConfig.from_env({**env, "EMBEDDING_API_KEY": "denied"})
     env["SYNAPSEITU_DISCOVERY_EMBEDDINGS_ENABLED"] = "0"
     assert DiscoveryRuntimeConfig.from_env(env).embedding is None
     assert not list(Path(root).iterdir())

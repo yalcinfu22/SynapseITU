@@ -773,6 +773,44 @@ describe("hide and show again (#139)", () => {
     expect(within(vision).queryByRole("button", { name: t.notInterested })).toBeNull();
   });
 
+  it("brings a shown opportunity back without Show hidden, and drops a late answer of an older search", async () => {
+    backend(["vision"]);
+    await open();
+    search();
+    await result(MSC.opportunity.title);
+    const vision = () => screen.queryByRole("link", { name: VISION.opportunity.title });
+    const searches = () => paths().filter((path) => path === "/eligibility/opportunities").length;
+    expect(vision()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.hiddenTitle }));
+    const panel = screen.getByRole("region", { name: t.hiddenTitle });
+
+    // "Show again" in the panel sends the last search again, and the opportunity is back.
+    fireEvent.click(await within(panel).findByRole("button", { name: t.showAgain }));
+    await waitFor(() => expect(vision()).toBeTruthy());
+    expect(searches()).toBe(2);
+
+    // Hide it again. From here the answers of the searches wait.
+    fireEvent.click(within(vision()!.closest("li")!).getByRole("button", { name: t.notInterested }));
+    const showAgain = await within(panel).findByRole("button", { name: t.showAgain });
+    const server = fetchMock.getMockImplementation()!;
+    const waiting: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation((input: string, init?: RequestInit) =>
+      new URL(input).pathname === "/eligibility/opportunities"
+        ? new Promise<Response>((resolve) => { waiting.push(resolve); })
+        : server(input, init));
+    fireEvent.click(showAgain);
+    await waitFor(() => expect(waiting).toHaveLength(1));
+
+    // A newer search starts. The answer of the older one comes now and is not shown.
+    search({ keywords: "vision" });
+    await act(async () => { waiting[0](json(200, { items: [MSC], hint: null })); });
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    expect(screen.queryByRole("link", { name: MSC.opportunity.title })).toBeNull();
+    await act(async () => { waiting[1](json(200, { items: [VISION], hint: null })); });
+    await waitFor(() => expect(vision()).toBeTruthy());
+    expect(screen.queryByRole("link", { name: MSC.opportunity.title })).toBeNull();
+  });
+
   it("removes an entry from the hidden list with Show again", async () => {
     backend(["vision", "msc"]);
     await open();

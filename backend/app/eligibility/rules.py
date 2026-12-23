@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import StrEnum
 
+from app.catalogue import find
 from app.eligibility.models import CEFR_LEVELS, DEGREE_LEVELS, Opportunity, Profile, Requirement
 from app.text import fold, tokenize
 
@@ -86,11 +87,27 @@ def _field_of_study(t: dict, p: Profile):
     return MET if ok else (Status.NOT_MET, "field_not_accepted")
 
 
+def _same_skill(have: str, need: str) -> bool:
+    """Two spellings of one catalogue entry are one skill ("React.js" and "React", "JS" and
+    "JavaScript", "Makine öğrenmesi" and "Machine learning"). An alias is a whole spelling: it
+    is never looked for as a word in a longer text.
+
+    The word rule stays until each skill text of the database is an entry
+    (``python -m app.catalogue.unmapped`` lists the ones that are not). It is here only so that
+    no pair that was met becomes not met. Then the rule is the entry alone.
+    """
+    if _covers(have, need):
+        return True
+    entry = find("skill", need)
+    return entry is not None and find("skill", have) is entry
+
+
 def _skill(t: dict, p: Profile):
     skill = _text(t["skill"])
     if not p.skills:
         return MISSING
-    return MET if any(_covers(s, skill) for s in p.skills) else (Status.NOT_MET, "skill_missing")
+    met = any(_same_skill(s, skill) for s in p.skills)
+    return MET if met else (Status.NOT_MET, "skill_missing")
 
 
 def _language(t: dict, p: Profile):

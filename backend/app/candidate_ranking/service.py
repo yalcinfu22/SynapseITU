@@ -25,7 +25,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 from pydantic_core import PydanticCustomError
 
-from app.ai.errors import AIError
+from app.ai.errors import AIError, FeatureSwitchedOff
 from app.ai.llm import LLMGateway
 from app.candidate_ranking.ports import (
     Applicant,
@@ -275,6 +275,8 @@ class CandidateRankingService:
             summaries[f"C{n}"] = remove_contacts(text)
         try:
             answers = await self._answers(opportunity, summaries)
+        except FeatureSwitchedOff:
+            return CandidateRanking(Outcome.SWITCH_OFF)
         except AIError:
             # UC-11 E1: every applicant, in the order of the applications, with its reason.
             for applicant, _ in chosen:
@@ -330,18 +332,29 @@ class CandidateRankingService:
                     for batch in batches
                 ]
         except* AIError as errors:
+            if any(isinstance(error, FeatureSwitchedOff) for error in errors.exceptions):
+                raise FeatureSwitchedOff from None
             raise errors.exceptions[0] from None
         answers: dict[str, Any] = {}
         for task in tasks:
             answers |= task.result()
         return answers
 
+    async def _admit_attempt(self) -> bool:
+        if await self.switch.is_on(FEATURE) is not True:
+            raise FeatureSwitchedOff
+        return True
+
     async def _rank_batch(
         self, opportunity: OpportunityForRanking, summaries: dict[str, str]
     ) -> dict[str, Any]:
         schema = batch_schema(summaries, [r.id for r in opportunity.requirements])
         result = await self.gateway.call(
-            prompt(opportunity, summaries), schema, feature=FEATURE, system=SYSTEM_PROMPT
+            prompt(opportunity, summaries),
+            schema,
+            feature=FEATURE,
+            system=SYSTEM_PROMPT,
+            before_attempt=self._admit_attempt,
         )
         output: Any = result.output
         return {r.alias: r for r in output.rankings}

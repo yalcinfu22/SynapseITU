@@ -11,6 +11,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 OLLAMA_URL = "http://localhost:11434/v1"
+LOOPBACK_OLLAMA_URL = "http://127.0.0.1:11434/v1"
+COMPOSE_OLLAMA_URLS = (
+    "http://host.docker.internal:11434/v1",
+    "http://ollama:11434/v1",
+)
 
 
 @dataclass(frozen=True)
@@ -30,6 +35,15 @@ class AISettings:
     embedding_timeout_s: float = 4  # NFR-17
     embedding_dimensions: int = 1024  # database column (WBS-14.3)
 
+    local_ai_compose: bool = False
+
+    @property
+    def private_model_urls(self) -> tuple[str, ...]:
+        """Exact destinations for local CV and Discovery processing in this deployment."""
+        if self.local_ai_compose is True:
+            return COMPOSE_OLLAMA_URLS
+        return (LOOPBACK_OLLAMA_URL,)
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "AISettings":
         env = os.environ if env is None else env
@@ -44,6 +58,7 @@ class AISettings:
             if llm_temperature is not None and not math.isfinite(llm_temperature):
                 raise ValueError("LLM_TEMPERATURE must be a finite number or empty")
         return cls(
+            local_ai_compose=env.get("SYNAPSEITU_LOCAL_AI_COMPOSE") == "1",
             llm_base_url=llm_url,
             llm_model=env.get("LLM_MODEL", d.llm_model),
             llm_api_key=llm_key,

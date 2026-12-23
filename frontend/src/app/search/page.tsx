@@ -349,8 +349,18 @@ function SearchForm() {
     kind: "idle",
   });
 
-  async function run(query: SearchQuery) {
-    setState({ kind: "loading" });
+  // The last search, so that a "Show again" in the panel can read the results again.
+  const lastQuery = useRef<SearchQuery | null>(null);
+
+  // Each search takes a number. Only the answer of the latest search is shown: an older
+  // answer that comes late is dropped.
+  const latestRun = useRef(0);
+
+  /** Searches. `quiet` keeps the current results on screen until the answer replaces them. */
+  async function run(query: SearchQuery, quiet = false) {
+    const number = ++latestRun.current;
+    lastQuery.current = query;
+    if (!quiet) setState({ kind: "loading" });
 
     try {
       let items: SearchItem[] = [];
@@ -358,8 +368,10 @@ function SearchForm() {
         items = (await searchOpportunities(session, query)).items;
       });
 
+      if (number !== latestRun.current) return;
       setState({ kind: "done", items });
     } catch (err) {
+      if (number !== latestRun.current) return;
       if (
         err instanceof ApiRequestError &&
         err.status === 401
@@ -437,16 +449,20 @@ function SearchForm() {
     }
   }
 
-  /** A "Show again" in the hidden panel: the entry in the results is no longer hidden. */
+  /**
+   * A "Show again" in the hidden panel. An entry already in the results loses its label;
+   * without "Show hidden" the entry was not in the results, so the last search runs again.
+   */
   function shownInPanel(id: string) {
-    setState((s) =>
-      s.kind !== "done"
-        ? s
-        : {
-            kind: "done",
-            items: s.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
-          },
-    );
+    if (state.kind !== "done") return;
+    if (state.items.some((i) => i.opportunity.id === id)) {
+      setState({
+        kind: "done",
+        items: state.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
+      });
+    } else if (lastQuery.current) {
+      void run(lastQuery.current, true);
+    }
   }
 
   /** The two switches. The server applies them; after a search, ask it again. */

@@ -46,6 +46,49 @@ async def test_switch_off_stops_the_search(make_search):
     assert parts.allowance.reserve_calls == [] and no_ai_call(parts)
 
 
+async def test_disabling_during_pool_read_releases_allowance_without_provider_calls(make_search):
+    parts = make_search()
+    read_pool = parts.search.eligibility.eligible_pool
+
+    async def pool(student_id):
+        result = await read_pool(student_id)
+        parts.switch.on = False
+        return result
+
+    parts.search.eligibility.eligible_pool = pool
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert no_ai_call(parts)
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
+
+
+async def test_disabling_after_embeddings_prevents_llm_and_releases_allowance(make_search):
+    class DisablingEmbedder(ScriptedEmbedder):
+        async def embed(self, texts):
+            batch = await super().embed(texts)
+            parts.switch.on = False
+            return batch
+
+    parts = make_search(embedder=DisablingEmbedder())
+    parts.ranker.switch = parts.switch
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert parts.embedder.calls and not parts.llm.calls
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
+
+
+async def test_disabling_after_provider_error_prevents_llm_retry(make_search):
+    class FailingLLM(ScoringLLM):
+        async def complete(self, messages, schema):
+            self.calls.append(messages)
+            parts.switch.on = False
+            raise AIProviderError("retryable", retryable=True)
+
+    parts = make_search(llm=FailingLLM(), max_retries=2)
+    parts.ranker.switch = parts.switch
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert len(parts.llm.calls) == 1
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
+
+
 async def test_limit_reached_starts_no_run(make_search):
     parts = make_search(runs_left=0)
     result = await parts.search.run(STUDENT, KEY)
