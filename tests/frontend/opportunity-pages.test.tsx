@@ -10,6 +10,7 @@ import OpportunityPage from "@/app/opportunities/[id]/page";
 import { DEFAULT_LANGUAGE, LanguageProvider } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
+import { detailsDraftOf, detailsInput, tagsOf } from "@/components/opportunity-details-fields";
 import {
   deadlineToApi,
   deadlineToInput,
@@ -217,6 +218,81 @@ describe("creating an opportunity (FR-25)", () => {
     expect(await screen.findByText(t.saveError)).toBeTruthy();
     expect((screen.getByLabelText(new RegExp(t.fields.title)) as HTMLInputElement).value)
       .toBe("Vision lab assistant");
+  });
+});
+
+describe("the details of an opportunity", () => {
+  const d = t.details;
+
+  it("turns topics into a list with each topic once", () => {
+    expect(tagsOf(" computer vision, MRI ,, Computer Vision ,sağlık")).toEqual(["computer vision", "MRI", "sağlık"]);
+    expect(tagsOf(Array.from({ length: 12 }, (_, i) => `t${i}`).join(","))).toHaveLength(10);
+  });
+
+  it("sends every detail, null for an empty one, and no city when remote", () => {
+    const draft = detailsDraftOf();
+    expect(detailsInput(draft)).toEqual({
+      work_time: null, location_type: null, city: null, project_status: null, tags: [], contact: null,
+    });
+    expect(detailsInput({ ...draft, location_type: "remote", city: "Ankara", contact: { ...draft.contact, email: " a@b.co " } }))
+      .toMatchObject({ location_type: "remote", city: null, contact: { email: "a@b.co" } });
+  });
+
+  it("publishes with the details the owner entered", async () => {
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(screen.getByLabelText(d.workTime), { target: { value: "part_time" } });
+    fireEvent.change(screen.getByLabelText(d.locationType), { target: { value: "hybrid" } });
+    fireEvent.change(screen.getByLabelText(d.city), { target: { value: "İstanbul" } });
+    fireEvent.change(screen.getByLabelText(d.projectStatus), { target: { value: "ongoing" } });
+    fireEvent.change(screen.getByLabelText(d.tags), { target: { value: "NLP, Türkçe" } });
+    fireEvent.change(screen.getByLabelText(d.contactEmail), { target: { value: "lab@itu.edu.tr" } });
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    await waitFor(() => expect(state.push).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body).toMatchObject({
+      work_time: "part_time", location_type: "hybrid", city: "İstanbul", project_status: "ongoing",
+      tags: ["NLP", "Türkçe"], contact: { email: "lab@itu.edu.tr" },
+    });
+  });
+
+  it("hides the city for a remote opportunity", async () => {
+    render(<NewOpportunityPage />);
+    fireEvent.change(await screen.findByLabelText(d.locationType), { target: { value: "remote" } });
+    expect(screen.queryByLabelText(d.city)).toBeNull();
+  });
+
+  it("shows the details and the contact on the public page", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions")
+        ? json(200, { items: [ITU] })
+        : String(input).endsWith("/members") ? json(200, { count: 0, members: null })
+        : json(200, opportunity({
+          status: "open", work_time: "full_time", location_type: "on_site", city: "Ankara",
+          project_status: "planned", tags: ["NLP"],
+          contact: { name: "Dr. Kaya", email: "lab@itu.edu.tr", url: "https://lab.example.test" },
+        })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    const details = await screen.findByRole("region", { name: d.title });
+    expect(within(details).getByText(d.workTimes.full_time)).toBeTruthy();
+    expect(within(details).getByText(`${d.locationTypes.on_site} · Ankara`)).toBeTruthy();
+    expect(within(details).getByText(d.projectStatuses.planned)).toBeTruthy();
+    expect(within(details).getByText("NLP")).toBeTruthy();
+    expect(within(details).getByText("Dr. Kaya")).toBeTruthy();
+    expect(within(details).getByRole("link", { name: "lab@itu.edu.tr" }).getAttribute("href")).toBe("mailto:lab@itu.edu.tr");
+    expect(within(details).getByRole("link", { name: "https://lab.example.test" }).getAttribute("rel")).toContain("noopener");
+  });
+
+  it("shows no details section without details", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions") ? json(200, { items: [ITU] }) : json(200, opportunity({ status: "open" })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    expect(await screen.findByRole("heading", { name: "Vision lab assistant" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: d.title })).toBeNull();
   });
 });
 

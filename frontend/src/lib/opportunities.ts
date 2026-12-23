@@ -14,6 +14,32 @@ export const DEGREE_LEVELS = [
 ] as const;
 export const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 
+export const WORK_TIMES = ["full_time", "part_time", "flexible"] as const;
+export const LOCATION_TYPES = ["on_site", "hybrid", "remote"] as const;
+export const PROJECT_STATUSES = ["planned", "ongoing", "completed"] as const;
+export const MAX_TAGS = 10;
+export type WorkTime = (typeof WORK_TIMES)[number];
+export type LocationType = (typeof LOCATION_TYPES)[number];
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** What the owner chooses to publish as the contact of the opportunity. */
+export interface Contact {
+  name?: string;
+  email?: string;
+  phone?: string;
+  url?: string;
+}
+
+/** The optional details of an opportunity; older servers leave them out. */
+export interface OpportunityDetails {
+  work_time?: WorkTime | null;
+  location_type?: LocationType | null;
+  city?: string | null;
+  project_status?: ProjectStatus | null;
+  tags?: string[];
+  contact?: Contact | null;
+}
+
 /** The status changes an owner can make from each status (backend TRANSITIONS, FR-26, FR-73). */
 export const ACTIONS: Record<Status, Action[]> = {
   draft: ["publish", "archive"],
@@ -30,7 +56,7 @@ export interface Requirement {
   weight: number;
 }
 
-export interface Opportunity {
+export interface Opportunity extends OpportunityDetails {
   id: string;
   owner_id: string | null;
   institution_id: string;
@@ -56,7 +82,7 @@ export interface RequirementInput {
   weight: number;
 }
 
-export interface OpportunityInput {
+export interface OpportunityInput extends OpportunityDetails {
   title: string;
   description: string;
   institution_id: string;

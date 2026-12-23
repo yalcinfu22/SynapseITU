@@ -299,3 +299,88 @@ def test_institutions_without_storage_is_503():
     resp = TestClient(create_app()).get("/institutions")
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "not_configured"
+
+
+# --- Details: work time, location, project status, tags and contact ---
+
+DETAILS = {
+    "work_time": "part_time",
+    "location_type": "hybrid",
+    "city": "  İstanbul ",
+    "project_status": "ongoing",
+    "tags": ["Computer vision", "MRI", "computer VISION", " PyTorch "],
+    "contact": {"name": "Dr. Ayşe Kaya", "email": "lab@itu.edu.tr", "phone": "+90 212 285 00 00"},
+}
+
+
+def test_an_opportunity_without_details_has_empty_ones(s):
+    o = create(s)
+    assert (o["work_time"], o["location_type"], o["city"], o["project_status"]) == (None,) * 4
+    assert (o["tags"], o["contact"]) == ([], None)
+
+
+def test_details_are_stored_cleaned_and_shown_to_anyone(s):
+    o = create(s, publish=True, **DETAILS)
+    assert (o["work_time"], o["location_type"], o["city"], o["project_status"]) == (
+        "part_time",
+        "hybrid",
+        "İstanbul",
+        "ongoing",
+    )
+    assert o["tags"] == ["Computer vision", "MRI", "PyTorch"]  # each topic once
+    assert o["contact"] == DETAILS["contact"]
+    public = s.as_(None).get(f"/opportunities/{o['id']}").json()
+    assert (public["tags"], public["contact"]) == (o["tags"], o["contact"])
+
+
+def test_editing_changes_only_the_sent_details_and_null_clears_one(s):
+    o = create(s, **DETAILS)
+    resp = s.as_(OWNER).patch(f"/opportunities/{o['id']}", json={"project_status": "completed"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["project_status"] == "completed"
+    assert resp.json()["tags"] == ["Computer vision", "MRI", "PyTorch"]
+    cleared = s.as_(OWNER).patch(
+        f"/opportunities/{o['id']}", json={"contact": None, "tags": None, "city": None}
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert (cleared.json()["contact"], cleared.json()["tags"], cleared.json()["city"]) == (
+        None,
+        [],
+        None,
+    )
+
+
+def test_going_remote_drops_the_city(s):
+    o = create(s, **DETAILS)
+    resp = s.as_(OWNER).patch(f"/opportunities/{o['id']}", json={"location_type": "remote"})
+    assert (resp.json()["location_type"], resp.json()["city"]) == ("remote", None)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("work_time", "weekends"),
+        ("location_type", "moon"),
+        ("project_status", "maybe"),
+        ("city", ""),
+        ("tags", ["x" * 41]),
+        ("tags", [f"t{i}" for i in range(11)]),
+        ("contact", {"email": "not-an-address"}),
+        ("contact", {"phone": "call me"}),
+        ("contact", {"url": "ftp://example.test"}),
+        ("contact", {"fax": "123"}),
+    ],
+)
+def test_invalid_details_are_field_errors(s, field, value):
+    resp = s.as_(OWNER).post("/opportunities", json=body(**{field: value}))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error"]["fields"][0]["field"].startswith(field)
+
+
+def test_a_remote_opportunity_has_no_city(s):
+    resp = s.as_(OWNER).post("/opportunities", json=body(location_type="remote", city="Ankara"))
+    assert resp.status_code == 422
+
+
+def test_an_empty_contact_is_no_contact(s):
+    assert create(s, contact={})["contact"] is None

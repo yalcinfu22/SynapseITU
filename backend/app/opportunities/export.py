@@ -1,4 +1,5 @@
-"""The opportunities an owner created, in the data export (#140; migrations 001, 002)."""
+"""The opportunities an owner created, in the data export (#140; migrations 001, 002 and
+opportunity_details)."""
 
 from sqlalchemy import text
 
@@ -9,6 +10,7 @@ from app.db import Database
 
 _OPPORTUNITIES = text("""
     SELECT o.id, o.title, o.description, i.name AS institution, o.status, o.deadline,
+           o.work_time, o.location_type, o.city, o.project_status, o.tags, o.contact,
            o.created_at, o.published_at AS first_published_at, o.updated_at AS last_changed_at
     FROM opportunities AS o JOIN institutions AS i ON i.id = o.institution_id
     WHERE o.owner_id = :id
