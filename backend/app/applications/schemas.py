@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from app.applications.models import (
     ApplicationEvent,
     ApplicationView,
+    Contact,
     InterestRequest,
     InterestStatus,
     Side,
@@ -89,6 +90,11 @@ class InterestDecision(BaseModel):
     decision: Literal["accepted", "declined", "withdrawn"]
 
 
+class ContactOut(BaseModel):
+    name: str
+    email: str | None  # only once the request is accepted
+
+
 class InterestRequestOut(BaseModel):
     id: UUID
     opportunity_id: UUID
@@ -100,9 +106,11 @@ class InterestRequestOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     decided_at: datetime | None
+    # The other person of the request, for the reader (null if unknown).
+    other_party: ContactOut | None = None
 
     @classmethod
-    def of(cls, request: InterestRequest) -> "InterestRequestOut":
+    def of(cls, request: InterestRequest, other: Contact | None = None) -> "InterestRequestOut":
         return cls(
             id=request.id,
             opportunity_id=request.opportunity_id,
@@ -114,6 +122,7 @@ class InterestRequestOut(BaseModel):
             created_at=request.created_at,
             updated_at=request.updated_at,
             decided_at=request.decided_at,
+            other_party=None if other is None else ContactOut(name=other.name, email=other.email),
         )
 
 
