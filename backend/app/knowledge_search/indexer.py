@@ -13,8 +13,10 @@ import logging
 import os
 import sys
 
+from app.admin.service import SettingsReader
 from app.ai import build_embedding_client
-from app.db import Database, create_engine
+from app.credits.profile_runtime import SettingsSnapshots
+from app.db import Database, create_engine, session_factory
 from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 
@@ -25,7 +27,9 @@ async def run(database_url: str, batch_size: int) -> int:
     engine = create_engine(database_url)
     try:
         service = KnowledgeSearchService(
-            SqlKnowledgeSearchRepository(Database(engine)), build_embedding_client()
+            SqlKnowledgeSearchRepository(Database(engine)),
+            build_embedding_client(),
+            switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
         return await service.index_all(batch_size)
     finally:
