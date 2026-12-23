@@ -4,8 +4,31 @@ on:
   pull_request:
     branches: [dev, main]
     paths:
-      - 'backend/**'
-      - 'tests/backend/integration/test_cv_adaptor*.py'
+      # Runtime and shared dependencies that can affect paid adaptation.
+      - 'backend/app/cv_adaptor/**'
+      - 'backend/app/credits/**'
+      - 'backend/app/admin/**'
+      - 'backend/app/ai/**'
+      - 'backend/app/ai_search/**'
+      - 'backend/app/auth/**'
+      - 'backend/app/cv_summary/**'
+      - 'backend/app/eligibility/**'
+      - 'backend/app/opportunities/**'
+      - 'backend/app/profiles/**'
+      - 'backend/app/*.py'
+      # The tests use migrated PostgreSQL and the mounted application.
+      - 'backend/migrations/**'
+      - 'backend/alembic.ini'
+      - 'backend/pyproject.toml'
+      - 'backend/uv.lock'
+      - 'backend/.env.example'
+      - 'compose.yml'
+      - '.env.example'
+      - 'tests/backend/integration/test_cv_adaptor_runtime.py'
+      - 'tests/backend/integration/test_cv_adaptor_storage.py'
+      - 'tests/backend/integration/postgres.py'
+      - 'tests/backend/conftest.py'
+      - 'tests/backend/ai_search_fakes.py'
       - '.github/workflows/cv-adaptor-paid-postgres-acceptance.yml'
   workflow_dispatch:
 
