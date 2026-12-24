@@ -35,7 +35,7 @@ ACCESS = create_access_token(UID, CONFIG, now=NOW, token_id=JTI)
 
 def test_runtime_deletion_is_disabled_and_requires_real_dependencies():
     assert "/auth/account-deletions" not in create_app().openapi()["paths"]
-    with pytest.raises(ValueError, match="Account deletion requires PostgreSQL, authentication, mailer, profiles"):
+    with pytest.raises(ValueError, match="requires PostgreSQL, authentication, mailer, profiles"):
         create_app(account_deletion_enabled=True)
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "account_erasure"
-down_revision = "data_export_jobs"
+down_revision = "cv_summary_highlights"
 branch_labels = None
 depends_on = None
 

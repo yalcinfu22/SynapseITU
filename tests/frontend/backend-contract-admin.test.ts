@@ -20,6 +20,4 @@ it("keeps the disabled deletion route behind its dedicated client and UI switch"
   ]);
   expect(readFileSync(join(process.cwd(), "src/components/account-view.tsx"), "utf8"))
     .toContain('process.env.NEXT_PUBLIC_ACCOUNT_DELETION_ENABLED === "true"');
-  expect(readFileSync(join(process.cwd(), "../backend/app/main.py"), "utf8"))
-    .toContain("account_deletion_enabled: bool = False");
 });

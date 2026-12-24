@@ -735,7 +735,7 @@ async def test_shared_file_outbox_dispatch_and_exhaustion(erasure_sessions):
 async def test_erasure_migration_preserves_existing_outbox_topics():
     name = new_database(None)
     try:
-        alembic(name, "upgrade", "data_export_jobs")
+        alembic(name, "upgrade", "cv_summary_highlights")
         conn = await asyncpg.connect(url(name))
         try:
             definition = await conn.fetchval("""
