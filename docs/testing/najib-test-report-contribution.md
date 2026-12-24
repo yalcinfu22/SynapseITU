@@ -1,5 +1,11 @@
 # Authentication, administration and notifications — test report contribution (WBS-16.4)
 
+## Current code-freeze evidence status — 24 December 2026
+
+The tables below are dated evidence, not current PR statuses. Dev `88c8dc8` contains merged #68, #121, #131–135, #105–107, #175, #199/#200, #211/#285, #146, #282/#284 and #130. #146 resolved #119; its earlier failed dynamic probe is historical. #130 supplies scoped configured-route authorization and retry privacy coverage (150 focused passes reported by its reviewer). Auth, admin, moderation, notifications, reset, AI usage, export and demo setup have current runtime or opt-in paths, but this document did not rerun release acceptance. #179 deletion remains inactive.
+
+All final E01–E10 and applicable MC outcomes remain Pending. MC-14 was not measured, and local HTTPS does not apply under #43. Record exact release SHA, environment, final scans and individual results at code freeze; do not sum overlapping historical suites.
+
 Original snapshot 12 December 2026; updated 13 December 2026, dev `b5653e45de019bad14c4404fd26894ce22f46a30`. For Amr's consolidated [Test Specification](https://github.com/yalcinfu22/SynapseITU/blob/b5653e4/docs/testing/TestSpecification.md), merged via #99. The existing 35-case supplement remains the detailed baseline ([comment](https://github.com/yalcinfu22/SynapseITU/pull/99#issuecomment-7562876366)); [#149](https://github.com/yalcinfu22/SynapseITU/pull/149) covers readiness and every E/MC row. This contribution indexes our actual results instead of copying the Test Specification. #137 proposes corrected E02/E03 moderation traceability; #144 covers Furkan's component evidence. Neither is assumed merged.
 
 | Evidence | Revision / run | Observed result and level | Limit |
@@ -53,7 +59,7 @@ At the historical stabilization checkpoint dev remained `b5653e4`. These indepen
 | Source notifications | [49087589581](https://github.com/yalcinfu22/SynapseITU/actions/runs/49087589581) | Application/interest/board HTTP; post-enqueue rollback; five recipient deliveries; cross-account denial | Synthetic eligibility profile; deadline scan count bound only, no continuous worker |
 | #146 retry privacy | [49017555782](https://github.com/yalcinfu22/SynapseITU/actions/runs/49017555782) job 150771167330 | 10 original D4 cases passed; additional dynamic custom-error probe failed | #119 subsequently closed by merged #146 (codes only, no values); historical failed probe retained; no actual disclosure established |
 
-Failed setup/test history remains visible: initial #82 landing smoke expected English instead of default Turkish; initial #68 run used a service container rather than required Compose; initial producer run reused login cookies and retired preceding sessions. Corrected runs above supersede only those test-environment problems. The dynamic privacy failure and account-erasure blockers are genuine unresolved findings.
+Failed setup/test history remains visible: initial #82 landing smoke expected English instead of default Turkish; initial #68 run used a service container rather than required Compose; initial producer run reused login cookies and retired preceding sessions. Corrected runs above supersede only those test-environment problems. The historical dynamic privacy failure was resolved by merged #146; account-erasure policy blockers remain.
 
 Yusuf's independent #127 review reports seven real PostgreSQL profile/reward compatibility cases, and 21 combined allowance/reward cases, with synthetic SQL-backed settings and separate bounded pools. The earlier complete structured-profile HTTP rehearsal was not published because the workflow tool blocked it. The later local B09-B1/B2 report reproduces and corrects the pool-capacity issue in its disposable composition; see the delivery update below. No actual full-profile, CV, AI, physical-erasure or production worker result is inferred.
 

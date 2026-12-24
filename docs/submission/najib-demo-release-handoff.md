@@ -1,5 +1,13 @@
 # Najib — demo and submission handoff (WBS-16.7 and 15.6)
 
+## Current status refresh — 24 December 2026
+
+The dated status tables below remain historical. Reviewed against dev `88c8dc8` after #130: #68, #121, #131–135, #105–107, #175, #199, #200, #211/#285, #146, #282 and #284 are merged. #146 closed #119, including dynamic custom-error privacy (codes only). Current bilingual navigation follows #211/#285.
+
+Auth, password reset, admin users/settings/audit, inbox, AI usage and export jobs have runtime paths in current source. Moderation and notification delivery require explicit enable flags; the worker needs the `notifications` profile. The merged demo setup configures these in its loopback overlay. Base Compose delivery remains disabled. Account deletion #179 is review-only and unmounted. #130 merged configured-route authorization and retry privacy evidence; its reviewer reported 150 focused passes at `5cb8ef3`. This is scoped evidence, not production certification.
+
+Final code-freeze scans, deployed configuration, retention, backup/restore and browser acceptance remain pending. MC-14 is unmeasured and HTTPS does not apply to the approved local setup (#43).
+
 Original snapshot 12 December 2026; updated delivery status below on 13 December 2026. Module scope: authentication, administration, notifications; QA and requirements documentation. Project Plan dates: Test Specification/Report 21 Dec; code freeze, AI report and full rehearsal by 25 Dec; demo 26 Dec; presentation 28 Dec. Earlier release planning date is not proof of release. Team decides final demo duration; suggested allocation for our module is 3–4 minutes. All steps below are conditional on a working integrated release, not performed now.
 
 ## Demo rehearsal sequence

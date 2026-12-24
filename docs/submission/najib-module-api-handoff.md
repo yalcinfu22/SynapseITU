@@ -1,5 +1,11 @@
 # Owned modules — integration and API handoff (WBS-1.1, 2.2, 12.1 / 16.6)
 
+## Current dev route handoff — 24 December 2026
+
+The candidate inventory below is historical. At dev `88c8dc8`, `backend/app/main.py` mounts auth and verification, password reset, data export, profile/CV, application/interest, board, search and AI routes. With configured database and auth it also mounts admin users/settings/audit, AI usage and the recipient inbox. Moderation and notification producers require their explicit flags; notification delivery additionally needs its worker. The demo setup enables these on loopback; base defaults stay disabled. Account deletion #179 is not mounted. Use configured OpenAPI for an exact route inventory.
+
+Frontend auth, administration and inbox pages from #105–107 are merged. Use #211/#285 for current bilingual navigation and screenshots. #146 resolved #119's dynamic retry privacy finding, and #130 adds configured-route authorization regressions. Password reset and data export have migrated runtime tests; final delivery, provider retention and full erasure acceptance are pending.
+
 Historical API snapshot: dev `b5653e4`, 12 December 2026; current delivery references below. For Furkan's root README/OpenAPI work (#148) and Yusuf's user guide. This is candidate documentation, not a claim that the routes below exist in dev. Canonical contracts remain the released Design Specification and generated OpenAPI after mounting. Do not copy draft endpoints into the public live API list prematurely.
 
 ## Running and inspecting the baseline

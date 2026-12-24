@@ -48,7 +48,7 @@ Actionable now (design decision), reproduction blocked.
 
 > Predicted, not reproduced: in `credit_ledger.up.sql` the columns `credit_question_boosts.asker_id` (line 34), `credit_cv_runs.user_id` (42) and `credit_notification_outbox.recipient_id` (58) reference `users(id)` without `ON DELETE`. Account deletion deletes the user row in one transaction and has no default planner, so unless a credits step in `prepare` removes or anonymises those rows first, the delete fails and the user sees 503. Please decide the retention rule for these rows (the team has not set one) and either add the `prepare` step or the `ON DELETE` behaviour. `credit_accounts` (SET NULL) and `ai_monthly_usage` (CASCADE) are already defined.
 
-## Summary
+## Summary (historical; see the current status above)
 
 | Work | Who | State |
 |---|---|---|
