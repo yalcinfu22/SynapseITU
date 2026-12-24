@@ -14,6 +14,7 @@ type Category = Literal[
     "moderation_outcomes",
     "question_boosts",
     "university_import_failures",
+    "data_exports",
 ]
 CATEGORIES: tuple[Category, ...] = (
     "application_status",
@@ -23,6 +24,7 @@ CATEGORIES: tuple[Category, ...] = (
     "moderation_outcomes",
     "question_boosts",
     "university_import_failures",
+    "data_exports",
 )
 
 type NotificationKind = Literal[
@@ -40,6 +42,8 @@ type NotificationKind = Literal[
     "user_warned",
     "question_boost",
     "university_import_failed",
+    "data_export_ready",
+    "data_export_failed",
 ]
 type ObjectKind = Literal[
     "application",
@@ -48,6 +52,7 @@ type ObjectKind = Literal[
     "opportunity",
     "moderation_outcome",
     "university_import_run",
+    "data_export",
 ]
 
 

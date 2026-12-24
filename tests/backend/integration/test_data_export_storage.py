@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from postgres import drop_database, new_database, query, requires_postgres, url
+from postgres import drop_database, export_data, new_database, query, requires_postgres, url
 from sqlalchemy import text
 
 from app.applications import export as applications_export
@@ -195,8 +195,9 @@ def seeded():
 def export(db, user_id, role, password=PASSWORD):
     app = create_app(database_url=url(db))
     app.dependency_overrides[authenticate] = lambda: CurrentUser(user_id, role, True)
+    query(db, "DELETE FROM data_export_jobs WHERE user_id = $1", user_id)
     with TestClient(app) as client:
-        return client.post("/data-exports", json={"password": password})
+        return export_data(client, password, db)
 
 
 def files_of(resp) -> dict[str, str]:
@@ -410,7 +411,7 @@ async def test_an_application_saved_during_the_export_is_not_seen_half(seeded, m
             [applications_export.ApplicationsExporter(database)],
             transaction=database.snapshot,
         )
-        archive = await service.export(CurrentUser(deniz, "student", True), PASSWORD)
+        archive = await service.build(CurrentUser(deniz, "student", True))
     finally:
         await engine.dispose()
         query(db, "DELETE FROM application_events WHERE application_id = $1", application)
@@ -453,7 +454,7 @@ async def test_a_large_export_stops_while_its_first_rows_are_read(seeded, monkey
             max_content_bytes=10,
         )
         with pytest.raises(ApiError) as err:
-            await service.export(CurrentUser(ids["ayse"], "student", True), PASSWORD)
+            await service.build(CurrentUser(ids["ayse"], "student", True))
     finally:
         await engine.dispose()
     assert (err.value.status, err.value.code) == (503, "export_too_large")
