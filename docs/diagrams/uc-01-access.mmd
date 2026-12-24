@@ -1,0 +1,24 @@
+flowchart LR
+  V["👤 Visitor"]:::actor
+  S["👤 Student"]:::actor
+  O["👤 Opportunity Owner"]:::actor
+  A["👤 Admin"]:::actor
+  subgraph SYS["Access, roles and administration (D-01)"]
+    direction TB
+    U01(["UC-01 Register and verify e-mail"])
+    U02(["UC-02 Log in, log out, reset password"])
+    U20(["UC-20 Delete account"])
+    U13(["UC-13 Report and moderate a post"])
+    U19(["UC-19 Configure AI limit and switches"])
+    U22(["UC-22 Manage users"])
+    U23(["UC-23 Review audit log"])
+    U25(["UC-25 Review import failures"])
+  end
+  M["⚙ E-mail service"]:::ext
+  V --- U01
+  S --- U02 & U20 & U13
+  O --- U02 & U20 & U13
+  A --- U02 & U13 & U19 & U22 & U23 & U25
+  U01 & U02 --- M
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3

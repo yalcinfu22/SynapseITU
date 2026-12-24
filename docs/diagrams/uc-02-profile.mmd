@@ -1,0 +1,15 @@
+flowchart LR
+  S["👤 Student"]:::actor
+  subgraph SYS["Profile, CV and CV Adaptor (D-02)"]
+    direction TB
+    U21(["UC-21 Manage profile and completeness"])
+    U03(["UC-03 Upload CV and generate summary"])
+    U04(["UC-04 Adapt CV to an opportunity"])
+    U24(["UC-24 Extra CV Adaptor run for credits"])
+  end
+  L["⚙ LLM provider"]:::ext
+  S --- U21 & U03 & U04 & U24
+  U24 -. "«extend»" .-> U04
+  U03 & U04 --- L
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3

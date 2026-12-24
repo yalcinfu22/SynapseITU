@@ -1,0 +1,63 @@
+---
+config:
+  layout: elk
+  themeVariables:
+    edgeLabelBackground: "#ffffff"
+---
+flowchart TB
+  S["Student"]:::ent
+  O["Opportunity Owner"]:::ent
+  E["Embedding provider"]:::ent
+  L["LLM provider"]:::ent
+  T["Tracing service"]:::ent
+  D2[("D2 Profiles and CVs")]:::store
+  D3[("D3 Opportunities and applications")]:::store
+  D5[("D5 Credits, AI usage, settings")]:::store
+  D8[("D8 Vector index")]:::store
+  P40(["P4.0 Search by keywords and filters"]):::proc
+  P41(["P4.1 Check eligibility"]):::proc
+  P42(["P4.2 Check AI switch and allowance"]):::proc
+  P43(["P4.3 Shortlist by similarity"]):::proc
+  P44(["P4.4 Rank with LLM"]):::proc
+  P45(["P4.5 Validate and fall back"]):::proc
+  P46(["P4.6 Independent discovery"]):::proc
+  P47(["P4.7 Rank candidates"]):::proc
+  S -- "keyword search" --> P40
+  S -- "AI search request" --> P42
+  D3 -- "opportunity text and filters" --> P40
+  P40 -- "matching opportunities" --> P41
+  D5 -- "AI settings, allowance" --> P42
+  P42 -- "allowed AI search" --> P41
+  P42 -- "disabled or limit feedback" --> S
+  D2 -- "profile" --> P41
+  D3 -- "requirements, open opportunities" --> P41
+  P41 -- "results with verdicts and reasons" --> S
+  P41 -- "eligible AI pool" --> P43 & P45
+  D2 -- "CV summary" --> P43
+  P43 <-->|"summary text / vector"| E
+  D8 -- "opportunity vectors" --> P43
+  P43 -- "shortlist (≤ 20)" --> P44
+  P44 <-->|"prompt / ranking"| L
+  P44 -- "raw ranking" --> P45
+  P43 -- "similarity order or failure" --> P45
+  D3 -- "eligible opportunity text for full-text fallback" --> P45
+  P45 -- "ranked or fallback results with reasons" --> S
+  P45 -- "usage record" --> D5
+  S -- "summary search / interest request" --> P46
+  D2 -- "summary, interests" --> P46
+  D3 -- "published opportunity text, status and links" --> P46
+  D8 -- "opportunity vectors" --> P46
+  D5 -- "discovery switch" --> P46
+  P46 <-->|"texts / vectors"| E
+  P46 -- "discovery results or availability" --> S
+  O -- "own opportunity ranking request" --> P47
+  D2 -- "CV summaries" --> P47
+  D3 -- "applicants, requirements" --> P47
+  D5 -- "candidate ranking switch" --> P47
+  P47 <-->|"prompt / ranking"| L
+  P47 -- "AI ranking, reasons or failure" --> O
+  P47 -- "usage record" --> D5
+  P43 & P44 & P46 & P47 -- "masked traces" --> T
+  classDef ent fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef proc fill:#e8f0fb,stroke:#2b4c7e,stroke-width:1.5px
+  classDef store fill:#fdf6e3,stroke:#8a6d1d

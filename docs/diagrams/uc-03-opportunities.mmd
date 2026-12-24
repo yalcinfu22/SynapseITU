@@ -1,0 +1,22 @@
+flowchart LR
+  V["👤 Visitor"]:::actor
+  S["👤 Student"]:::actor
+  O["👤 Opportunity Owner"]:::actor
+  subgraph SYS["Opportunities, applications and boards (D-03)"]
+    direction TB
+    U05(["UC-05 Create and publish opportunity"])
+    U09(["UC-09 Apply and track status"])
+    U10(["UC-10 Send and answer interest requests"])
+    U11(["UC-11 Rank candidates with AI"])
+    U12(["UC-12 Ask, answer and vote"])
+    U13(["UC-13 Report and moderate a post"])
+  end
+  A["👤 Admin"]:::actor
+  L["⚙ LLM provider"]:::ext
+  V --- U12
+  S --- U09 & U10 & U12 & U13
+  O --- U05 & U09 & U10 & U11 & U12 & U13
+  U13 --- A
+  U11 --- L
+  classDef actor fill:#fff,stroke:#333,stroke-width:1.5px
+  classDef ext fill:#eef2f7,stroke:#4a5b78,stroke-dasharray:4 3
