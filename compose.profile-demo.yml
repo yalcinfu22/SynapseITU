@@ -1,0 +1,17 @@
+# Optional local profile/CV demo overlay. Requires a separately provisioned private volume.
+# Use with: docker compose -f compose.yml -f compose.profile-demo.yml up --build backend
+services:
+  backend:
+    environment:
+      SYNAPSEITU_PROFILES_ENABLED: "1"
+      SYNAPSEITU_PROFILES_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-synapseitu}:${POSTGRES_PASSWORD:-synapseitu-local}@db:5432/${POSTGRES_DB:-synapseitu}
+      SYNAPSEITU_PRIVATE_CV_ROOT: /var/lib/synapseitu/private-cv
+      SYNAPSEITU_PRIVATE_CV_STORAGE_ID: ${SYNAPSEITU_PRIVATE_CV_STORAGE_ID:?Set the provisioned storage UUID}
+      SYNAPSEITU_CV_CONSENT_REVISION: local-demo-v2
+      SYNAPSEITU_CV_EXTERNAL_SERVICES: "[]"
+    volumes:
+      - type: bind
+        source: ${SYNAPSEITU_PRIVATE_CV_HOST_ROOT:?Set the absolute private storage directory}
+        target: /var/lib/synapseitu/private-cv
+        bind:
+          create_host_path: false

@@ -1,0 +1,383 @@
+{
+  "documents": [
+    {
+      "id": "wireless-ota",
+      "text": "Kablosuz deney düzeneği araştırma asistanlığı. Yazılım tanımlı radyolarla ortamda ölçüm alın ve paket kayıplarını inceleyin. Radyo laboratuvarı deneyimi gereklidir."
+    },
+    {
+      "id": "radio-simulation",
+      "text": "Radio propagation modelling internship. Model indoor wireless links, simulate OFDM channels and validate coverage predictions with Python. Requires signal processing."
+    },
+    {
+      "id": "network-telemetry",
+      "text": "Ağ gözlemlenebilirliği stajı. Ağ izlerinden paket düzeyinde ölçütler çıkarın ve gecikmenin nedenlerini inceleyin. Python ve bilgisayar ağları bilgisi gereklidir."
+    },
+    {
+      "id": "rf-hardware",
+      "text": "Millimeter-wave RF hardware intern. Design matching networks and characterize antenna boards with a vector network analyzer. Requires RF PCB design."
+    },
+    {
+      "id": "embedded-sensors",
+      "text": "Gömülü çevre algılama stajı. Algılayıcı düğümleri için C ile aygıt yazılımı geliştirin, analog girişleri ayarlayın ve uyku akımını ölçün. Mikrodenetleyici deneyimi gereklidir."
+    },
+    {
+      "id": "robotics-firmware",
+      "text": "Robot controller intern. Implement real-time motor control, CAN telemetry and watchdogs on a microcontroller. Requires C and embedded debugging."
+    },
+    {
+      "id": "industrial-iot",
+      "text": "Endüstriyel nesnelerin interneti stajı. Düşük güçlü algılayıcı ağ geçitlerini ve MQTT tabanlı cihaz izlemeyi bütünleştirin. Ağa bağlı gömülü sistem deneyimi gereklidir."
+    },
+    {
+      "id": "vision-segmentation",
+      "text": "Biomedical image segmentation research intern. Train PyTorch models for cell boundary extraction from fluorescence microscopy. Requires image processing and Python."
+    },
+    {
+      "id": "vision-inspection",
+      "text": "Görüntüyle kalite denetimi stajı. Üretim hattındaki parçalarda yüzey kusurlarını bulun ve algılama başarımını ölçün. Bilgisayarlı görü bilgisi gereklidir."
+    },
+    {
+      "id": "remote-sensing",
+      "text": "Environmental remote sensing internship. Segment land cover on satellite images and validate maps in GIS. Requires Python and geospatial analysis."
+    },
+    {
+      "id": "turkish-nlp",
+      "text": "Türkçe doğal dil işleme stajı. Türkçe metin sınıflandırma, veri etiketleme ve transformer değerlendirmesi. Python ve ileri Türkçe gereklidir."
+    },
+    {
+      "id": "retrieval",
+      "text": "Bilgi erişimi araştırma stajı. Seyrek ve yoğun metin temsilcileriyle sıralama yöntemleri kurun ve arama sonuçlarını uygunluk açısından etiketleyin. Python ve metin modelleme bilgisi gereklidir."
+    },
+    {
+      "id": "speech-processing",
+      "text": "Speech processing intern. Evaluate audio denoising and speech recognition on noisy Turkish recordings. Requires digital signal processing and Python."
+    },
+    {
+      "id": "cloud-pipelines",
+      "text": "Veri mühendisliği stajı. İlişkisel veri ambarına toplu veri aktarın ve veri kalitesi denetimleri oluşturun. SQL ve Python bilgisi gereklidir."
+    },
+    {
+      "id": "product-analytics",
+      "text": "Product analytics internship. Define funnel metrics and evaluate experiments using SQL, statistics and dashboards. Requires SQL and basic statistics."
+    },
+    {
+      "id": "web-backend",
+      "text": "Sunucu tarafı yazılım geliştirme stajı. Web hizmeti uç noktaları ve ilişkisel veri şemaları tasarlayın. Python, SQL ve işlem bütünlüğü bilgisi gereklidir."
+    },
+    {
+      "id": "software-qa",
+      "text": "Web application quality intern. Automate browser and API regression tests and reproduce functional defects. Requires basic Git and programming."
+    },
+    {
+      "id": "grid-forecast",
+      "text": "Yenilenebilir enerji tahmin stajı. Geçmiş ölçümlerden ve meteoroloji kayıtlarından güneş santralinin üretimini kestirin. Regresyon ve zaman serisi bilgisi gereklidir."
+    },
+    {
+      "id": "grid-optimization",
+      "text": "Energy systems optimization intern. Build mixed-integer schedules for batteries and flexible power demand. Requires operations research and Python."
+    },
+    {
+      "id": "urban-mobility",
+      "text": "Kent içi ulaşım modelleme stajı. Otobüs güzergâhlarının benzetimini ayarlayın ve yolculuk gecikmelerini inceleyin. Python ve istatistik bilgisi gereklidir."
+    },
+    {
+      "id": "structural-monitoring",
+      "text": "Yapı sağlığı izleme stajı. İvmeölçer kayıtlarını işleyerek köprülerin doğal titreşim biçimlerini bulun. Sinyal işleme ve mekanik bilgisi gereklidir."
+    },
+    {
+      "id": "bioinformatics",
+      "text": "Genomics data research intern. Analyze RNA sequencing counts and test differential expression. Requires R and molecular biology."
+    },
+    {
+      "id": "accessibility",
+      "text": "Digital accessibility testing intern. Evaluate keyboard workflows and screen-reader behavior in a university portal. Requires basic web development."
+    },
+    {
+      "id": "power-electronics",
+      "text": "Power electronics laboratory intern. Test DC converters and tune embedded control loops. Requires circuit design and control fundamentals."
+    }
+  ],
+  "queries": [
+    {
+      "id": "student-01",
+      "text": "Bir verici ile alıcıyı programlanabilir telsizlerle konuşturdum. Dış ortam ölçümleri ve çok yollu yayılımın bağlantıyı nasıl değiştirdiği üzerine çalışmak istiyorum.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "remote-sensing",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "accessibility"
+      ],
+      "relevant": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry"
+      ]
+    },
+    {
+      "id": "student-02",
+      "text": "Developed battery-operated measurement boards, brought up peripherals, and debugged timing faults in actuator loops. I want to build connected devices that can run unattended.",
+      "candidates": [
+        "wireless-ota",
+        "network-telemetry",
+        "embedded-sensors",
+        "robotics-firmware",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "accessibility"
+      ],
+      "relevant": [
+        "embedded-sensors",
+        "robotics-firmware",
+        "industrial-iot"
+      ]
+    },
+    {
+      "id": "student-03",
+      "text": "Floresans mikroskobunda hücre sınırlarını otomatik çıkardım. Kamerayla küçük yüzey hasarlarını bulmayı denedim. Piksel düzeyindeki sonuçların doğruluğunu ölçmek istiyorum.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "bioinformatics",
+        "accessibility"
+      ],
+      "relevant": [
+        "vision-segmentation",
+        "vision-inspection"
+      ]
+    },
+    {
+      "id": "student-04",
+      "text": "Developed classifiers for Turkish documents and judged whether passages answered search requests. Interested in multilingual text models and search relevance evaluation.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "structural-monitoring",
+        "accessibility"
+      ],
+      "relevant": [
+        "turkish-nlp",
+        "retrieval"
+      ]
+    },
+    {
+      "id": "student-05",
+      "text": "Tabloları düzenli olarak temizleyip raporlama için birleştirdim. Ziyaretçilerin satın almaya kadar hangi adımda ayrıldığını araştırdım. Veri doğrulama araçları yazıyorum.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "remote-sensing",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "accessibility"
+      ],
+      "relevant": [
+        "cloud-pipelines",
+        "product-analytics"
+      ]
+    },
+    {
+      "id": "student-06",
+      "text": "Built a Django REST service with a transactional relational datastore. Reproduced broken page workflows and checked whether users could navigate them with assistive technology.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "remote-sensing",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "structural-monitoring",
+        "accessibility"
+      ],
+      "relevant": [
+        "web-backend",
+        "software-qa",
+        "accessibility"
+      ]
+    },
+    {
+      "id": "student-07",
+      "text": "Built models to predict how much electricity a solar installation would produce. Also planned when to charge batteries to reduce peak demand.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "structural-monitoring",
+        "accessibility"
+      ],
+      "relevant": [
+        "grid-forecast",
+        "grid-optimization"
+      ]
+    },
+    {
+      "id": "student-08",
+      "text": "Uydudan çekilen fotoğraflarla bitki örtüsünü haritaladım. Çıktıları coğrafi katmanlarla doğruladım ve üretim görüntülerinde kusur tanıma üzerine de çalıştım.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "remote-sensing",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "bioinformatics",
+        "accessibility"
+      ],
+      "relevant": [
+        "remote-sensing",
+        "vision-inspection"
+      ]
+    },
+    {
+      "id": "student-09",
+      "text": "Gürültülü mikrofon kayıtlarından konuşmayı ayırdım ve yazıya çevrilen cümleleri insan yazımlarıyla karşılaştırdım. Spektral yöntemlere ilgi duyuyorum.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "turkish-nlp",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "structural-monitoring",
+        "accessibility"
+      ],
+      "relevant": [
+        "speech-processing"
+      ]
+    },
+    {
+      "id": "student-10",
+      "text": "Adjusted a computer model of bus services to match vehicle counter data. I want to use simulations to explain why riders get stuck on certain routes.",
+      "candidates": [
+        "wireless-ota",
+        "radio-simulation",
+        "network-telemetry",
+        "industrial-iot",
+        "vision-segmentation",
+        "vision-inspection",
+        "remote-sensing",
+        "retrieval",
+        "speech-processing",
+        "cloud-pipelines",
+        "product-analytics",
+        "web-backend",
+        "software-qa",
+        "grid-forecast",
+        "grid-optimization",
+        "urban-mobility",
+        "structural-monitoring",
+        "accessibility"
+      ],
+      "relevant": [
+        "urban-mobility"
+      ]
+    }
+  ]
+}
