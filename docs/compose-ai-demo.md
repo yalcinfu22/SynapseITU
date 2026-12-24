@@ -36,7 +36,15 @@ $env:NEXT_PUBLIC_DISCOVERY_ENABLED = 'true'
 npm run dev
 ```
 
-As Admin, in Administration, Settings, turn on the switches of the features to show: "CV özeti", "CV uyarlayıcı", "Keşif", "Sohbet asistanı" and "Aday sıralama" (and "YZ fırsat araması"). A switch that was never set is off.
+Before you turn on the AI switches, check that the demo stays local:
+
+- No hosted model overrides or API keys in `.env`: `LLM_API_KEY`, `EMBEDDING_API_KEY` and `AI_SEARCH_LLM_*` are unset, and `LLM_BASE_URL` / `EMBEDDING_BASE_URL` are the local addresses of step 3.
+- No proxy for the model traffic: `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are unset for the containers. AI search and knowledge search use the shared client, which reads these variables.
+- `host.docker.internal` (or `ollama`) is your own computer or container, on a trusted network.
+- Only synthetic data.
+- The resolved settings: `docker compose -f compose.yml -f compose.ai-demo.yml config` shows the backend and Discovery with only the local model addresses.
+
+Then, as Admin, in Administration, Settings, turn on the switches of the features to show: "CV özeti", "CV uyarlayıcı", "Keşif", "Sohbet asistanı" and "Aday sıralama" (and "YZ fırsat araması"). A switch that was never set is off.
 
 For the chatbot, give the local model an 8192-token context (`num_ctx=8192`, see `docs/chatbot-runtime.md`); a whole answer has at most 45 seconds, and the backend does not start with the chatbot on if `LLM_TIMEOUT_SECONDS` is above 90. Candidate ranking takes its time limit from `CANDIDATE_RANKING_LLM_TIMEOUT_SECONDS` in `.env` (140 in `.env.example`); on a computer without a GPU, one run of 3 applicants took 77–86 s with `qwen3.5:4b-q4_K_M`.
 

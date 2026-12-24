@@ -4,7 +4,7 @@
 
 Use **Qwen3.5 9B** as the LLM. Use **Gemma 4 12B** as the fallback model.
 
-- There is no staging or production server (#43; the TA approved this on 2026-12-09). The application runs with Docker Compose on one computer, and the model runs on that computer in Ollama. With the settings of `.env.example`, no request goes to a hosted provider, so no data leaves the computer.
+- There is no staging or production server (#43; the TA approved this on 2026-12-09). The application runs with Docker Compose on one computer, and the model runs on that computer in Ollama. In the intended demo configuration (the settings of `.env.example`, checked with the preflight in `docs/compose-ai-demo.md`), no request goes to a hosted provider. This is a property of that configuration, not a guarantee that the code enforces for every feature.
 - A computer without a GPU can run `qwen3.5:4b-q4_K_M`, the smaller model of the same family (the default of `.env.example`).
 - All code calls the LLM through one interface. To change the model or the provider, change the configuration only.
 
@@ -78,9 +78,9 @@ From the [data privacy page](https://docs.deepinfra.com/account/data-privacy) an
 The sections above are the selection of 2026-11-15. DeepInfra was planned for staging and production, which we do not have now (#43). The changes:
 
 - The model runs only in local Ollama (`http://127.0.0.1:11434/v1`, or `host.docker.internal` / `ollama` in the AI Compose). The CV features, the chatbot and candidate ranking refuse any other address and any API key in code; AI search and knowledge search stay local through the settings of `.env.example`.
-- The CV consent text names no external provider, and no personal data goes abroad.
+- In that configuration the CV consent text names no external provider and no personal data goes abroad.
 - We never sent a request to DeepInfra. The time limits (MC-04, MC-06) are measured on the demo computer.
-- The chatbot code has an optional hosted provider (#217). It is off and not used; turning it on needs a new ADR and a privacy review.
+- A hosted chatbot provider is not implemented or authorized in this release: the chatbot refuses non-local addresses and API keys (#217, `docs/chatbot-runtime.md`). Moving any local-only feature to a hosted provider needs new code, a new ADR and a privacy review, not only a configuration change.
 
 The table below is the plan of 2026-11-15; the status column shows what happened.
 
