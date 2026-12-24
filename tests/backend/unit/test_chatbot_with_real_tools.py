@@ -260,7 +260,7 @@ async def test_no_match_gives_not_in_data_and_an_answer_with_no_source_is_refuse
     result = await w.ask("Is there a quantum internship?")
 
     [search] = w.tool_results(step=2)
-    assert search == {"found": False, "results": [], "sources": []}
+    assert search == {"found": False, "results": [], "sources": [], "total_matches": 0}
     assert result.outcome is Outcome.OK and result.kind == "not_in_data"
     assert result.sources == [] and len(w.llm.calls) == 3
 
