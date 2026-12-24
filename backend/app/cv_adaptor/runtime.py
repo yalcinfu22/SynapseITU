@@ -19,7 +19,7 @@ from app.cv_adaptor.execution import CvAdaptorExecution
 from app.cv_adaptor.postgres import PostgresRunStore
 from app.cv_adaptor.service import CvAdaptorService
 from app.cv_adaptor.workflow import CvAdaptorPreflight
-from app.cv_summary.local_backend import LOCAL_CV_BASE_URL, LocalCvChatBackend
+from app.cv_summary.local_backend import LocalCvChatBackend
 from app.db import Database
 from app.errors import ApiError
 from app.profiles.cv_consent import CvConsentPolicy
@@ -35,7 +35,7 @@ class CvAdaptorConfig:
 
     def __post_init__(self):
         if (
-            self.settings.llm_base_url != LOCAL_CV_BASE_URL
+            self.settings.llm_base_url not in self.settings.private_model_urls
             or self.settings.llm_api_key
             or not self.settings.llm_model.strip()
             or not math.isfinite(self.settings.llm_timeout_s)
@@ -137,7 +137,8 @@ async def build_cv_adaptor(
                 backend,
                 timeout_s=config.settings.llm_timeout_s,
                 max_retries=0,
-            )
+            ),
+            compact_ids=True,
         )
 
         execution = CvAdaptorExecution(

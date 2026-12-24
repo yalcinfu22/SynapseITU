@@ -185,12 +185,20 @@ async def test_recipient_erasure_scrubs_claim_and_cascades(sessions):
     await enqueue(sessions, pending)
     await enqueue(sessions, AnswerEvent(recipient_id=USER, reply_id=uuid4()))
     assert not await queue.process_notification((TOPIC,))
+    # The e-mail copy of the first notice is scrubbed with the account as well.
     assert (
         await sql(
             sessions,
             "SELECT count(*) FROM outbox_events WHERE outcome='recipient_unavailable' AND payload IS NULL AND subject_id IS NULL",
         )
-        == 2
+        == 3
+    )
+    assert (
+        await sql(
+            sessions,
+            "SELECT outcome FROM outbox_events WHERE topic='notification.email'",
+        )
+        == "recipient_unavailable"
     )
     for table in ("notification_receipts", "notifications", "notification_preferences"):
         assert await sql(sessions, f"SELECT count(*) FROM {table}") == 0
@@ -340,7 +348,8 @@ async def test_composed_producers_deliver_to_application_owner_and_question_auth
         await boards.reply(owner, question.id, ReplyCreate(body="Private answer"))
 
         assert await sql(sessions, "SELECT count(*) FROM credit_reward_events") == 2
-        assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 2
+        # Owner and student for the submission, the question author for the reply.
+        assert await sql(sessions, "SELECT count(*) FROM outbox_events") == 3
         assert (
             await sql(
                 sessions, "SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%Private%'"
@@ -353,12 +362,16 @@ async def test_composed_producers_deliver_to_application_owner_and_question_auth
         ) == [0, 0, 0]
         assert await delivery_worker.main(("--once",), env) == 0
 
-        for actor, kind in ((owner_auth, "application"), (student_auth, "post")):
+        expected = {
+            "owner": [("application_received", "application")],
+            "student": [("answer", "post"), ("application_sent", "application")],
+        }
+        for actor, who in ((owner_auth, "owner"), (student_auth, "student")):
             inbox = await client.get("/notifications", headers=actor)
             assert inbox.status_code == 200
-            (notice,) = inbox.json()["items"]
-            assert notice["target"]["kind"] == kind
-        assert await sql(sessions, "SELECT count(*) FROM notification_receipts") == 2
+            items = inbox.json()["items"]
+            assert sorted((n["kind"], n["target"]["kind"]) for n in items) == expected[who]
+        assert await sql(sessions, "SELECT count(*) FROM notification_receipts") == 3
 
 
 async def test_missing_delivery_schema_keeps_producers_and_worker_disabled():

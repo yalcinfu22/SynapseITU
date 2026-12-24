@@ -37,6 +37,18 @@ async def _recipient(db: AsyncSession, uid: UUID) -> bool | None:
     )
 
 
+async def email_wanted(db: AsyncSession, uid: UUID, category: Category) -> bool:
+    """An e-mail copy is on unless the recipient turned it off for the category."""
+    stored = await db.scalar(
+        text(
+            "SELECT email_enabled FROM notification_preferences "
+            "WHERE user_id=:uid AND event_type=:category"
+        ),
+        {"uid": uid, "category": category},
+    )
+    return True if stored is None else bool(stored)
+
+
 async def record_delivery(
     db: AsyncSession, delivery: NotificationDelivery, default_enabled: bool
 ) -> DeliveryOutcome:
@@ -49,6 +61,11 @@ async def record_delivery(
     active = await _recipient(db, delivery.recipient_id)
     if active is None:
         return DeliveryOutcome.RECIPIENT_UNAVAILABLE
+    if delivery.category == "university_import_failures":
+        # The recipient row is locked above; a demoted admin must not receive the notice.
+        active = active and bool(
+            await db.scalar(text("SELECT role = 'admin' FROM users WHERE id=:uid"), p)
+        )
     enabled = await db.scalar(
         text(
             "SELECT enabled FROM notification_preferences WHERE user_id=:uid AND event_type=:category"
@@ -132,6 +149,7 @@ class PostgresNotifications:
                     """
                 SELECT n.* FROM notifications n JOIN users u ON u.id=n.recipient_id
                 WHERE n.recipient_id=:uid AND u.suspended_at IS NULL
+                  AND (n.kind <> 'university_import_failed' OR u.role = 'admin')
             """
                     + cursor
                     + " ORDER BY n.created_at DESC,n.id DESC LIMIT :limit"
@@ -146,6 +164,7 @@ class PostgresNotifications:
                 text("""
                 SELECT count(*) FROM notifications n JOIN users u ON u.id=n.recipient_id
                 WHERE n.recipient_id=:uid AND n.read_at IS NULL AND u.suspended_at IS NULL
+                  AND (n.kind <> 'university_import_failed' OR u.role = 'admin')
             """),
                 {"uid": recipient},
             )
@@ -161,7 +180,9 @@ class PostgresNotifications:
                     await db.execute(
                         text("""
                 UPDATE notifications SET read_at=coalesce(read_at,:at)
-                WHERE recipient_id=:uid AND id=:id RETURNING *
+                WHERE recipient_id=:uid AND id=:id
+                  AND (kind <> 'university_import_failed' OR EXISTS (
+                    SELECT 1 FROM users WHERE id=:uid AND role='admin')) RETURNING *
             """),
                         {"uid": recipient, "id": notification_id, "at": at},
                     )
@@ -181,6 +202,40 @@ class PostgresNotifications:
                 {"uid": recipient},
             )
             return dict(rows.tuples().all())
+
+    async def read_email_preferences(self, recipient: UUID) -> dict[Category, bool]:
+        async with self._transaction() as db:
+            rows = await db.execute(
+                text("""
+                SELECT event_type,email_enabled FROM notification_preferences p
+                JOIN users u ON u.id=p.user_id
+                WHERE user_id=:uid AND u.suspended_at IS NULL
+            """),
+                {"uid": recipient},
+            )
+            return dict(rows.tuples().all())
+
+    async def save_email_preference(
+        self, recipient: UUID, category: Category, enabled: bool, *, default_enabled: bool
+    ) -> bool:
+        async with self._transaction(write=True) as db:
+            if not await _recipient(db, recipient):
+                return False
+            # A new row keeps the in-app default; only the e-mail switch changes.
+            await db.execute(
+                text("""
+                INSERT INTO notification_preferences (user_id,event_type,enabled,email_enabled)
+                VALUES (:uid,:category,:in_app,:enabled)
+                ON CONFLICT (user_id,event_type) DO UPDATE SET email_enabled=excluded.email_enabled
+            """),
+                {
+                    "uid": recipient,
+                    "category": category,
+                    "in_app": default_enabled,
+                    "enabled": enabled,
+                },
+            )
+            return True
 
     async def save_preference(self, recipient: UUID, category: Category, enabled: bool) -> bool:
         async with self._transaction(write=True) as db:

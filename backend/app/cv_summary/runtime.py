@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.admin.service import SettingsReader
 from app.ai import AISettings, LLMGateway
 from app.credits.profile_runtime import SettingsSnapshots
-from app.cv_summary.local_backend import LOCAL_CV_BASE_URL, LocalCvChatBackend
+from app.cv_summary.local_backend import LocalCvChatBackend
 from app.cv_summary.service import CvSummaryService
 from app.profiles.runtime_config import ProfileRuntimeConfig, ProfileRuntimeConfigError
 
@@ -26,7 +26,7 @@ class CvSummaryConfig:
 
     def __post_init__(self) -> None:
         if (
-            self.settings.llm_base_url != LOCAL_CV_BASE_URL
+            self.settings.llm_base_url not in self.settings.private_model_urls
             or self.settings.llm_api_key
             or not self.settings.llm_model.strip()
             or not math.isfinite(self.settings.llm_timeout_s)

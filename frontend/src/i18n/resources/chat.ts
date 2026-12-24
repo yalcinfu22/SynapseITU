@@ -3,6 +3,7 @@
 export const texts = {
   tr: {
     title: "Üniversite asistanı",
+    loading: "Oturum yükleniyor…", login: "Giriş yap",
     intro: "Fırsatlar, programlar, laboratuvarlar ve pozisyonlar hakkında sorun. Cevaplar yalnızca platformdaki kayıtlara dayanır.",
     question: "Sorunuz",
     placeholder: "Örneğin: Robotik üzerine çalışan bir laboratuvar var mı?",
@@ -16,6 +17,8 @@ export const texts = {
     errors: {
       ai_unavailable: "Asistan şu anda cevap veremedi. Sorunuz duruyor; tekrar deneyebilirsiniz.",
       loginRequired: "Sohbet etmek için giriş yapın.",
+      studentOnly: "Asistan yalnızca aktif öğrenciler içindir.",
+      busy: "Başka bir istek sürüyor. Tekrar deneyin.",
       notVerified: "Asistanı kullanmak için e-posta adresinizi doğrulayın.",
       notConfigured: "Asistan henüz kullanılamıyor.",
       general: "Bir şeyler ters gitti. Lütfen daha sonra tekrar deneyin.",
@@ -28,6 +31,7 @@ export const texts = {
   },
   en: {
     title: "University assistant",
+    loading: "Loading session…", login: "Log in",
     intro: "Ask about opportunities, programs, labs and positions. The answers come only from the records on the platform.",
     question: "Your question",
     placeholder: "For example: Is there a lab that works on robotics?",
@@ -41,6 +45,8 @@ export const texts = {
     errors: {
       ai_unavailable: "The assistant could not answer. Your question is kept; you can try again.",
       loginRequired: "Log in to chat.",
+      studentOnly: "The assistant is available only to active students.",
+      busy: "Another request is in progress. Please try again.",
       notVerified: "Verify your e-mail address to use the assistant.",
       notConfigured: "The assistant is not available yet.",
       general: "Something went wrong. Please try again later.",

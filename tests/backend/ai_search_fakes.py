@@ -178,7 +178,7 @@ def ranking_answer(ids: list[str], scores: dict[str, int] | None = None) -> str:
     return json.dumps(
         {
             "rankings": [
-                {"opportunity_id": i, "score": scores.get(i, 50), "reason": f"Fits {i}."}
+                {"opportunity_id": i, "score": scores.get(i, 50), "fit": f"Fits {i}.", "gap": ""}
                 for i in ids
             ]
         }

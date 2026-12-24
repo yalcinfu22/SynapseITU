@@ -10,7 +10,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 
-from app.cv_adaptor.context import qualification_lines
+from app.cv_adaptor.context import qualification_lines, skill_list_items
 from app.cv_adaptor.limits import (
     MAX_CANDIDATES,
     MAX_EVIDENCE_ASSOCIATIONS,
@@ -66,6 +66,10 @@ class EvidenceBundle:
     excerpts: dict[str, str]
 
     source_spans: dict[str, tuple[int, int]]
+
+    highlight_spans: dict[str, tuple[int, int]]
+
+    skills_per_line: dict[tuple[int, int], int]
 
     source_digest: str
 
@@ -132,13 +136,17 @@ def _keyword_exists(
     return re.search(pattern, normalized_cv) is not None
 
 
-def _candidates(cv_text: str) -> Iterator[_Candidate]:
-    """Extract explicitly labelled qualifications."""
+def _candidates(cv_text: str, skill_list: bool = False) -> Iterator[_Candidate]:
+    """Extract explicitly labelled qualifications. With ``skill_list``, the line is a list of
+    skills under a sub-label of a skills section ("Frontend: React, TypeScript")."""
 
     for line in cv_text.splitlines():
         label, separator, value = line.partition(":")
 
-        if not separator:
+        if skill_list and not separator:
+            # A plain list line of a skills section: the whole line is the list.
+            label, value = "", line
+        elif not separator:
             continue
 
         label = _normalize(label)
@@ -147,10 +155,12 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
         if not value:
             continue
 
-        if label in {"skills", "skill", "learning"}:
+        if skill_list or label in {"skills", "skill", "learning"}:
             learning = label == "learning"
 
-            for term in value.split(","):
+            terms = skill_list_items(value) if skill_list else value.split(",")
+
+            for term in terms:
                 term = term.strip()
 
                 if not term:
@@ -257,11 +267,12 @@ def _candidates(cv_text: str) -> Iterator[_Candidate]:
 
 def _positioned_candidates(
     lines: Sequence[tuple[str, tuple[int, int]]],
+    skill_lists: frozenset[tuple[int, int]] = frozenset(),
 ) -> Iterator[tuple[_Candidate, tuple[int, int]]]:
     """Extract candidates from context-approved original source lines."""
 
     for line, span in lines:
-        for candidate in _candidates(line):
+        for candidate in _candidates(line, skill_list=span in skill_lists):
             yield candidate, span
 
 
@@ -492,20 +503,24 @@ def build_evidence(
 
     source_spans: dict[str, tuple[int, int]] = {}
 
+    highlight_spans: dict[str, tuple[int, int]] = {}
+    skills_per_line: dict[tuple[int, int], int] = {}
+    skill_cursor = 0
+
     keyword_additions: dict[str, str] = {}
 
     rewordings: dict[str, str] = {}
 
     normalized_cv = _normalize(cv_text)
 
-    lines, reorder_safe = qualification_lines(cv_text)
+    lines, reorder_safe, skill_lists = qualification_lines(cv_text)
 
     authorized_keywords: set[str] = set()
 
     association_count = 0
 
     for index, (candidate, span) in enumerate(
-        _positioned_candidates(lines),
+        _positioned_candidates(lines, skill_lists),
         start=1,
     ):
         if index > MAX_CANDIDATES:
@@ -516,6 +531,19 @@ def build_evidence(
         start, end = span
 
         source_line = cv_text[start:end]
+
+        # Count all parsed skills, including ones without a matching requirement.
+        # Locate repeated terms in source order without assuming a list separator.
+        highlight = span
+        if candidate.rule_type == "skill":
+            if span not in skills_per_line:
+                skills_per_line[span] = 0
+                skill_cursor = start + source_line.find(":") + 1
+            skills_per_line[span] += 1
+            term = candidate.profile.skills[0]
+            term_start = cv_text.index(term, skill_cursor, end)
+            skill_cursor = term_start + len(term)
+            highlight = (term_start, skill_cursor)
 
         for requirement in requirements:
             strength = _strength(
@@ -539,6 +567,7 @@ def build_evidence(
             excerpts[evidence_id] = candidate.excerpt
 
             source_spans[evidence_id] = span
+            highlight_spans[evidence_id] = highlight
 
             if evidence_id not in suggestion_permissions:
                 permissions: set[SuggestionKind] = {
@@ -598,6 +627,8 @@ def build_evidence(
         suggestion_permissions=suggestion_permissions,
         excerpts=excerpts,
         source_spans=source_spans,
+        highlight_spans=highlight_spans,
+        skills_per_line=skills_per_line,
         source_digest=sha256(
             cv_text.encode("utf-8"),
         ).hexdigest(),

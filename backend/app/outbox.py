@@ -19,16 +19,23 @@ from app.notifications.events import (
     delivery_for,
     parse_event,
 )
+from app.notifications.models import DeliveryOutcome
 from app.notifications.service import DEFAULT_ENABLED
-from app.notifications.storage import record_delivery
+from app.notifications.storage import email_wanted, record_delivery
 
 VERIFICATION_TOPIC = "auth.verification_requested"
+# An e-mail copy of one created in-app notice. The payload names only the notice.
+EMAIL_TOPIC = "notification.email"
 DELIVERY_TOPICS = (
     "application.status_changed",
+    "application.submitted",
     "board.answer_created",
     "interest.changed",
+    "moderation.outcome",
     "deadline.approaching",
     "boost.settled",
+    "university_import.failed",
+    "data_export.finished",
 )
 type DeadlineCheck = Callable[[AsyncSession, DeadlineEvent], Awaitable[bool]]
 
@@ -218,18 +225,61 @@ class PostgresOutbox:
                 """),
                     {"token": token, "key": key},
                 )
+                mailed = row["topic"] in (VERIFICATION_TOPIC, EMAIL_TOPIC)
                 return Claim(
                     key,
                     token,
                     row["topic"],
                     row["body"],
-                    row["attempt_count"] if row["topic"] == VERIFICATION_TOPIC else 0,
-                    row["subject_id"] if row["topic"] == VERIFICATION_TOPIC else None,
+                    row["attempt_count"] if mailed else 0,
+                    row["subject_id"] if mailed else None,
                 )
+
+    @_storage_boundary
+    async def claim_email(self) -> Claim | None:
+        return await self._claim((EMAIL_TOPIC,))
+
+    @_storage_boundary
+    async def begin_email_dispatch(self, claim: Claim) -> bool:
+        """The same SMTP admission fence as a verification mail."""
+        return await self._begin_dispatch(claim, EMAIL_TOPIC)
+
+    @_storage_boundary
+    async def finish_email(self, claim: Claim, outcome: str) -> None:
+        if outcome not in {
+            "handled",
+            "recipient_unavailable",
+            "delivery_uncertain",
+            "invalid_payload",
+        }:
+            raise ValueError("Invalid e-mail outcome.")
+        async with self.sessions.begin() as db:
+            if await self._owns(db, claim, EMAIL_TOPIC):
+                await self._finish(db, claim.event_key, outcome)
+
+    @_storage_boundary
+    async def retry_email(self, claim: Claim, retry_at: datetime | None) -> None:
+        """Retry only a confirmed pre-submission failure, like a verification mail."""
+        async with self.sessions.begin() as db:
+            if not await self._owns(db, claim, EMAIL_TOPIC):
+                return
+            if retry_at is None:
+                await self._finish(db, claim.event_key, "exhausted")
+                return
+            await db.execute(
+                text("""
+                    UPDATE outbox_events SET claim_id=NULL,dispatch_started=false,available_at=:retry
+                    WHERE event_key=:key
+                """),
+                {"key": claim.event_key, "retry": retry_at},
+            )
 
     @_storage_boundary
     async def begin_verification_dispatch(self, claim: Claim) -> bool:
         """Persist the SMTP admission fence before any external send."""
+        return await self._begin_dispatch(claim, VERIFICATION_TOPIC)
+
+    async def _begin_dispatch(self, claim: Claim, topic: str) -> bool:
         async with self.sessions.begin() as db:
             return bool(
                 await db.scalar(
@@ -240,7 +290,7 @@ class PostgresOutbox:
                       AND NOT dispatch_started
                     RETURNING true
                 """),
-                    {"key": claim.event_key, "token": claim.claim_id, "topic": VERIFICATION_TOPIC},
+                    {"key": claim.event_key, "token": claim.claim_id, "topic": topic},
                 )
             )
 
@@ -259,6 +309,10 @@ class PostgresOutbox:
 
     @staticmethod
     async def _owns_verification(db: AsyncSession, claim: Claim) -> bool:
+        return await PostgresOutbox._owns(db, claim, VERIFICATION_TOPIC)
+
+    @staticmethod
+    async def _owns(db: AsyncSession, claim: Claim, topic: str) -> bool:
         return bool(
             await db.scalar(
                 text("""
@@ -267,7 +321,7 @@ class PostgresOutbox:
                   AND outcome IS NULL AND available_at > clock_timestamp()
                 FOR UPDATE
             """),
-                {"key": claim.event_key, "token": claim.claim_id, "topic": VERIFICATION_TOPIC},
+                {"key": claim.event_key, "token": claim.claim_id, "topic": topic},
             )
         )
 
@@ -356,7 +410,22 @@ class PostgresOutbox:
                 outcome = "handled"
             else:
                 delivery = delivery_for(event, datetime.now(UTC))
-                outcome = (await record_delivery(db, delivery, DEFAULT_ENABLED)).value
+                recorded = await record_delivery(db, delivery, DEFAULT_ENABLED)
+                outcome = recorded.value
+                if recorded == DeliveryOutcome.CREATED and await email_wanted(
+                    db, delivery.recipient_id, delivery.category
+                ):
+                    # Same transaction: the copy exists exactly when the notice does.
+                    await _insert(
+                        db,
+                        EMAIL_TOPIC,
+                        f"{delivery.recipient_id}/{delivery.event_key}",
+                        json.dumps(
+                            {"notification_id": str(delivery.notification.id)},
+                            separators=(",", ":"),
+                        ),
+                        subject=delivery.recipient_id,
+                    )
             await self._finish(db, claim.event_key, outcome)
         # A DB failure rolls back both writes. The committed lease enables bounded recovery.
         return True

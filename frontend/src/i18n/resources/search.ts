@@ -8,6 +8,12 @@ export const texts = {
     resultMany: "sonuç",
     keywords: "Anahtar kelimeler",
     institution: "Kurum",
+    moreFilters: "Daha fazla filtre",
+    anyValue: "Hepsi",
+    city: "Şehir",
+    tag: "Konu",
+    institutionKind: "Kurum türü",
+    fitsWorkTime: "Çalışma süresi tercihinize uygun",
     eligibleOnly: "Yalnızca uygun olduklarım",
     showHidden: "Gizlediklerimi göster",
     hidden: "Gizli",
@@ -25,6 +31,13 @@ export const texts = {
     forbidden: "Bu arama yalnızca öğrenciler içindir.",
     profileMissing: "Uygunluğunuzu görmek için önce profilinizi doldurun.",
     completeProfile: "Profilini tamamla",
+    // A requirement of a type that the profile has no field for. The note uses the title of
+    // the Most Fitting page and the name of the board link (a test compares them).
+    noProfileField: {
+      reason: "Profilde bunun için alan yok; bu yüzden kontrol edilemiyor",
+      note: "Yukarıdaki gereksinim kontrol edilemediği için bu fırsat “Bana en uygunlar” listesinde yer almaz ve bu fırsata başvurunuz kabul edilmez.",
+      ask: "İlan sahibine Sorular ve Tartışmalar bölümünde sorun",
+    },
     deadline: "Son başvuru",
     verdict: {
       eligible: "Uygun",
@@ -53,6 +66,12 @@ export const texts = {
     resultMany: "results",
     keywords: "Keywords",
     institution: "Institution",
+    moreFilters: "More filters",
+    anyValue: "Any",
+    city: "City",
+    tag: "Topic",
+    institutionKind: "Institution type",
+    fitsWorkTime: "Fits your working-time preference",
     eligibleOnly: "Eligible only",
     showHidden: "Show hidden",
     hidden: "Hidden",
@@ -70,6 +89,11 @@ export const texts = {
     forbidden: "This search is for students only.",
     profileMissing: "Complete your profile to see your eligibility.",
     completeProfile: "Complete your profile",
+    noProfileField: {
+      reason: "The profile has no field for this, so it cannot be checked",
+      note: "The requirement above cannot be checked. Thus this opportunity is not in “Most fitting for me”, and it does not accept an application from you.",
+      ask: "Ask the owner in Questions & Discussions",
+    },
     deadline: "Deadline",
     verdict: {
       eligible: "Eligible",

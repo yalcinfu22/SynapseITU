@@ -242,6 +242,6 @@ def test_the_api_document_lists_the_real_error_codes():
     send = set(paths[SEND]["post"]["responses"])
     history = set(paths["/chat/conversations/{conversation_id}"]["get"]["responses"])
     start = set(paths["/chat/conversations"]["post"]["responses"])
-    assert send == {"200", "401", "403", "404", "422", "503"}
-    assert history == {"200", "401", "403", "404", "422", "503"}
-    assert start == {"201", "401", "403", "503"}
+    assert send == {"200", "401", "403", "409", "404", "422", "503"}
+    assert history == {"200", "401", "403", "409", "404", "422", "503"}
+    assert start == {"201", "401", "403", "409", "503"}

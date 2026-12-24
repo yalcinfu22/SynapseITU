@@ -36,6 +36,7 @@ from app.cv_adaptor.execution import (
     RequestIdentity,
     RunClaim,
 )
+from app.cv_adaptor.export import render_adapted_html
 from app.cv_adaptor.models import AdaptationDraft
 from app.cv_adaptor.postgres import PostgresRunStore, RunContext
 from app.cv_adaptor.repository import (
@@ -87,12 +88,17 @@ def database():
                     ("cv_profiles.up.sql", PROFILES),
                     ("admin-settings-audit.up.sql", PROFILES),
                     ("credit_allowance.up.sql", CREDITS),
+                    ("allowance_reservation_lease.up.sql", CREDITS),
                     ("credit_ledger.up.sql", CREDITS),
                 ):
                     await connection.execute(dependency_sql(filename, revision))
 
                 await connection.execute(
                     (MIGRATIONS / "cv_adaptations.up.sql").read_text(encoding="utf-8")
+                )
+                # The opportunity repository reads the details of an opportunity (#268).
+                await connection.execute(
+                    (MIGRATIONS / "opportunity_details.up.sql").read_text(encoding="utf-8")
                 )
         finally:
             await connection.close()
@@ -572,6 +578,40 @@ async def test_decision_accept_and_reject(connection, repository_case):
     stored = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
 
     assert stored.decisions == (SuggestionDecision.REJECTED,)
+
+
+async def test_shared_line_decisions_persist_and_export_independently(connection, repository_case):
+    claim, generated, _, requirements = repository_case
+    cv_text = "Skills: Python, SQL"
+    requirements = [
+        *requirements,
+        Requirement(id="sql", rule_type="skill", threshold={"skill": "SQL"}),
+    ]
+    evidence = build_evidence(cv_text, requirements)
+    claim = replace(claim, requirements_digest=evidence.requirements_digest)
+    data = generated.draft.model_dump()
+    data["assessments"].append({"requirement_id": "sql", "status": "met", "evidence_ids": ["ev-2"]})
+    data["suggestions"].append({"kind": "highlight", "evidence_ids": ["ev-2"]})
+    result = AdaptationResult(AdaptationDraft.model_validate(data), evidence)
+    adaptation_id = await complete_record(connection, claim, result)
+
+    first = await choose(connection, claim, adaptation_id, cv_text, requirements)
+    assert first.decisions == (SuggestionDecision.ACCEPTED, SuggestionDecision.PENDING)
+    await choose(
+        connection,
+        claim,
+        adaptation_id,
+        cv_text,
+        requirements,
+        ordinal=1,
+        decision=SuggestionDecision.REJECTED,
+    )
+    saved = await get_adaptation(connection, claim.identity.student_id, adaptation_id)
+    assert saved.decisions == (SuggestionDecision.ACCEPTED, SuggestionDecision.REJECTED)
+    assert b"Skills: <mark>Python</mark>, SQL" in render_adapted_html(saved, cv_text, requirements)
+
+    both = await choose(connection, claim, adaptation_id, cv_text, requirements, ordinal=1)
+    assert b"<mark>Skills: Python, SQL</mark>" in render_adapted_html(both, cv_text, requirements)
 
 
 async def test_decision_refuses_foreign_student(connection, repository_case):

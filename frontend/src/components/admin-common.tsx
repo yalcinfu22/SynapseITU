@@ -42,7 +42,7 @@ export function useAdminList<T>(path: string) {
 
 export function Feedback({loading,error,message}:{loading?:boolean;error?:unknown;message?:FeedbackKey | null}) {
   const {t}=useAdminLanguage();
-  return <>{loading && <p role="status">{t.loading}</p>}{error && <p role="alert">{t[errorKey(error)]}</p>}{message && <p role={message === "saved" ? "status" : "alert"}>{t[message]}</p>}</>;
+  return <>{loading && <p role="status">{t.loading}</p>}{error && <p role="alert">{t[errorKey(error)]}</p>}{message && <p role={message === "saved" ? "status" : "alert"} tabIndex={-1} data-admin-feedback>{t[message]}</p>}</>;
 }
 
 export function Pagination({next,first,disabled}:{next:()=>void;first:()=>void;disabled:boolean}) {
@@ -56,7 +56,18 @@ export function Pagination({next,first,disabled}:{next:()=>void;first:()=>void;d
 export function Confirmation({name,action,confirm,cancel,pending,title,text}:{name:string;action:string;confirm:()=>void;cancel:()=>void;pending:boolean;title?:string;text?:string}) {
   const {t}=useAdminLanguage();
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{dialog.current?.showModal();},[]);
+  // The dialog leaves the page with the focus inside it. The focus goes back to the button
+  // that opened it; when that button is gone or disabled (the list is read again after a
+  // change), it goes to the message of the result.
+  useEffect(()=>{
+    const opener=document.activeElement;
+    dialog.current?.showModal();
+    return ()=>{window.setTimeout(()=>{
+      if(document.activeElement&&document.activeElement!==document.body)return;
+      const back=opener instanceof HTMLButtonElement&&opener.isConnected&&!opener.disabled;
+      (back?opener:document.querySelector<HTMLElement>("[data-admin-feedback]"))?.focus();
+    },0);};
+  },[]);
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!pending)cancel();}} aria-labelledby="admin-confirm-title" className="dialog-panel">
     <h3 id="admin-confirm-title" className="dialog-head">{title??t.confirmTitle}</h3>
     <div className="dialog-body space-y-2"><p className="font-semibold">{name} — {action}</p><p className="text-[var(--muted)]">{text??t.confirmText}</p></div>

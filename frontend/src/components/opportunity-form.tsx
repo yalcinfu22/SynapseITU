@@ -4,16 +4,20 @@
 // an existing opportunity. On a failed save the input stays as it is (FR-25.4) and each field
 // the server names gets its own error (FR-25.2).
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { OpportunityDetailsFields, detailsDraftOf, detailsInput } from "@/components/opportunity-details-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
+import { LanguageSelect } from "@/components/language-select";
+import { SuggestionList, useSuggestions } from "@/components/suggestions";
 import { ApiRequestError } from "@/lib/api";
 import {
   CEFR_LEVELS,
   DEGREE_LEVELS,
+  IMPORTANCES,
   RULE_TYPES,
   deadlineToApi,
   deadlineToInput,
@@ -24,7 +28,9 @@ import {
   type Opportunity,
   type OpportunityInput,
   type RequirementRow,
+  type Importance,
   type RuleType,
+  withImportance,
 } from "@/lib/opportunities";
 
 const INPUT =
@@ -42,9 +48,11 @@ interface SelectProps {
   children: ReactNode;
   error?: string;
   required?: boolean;
+  hint?: string;
 }
 
-function Select({ id, label, value, onChange, children, error, required }: SelectProps) {
+function Select({ id, label, value, onChange, children, error, required, hint }: SelectProps) {
+  const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ");
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
@@ -56,18 +64,42 @@ function Select({ id, label, value, onChange, children, error, required }: Selec
         value={value}
         required={required}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={describedBy || undefined}
         onChange={(e) => onChange(e.target.value)}
         className={`${INPUT} ${border(error)}`}
       >
         {children}
       </select>
+      {hint && (
+        <p id={`${id}-hint`} className="text-sm text-[var(--muted)]">
+          {hint}
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} className="text-sm text-[var(--error-foreground)]">
           {error}
         </p>
       )}
     </div>
+  );
+}
+
+/** A text field with known terms suggested under it; any other text is accepted too. */
+function SuggestedField({ id, label, value, onChange, kind, list = false }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  kind: "skill" | "field_of_study";
+  list?: boolean;
+}) {
+  const suggestions = useSuggestions(kind, value, { list });
+  return (
+    <>
+      <FormField id={id} label={label} value={value} required autoComplete="off"
+        list={`${id}-suggestions`} onChange={(e) => onChange(e.target.value)} />
+      <SuggestionList id={`${id}-suggestions`} items={suggestions} />
+    </>
   );
 }
 
@@ -86,14 +118,15 @@ function RowInputs({
   switch (row.rule_type) {
     case "skill":
       return (
-        <FormField id={id("skill")} label={t.skill} value={row.skill} required
-          onChange={(e) => update({ skill: e.target.value })} />
+        <SuggestedField id={id("skill")} label={t.skill} value={row.skill} kind="skill"
+          onChange={(skill) => update({ skill })} />
       );
     case "language":
       return (
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField id={id("language")} label={t.languageCode} value={row.language} required
-            maxLength={2} onChange={(e) => update({ language: e.target.value })} />
+          <LanguageSelect id={id("language")} label={t.language} value={row.language}
+            texts={{ choose: t.chooseLanguage, common: t.commonLanguages, all: t.allLanguages }}
+            onChange={(language) => update({ language })} />
           <Select id={id("level")} label={t.level} value={row.level}
             onChange={(level) => update({ level })}>
             {CEFR_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
@@ -109,8 +142,8 @@ function RowInputs({
       );
     case "field_of_study":
       return (
-        <FormField id={id("fields")} label={t.studyFields} value={row.fields} required
-          onChange={(e) => update({ fields: e.target.value })} />
+        <SuggestedField id={id("fields")} label={t.studyFields} value={row.fields}
+          kind="field_of_study" list onChange={(fields) => update({ fields })} />
       );
     case "grade":
       return (
@@ -143,6 +176,7 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
   const [institutionId, setInstitutionId] = useState(initial?.institution_id ?? "");
   const [deadline, setDeadline] = useState(initial ? deadlineToInput(initial.deadline) : "");
   const [rows, setRows] = useState<RequirementRow[]>(() => initial?.requirements.map(rowOf) ?? []);
+  const [details, setDetails] = useState(() => detailsDraftOf(initial));
   const [busy, setBusy] = useState<"draft" | "publish" | null>(null);
   const [fieldErrors, setFieldErrors] = useState<readonly string[]>([]);
   const [failure, setFailure] = useState<"invalid" | "general" | null>(null);
@@ -176,6 +210,7 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
           institution_id: institutionId,
           deadline: deadlineToApi(deadline),
           requirements: rows.map(requirementOf),
+          ...detailsInput(details),
         },
         publish,
       );
@@ -241,26 +276,28 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
           onChange={(e) => setDeadline(e.target.value)} />
       </div>
 
+      <OpportunityDetailsFields draft={details} onChange={setDetails} t={t} disabled={disabled}
+        error={(name) => fieldErrors.some((f) => f === name || f.startsWith(`${name}.`))
+          ? t.invalidField : undefined} />
+
       <fieldset className="flex flex-col gap-3" disabled={disabled}>
         <legend className="mb-2 text-sm font-medium">{t.fields.requirements}</legend>
         {rows.map((row, index) => (
           <Card key={row.key} as="section" aria-label={t.requirement(index + 1)}
             className={rowHasError(index) ? "border-[var(--error-foreground)]" : ""}>
             <div className="flex flex-col gap-3">
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto_8rem] sm:items-end">
+              <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
                 <Select id={`requirement-${index}-type`} label={t.ruleType} value={row.rule_type}
                   onChange={(value) => updateRow(row.key, { rule_type: value as RuleType })}>
                   {RULE_TYPES.map((r) => <option key={r} value={r}>{t.ruleTypes[r]}</option>)}
                 </Select>
-                <label className="flex min-h-11 items-center gap-2 text-sm" title={t.mustHaveHint}>
-                  <input type="checkbox" checked={row.must_have}
-                    onChange={(e) => updateRow(row.key, { must_have: e.target.checked })}
-                    className="size-4 shrink-0 accent-[var(--primary)]" />
-                  {t.mustHave}
-                </label>
-                <FormField id={`requirement-${index}-weight`} label={t.weight} type="number" min="0"
-                  max="100" step="0.1" value={row.weight}
-                  onChange={(e) => updateRow(row.key, { weight: e.target.value })} />
+                <Select id={`requirement-${index}-importance`} label={t.importance}
+                  value={row.importance} hint={t.importanceHints[row.importance]}
+                  onChange={(value) =>
+                    setRows((current) => current.map((r) =>
+                      r.key === row.key ? withImportance(r, value as Importance) : r))}>
+                  {IMPORTANCES.map((i) => <option key={i} value={i}>{t.importances[i]}</option>)}
+                </Select>
               </div>
               <RowInputs row={row} index={index} t={t} update={(change) => updateRow(row.key, change)} />
               {rowHasError(index) && (
