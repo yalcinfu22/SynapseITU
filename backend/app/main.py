@@ -88,6 +88,7 @@ from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
 from app.profiles.cv_summary_api import router as cv_summary_router
 from app.profiles.cv_summary_repository import CvSummaryGenerator
+from app.profiles.export import CvExporter
 from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
@@ -270,6 +271,13 @@ def create_app(
             [
                 AccountExporter(database),
                 ProfileExporter(database),
+                CvExporter(
+                    database,
+                    lambda: getattr(app.state.profile_runtime, "cv_storage", None),
+                    consent_version=profile_config.consent_policy.version
+                    if profile_config
+                    else None,
+                ),
                 ApplicationsExporter(database),
                 OpportunitiesExporter(database),
                 BoardsExporter(database),

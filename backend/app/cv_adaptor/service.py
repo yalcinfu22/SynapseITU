@@ -10,9 +10,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from app.ai.llm import LLMGateway
+from app.cv_adaptor import compact
 from app.cv_adaptor.evidence import EvidenceBundle, build_evidence
 from app.cv_adaptor.limits import MAX_REQUIREMENTS, validate_prompt_size
-from app.cv_adaptor.models import AdaptationDraft
+from app.cv_adaptor.models import AdaptationDraft, SuggestionDraft
 from app.cv_adaptor.security import validate_prompt_privacy
 from app.cv_adaptor.validation import validate_draft
 from app.eligibility.models import Requirement
@@ -95,13 +96,19 @@ class AdaptationResult:
 def _build_prompt(
     requirements: Sequence[Requirement],
     evidence: EvidenceBundle,
+    ids: dict[str, int] | None = None,
 ) -> str:
     """Serialize relevant requirements and evidence only."""
+
+    def refs[T](items: dict[str, T]) -> dict[str, T]:
+        if ids is None:
+            return items
+        return {key.removeprefix("ev-"): value for key, value in items.items()}
 
     payload = {
         "requirements": [
             {
-                "requirement_id": requirement.id,
+                ("id" if ids else "requirement_id"): ids[requirement.id] if ids else requirement.id,
                 "rule_type": requirement.rule_type,
                 "must_have": requirement.must_have,
                 "threshold": {
@@ -112,14 +119,19 @@ def _build_prompt(
             }
             for requirement in requirements
         ],
-        "excerpts": evidence.excerpts,
-        "requirement_support": (evidence.requirement_support),
-        "suggestion_permissions": {
-            evidence_id: sorted(permissions)
-            for evidence_id, permissions in evidence.suggestion_permissions.items()
+        "excerpts": refs(evidence.excerpts),
+        ("support" if ids else "requirement_support"): {
+            str(ids[key]) if ids else key: refs(support)
+            for key, support in evidence.requirement_support.items()
         },
-        "keyword_additions": evidence.keyword_additions,
-        "rewordings": evidence.rewordings,
+        ("permissions" if ids else "suggestion_permissions"): refs(
+            {
+                key: sorted(permissions)
+                for key, permissions in evidence.suggestion_permissions.items()
+            }
+        ),
+        "keyword_additions": refs(evidence.keyword_additions),
+        "rewordings": refs(evidence.rewordings),
     }
 
     return json.dumps(
@@ -127,6 +139,7 @@ def _build_prompt(
         ensure_ascii=False,
         sort_keys=True,
         allow_nan=False,
+        separators=(",", ":") if ids else None,
     )
 
 
@@ -136,7 +149,10 @@ class CvAdaptorService:
     def __init__(
         self,
         gateway: LLMGateway,
+        *,
+        compact_ids: bool = False,
     ) -> None:
+        self._compact_ids = compact_ids
         self._gateway = gateway
 
         self._check_retry_policy()
@@ -176,10 +192,10 @@ class CvAdaptorService:
             requirements,
         )
 
-        prompt = _build_prompt(
-            requirements,
-            evidence,
-        )
+        ids = None
+        if self._compact_ids:
+            ids = {item.id: index for index, item in enumerate(requirements, start=1)}
+        prompt = _build_prompt(requirements, evidence, ids)
 
         validate_prompt_size(prompt)
 
@@ -190,18 +206,43 @@ class CvAdaptorService:
             await before_dispatch()
             self._check_retry_policy()
 
-        response = await self._gateway.call(
-            prompt,
-            AdaptationDraft,
-            feature="cv_adaptor",
-            system=SYSTEM_PROMPT,
-        )
+        if ids is not None:
+            short = await self._gateway.call(
+                prompt, compact.CompactDraft, feature="cv_adaptor", system=compact.SYSTEM
+            )
+            draft = short.output.expand(ids)
+        else:
+            response = await self._gateway.call(
+                prompt, AdaptationDraft, feature="cv_adaptor", system=SYSTEM_PROMPT
+            )
+            draft = response.output
 
         validated = validate_draft(
-            response.output,
+            draft,
             requirement_support=(evidence.requirement_support),
             suggestion_permissions=(evidence.suggestion_permissions),
         )
+
+        # Small local models sometimes assess every item but return no usable edits.
+        # Offer one optional highlight per distinct validated citation. Never infer
+        # new support, propose text or change a user's decision on an existing run.
+        if ids is not None and not validated.suggestions:
+            cited = dict.fromkeys(
+                ref
+                for row in validated.assessments
+                for ref in row.evidence_ids
+                if "highlight" in evidence.suggestion_permissions.get(ref, set())
+            )
+            if cited:
+                suggestions = [
+                    SuggestionDraft(kind="highlight", evidence_ids=[ref])
+                    for ref in list(cited)[:100]
+                ]
+                validated = validate_draft(
+                    AdaptationDraft(assessments=validated.assessments, suggestions=suggestions),
+                    requirement_support=evidence.requirement_support,
+                    suggestion_permissions=evidence.suggestion_permissions,
+                )
 
         return AdaptationResult(
             draft=validated,
