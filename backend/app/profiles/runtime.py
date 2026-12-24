@@ -141,6 +141,7 @@ class RunningProfileRuntime:
 
     profiles: TransactionalProfileService | None
     cv_service: CvDocumentService
+    cv_storage: LocalPrivateCvStorage
     summary_reader: CvSummaryReader
 
     cleanup_worker: CvCleanupWorker
@@ -403,6 +404,7 @@ async def open_profile_runtime(
             cv_adaptor=cv_adaptor,
             profiles=profiles,
             cv_service=cv_service,
+            cv_storage=storage,
             summary_reader=summary_reader,
             cleanup_worker=cleanup_worker,
             summary_worker=summary_worker,

@@ -24,7 +24,7 @@ when its dependencies exist (see the end of this page).
 | 422 `invalid_password` | Wrong password; field `password`. A missing password is `validation_failed`. |
 | 429 `export_rate_limited` | An export of the same user is running, or the user's password was accepted for an export less than a minute ago. Checked before the password. |
 | 503 `export_unavailable` | An exporter failed. Never a partial zip; details stay in the log. |
-| 503 `export_too_large` | The data is over 20 MiB. The export stops as soon as the rows read pass the limit. No zip. |
+| 503 `export_too_large` | The data is over 20 MiB. The export stops if the rows or PDF would exceed the shared limit. No zip. |
 | 503 `not_configured` | No database. |
 
 No AI provider is called and no AI allowance is used.
@@ -36,7 +36,7 @@ once either (a wrong password does not start it). The size is bounded while the 
 not only at the end (second review of #183): the exporters read rows with `read_rows` from
 `app/data_export/budget.py`, which streams them from the database and counts the UTF-8 bytes of
 each row against one budget of 20 MiB for the whole export (`MAX_CONTENT_BYTES`). The export
-stops at the first row past the budget, and the files are checked again after each exporter and
+stops at the first row or file past the budget, and the files are checked again after each exporter and
 at the end (the JSON answer is then about 27 MiB at most). The text rows of a large account stay
 far below this. The running state lives in the memory of the backend process: with
 several backend processes, each one has its own. The second phase replaces the size limit with
@@ -58,10 +58,25 @@ JSON keeps every text as it is stored. The README says this in both languages.
 |---|---|---|
 | `account.json` | `data_export/account.py` (until WBS-1.1 gives its own) | Name, e-mail, role, institution, e-mail verification time |
 | `profile.json` | `data_export/account.py` (until WBS-3.1 gives its own) | Education, skills, projects, interests, preferences |
+| `cv.pdf`, `cv_summary.json` | `profiles/export.py` (WBS-3.1 and WBS-4.2, #253) | Original uploaded PDF and current summary when available |
 | `applications.*`, `application_history.csv` | `applications/export.py` (WBS-6.1) | A student's applications and each status change, with who made it (you / opportunity owner) |
 | `interest_requests.*` | `applications/export.py` (WBS-6.1) | Requests sent and received; the other person only by role |
 | `opportunities.*` | `opportunities/export.py` (WBS-5.1) | An owner's opportunities with their requirements |
 | `board_posts.*`, `board_votes.*`, `board_memberships.*`, `reports.*` | `boards/export.py` (WBS-9.1) | Own posts, votes, memberships and the reports the user made |
+
+**Private CV files.** Only verified students receive CV files. A student without a CV gets
+the rest of the archive as usual. For a current CV, the exporter reads the original PDF
+from the verified private volume. It includes
+the stored summary only when ready under the current consent revision. It does not generate
+a new summary or include storage keys. A student who uploaded under an older revision still
+receives the original PDF. The bilingual archive README explains that a summary
+created under older consent terms may still be stored and is omitted. Exporting data
+does not delete that summary or renew consent.
+
+The recorded PDF size counts toward the shared 20 MiB limit before the file is opened.
+The read checks that size and runs off the event loop. If a CV exists but the private
+runtime is disabled, the file is missing or its size has changed, the request returns
+503 `export_unavailable` without a partial archive.
 
 **Never in the zip:** password hashes, tokens and other secrets; another user's e-mail, name, id
 or post text (their posts appear only by thread title and link, as on the pages); an owner does
@@ -69,7 +84,7 @@ not get the applicants' data; reports *about* the user (they would reveal the re
 audit entries; embeddings. The PostgreSQL test seeds a second student and an owner with known
 e-mails, names and text and checks that none of them is in the zip.
 
-**Not exported yet** (named in the README): CV file and summary (WBS-3.1/4.2), credits and AI
+**Not exported yet** (named in the README): credits and AI
 allowance (WBS-11.1, #172), notifications and preferences (WBS-12.1, #174), AI runs, chatbot
 conversations (WBS-10.3, exporter tracked in #253) and hidden opportunities (#139: Furkan's #145).
 
@@ -88,5 +103,5 @@ and a second user whose data must not appear.
 The acceptance criteria of #140 that need the shared outbox (#174) and private file storage:
 a background job with the NFR-18 retry rule, the "in preparation" state, the notification with a
 link when the file is ready, the 24-hour expiry ("expired" link), one export per user per 24 hours,
-the original CV PDF, and removing export files with the account. The requirement ID, and the
+and removing export files with the account. The requirement ID, and the
 consent and privacy text that names the export, go into the requirements documents.

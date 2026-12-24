@@ -113,12 +113,14 @@ async def test_actual_application_history_sets_occurrence_and_recipient(
     view, created = await app_service.apply(STUDENT, OPPORTUNITY)
     assert created and not (await app_service.apply(STUDENT, OPPORTUNITY))[1]
     assert opportunities.locked_reads == 2
-    assert len(staged) == 1
-    topic, submission = staged[0]
-    assert topic == "application.status_changed"
-    assert (submission.recipient_id, submission.transition_id) == (OWNER.id, view.history[-1].id)
+    # The owner receives the application and the student gets a confirmation (#178).
+    assert [(topic, e.recipient_id, e.side, e.application_id) for topic, e in staged] == [
+        ("application.submitted", OWNER.id, "owner", view.application.id),
+        ("application.submitted", STUDENT.id, "student", view.application.id),
+    ]
     result = await app_service.change_status(actor, view.application.id, action)
-    emitted = staged[1][1]
+    topic, emitted = staged[2]
+    assert topic == "application.status_changed"
     assert (emitted.recipient_id, emitted.transition_id, emitted.application_id) == (
         recipient.id,
         result.history[-1].id,
@@ -126,7 +128,7 @@ async def test_actual_application_history_sets_occurrence_and_recipient(
     )
     with pytest.raises(ApiError):
         await app_service.change_status(actor, view.application.id, action)
-    assert len(staged) == 2
+    assert len(staged) == 3
 
 
 async def test_locked_application_checks_current_requirements_before_enqueuing(outbox):
@@ -209,12 +211,13 @@ async def test_interest_conflict_does_not_enqueue(outbox):
     ("kind", "asker", "notifies"),
     [
         ("question", STUDENT, True),
-        ("discussion", STUDENT, False),
+        ("discussion", STUDENT, True),
         ("question", OWNER, False),
+        ("discussion", OWNER, False),
         ("question", None, False),
     ],
 )
-async def test_actual_board_reply_hook_distinguishes_questions_and_self(
+async def test_actual_board_reply_hook_notifies_question_and_discussion_authors_not_self(
     outbox,
     kind,
     asker,
@@ -239,14 +242,14 @@ async def test_actual_board_reply_hook_distinguishes_questions_and_self(
     )
     await repo.add_post(parent)
 
-    async def question_author(statement, params):
-        assert "kind='question'" in str(statement)
+    async def thread_author(statement, params):
+        assert "kind IN ('question','discussion')" in str(statement)
         post = await repo.get_post(params["parent"])
-        return (
-            post.author_id if post.kind == "question" and post.board_id == params["board"] else None
-        )
+        found = post.board_id == params["board"] and post.kind in ("question", "discussion")
+        row = SimpleNamespace(author_id=post.author_id, kind=post.kind) if found else None
+        return SimpleNamespace(one_or_none=lambda: row)
 
-    db.scalar.side_effect = question_author
+    db.execute = AsyncMock(side_effect=thread_author)
     downstream = AsyncMock()
     app_service = board_service.BoardService(
         repo,
@@ -258,9 +261,11 @@ async def test_actual_board_reply_hook_distinguishes_questions_and_self(
     downstream.post_created.assert_awaited_once_with(reply)
     if notifies:
         ((topic, event),) = staged
-        assert topic == "board.answer_created" and (event.recipient_id, event.reply_id) == (
+        assert topic == "board.answer_created"
+        assert (event.recipient_id, event.reply_id, event.parent_kind) == (
             STUDENT.id,
             reply.id,
+            kind,
         )
     else:
         assert not staged
