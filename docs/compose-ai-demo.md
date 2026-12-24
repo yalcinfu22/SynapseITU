@@ -1,6 +1,6 @@
-# CV and Discovery demo with Docker Compose
+# AI features demo with Docker Compose
 
-This optional overlay runs the backend and the independent Discovery service on one trusted demo computer. It uses an external named volume for private CVs, including on Windows. Use synthetic data and a separate demo database. Keep the volume and database together. Do not point an existing database at an empty volume.
+This optional overlay runs the backend and the independent Discovery service on one trusted demo computer, with the local AI features on: CV summary, CV Adaptor, Discovery, the chatbot and candidate ranking. All of them use only the local model; no request leaves the computer (#43). It uses an external named volume for private CVs, including on Windows. Use synthetic data and a separate demo database. Keep the volume and database together. Do not point an existing database at an empty volume.
 
 ## One-time setup
 
@@ -36,4 +36,16 @@ $env:NEXT_PUBLIC_DISCOVERY_ENABLED = 'true'
 npm run dev
 ```
 
-Sign in as a verified student. Upload a synthetic CV and check that the summary becomes ready. Open an opportunity and verify the CV Adaptor assessment. Run both Discovery searches and check the matching mode. Health alone checks process liveness. Verify the model calls in the local Ollama logs. If the profile marker fails, verify the volume and UUID before changing any data.
+Before you turn on the AI switches, check that the demo stays local:
+
+- No hosted model overrides or API keys in `.env`: `LLM_API_KEY`, `EMBEDDING_API_KEY` and `AI_SEARCH_LLM_*` are unset, and `LLM_BASE_URL` / `EMBEDDING_BASE_URL` are the local addresses of step 3.
+- No proxy for the model traffic: `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are unset for the containers. AI search and knowledge search use the shared client, which reads these variables.
+- `host.docker.internal` (or `ollama`) is your own computer or container, on a trusted network.
+- Only synthetic data.
+- The resolved settings: `docker compose -f compose.yml -f compose.ai-demo.yml config` shows the backend and Discovery with only the local model addresses.
+
+Then, as Admin, in Administration, Settings, turn on the switches of the features to show: "CV özeti", "CV uyarlayıcı", "Keşif", "Sohbet asistanı" and "Aday sıralama" (and "YZ fırsat araması"). A switch that was never set is off.
+
+For the chatbot, give the local model an 8192-token context (`num_ctx=8192`, see `docs/chatbot-runtime.md`); a whole answer has at most 45 seconds, and the backend does not start with the chatbot on if `LLM_TIMEOUT_SECONDS` is above 90. Candidate ranking takes its time limit from `CANDIDATE_RANKING_LLM_TIMEOUT_SECONDS` in `.env` (140 in `.env.example`); on a computer without a GPU, one run of 3 applicants took 77–86 s with `qwen3.5:4b-q4_K_M`.
+
+Sign in as a verified student. Upload a synthetic CV and check that the summary becomes ready. Open an opportunity and verify the CV Adaptor assessment. Run both Discovery searches and check the matching mode. Ask the chatbot a question about an opportunity and check its source links. As the owner of an opportunity with applications, press the ranking button on the opportunity page. Health alone checks process liveness. Verify the model calls in the local Ollama logs. If the profile marker fails, verify the volume and UUID before changing any data.

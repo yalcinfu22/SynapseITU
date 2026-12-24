@@ -51,6 +51,7 @@ from app.boards.db_repository import SqlBoardRepository
 from app.boards.export import BoardsExporter
 from app.boards.service import BoardService
 from app.candidate_ranking.api import router as candidate_ranking_router
+from app.candidate_ranking.runtime import build_candidate_ranking
 from app.catalogue.api import router as catalogue_router
 from app.chatbot.api import router as chatbot_router
 from app.chatbot.runtime import ChatRuntimeConfig, open_chat_runtime
@@ -74,6 +75,7 @@ from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_rou
 from app.discovery.http_boundary import DiscoveryCacheMiddleware
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
+from app.eligibility.export import HiddenOpportunitiesExporter
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -250,6 +252,7 @@ def create_app(
         app.state.background_jobs.append(lambda: store_usage(usage_store))
 
     app.state.question_boosts = None
+    app.state.candidate_ranking_service = None
     eligibility_service: EligibilityService | None = None
     if engine is not None and opportunity_service is None and board_service is None:
         # One Database: publishing an opportunity and creating its board share one
@@ -316,10 +319,14 @@ def create_app(
                     ApplicationsExporter(database),
                     OpportunitiesExporter(database),
                     BoardsExporter(database),
+                    HiddenOpportunitiesExporter(database),
                 ],
                 jobs=SqlExportJobs(session_factory(engine)),
                 transaction=database.snapshot,
             )
+        app.state.candidate_ranking_service = build_candidate_ranking(
+            app.state, database, session_factory(engine)
+        )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
     if (

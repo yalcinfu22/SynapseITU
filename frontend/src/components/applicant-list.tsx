@@ -29,9 +29,12 @@ type Asking = { application: Application; status: "accepted" | "rejected" } | nu
 
 export function ApplicantList({
   opportunityId,
+  onLoaded,
   onAccepted,
 }: {
   opportunityId: string;
+  // The page names the applicants the same way. Give a stable function (a state setter).
+  onLoaded?: (items: Application[]) => void;
   /** After an acceptance: the student is now a member, so a member list can read again. */
   onAccepted?: () => void;
 }) {
@@ -47,10 +50,14 @@ export function ApplicantList({
   useEffect(() => {
     let live = true;
     applicants(request, opportunityId)
-      .then((result) => { if (live) setItems(result.items); })
+      .then((result) => {
+        if (!live) return;
+        setItems(result.items);
+        onLoaded?.(result.items);
+      })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [request, opportunityId]);
+  }, [request, opportunityId, onLoaded]);
 
   // The buttons of a card are disabled while its request works, so the pressed button loses
   // the focus. When the answer is there, the focus moves to the text of the result.
