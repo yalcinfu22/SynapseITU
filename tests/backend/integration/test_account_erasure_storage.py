@@ -608,7 +608,12 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
         summary = await client.get("/profiles/me/cv/summary", headers=bearer)
         assert summary.json() == {
             "status": "ready",
-            "summary": {"skills": ["Python"], "interests": []},
+            "summary": {
+                "skills": ["Python"],
+                "interests": [],
+                "highlights": None,
+                "inferred_interests": [],
+            },
         }
         ready_summaries = app.state.ai_search_service.summaries
         assert json.loads(await ready_summaries.text(str(STUDENT.id))) == summary.json()["summary"]
