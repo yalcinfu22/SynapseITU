@@ -482,7 +482,7 @@ async def run(
 
     gateway.on_usage = usage_records.append
 
-    service = CvAdaptorService(gateway)
+    service = CvAdaptorService(gateway, compact_ids=True)
 
     all_rows: list[dict] = []
     cases = build_cases(suite)
