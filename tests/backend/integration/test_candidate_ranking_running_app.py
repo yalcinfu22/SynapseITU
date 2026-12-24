@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from postgres import add_user, drop_database, new_database, query, requires_postgres, url
 
 from app.ai import LLMGateway
+from app.ai.config import LOOPBACK_OLLAMA_URL
 from app.ai.llm import ChatReply
 from app.auth.current_user import CurrentUser, authenticate
 from app.main import create_app
@@ -86,8 +87,10 @@ def apply(database, opportunity, student, status, minutes_ago):
 
 
 @pytest.fixture
-def world():
+def world(monkeypatch):
     """An owner's open opportunity (skill Python) with four applications."""
+    monkeypatch.setenv("LLM_BASE_URL", LOOPBACK_OLLAMA_URL)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     database = new_database()
     try:
         owner, other_owner = person(database, "owner"), person(database, "owner")
@@ -142,6 +145,8 @@ def world():
                 llm=llm,
                 current=current,
                 other_owner=other_owner,
+                owner=owner,
+                python=python,
             )
     finally:
         drop_database(database)
@@ -195,3 +200,21 @@ def test_an_unknown_opportunity_is_not_found(world):
     assert response.status_code == 404
     response = world.client.post("/opportunities/not-a-uuid/candidate-ranking")
     assert response.status_code == 404
+
+
+def test_with_a_model_that_is_not_local_nothing_is_sent(world, monkeypatch):
+    # The switch is on and a summary is ready, but the CV summaries may go only to a local
+    # model (WBS-4.2): the app does not build the ranking and answers 503.
+    switch(world.database, True)
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.example.com/v1")
+    app = create_app(database_url=url(world.database))
+    assert app.state.candidate_ranking_service is None
+    app.dependency_overrides[authenticate] = lambda: world.owner
+    with TestClient(app) as client:
+        app.state.profile_runtime = SimpleNamespace(
+            summary_reader=FakeSummaries({str(world.python.id): '{"skills":["Python"]}'})
+        )
+        response = client.post(world.url)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "not_configured"
+    assert world.llm.prompts == []

@@ -145,12 +145,17 @@ class FakeSummaries:
 
 
 class FakeSwitch:
+    """``failing`` holds the numbers of the reads (from 1) that fail, as a database error."""
+
     def __init__(self, on: bool = True) -> None:
         self.on = on
         self.asked: list[str] = []
+        self.failing: set[int] = set()
 
     async def is_on(self, feature: str) -> bool:
         self.asked.append(feature)
+        if len(self.asked) in self.failing:
+            raise ConnectionError("settings database unavailable")
         return self.on
 
 
@@ -508,6 +513,46 @@ async def test_switch_off_makes_no_ai_call():
     assert result.outcome is Outcome.SWITCH_OFF
     assert result.candidates == []
     assert w.llm.calls == [] and w.applications.asked == []
+
+
+# #252: a settings read that fails counts as off; no AI call, no 500.
+
+
+async def test_a_failed_first_settings_read_is_switch_off_without_ai_call():
+    w = world()
+    w.switch.failing = {1}
+    result = await rank(w)
+    assert result.outcome is Outcome.SWITCH_OFF
+    assert w.llm.calls == [] and w.applications.asked == []
+
+
+async def test_a_failed_read_before_the_call_sends_nothing():
+    w = world()
+    w.switch.failing = {2}
+    result = await rank(w)
+    assert result.outcome is Outcome.SWITCH_OFF
+    assert w.llm.calls == []
+
+
+async def test_a_failed_read_before_a_retry_stops_the_retry():
+    def invent(rankings):
+        rankings[0]["evidence"] = [{"requirement_id": "req-python", "phrase": "Rust expert"}]
+        return rankings
+
+    w = world(RankingLLM(first=invent))
+    w.switch.failing = {3}  # the start, the first call, then the retry
+    result = await rank(w)
+    assert result.outcome is Outcome.SWITCH_OFF
+    assert len(w.llm.calls) == 1
+
+
+async def test_the_ranking_works_again_when_the_settings_can_be_read():
+    w = world()
+    w.switch.failing = {1}
+    assert (await rank(w)).outcome is Outcome.SWITCH_OFF
+    result = await rank(w)
+    assert (result.outcome, result.mode) == (Outcome.OK, Mode.LLM)
+    assert len(w.llm.calls) == 1
 
 
 async def test_only_the_owner_of_the_opportunity_can_rank():
