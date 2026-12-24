@@ -29,8 +29,7 @@ No skips or expected failures occurred in these runs.
 ### Current route authorization
 
 The default inventory explicitly classifies public institution
-detail, institution members and suggestions GET routes.
-Institution member disclosure retains optional-user handling.
+detail, opportunity members and suggestions GET routes. Opportunity members (#272): everyone gets the count; only the owner and members get names through optional-user handling.
 Institution mutations remain protected.
 
 The configured application additionally exercises route composition
