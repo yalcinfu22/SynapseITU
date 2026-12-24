@@ -6,6 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CandidateRanking } from "@/components/candidate-ranking";
 import { DEFAULT_LANGUAGE, LanguageProvider, useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/candidate-ranking";
+import { apiFetch } from "@/lib/api";
+
+// The panel calls through the signed-in session; here it goes straight to fetch, so the tests
+// see the request. The options of the session (the time limit) are checked separately.
+const sessionCalls: Array<[string, unknown]> = [];
+vi.mock("@/components/auth-provider", async (original) => ({
+  ...(await original<object>()),
+  useAuth: () => ({
+    request: (path: string, options?: { method?: string }) => {
+      sessionCalls.push([path, options]);
+      return apiFetch(path, { method: options?.method });
+    },
+  }),
+}));
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -79,6 +93,7 @@ function rank() {
 }
 
 beforeEach(() => {
+  sessionCalls.length = 0;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "http://api.test");
@@ -102,6 +117,10 @@ describe("the ranking (US-26, FR-43)", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toBe("http://api.test/opportunities/opp%201/candidate-ranking");
     expect((init as RequestInit).method).toBe("POST");
+    // The signed-in session sends it, with the long time limit of the AI requests.
+    expect(sessionCalls).toEqual([
+      ["/opportunities/opp%201/candidate-ranking", { method: "POST", timeoutMs: 150_000 }],
+    ]);
   });
 
   it("shows the candidates in the order of the server with score and evidence", async () => {
