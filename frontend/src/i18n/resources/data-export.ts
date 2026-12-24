@@ -4,7 +4,7 @@ export const texts = {
   tr: {
     title: "Verilerimi dışa aktar",
     intro:
-      "SynapseITU'nun sizin hakkınızda tuttuğu verileri tek bir zip dosyası olarak indirin: hesabınız, profiliniz, başvurularınız, ilgi istekleriniz, fırsatlarınız ve pano etkinliğiniz. İçindeki BENİOKU dosyası her dosyayı ve henüz dışa aktarılmayan alanları açıklar.",
+      "SynapseITU'nun sizin hakkınızda tuttuğu verileri tek bir zip dosyası olarak indirin: hesabınız, profiliniz, başvurularınız, ilgi istekleriniz, fırsatlarınız ve pano etkinliğiniz. Varsa yüklediğiniz CV ve hazır olan güncel CV özetiniz de arşive eklenir. README.txt dosyası her dosyayı ve henüz dışa aktarılmayan alanları açıklar.",
     keepSafe: "Dosya kişisel verilerinizi içerir. Güvenli bir yerde saklayın.",
     password: "Parolanız",
     passwordHint: "Güvenliğiniz için parolanızı yeniden girin.",
@@ -24,7 +24,7 @@ export const texts = {
   en: {
     title: "Export my data",
     intro:
-      "Download the data that SynapseITU holds about you as one zip file: your account, profile, applications, interest requests, opportunities and board activity. Its README explains each file and the areas that are not exported yet.",
+      "Download the data that SynapseITU holds about you as one zip file: your account, profile, applications, interest requests, opportunities and board activity. The archive also includes your uploaded CV and current summary when available. Its README explains each file and the areas that are not exported yet.",
     keepSafe: "The file contains your personal data. Keep it in a safe place.",
     password: "Your password",
     passwordHint: "For your security, enter your password again.",
