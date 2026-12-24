@@ -259,6 +259,8 @@ async def test_configured_cv_runtime_connects_all_endpoints(
             "summary": {
                 "skills": ["Python"],
                 "interests": ["computer engineering"],
+                "highlights": None,
+                "inferred_interests": [],
             },
         }
 

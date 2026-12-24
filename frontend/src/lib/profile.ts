@@ -79,6 +79,10 @@ export interface CvDocument {
 export interface CvSummary {
   skills: string[];
   interests: string[];
+  // An AI model writes these two from the CV text, and the server checks them. A summary
+  // that was made before they existed has neither.
+  highlights?: string | null;
+  inferred_interests?: string[];
 }
 
 export type CvSummaryResult =

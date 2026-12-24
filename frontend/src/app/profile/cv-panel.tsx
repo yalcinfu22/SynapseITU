@@ -678,6 +678,51 @@ export function CvPanel({
                       </p>
                     )}
                   </div>
+
+                  {(summary.summary.highlights ||
+                    (summary.summary.inferred_interests?.length ?? 0) > 0) && (
+                    <div className="w-full border-t border-[var(--border)] pt-4">
+                      <StatusBadge>
+                        {t.aiGenerated}
+                      </StatusBadge>
+
+                      <p className="mt-2 text-sm text-[var(--muted)]">
+                        {t.aiGeneratedHint}
+                      </p>
+
+                      {summary.summary.highlights ? (
+                        <>
+                          <h3 className="mt-3 font-semibold">
+                            {t.highlights}
+                          </h3>
+
+                          <p className="mt-1 text-sm">
+                            {summary.summary.highlights}
+                          </p>
+                        </>
+                      ) : null}
+
+                      {summary.summary.inferred_interests?.length ? (
+                        <>
+                          <h3 className="mt-3 font-semibold">
+                            {t.inferredInterests}
+                          </h3>
+
+                          <ul className="mt-2 flex flex-wrap gap-2">
+                            {summary.summary.inferred_interests.map(
+                              (interest) => (
+                                <li key={interest}>
+                                  <StatusBadge>
+                                    {interest}
+                                  </StatusBadge>
+                                </li>
+                              ),
+                            )}
+                          </ul>
+                        </>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

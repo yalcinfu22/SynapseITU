@@ -737,3 +737,73 @@ def test_ordinary_text_and_an_owner_heading_keep_the_skills(cv_text):
     evidence = build_evidence(cv_text, [requirement("skill", {"skill": "Python"})])
 
     assert list(evidence.requirement_support["req-primary"].values()) == ["met"]
+
+
+# The layouts of a skills section that the CV summary reads (``cv_summary_evidence``). The text
+# of the evidence is the text of the CV, at its own position.
+
+HEADER = "Deniz Aydin\ndeniz@example.com | Istanbul\n"
+
+
+@pytest.mark.parametrize(
+    ("cv_text", "met", "missing"),
+    [
+        # a table: the heading and its text on one line; the next row ends the section
+        (
+            HEADER + "EDUCATION Istanbul Technical University, 2022 - present\n"
+            "SKILLS Python, SQL, React\nEXPERIENCE Docker, Go\n",
+            {"Python": "Python, SQL, React", "React": "Python, SQL, React"},
+            ["Docker", "Go"],
+        ),
+        # tags with only spaces between them
+        (
+            HEADER + "SKILLS\nPython  React  Machine Learning  Git\nEXPERIENCE\nIntern",
+            {
+                "Python": "Python  React  Machine Learning  Git",
+                "Machine Learning": "Python  React  Machine Learning  Git",
+            },
+            ["Learning"],
+        ),
+        # two columns: one skill on a line, after the contact lines of the column
+        (
+            "Deniz Aydin\nCONTACT\ndeniz@example.com\nIstanbul\nSKILLS\nC++\nPython\n"
+            "INTERESTS\nRobotics",
+            {"C++": "C++", "Python": "Python"},
+            ["Robotics"],
+        ),
+        # other names of the skills heading
+        (
+            "EXPERIENCE\nIntern\nCOMPUTER SKILLS\nPython, SQL\nSOFT SKILLS\nGo",
+            {"SQL": "Python, SQL"},
+            ["Go"],
+        ),
+        ("EĞİTİM\nLisans\nBİLGİSAYAR BECERİLERİ\nPython, SQL", {"SQL": "Python, SQL"}, []),
+        ("Target job requirements\nCOMPUTER SKILLS\nPython", {}, ["Python"]),
+        # a heading with spaces between its letters
+        ("S K I L L S\nPython, SQL\nE X P E R I E N C E\nGo", {"SQL": "Python, SQL"}, ["Go"]),
+        # the skills before a heading of another person stay, as in the summary
+        (
+            HEADER + "TECHNICAL SKILLS\nPython\nColleague:\n- Java\nPROJECTS\nBus stop finder",
+            {"Python": "Python"},
+            ["Java"],
+        ),
+        ("SKILLS\nPython\nSkills I do not have:\n- Java", {"Python": "Python"}, ["Java"]),
+        # not a list: a sentence, a doubt, small letters, a row under a scope of another person
+        ("SKILLS\nPython used with Docker", {}, ["Python", "Docker"]),
+        ("SKILLS Python, no Java", {}, ["Python", "Java"]),
+        ("Skills Python, SQL", {}, ["Python", "SQL"]),
+        ("Target job requirements\nSKILLS Python, SQL", {}, ["Python", "SQL"]),
+        ("The skills below are not mine.\nSKILLS Python, SQL", {}, ["Python", "SQL"]),
+        ("Example CV\nSKILLS\nPython  React", {}, ["Python", "React"]),
+        ("SKILLS\nPython\nThe skills listed above I do not have:\nGo", {}, ["Python", "Go"]),
+    ],
+)
+def test_the_layouts_of_a_pdf_give_evidence_at_its_position(cv_text, met, missing):
+    for skill in [*met, *missing]:
+        evidence = build_evidence(cv_text, [requirement("skill", {"skill": skill})])
+        support = evidence.requirement_support["req-primary"]
+
+        assert list(support.values()) == (["met"] if skill in met else []), skill
+        for evidence_id in support:
+            assert cv_text[slice(*evidence.source_spans[evidence_id])] == met[skill]
+            assert evidence.excerpts[evidence_id] == f"Skills: {skill}"

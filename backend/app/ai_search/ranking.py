@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 from app.ai import EmbeddingClient, LLMGateway
 from app.ai.errors import AIError, AIResponseError, FeatureSwitchedOff
+from app.ai.recipient import is_local_recipient
 from app.ai_search.grounding import checked_reason, required_entries
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.prompts import (  # noqa: F401  (the names that callers import from here)
@@ -143,16 +144,33 @@ class Ranker:
         # never cached (NFR-06; data-contract.md, line 97).
         self._cache: dict[tuple[str, str], list[float]] = {}
 
+    def reads_local_text(self) -> bool:
+        """At least one of the two calls goes to a model on this machine."""
+        return is_local_recipient(self.embedder.backend) or is_local_recipient(self.llm.backend)
+
+    def only_local(self) -> bool:
+        return is_local_recipient(self.embedder.backend) and is_local_recipient(self.llm.backend)
+
     async def rank(
-        self, summary: str, pool: list[Opportunity], *, language: Language = "en"
+        self,
+        summary: str,
+        pool: list[Opportunity],
+        *,
+        language: Language = "en",
+        local_summary: str | None = None,
     ) -> Ranking:
+        """``summary`` can go to each recipient. ``local_summary`` has the paragraph of the CV
+        also: a call gets it only when its own recipient is on this machine."""
         if not pool:
             return Ranking(Mode.LLM, [])
         # One boundary for the LLM and the embedding provider (NFR-07): see also prompt().
         summary = remove_contacts(summary)
+        local_summary = remove_contacts(local_summary) if local_summary else summary
+        for_embedder = local_summary if is_local_recipient(self.embedder.backend) else summary
+        for_llm = local_summary if is_local_recipient(self.llm.backend) else summary
         started = time.perf_counter()
         try:
-            similarity = await self._similarity(summary, pool)
+            similarity = await self._similarity(for_embedder, pool)
         except FeatureSwitchedOff:
             raise
         except AIError as error:
@@ -163,7 +181,7 @@ class Ranker:
         shortlist = [pool[i] for i in order[: self.shortlist_size]]
         started = time.perf_counter()
         try:
-            scores = await self._llm_scores(summary, shortlist, language)
+            scores = await self._llm_scores(for_llm, shortlist, language)
         except FeatureSwitchedOff:
             raise
         except AIError as error:
@@ -175,7 +193,7 @@ class Ranker:
         # The code decides what a reason may name; the model only writes it. No new call.
         reasons = {
             o.id: checked_reason(
-                *scores[o.id][1:], summary, sent_text(o), language, required_entries(o)
+                *scores[o.id][1:], for_llm, sent_text(o), language, required_entries(o)
             )
             for o in ranked
         }
