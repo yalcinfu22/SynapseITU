@@ -98,6 +98,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 3. Select **Save as draft** to keep it private or **Publish** to make it visible. Publishing also creates the associated Questions & Discussions board.
 4. Open **Manage** from your opportunity list. Review saved requirements, edit allowed fields, and use **View public page** to inspect the student-facing page after publication.
 5. Use **Close** to stop accepting applications; **Reopen** is available only with a future deadline. Confirm **Archive** only for an opportunity you no longer intend to modify or reopen.
+6. Under **Your institution** on **My opportunities**, describe the institution that verified your institutional e-mail: its type (university, hospital, private company, state institution, research center, non-profit organisation or other), city, website and a short description. Students read it under **About …** on every opportunity of that institution. Only verified owners of that institution and administrators can change it; its name comes from the verification allow-list. An administrator edits any institution under **Administration → Institutions**.
 
 ### 3.2 Review applicants
 

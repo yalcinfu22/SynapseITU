@@ -18,6 +18,7 @@ from pydantic_core import PydanticCustomError
 
 from app.opportunities.models import (
     Institution,
+    InstitutionKind,
     LocationType,
     Opportunity,
     ProjectStatus,
@@ -216,13 +217,44 @@ class OpportunityList(BaseModel):
     items: list[OpportunityOut]
 
 
+City = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+About = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+Website = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, max_length=300, pattern=r"^https?://[^\s/$.?#][^\s]*$"
+    ),
+]
+
+
 class InstitutionOut(BaseModel):
     id: UUID
     name: str
+    kind: InstitutionKind | None = None
+    city: str | None = None
+    website: str | None = None
+    about: str | None = None
 
     @classmethod
     def of(cls, i: Institution) -> "InstitutionOut":
-        return cls(id=i.id, name=i.name)
+        return cls(id=i.id, name=i.name, kind=i.kind, city=i.city, website=i.website, about=i.about)
+
+
+class InstitutionUpdate(BaseModel):
+    """The fields that are sent change; ``null`` clears one. The name is not editable here:
+    it comes from the verification allow-list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: InstitutionKind | None = None
+    city: City | None = None
+    website: Website | None = None
+    about: About | None = None
+
+    @field_validator("city", "website", "about", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 class InstitutionList(BaseModel):

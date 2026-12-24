@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ManageOpportunityPage from "@/app/owner/opportunities/[id]/page";
 import NewOpportunityPage from "@/app/owner/opportunities/new/page";
 import MyOpportunitiesPage from "@/app/owner/opportunities/page";
+import AdminInstitutionsPage from "@/app/administration/institutions/page";
 import OpportunityPage from "@/app/opportunities/[id]/page";
 import { DEFAULT_LANGUAGE, LanguageProvider } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/opportunities";
@@ -450,6 +451,110 @@ describe("the owner's list", () => {
     state.request.mockResolvedValue({ items: [] });
     render(<MyOpportunitiesPage />);
     expect(await screen.findByText(t.empty)).toBeTruthy();
+  });
+});
+
+describe("an administrator's institutions (#269)", () => {
+  const it_ = t.institution;
+  const ADMIN = { id: "admin-1", role: "admin", verified: true, suspended: false };
+  const BOUN = { id: "inst-boun", name: "Boğaziçi" };
+
+  it("lets a verified admin with no linked institution choose and describe any institution", async () => {
+    state.user = ADMIN;
+    globalThis.fetch = vi.fn(async () => json(200, { items: [ITU, BOUN] })) as typeof fetch;
+    state.request.mockImplementation(async (path: string, options?: { body?: object }) => {
+      if (path === `/institutions/${BOUN.id}`) return { ...BOUN, ...options?.body };
+      throw new Error(`unexpected ${path}`);
+    });
+    render(<AdminInstitutionsPage />);
+    fireEvent.change(await screen.findByLabelText(it_.choose), { target: { value: BOUN.id } });
+    const form = await screen.findByRole("region", { name: BOUN.name });
+    fireEvent.change(within(form).getByLabelText(it_.kind), { target: { value: "research_center" } });
+    fireEvent.click(within(form).getByRole("button", { name: it_.save }));
+    expect(await within(form).findByText(it_.saved)).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith(`/institutions/${BOUN.id}`, {
+      method: "PATCH",
+      body: { kind: "research_center", city: null, website: null, about: null },
+    });
+    expect(state.request).not.toHaveBeenCalledWith("/institutions/mine");
+
+    // Choosing it again after another one shows what was saved.
+    fireEvent.change(screen.getByLabelText(it_.choose), { target: { value: ITU.id } });
+    fireEvent.change(screen.getByLabelText(it_.choose), { target: { value: BOUN.id } });
+    const again = await screen.findByRole("region", { name: BOUN.name });
+    expect((within(again).getByLabelText(it_.kind) as HTMLSelectElement).value).toBe("research_center");
+  });
+
+  it("keeps My opportunities for owners only, also for an admin", async () => {
+    state.user = ADMIN;
+    state.request.mockResolvedValue(ITU);
+    render(<MyOpportunitiesPage />);
+    expect(await screen.findByText(t.ownersOnly)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: it_.save })).toBeNull();
+  });
+});
+
+describe("the owner's institution", () => {
+  const it_ = t.institution;
+  const INFO = { kind: "hospital", city: "Ankara", website: "https://hastane.example.test", about: "A research hospital." };
+
+  function serve(mine: unknown, saved?: unknown) {
+    state.request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path === "/institutions/mine") return mine;
+      if (path === `/institutions/${ITU.id}` && options?.method === "PATCH") {
+        if (saved instanceof Error) throw saved;
+        return saved;
+      }
+      return { items: [] };
+    });
+  }
+
+  it("lets the owner describe the institution that verified them", async () => {
+    serve(ITU, { ...ITU, ...INFO });
+    render(<MyOpportunitiesPage />);
+    const editor = await screen.findByRole("region", { name: `${it_.editTitle}: ${ITU.name}` });
+    fireEvent.change(within(editor).getByLabelText(it_.kind), { target: { value: "hospital" } });
+    fireEvent.change(within(editor).getByLabelText(it_.city), { target: { value: " Ankara " } });
+    fireEvent.change(within(editor).getByLabelText(it_.website), { target: { value: INFO.website } });
+    fireEvent.change(within(editor).getByLabelText(it_.about), { target: { value: INFO.about } });
+    fireEvent.click(within(editor).getByRole("button", { name: it_.save }));
+    expect(await within(editor).findByText(it_.saved)).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith(`/institutions/${ITU.id}`, {
+      method: "PATCH",
+      body: { kind: "hospital", city: "Ankara", website: INFO.website, about: INFO.about },
+    });
+  });
+
+  it("says when the institution could not be saved", async () => {
+    serve({ ...ITU, ...INFO }, new Error("422"));
+    render(<MyOpportunitiesPage />);
+    const editor = await screen.findByRole("region", { name: `${it_.editTitle}: ${ITU.name}` });
+    expect((within(editor).getByLabelText(it_.city) as HTMLInputElement).value).toBe("Ankara");
+    fireEvent.change(within(editor).getByLabelText(it_.city), { target: { value: "" } });
+    fireEvent.click(within(editor).getByRole("button", { name: it_.save }));
+    expect(await within(editor).findByText(it_.saveError)).toBeTruthy();
+    expect(state.request.mock.calls.at(-1)?.[1].body.city).toBeNull();
+  });
+
+  it("is hidden for an account without an institution", async () => {
+    serve(null);
+    render(<MyOpportunitiesPage />);
+    expect(await screen.findByText(t.empty)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: it_.save })).toBeNull();
+  });
+
+  it("is shown to students on every opportunity of the institution", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions")
+        ? json(200, { items: [{ ...ITU, ...INFO }] })
+        : json(200, opportunity({ status: "open" })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    const about = await screen.findByRole("region", { name: it_.aboutTitle(ITU.name) });
+    expect(within(about).getByText(`${it_.kinds.hospital} · Ankara`)).toBeTruthy();
+    expect(within(about).getByText(INFO.about)).toBeTruthy();
+    expect(within(about).getByRole("link", { name: INFO.website }).getAttribute("rel")).toContain("noopener");
   });
 });
 

@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { InstitutionEditor } from "@/components/institution-editor";
 import { OwnerGate } from "@/components/owner-gate";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -84,6 +85,7 @@ export default function MyOpportunitiesPage() {
         </Link>
       </div>
       <OwnerGate>
+        <InstitutionEditor t={t} />
         <MyOpportunities />
       </OwnerGate>
     </main>
