@@ -25,6 +25,7 @@ from app.main import create_app
 from app.opportunities import models as stored
 
 BASELINE = Path(__file__).resolve().parents[3] / "backend" / "migrations" / "001_baseline.up.sql"
+LANGUAGES = BASELINE.with_name("profile_languages.up.sql")
 ITU, STUDENT = uuid4(), uuid4()
 NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
@@ -119,7 +120,11 @@ def test_the_profile_sections_become_the_profile_and_a_bad_entry_is_not_used():
         {"degree_level": 7},
     ]
 
-    profile = eligibility_profile(STUDENT, education, ["Python", " PyTorch ", 5, ""])
+    languages = [{"code": "en", "level": "C1"}, "not an object", {"code": "de"}, {"level": 7}]
+
+    profile = eligibility_profile(
+        STUDENT, education, ["Python", " PyTorch ", 5, ""], "full_time", languages
+    )
 
     assert profile.student_id == str(STUDENT)
     assert [(e.degree_level, e.field, e.grade, e.grade_scale) for e in profile.education] == [
@@ -127,8 +132,8 @@ def test_the_profile_sections_become_the_profile_and_a_bad_entry_is_not_used():
         ("master_student", "AI", None, None),
     ]
     assert profile.skills == ["Python", "PyTorch"]
-    # The profile contract of WBS-14.7 has no language section yet.
-    assert profile.languages == []
+    assert [(e.code, e.level) for e in profile.languages] == [("en", "C1")]
+    assert profile.work_time == "full_time"
 
 
 async def test_the_store_reads_open_opportunities_with_one_name_lookup():
@@ -176,7 +181,7 @@ async def test_the_search_gives_verdicts_from_the_stored_records():
     verdicts = {e.opportunity.title: e.verdict for e in result.items}
     assert verdicts == {"Vision assistant": "eligible", "English tutor": "cannot_check"}
     [reason] = [r.reason for e in result.items for r in e.cannot_check]
-    assert reason == "missing_profile_data"  # no language section in the profile yet
+    assert reason == "missing_profile_data"  # the student gave no language
 
 
 def test_the_two_sql_reads_name_tables_and_columns_of_the_baseline():
@@ -187,7 +192,7 @@ def test_the_two_sql_reads_name_tables_and_columns_of_the_baseline():
     assert str(INSTITUTION_NAMES) == "SELECT id, name FROM institutions WHERE id = ANY(:ids)"
     assert "id uuid PRIMARY KEY" in institutions and "name text" in institutions
     assert str(PROFILE) == (
-        "SELECT education, skills, preferences->>'work_time' AS work_time "
+        "SELECT education, skills, preferences->>'work_time' AS work_time, languages "
         "FROM student_profiles WHERE user_id = :user_id"
     )
     for column in (
@@ -197,6 +202,7 @@ def test_the_two_sql_reads_name_tables_and_columns_of_the_baseline():
         "preferences jsonb",
     ):
         assert column in profiles
+    assert "ADD COLUMN languages jsonb" in LANGUAGES.read_text(encoding="utf-8")
 
 
 def test_with_a_database_url_the_route_gets_the_store_and_without_one_it_answers_503():

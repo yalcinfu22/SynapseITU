@@ -48,10 +48,6 @@ PENDING_AREAS: tuple[Description, ...] = (
         "Sohbet asistanı konuşmalarınız (WBS-10.3)",
         "Your chatbot conversations (WBS-10.3)",
     ),
-    Description(
-        "Gizlediğiniz fırsatlar (#139)",
-        "Opportunities you hid (#139)",
-    ),
 )
 
 _NEVER = Description(

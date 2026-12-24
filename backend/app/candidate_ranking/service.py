@@ -17,6 +17,7 @@ decides nothing (NFR-25). Owner ranking uses no student AI run (FR-59).
 
 import asyncio
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -39,6 +40,7 @@ from app.redaction import remove_contacts
 from app.text import STOPWORDS, fold
 
 FEATURE = "candidate_ranking"
+logger = logging.getLogger(__name__)
 BATCH_SIZE = 5
 MAX_RANKED = 20  # applicants ranked in one run; the others are "not ranked"
 READ_BATCH = 10  # CV summaries read at the same time
@@ -259,7 +261,7 @@ class CandidateRankingService:
             raise OpportunityNotFound(opportunity_id)
         if opportunity.owner_id != owner_id:
             raise NotOwner(opportunity_id)
-        if not await self.switch.is_on(FEATURE):
+        if not await self._switch_on():
             return CandidateRanking(Outcome.SWITCH_OFF)
 
         applicants = await self.applications.open_applications(opportunity_id)
@@ -340,8 +342,17 @@ class CandidateRankingService:
             answers |= task.result()
         return answers
 
+    async def _switch_on(self) -> bool:
+        """The admin switch; a settings read that fails counts as off (#252): no AI call."""
+        try:
+            return await self.switch.is_on(FEATURE) is True
+        except Exception as error:  # noqa: BLE001 - fail closed on any read error
+            logger.warning("candidate_ranking switch could not be read: %s", type(error).__name__)
+            return False
+
     async def _admit_attempt(self) -> bool:
-        if await self.switch.is_on(FEATURE) is not True:
+        # Read before each attempt, retries included (#222).
+        if not await self._switch_on():
             raise FeatureSwitchedOff
         return True
 
