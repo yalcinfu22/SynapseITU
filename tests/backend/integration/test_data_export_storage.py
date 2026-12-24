@@ -75,9 +75,11 @@ def seeded():
             T0,
         )
     run(
-        "INSERT INTO student_profiles (user_id, skills, preferences) VALUES ($1, $2, $3)",
+        "INSERT INTO student_profiles (user_id, skills, languages, preferences)"
+        " VALUES ($1, $2, $3, $4)",
         ids["ayse"],
         json.dumps(["Python", "Görüntü işleme"]),
+        json.dumps([{"code": "en", "level": "B2"}]),
         json.dumps({"remote": True}),
     )
     run(
@@ -234,6 +236,7 @@ def test_a_student_gets_every_area_with_own_data(seeded):
         "email_verified_at": T0.isoformat(),
     }
     assert json.loads(files["profile.json"])["skills"] == ["Python", "Görüntü işleme"]
+    assert json.loads(files["profile.json"])["languages"] == [{"code": "en", "level": "B2"}]
 
     [application] = json.loads(files["applications.json"])
     assert application["opportunity"] == "Görüntü işleme asistanı"

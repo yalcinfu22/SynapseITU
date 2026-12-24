@@ -43,6 +43,16 @@ const en = {
   },
 
   skills: "Skills",
+  languages: "Languages",
+  languagesHint:
+    "Opportunities with a language requirement check these levels (CEFR: A1 beginner to C2 mastery).",
+  languageEntry: "Language",
+  language: "Language",
+  languageLevel: "Level",
+  chooseLanguage: "Choose a language",
+  commonLanguages: "Common languages",
+  allLanguages: "All languages",
+  addLanguage: "Add language",
   interests: "Interests",
   projects: "Projects",
   project: "Project",
@@ -177,6 +187,16 @@ const tr: ProfileTexts = {
   },
 
   skills: "Beceriler",
+  languages: "Diller",
+  languagesHint:
+    "Dil gereksinimi olan fırsatlar bu seviyelere bakar (CEFR: A1 başlangıçtan C2 ustalığa).",
+  languageEntry: "Dil",
+  language: "Dil",
+  languageLevel: "Seviye",
+  chooseLanguage: "Bir dil seçin",
+  commonLanguages: "Sık kullanılan diller",
+  allLanguages: "Tüm diller",
+  addLanguage: "Dil ekle",
   interests: "İlgi alanları",
   projects: "Projeler",
   project: "Proje",

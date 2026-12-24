@@ -11,8 +11,8 @@ import { FormField } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
+import { LanguageSelect } from "@/components/language-select";
 import { ApiRequestError } from "@/lib/api";
-import { languageLabel, languageOptions } from "@/lib/languages";
 import {
   CEFR_LEVELS,
   DEGREE_LEVELS,
@@ -83,32 +83,6 @@ function Select({ id, label, value, onChange, children, error, required, hint }:
   );
 }
 
-/** The languages with their names (en — English); a stored code outside the list stays. */
-function LanguageSelect({ id, label, value, onChange }: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (code: string) => void;
-}) {
-  const { language } = useLanguage();
-  const t = texts[language];
-  const { common, others } = languageOptions(language);
-  const code = value.trim().toLowerCase();
-  const known = [...common, ...others].some((o) => o.code === code);
-  return (
-    <Select id={id} label={label} value={code} required onChange={onChange}>
-      <option value="">{t.chooseLanguage}</option>
-      {code && !known && <option value={code}>{languageLabel(code, language)}</option>}
-      <optgroup label={t.commonLanguages}>
-        {common.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-      </optgroup>
-      <optgroup label={t.allLanguages}>
-        {others.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-      </optgroup>
-    </Select>
-  );
-}
-
 function RowInputs({
   row,
   index,
@@ -131,6 +105,7 @@ function RowInputs({
       return (
         <div className="grid gap-3 sm:grid-cols-2">
           <LanguageSelect id={id("language")} label={t.language} value={row.language}
+            texts={{ choose: t.chooseLanguage, common: t.commonLanguages, all: t.allLanguages }}
             onChange={(language) => update({ language })} />
           <Select id={id("level")} label={t.level} value={row.level}
             onChange={(level) => update({ level })}>
