@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.auth.current_user import CurrentUser, get_current_user
 from app.candidate_ranking.schemas import RankingOut
@@ -25,10 +25,14 @@ async def require_verified_owner(
 
 async def get_ranking_service(
     _: Annotated[CurrentUser, Depends(require_verified_owner)],
+    request: Request,
 ) -> CandidateRankingService:
-    """Replaced when the opportunities (5.1), applications (6.1), CV summaries (4.2) and
-    switches (2.2) have their adapters."""
-    raise ApiError(503, "not_configured", "The candidate ranking is not available yet.")
+    """The service of the running application (app.candidate_ranking.runtime). Without a
+    database there is none, and the endpoint answers 503 (R3: no stand-in data)."""
+    service = getattr(request.app.state, "candidate_ranking_service", None)
+    if service is None:
+        raise ApiError(503, "not_configured", "The candidate ranking is not available yet.")
+    return service
 
 
 @router.post(

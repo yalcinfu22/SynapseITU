@@ -6,6 +6,7 @@
 // decides on every application (NFR-25). The texts come from the checked evidence of the server,
 // never from free text of the model (#117).
 import { useId, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ErrorState, EmptyState, LoadingState } from "@/components/ui/states";
@@ -106,6 +107,7 @@ export function CandidateRanking({
   requirements,
   applicantNames = {},
 }: CandidateRankingProps) {
+  const { request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
   const titleId = useId();
@@ -119,7 +121,7 @@ export function CandidateRanking({
   async function rank() {
     setState({ kind: "loading" });
     try {
-      setState({ kind: "done", result: await rankCandidates(opportunityId) });
+      setState({ kind: "done", result: await rankCandidates(request, opportunityId) });
     } catch (err) {
       setState({ kind: "failed", error: errorKey(err) });
     }
