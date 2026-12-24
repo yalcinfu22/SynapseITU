@@ -11,6 +11,11 @@ services:
       AUTH_BROWSER_ORIGIN: http://localhost
       AUTH_LOCAL_DEVELOPMENT: "false"
       AUTH_LOCAL_DEMO: "true"
+      SYNAPSEITU_MODERATION: enabled
+      SYNAPSEITU_NOTIFICATION_DELIVERY: enabled
+  notification-worker:
+    environment:
+      SYNAPSEITU_NOTIFICATION_DELIVERY: enabled
   frontend:
     ports: !reset []
     build:

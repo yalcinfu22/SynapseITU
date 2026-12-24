@@ -15,6 +15,7 @@ from scripts.setup_auth_demo import (
     startup_commands,
     update_env_text,
     validate_backend_keys,
+    validate_demo_features,
     write_env_update,
 )
 
@@ -139,12 +140,40 @@ class AuthDemoSetupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_backend_keys(config)
 
+    def test_demo_feature_validation(self):
+        config = {"services": {
+            "backend": {"environment": {
+                "SYNAPSEITU_MODERATION": "enabled",
+                "SYNAPSEITU_NOTIFICATION_DELIVERY": "enabled",
+            }},
+            "notification-worker": {"environment": {
+                "SYNAPSEITU_NOTIFICATION_DELIVERY": "enabled",
+            }},
+        }}
+        validate_demo_features(config)
+
+        for service, name in (
+            ("backend", "SYNAPSEITU_MODERATION"),
+            ("backend", "SYNAPSEITU_NOTIFICATION_DELIVERY"),
+            ("notification-worker", "SYNAPSEITU_NOTIFICATION_DELIVERY"),
+        ):
+            config["services"][service]["environment"][name] = "disabled"
+            with self.assertRaises(ValueError):
+                validate_demo_features(config)
+            config["services"][service]["environment"][name] = "enabled"
+
     def test_migration_before_backend_startup(self):
         commands = startup_commands("demo-test")
         self.assertEqual(commands[2][-3:], [
             "migrate", "upgrade", "head"
         ])
         self.assertIn("backend", commands[3])
+        self.assertNotIn("notification-worker", commands[3])
+        self.assertEqual(commands[4][-3:], [
+            "--build", "--no-deps", "notification-worker"
+        ])
+        self.assertEqual(commands[5][-2:], ["app.delivery_worker", "--once"])
+        self.assertIn("notifications", commands[0])
         self.assertNotIn("backend", commands[1])
 
 
@@ -175,7 +204,21 @@ class AuthDemoSetupTests(unittest.TestCase):
 
         with patch("subprocess.run") as run:
             execute_startup(commands)
-            self.assertEqual(run.call_count, 4)
+            self.assertEqual(run.call_count, 6)
+
+    def test_worker_verification_failure_is_reported(self):
+        from subprocess import CalledProcessError
+        from scripts.setup_auth_demo import execute_startup
+
+        commands = startup_commands("demo-test")
+        with patch("subprocess.run") as run:
+            run.side_effect = [None] * 5 + [
+                CalledProcessError(1, commands[5]),
+            ]
+            with self.assertRaisesRegex(
+                RuntimeError, "Notification worker verification failed"
+            ):
+                execute_startup(commands)
 
 
 if __name__ == "__main__":
