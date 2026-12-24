@@ -8,6 +8,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
@@ -82,3 +83,26 @@ def add_user(database: str, user_id, role: str = "owner") -> None:
         f"{user_id}@demo.edu",
         role,
     )
+
+
+def export_data(client, password: str, database: str | None = None):
+    """Start a data export through the routes, let the worker build it, and give the answer
+    of its download (#253); the start's answer when the start is refused. ``client`` is an
+    open TestClient of an app with a database. With ``database``, a failed attempt is tried
+    again at once instead of after its pause."""
+    start = client.post("/data-exports", json={"password": password})
+    if start.status_code != 202:
+        return start
+    worker = client.app.state.data_export_worker
+    for _ in range(200):  # the app's own background pass may hold the job for a moment
+        client.portal.call(worker.run_once)
+        if client.get("/data-exports/latest").json()["state"] != "preparing":
+            break
+        if database is not None:
+            query(
+                database,
+                "UPDATE data_export_jobs SET available_at = clock_timestamp() "
+                "WHERE state = 'preparing' AND claim_id IS NULL",
+            )
+        time.sleep(0.05)
+    return client.get(f"/data-exports/{start.json()['id']}/file")

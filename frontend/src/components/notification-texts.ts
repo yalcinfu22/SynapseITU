@@ -10,7 +10,7 @@ export const english = {
   preferenceIntro: "Choose which categories appear in your inbox and which are also sent to your e-mail address.",
   inApp: "In the inbox", email: "By e-mail",
   emailLabel: (category: string) => `${category}: by e-mail`,
-  unknown: "Notification", importDetails: "Review import run",
+  unknown: "Notification", importDetails: "Review import run", exportDetails: "Open my data export",
   count: (count: number) => `${count} unread notifications`,
   kinds: {
     application_status: "An application status changed.",
@@ -27,12 +27,15 @@ export const english = {
     user_warned: "A moderator issued a warning.",
     question_boost: "You received a question boost payout.",
     university_import_failed: "A university data import failed or partially failed.",
+    data_export_ready: "Your data export is ready to download.",
+    data_export_failed: "Your data export could not be prepared.",
   } satisfies Record<NotificationKind, string>,
   categories: {
     application_status: "Applications", answers: "Replies to your questions and discussions",
     interest_requests: "Interest requests", deadlines: "Approaching deadlines",
     moderation_outcomes: "Moderation outcomes", question_boosts: "Question boost payouts",
     university_import_failures: "University import failures",
+    data_exports: "Your data exports",
   } satisfies Record<Category, string>,
 };
 
@@ -46,7 +49,7 @@ export const turkish: typeof english = {
   preferenceIntro: "Gelen kutunuzda hangi bildirimlerin görüneceğini ve hangilerinin e-posta adresinize de gönderileceğini seçin.",
   inApp: "Gelen kutusunda", email: "E-postayla",
   emailLabel: category => `${category}: e-postayla`,
-  unknown: "Bildirim", importDetails: "Aktarım ayrıntılarını incele",
+  unknown: "Bildirim", importDetails: "Aktarım ayrıntılarını incele", exportDetails: "Veri dışa aktarımımı aç",
   count: count => `${count} okunmamış bildirim`,
   kinds: {
     application_status: "Bir başvurunun durumu değişti.",
@@ -63,11 +66,14 @@ export const turkish: typeof english = {
     user_warned: "Bir moderatör uyarı verdi.",
     question_boost: "Soru desteğinden kredi kazandınız.",
     university_import_failed: "Bir üniversite veri aktarımı tamamen veya kısmen başarısız oldu.",
+    data_export_ready: "Veri dışa aktarımınız indirilmeye hazır.",
+    data_export_failed: "Veri dışa aktarımınız hazırlanamadı.",
   },
   categories: {
     application_status: "Başvurular", answers: "Sorularınıza ve tartışmalarınıza verilen yanıtlar",
     interest_requests: "İlgi istekleri", deadlines: "Yaklaşan son başvuru tarihleri",
     moderation_outcomes: "Moderasyon sonuçları", question_boosts: "Soru desteği ödemeleri",
     university_import_failures: "Üniversite veri aktarımı hataları",
+    data_exports: "Veri dışa aktarımlarınız",
   },
 };
