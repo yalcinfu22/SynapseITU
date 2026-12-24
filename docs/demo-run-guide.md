@@ -57,6 +57,8 @@ In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNA
 | Candidate ranking | UC-11 | Not connected (503) | #235 |
 | Chatbot | UC-15 | Not connected (503) | #217 |
 
+**After this snapshot:** #217 (chatbot) and #235 (candidate ranking) are merged. With `compose.ai-demo.yml` both work once their admin switches are on ("Sohbet asistanı", "Aday sıralama"); see `docs/compose-ai-demo.md`.
+
 ## 4. The other way: the backend on the host for CV summary, CV Adaptor and Discovery
 
 Only when you do not use `compose.ai-demo.yml`.

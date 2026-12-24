@@ -4,14 +4,15 @@
 
 Use **Qwen3.5 9B** as the LLM. Use **Gemma 4 12B** as the fallback model.
 
-- Staging and production send requests to a hosted provider (DeepInfra).
-- Developers can run the same model on their own computer.
+- There is no staging or production server (#43; the TA approved this on 2026-12-09). The application runs with Docker Compose on one computer, and the model runs on that computer in Ollama. With the settings of `.env.example`, no request goes to a hosted provider, so no data leaves the computer.
+- A computer without a GPU can run `qwen3.5:4b-q4_K_M`, the smaller model of the same family (the default of `.env.example`).
 - All code calls the LLM through one interface. To change the model or the provider, change the configuration only.
 
 | Status | Date | Activity | Owners |
 |---|---|---|---|
 | Proposed | 2026-11-13 | WBS-14.1 (issue #25) | Options and test calls: Ahmed Said. This record: Furkan |
 | Accepted | 2026-11-15 | WBS-14.1 (issue #25) | Furkan and Ahmed Said |
+| Amended | 2026-12-24 | Plan change #43: local model only, no DeepInfra | Ahmed Said |
 
 This decision replaces the Claude API that the Project Plan specifies. We report the change to the TA and record it in the change log of the Project Plan.
 
@@ -72,15 +73,26 @@ From the [data privacy page](https://docs.deepinfra.com/account/data-privacy) an
 - It does not use the data to train models. This does not apply to Google and Anthropic models; we use neither through DeepInfra.
 - The pages do not state the data region. DeepInfra's blog states that it runs in data centers in the US.
 
+## Update for #43 (2026-12-24)
+
+The sections above are the selection of 2026-11-15. DeepInfra was planned for staging and production, which we do not have now (#43). The changes:
+
+- The model runs only in local Ollama (`http://127.0.0.1:11434/v1`, or `host.docker.internal` / `ollama` in the AI Compose). The CV features, the chatbot and candidate ranking refuse any other address and any API key in code; AI search and knowledge search stay local through the settings of `.env.example`.
+- The CV consent text names no external provider, and no personal data goes abroad.
+- We never sent a request to DeepInfra. The time limits (MC-04, MC-06) are measured on the demo computer.
+- The chatbot code has an optional hosted provider (#217). It is off and not used; turning it on needs a new ADR and a privacy review.
+
+The table below is the plan of 2026-11-15; the status column shows what happened.
+
 ## Results of this decision
 
-| Result | Action | Owner |
-|---|---|---|
-| The CV consent text names Anthropic (NFR-06, FR-19). | Change the name to DeepInfra. Get TA approval. | Team |
-| DeepInfra processes the data in the US. This is a transfer of personal data abroad (KVKK). | Ask for explicit consent in the CV consent text and name the US. Remove the name, the e-mail and the phone number from a CV before we send it. | Team (consent text), Ahmed Said (WBS-14.5) |
-| No request to DeepInfra yet | Send one request when staging is ready. Measure the time. | Ahmed Said (WBS-14.6) |
-| An answer took 10–37 s on the laptop. The limit is 20 s (MC-04, MC-06). | Measure the time on staging. | Furkan (WBS-15.5) |
-| The servers have no GPU. | Use the hosted provider in staging and production. | Ahmed Said (WBS-14.5) |
-| If Qwen fails the time limit or the "no invented items" check | Test Claude Haiku 5.5 next. | Ahmed Said |
+| Result | Action | Owner | Status (#43) |
+|---|---|---|---|
+| The CV consent text names Anthropic (NFR-06, FR-19). | Change the name to DeepInfra. Get TA approval. | Team | Not needed: no external provider |
+| DeepInfra processes the data in the US. This is a transfer of personal data abroad (KVKK). | Ask for explicit consent in the CV consent text and name the US. Remove the name, the e-mail and the phone number from a CV before we send it. | Team (consent text), Ahmed Said (WBS-14.5) | Not needed: no transfer. Contact details are still removed before ranking |
+| No request to DeepInfra yet | Send one request when staging is ready. Measure the time. | Ahmed Said (WBS-14.6) | Dropped: no staging |
+| An answer took 10–37 s on the laptop. The limit is 20 s (MC-04, MC-06). | Measure the time on staging. | Furkan (WBS-15.5) | On the demo computer |
+| The servers have no GPU. | Use the hosted provider in staging and production. | Ahmed Said (WBS-14.5) | Dropped: no servers |
+| If Qwen fails the time limit or the "no invented items" check | Test Claude Haiku 5.5 next. | Ahmed Said | Not used: local model only |
 
-API keys are GitHub secrets. They are not in the repository.
+No API key is needed for the local model. Keys are never put in the repository.
