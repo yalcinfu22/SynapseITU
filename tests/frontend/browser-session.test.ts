@@ -40,6 +40,98 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("requests deletion confirmation without retiring the session", async () => {
+  const { fetcher, shared } = browser();
+  const onInvalidate = vi.fn();
+  const session = createBrowserSession({ onInvalidate });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+    .mockResolvedValueOnce(Response.json({ status: "confirmation_sent" }, { status: 202 }));
+  await session.login("student@example.edu", "synthetic password");
+  const beforeRequest = onInvalidate.mock.calls.length;
+  await expect(session.requestAccountDeletion("private password")).resolves.toBe("confirmation_sent");
+  expect(onInvalidate).toHaveBeenCalledTimes(beforeRequest);
+  expect(shared.getItem("synapseitu.browser-session.v1")).not.toBeNull();
+  const [url, init] = fetcher.mock.calls[2];
+  expect(url).toBe(origin + "/auth/account-deletions/requests");
+  expect(init).toMatchObject({ method: "POST", body: JSON.stringify({ confirmed: true, password: "private password" }),
+    credentials: "include", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer" });
+  expect(init?.headers).toMatchObject({ Authorization: "Bearer " + token, "X-Synapse-Request": "browser" });
+  session.dispose();
+});
+
+it("sends account deletion confirmation once with a fenced bearer request and retires the session on 201 or 202", async () => {
+  const deletionToken = "D".repeat(43);
+  for (const [code, status] of [[201, "deleted"], [202, "deletion_in_progress"]] as const) {
+    const { fetcher, shared } = browser();
+    const onInvalidate = vi.fn();
+    const session = createBrowserSession({ onInvalidate });
+    fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair())
+      .mockResolvedValueOnce(Response.json({ status }, { status: code }));
+    await session.login("student@example.edu", "synthetic password");
+    const beforeDeletion = onInvalidate.mock.calls.length;
+    await expect(session.confirmAccountDeletion("private password", deletionToken)).resolves.toBe(status);
+    expect(onInvalidate).toHaveBeenCalledTimes(beforeDeletion + 1);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    const [url, init] = fetcher.mock.calls[2];
+    expect(url).toBe(origin + "/auth/account-deletions/confirm");
+    expect(init).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ confirmed: true, password: "private password", token: deletionToken }),
+      credentials: "include", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+    expect(init?.headers).toMatchObject({ Authorization: "Bearer " + token, "X-Synapse-Request": "browser" });
+    expect(shared.getItem("synapseitu.browser-session.v1")).toBeNull();
+    await expect(session.confirmAccountDeletion("private password", deletionToken))
+      .rejects.toMatchObject({ code: "browser_session_changed" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    session.dispose();
+  }
+});
+
+it("keeps definite confirmation failures, but retires an uncertain deletion without replay", async () => {
+  const deletionToken = "E".repeat(43);
+  const { fetcher, shared } = browser();
+  const onInvalidate = vi.fn();
+  const session = createBrowserSession({ onInvalidate });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair()).mockResolvedValueOnce(
+    Response.json({ error: { code: "invalid_deletion_token" } }, { status: 422 }));
+  await session.login("student@example.edu", "synthetic password");
+  const beforeDeletion = onInvalidate.mock.calls.length;
+  await expect(session.confirmAccountDeletion("private password", deletionToken))
+    .rejects.toMatchObject({ code: "invalid_deletion_token" });
+  expect(shared.getItem("synapseitu.browser-session.v1")).not.toBeNull();
+  expect(onInvalidate).toHaveBeenCalledTimes(beforeDeletion);
+  fetcher.mockResolvedValueOnce(pair()).mockRejectedValueOnce(new TypeError("network lost"));
+  await expect(session.confirmAccountDeletion("private password", deletionToken))
+    .rejects.toThrow("network lost");
+  expect(shared.getItem("synapseitu.browser-session.v1")).toBeNull();
+  expect(onInvalidate).toHaveBeenCalledTimes(beforeDeletion + 1);
+  expect(fetcher).toHaveBeenCalledTimes(5);
+  session.dispose();
+});
+
+it.each([
+  [500, "deletion_unavailable", true],
+  [422, "invalid_deletion_password", false],
+  [422, "invalid_deletion_token", false],
+  [409, "deletion_blocked", false],
+] as const)("handles deletion confirmation HTTP %s (%s) without replay", async (status, code, retires) => {
+  const deletionToken = "F".repeat(43);
+  const { fetcher, shared } = browser();
+  const onInvalidate = vi.fn();
+  const session = createBrowserSession({ onInvalidate });
+  fetcher.mockResolvedValueOnce(pair()).mockResolvedValueOnce(pair()).mockResolvedValueOnce(
+    Response.json({ error: { code } }, { status }));
+  await session.login("student@example.edu", "synthetic password");
+  const beforeDeletion = onInvalidate.mock.calls.length;
+  await expect(session.confirmAccountDeletion("private password", deletionToken))
+    .rejects.toMatchObject({ status, code });
+  expect(shared.getItem("synapseitu.browser-session.v1") === null).toBe(retires);
+  expect(onInvalidate).toHaveBeenCalledTimes(beforeDeletion + Number(retires));
+  expect(fetcher.mock.calls.filter(([url]) => url === origin + "/auth/account-deletions/confirm")).toHaveLength(1);
+  session.dispose();
+});
+
 it("keeps bearer access per instance and sends it only to the configured API", async () => {
   const { fetcher, request } = browser();
   const session = createBrowserSession();

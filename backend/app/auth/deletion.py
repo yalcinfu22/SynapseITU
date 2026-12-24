@@ -231,7 +231,9 @@ def account_deletion_router(
     confirm: StageConfirmation,
     enqueue_file_erasure: EnqueueFileErasure,
 ) -> APIRouter:
-    """Review-only factory. Both policy adapters are required."""
+    """Deprecated review-only single-stage factory. Do NOT mount in main.py.
+
+    Superseded by two-stage N-05 ``account_deletion_confirmation_router``."""
     router = APIRouter(prefix="/auth/account-deletions", tags=["authentication"])
 
     @router.post(

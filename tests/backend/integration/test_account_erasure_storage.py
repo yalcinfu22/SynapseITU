@@ -67,7 +67,6 @@ async def erasure_sessions():
         database_url = url(name)
         conn = await asyncpg.connect(database_url)
         try:
-            await conn.execute((DRAFT / "account-erasure.up.sql").read_text(encoding="utf-8"))
             await seed(conn)
         finally:
             await conn.close()
@@ -557,6 +556,13 @@ async def test_deletion_against_live_profile_cv_summary_and_credit_runtime(
     transport = CookieTransport(origin)
     mailer = AsyncMock()
     monkeypatch.setattr("app.auth.runtime.deliver_reset_mails", AsyncMock())
+    with pytest.raises(ValueError, match="Account deletion requires"):
+        create_app(
+            database_url=profile_config.database_url.render_as_string(hide_password=False),
+            auth=AuthSettings(CONFIG, transport, reset_delivery_key=b"r" * 32),
+            profile_config=profile_config,
+            account_deletion_enabled=True,
+        )
     app = create_app(
         database_url=profile_config.database_url.render_as_string(hide_password=False),
         auth=AuthSettings(CONFIG, transport, reset_delivery_key=b"r" * 32),
@@ -729,7 +735,7 @@ async def test_shared_file_outbox_dispatch_and_exhaustion(erasure_sessions):
 async def test_erasure_migration_preserves_existing_outbox_topics():
     name = new_database(None)
     try:
-        alembic(name, "upgrade", "head")
+        alembic(name, "upgrade", "data_export_jobs")
         conn = await asyncpg.connect(url(name))
         try:
             definition = await conn.fetchval("""

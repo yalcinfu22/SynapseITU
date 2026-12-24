@@ -34,7 +34,17 @@ from app.applications.db_repository import (
 from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
 from app.applications.service import ApplicationService
-from app.auth.runtime import AuthSettings, mailer_from_env, mount_sessions
+from app.auth.deletion_confirmation import (
+    DeletionConfirmationDeliveryWorker,
+    account_deletion_confirmation_router,
+)
+from app.auth.erasure import prepare_account_erasure
+from app.auth.runtime import (
+    AuthSettings,
+    deliver_deletion_confirmation_mails,
+    mailer_from_env,
+    mount_sessions,
+)
 from app.auth.user_directory import SqlUserDirectory
 from app.boards.api import router as boards_router
 from app.boards.db_repository import SqlBoardRepository
@@ -84,7 +94,12 @@ from app.opportunities.api import router as opportunities_router
 from app.opportunities.db_repository import SqlOpportunityRepository
 from app.opportunities.export import OpportunitiesExporter
 from app.opportunities.service import OpportunityService
-from app.outbox import PostgresOutbox, enqueue_notification, require_delivery_schema
+from app.outbox import (
+    PostgresOutbox,
+    enqueue_file_erasure,
+    enqueue_notification,
+    require_delivery_schema,
+)
 from app.profiles.api import router as profiles_router
 from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
@@ -117,6 +132,7 @@ def create_app(
     auth: AuthSettings | None = None,
     mailer: Mailer | None = None,
     moderation_enabled: bool = False,
+    account_deletion_enabled: bool = False,
     profile_config: ProfileRuntimeConfig | None = None,
     profile_reward_factory: RewardFactory | None = None,
     cv_switches: FeatureSwitch | None = None,
@@ -138,6 +154,18 @@ def create_app(
     repositories."""
     if moderation_enabled and (auth is None or not database_url):
         raise ValueError("Moderation requires authentication and PostgreSQL.")
+    if account_deletion_enabled and (
+        not database_url
+        or make_url(async_database_url(database_url)).get_backend_name() != "postgresql"
+        or auth is None
+        or mailer is None
+        or profile_config is None
+        or auth.deletion_delivery_key is None
+    ):
+        raise ValueError(
+            "Account deletion requires PostgreSQL, authentication, mailer, "
+            "profiles and a dedicated deletion delivery key."
+        )
     if discovery_gateway is not None and (auth is None or not database_url):
         raise ValueError("Discovery gateway requires configured bearer authentication")
     if auth is not None and not database_url:
@@ -362,6 +390,24 @@ def create_app(
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
             app.state.background_jobs.append(lambda: deliver_moderation_notices(queue))
+        if account_deletion_enabled and mailer is not None and auth.deletion_delivery_key is not None:
+            deletion_worker = DeletionConfirmationDeliveryWorker(
+                sessions, auth.deletion_delivery_key, mailer, auth.transport.origin
+            )
+            app.state.deletion_confirmation_worker = deletion_worker
+            app.include_router(
+                account_deletion_confirmation_router(
+                    sessions,
+                    auth.tokens,
+                    auth.deletion_delivery_key,
+                    auth.transport,
+                    prepare_account_erasure,
+                    enqueue_file_erasure,
+                )
+            )
+            app.state.background_jobs.append(
+                lambda: deliver_deletion_confirmation_mails(deletion_worker)
+            )
     if discovery_gateway is not None:
         app.add_middleware(DiscoveryCacheMiddleware)
         app.include_router(create_discovery_gateway_router(discovery_gateway))
@@ -400,6 +446,7 @@ app = create_app(
     auth=AuthSettings.from_env(),
     mailer=mailer_from_env(),
     moderation_enabled=os.environ.get("SYNAPSEITU_MODERATION") == "enabled",
+    account_deletion_enabled=os.environ.get("SYNAPSEITU_ACCOUNT_DELETION") == "enabled",
     profile_config=ProfileRuntimeConfig.from_env(),
     profile_reward_factory=bind_profile_reward,
     chat_config=ChatRuntimeConfig.from_env(),

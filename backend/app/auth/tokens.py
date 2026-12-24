@@ -11,10 +11,14 @@ from uuid import UUID, uuid4
 import jwt
 from jwt.exceptions import InvalidTokenError
 
-OpaqueExpiryPurpose = Literal["verify", "reset"]
+OpaqueExpiryPurpose = Literal["verify", "reset", "account_deletion"]
 
 ACCESS_TOKEN_LIFETIME = timedelta(minutes=15)
-_OPAQUE_LIFETIMES = {"verify": timedelta(hours=24), "reset": timedelta(minutes=30)}
+_OPAQUE_LIFETIMES = {
+    "verify": timedelta(hours=24),
+    "reset": timedelta(minutes=30),
+    "account_deletion": timedelta(minutes=30),
+}
 _OPAQUE_TOKEN_BYTES = 32
 _OPAQUE_TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]{43}")
 _ACCESS_ALGORITHM = "HS256"

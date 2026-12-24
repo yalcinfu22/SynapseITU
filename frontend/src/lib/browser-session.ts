@@ -302,6 +302,84 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         publish();
       });
     },
+    async requestAccountDeletion(password: string): Promise<"confirmation_sent"> {
+      const marker = reconcile();
+      const expected = bound();
+      return locked(async () => {
+        const current = () => !disposed && reconcile() === marker && bound() === expected;
+        if (!current()) throw changed();
+        await issueLocked(undefined, expected);
+        if (!current() || !access) throw changed();
+        const response = await fetch(resolveApiPath("/auth/account-deletions/requests").href, {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json",
+            Authorization: `Bearer ${access}`, "X-Synapse-Request": "browser" },
+          body: JSON.stringify({ confirmed: true, password }),
+          credentials: "include", redirect: "error", referrerPolicy: "no-referrer",
+          cache: "no-store", signal: AbortSignal.timeout(15_000),
+        });
+        if (!current()) throw changed();
+        await check(response, true);
+        if (response.status !== 202) throw new Error("Invalid deletion response.");
+        const data = await response.json() as { status?: string };
+        if (!current()) throw changed();
+        if (data.status !== "confirmation_sent") throw new Error("Invalid deletion response.");
+        return "confirmation_sent" as const;
+      });
+    },
+    async confirmAccountDeletion(
+      password: string,
+      token: string,
+    ): Promise<"deleted" | "deletion_in_progress"> {
+      const marker = reconcile();
+      const expected = bound();
+      return locked(async () => {
+        const current = () => !disposed && reconcile() === marker && bound() === expected;
+        if (!current()) throw changed();
+        await issueLocked(undefined, expected);
+        if (!current() || !access) throw changed();
+        let response: Response;
+        try {
+          response = await fetch(resolveApiPath("/auth/account-deletions/confirm").href, {
+            method: "POST",
+            headers: { Accept: "application/json", "Content-Type": "application/json",
+              Authorization: `Bearer ${access}`, "X-Synapse-Request": "browser" },
+            body: JSON.stringify({ confirmed: true, password, token }),
+            credentials: "include", redirect: "error", referrerPolicy: "no-referrer",
+            cache: "no-store", signal: AbortSignal.timeout(15_000),
+          });
+        } catch (error) {
+          // A timed-out POST may have committed. Retire only the still-selected account.
+          if (current()) { publish(); tab.removeItem(key); pinned = null; }
+          throw error;
+        }
+        if (!current()) throw changed();
+        if (response.status >= 500) {
+          // The server may have committed deletion before returning an error.
+          publish(); tab.removeItem(key); pinned = null;
+        }
+        await check(response, true);
+        if (response.status !== 201 && response.status !== 202) {
+          publish(); tab.removeItem(key); pinned = null;
+          throw new Error("Invalid deletion response.");
+        }
+        let data: { status?: string };
+        try { data = await response.json() as { status?: string }; }
+        catch (error) {
+          if (current()) { publish(); tab.removeItem(key); pinned = null; }
+          throw error;
+        }
+        if (!current()) throw changed();
+        if (data.status !== (response.status === 201 ? "deleted" : "deletion_in_progress")) {
+          publish(); tab.removeItem(key); pinned = null;
+          throw new Error("Invalid deletion response.");
+        }
+        publish();
+        tab.removeItem(key);
+        pinned = null;
+        return data.status;
+      });
+    },
     async register(data: Registration) {
       await action("/auth/registrations", data);
     },
