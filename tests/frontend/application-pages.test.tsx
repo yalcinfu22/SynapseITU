@@ -369,6 +369,27 @@ describe("the owner's applicants (FR-31)", () => {
     expect(screen.queryByText(t.noMembers)).toBeNull();
   });
 
+  it("shows the members after an acceptance also when the first read of them failed", async () => {
+    let accepted = false;
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application({ student_name: "Ayşe Yılmaz" })] }),
+      "/opportunities/opp-1/members": () => (accepted
+        ? { count: 1, members: [{ name: "Ayşe Yılmaz", since: "2026-12-23" }] }
+        : new ApiRequestError(503, "not_configured")),
+      "/applications/app-1/status": () => { accepted = true; return application({ status: "accepted" }); },
+    });
+    render(<ManageOpportunityPage />);
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/members"));
+    expect(screen.queryByRole("heading", { name: t.membersTitle })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: t.setStatus.accepted }));
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: t.setStatus.accepted, hidden: true }));
+
+    expect(await screen.findByText(t.membersCount(1))).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: t.membersTitle })).getByText("Ayşe Yılmaz")).toBeTruthy();
+  });
+
   it("falls back to the numbered label when a name is missing and hides members on a bad answer", async () => {
     routes({
       "/opportunities/opp-1/applications": () => ({ items: [application()] }),

@@ -29,7 +29,8 @@ export function MemberList({
     if (!ready) return;
     let live = true;
     opportunityMembers(opportunityId, user ? request : undefined)
-      .then((result) => { if (live) setMembers(result); })
+      // A later read that works shows the members again after one that failed.
+      .then((result) => { if (live) { setMembers(result); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [opportunityId, ready, user, request, version]);
