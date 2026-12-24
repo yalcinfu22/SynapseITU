@@ -1,7 +1,7 @@
 """Applications and their history (schema of WBS-14.7, migration 005)."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -47,6 +47,25 @@ class ApplicationEvent:
 class ApplicationView:
     application: Application
     history: list[ApplicationEvent] = field(default_factory=list)  # oldest first
+    # Shown to the opportunity's owner only (the applicant list).
+    student_name: str | None = None
+
+
+@dataclass(frozen=True)
+class Member:
+    """A current member of an opportunity: an accepted student (FR-50)."""
+
+    user_id: UUID
+    name: str
+    since: date
+
+
+@dataclass(frozen=True)
+class MemberView:
+    """Everyone sees how many; only the owner and the members see who (names only)."""
+
+    count: int
+    members: list[Member] | None
 
 
 # --- Interest requests (FR-33) ---

@@ -29,6 +29,7 @@ from app.applications.db_repository import (
     SqlApplicationRepository,
     SqlContacts,
     SqlInterestRequestRepository,
+    SqlPeople,
 )
 from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
@@ -251,6 +252,7 @@ def create_app(
             opportunity_service,
             profiles=eligibility_store,
             memberships=board_service,
+            people=SqlPeople(database),
             events=ApplicationNotifications(database.session) if notification_delivery else None,
         )
         interest_request_service = InterestRequestService(
