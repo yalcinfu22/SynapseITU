@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
 import { LanguageSelect } from "@/components/language-select";
+import { SuggestionList, useSuggestions } from "@/components/suggestions";
 import { ApiRequestError } from "@/lib/api";
 import {
   CEFR_LEVELS,
@@ -83,6 +84,25 @@ function Select({ id, label, value, onChange, children, error, required, hint }:
   );
 }
 
+/** A text field with known terms suggested under it; any other text is accepted too. */
+function SuggestedField({ id, label, value, onChange, kind, list = false }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  kind: "skill" | "field_of_study";
+  list?: boolean;
+}) {
+  const suggestions = useSuggestions(kind, value, { list });
+  return (
+    <>
+      <FormField id={id} label={label} value={value} required autoComplete="off"
+        list={`${id}-suggestions`} onChange={(e) => onChange(e.target.value)} />
+      <SuggestionList id={`${id}-suggestions`} items={suggestions} />
+    </>
+  );
+}
+
 function RowInputs({
   row,
   index,
@@ -98,8 +118,8 @@ function RowInputs({
   switch (row.rule_type) {
     case "skill":
       return (
-        <FormField id={id("skill")} label={t.skill} value={row.skill} required
-          onChange={(e) => update({ skill: e.target.value })} />
+        <SuggestedField id={id("skill")} label={t.skill} value={row.skill} kind="skill"
+          onChange={(skill) => update({ skill })} />
       );
     case "language":
       return (
@@ -122,8 +142,8 @@ function RowInputs({
       );
     case "field_of_study":
       return (
-        <FormField id={id("fields")} label={t.studyFields} value={row.fields} required
-          onChange={(e) => update({ fields: e.target.value })} />
+        <SuggestedField id={id("fields")} label={t.studyFields} value={row.fields}
+          kind="field_of_study" list onChange={(fields) => update({ fields })} />
       );
     case "grade":
       return (
