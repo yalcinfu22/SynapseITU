@@ -215,6 +215,7 @@ def startup_commands(
         "-p", project,
         "-f", "compose.yml",
         "-f", "compose.auth-demo.yml",
+        "--profile", "notifications",
     ]
 
     return [
@@ -223,6 +224,10 @@ def startup_commands(
         base + ["run", "--rm", "--build", "migrate", "upgrade", "head"],
         base + ["up", "-d", "--build", "--wait",
                 "db", "mailpit", "backend", "frontend", "proxy"],
+        base + ["up", "-d", "--build", "--no-deps", "notification-worker"],
+        base + ["exec", "-T", "notification-worker",
+                "/app/backend/.venv/bin/python", "-m", "app.delivery_worker",
+                "--once"],
     ]
 
 
@@ -302,6 +307,20 @@ def validate_backend_keys(config: dict) -> None:
         raise SetupValidationError("Backend authentication keys must be different.")
 
 
+def validate_demo_features(config: dict) -> None:
+    """Fail before startup if the demo overlay does not enable delivery."""
+    services = config["services"]
+    backend = services["backend"]["environment"]
+    worker = services["notification-worker"]["environment"]
+
+    for name in ("SYNAPSEITU_MODERATION", "SYNAPSEITU_NOTIFICATION_DELIVERY"):
+        if backend.get(name) != "enabled":
+            raise SetupValidationError(f"Demo backend requires {name}=enabled.")
+
+    if worker.get("SYNAPSEITU_NOTIFICATION_DELIVERY") != "enabled":
+        raise SetupValidationError("Demo notification worker requires delivery enabled.")
+
+
 def execute_startup(commands: list[list[str]]) -> None:
     """Stop startup immediately if any deployment stage fails."""
     import subprocess
@@ -311,6 +330,8 @@ def execute_startup(commands: list[list[str]]) -> None:
         "Database startup",
         "Database migration",
         "Application startup",
+        "Notification worker startup",
+        "Notification worker verification",
     )
 
     for stage, command in zip(stages, commands, strict=True):
@@ -398,6 +419,7 @@ def main() -> None:
 
         config = json.loads(result.stdout)
         validate_backend_keys(config)
+        validate_demo_features(config)
 
         if args.prepare:
             print("Authentication configuration prepared and validated.")

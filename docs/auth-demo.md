@@ -16,7 +16,10 @@ Replace DISTRO_NAME with your WSL distribution name.
 
 The script generates independent authentication signing and password
 reset delivery keys, validates Compose configuration, starts PostgreSQL,
-applies migrations and starts the demo services.
+applies migrations and starts the demo services, including the notification
+worker. The demo overlay enables moderation and notification delivery for the
+backend and enables delivery for the worker. Existing `.env` values and keys
+are preserved. These features remain disabled in the base Compose setup.
 
 Application: http://localhost
 Mailpit (default port): http://localhost:8025
@@ -66,7 +69,7 @@ Complex multiline configurations are not supported reliably.
 ## Manual setup
 
 Set a local `AUTH_SIGNING_KEY` of at least 32 bytes, then run
-`docker compose -f compose.yml -f compose.auth-demo.yml up --build`.
+`docker compose -f compose.yml -f compose.auth-demo.yml --profile notifications up --build`.
 Open `http://localhost` (without a port). The overlay builds the frontend for
 `http://localhost/backend`, sets `AUTH_LOCAL_DEMO=true`, and passes `/backend`
 as the backend's trusted ASGI root path. The proxy strips that prefix before
