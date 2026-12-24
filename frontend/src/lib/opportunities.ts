@@ -70,7 +70,20 @@ export interface Opportunity extends OpportunityDetails {
   updated_at: string;
 }
 
-export interface Institution {
+export const INSTITUTION_KINDS = [
+  "university", "hospital", "private_company", "state_institution", "research_center", "ngo", "other",
+] as const;
+export type InstitutionKind = (typeof INSTITUTION_KINDS)[number];
+
+/** What students read about an institution on each of its opportunities. */
+export interface InstitutionInfo {
+  kind?: InstitutionKind | null;
+  city?: string | null;
+  website?: string | null;
+  about?: string | null;
+}
+
+export interface Institution extends InstitutionInfo {
   id: string;
   name: string;
 }
@@ -94,6 +107,30 @@ type Request = <T>(path: string, options?: AuthenticatedRequestOptions) => Promi
 
 export function listInstitutions(): Promise<{ items: Institution[] }> {
   return apiFetch<{ items: Institution[] }>("/institutions");
+}
+
+function isInstitution(value: unknown): value is Institution {
+  const v = value as Partial<Institution> | null;
+  return typeof v === "object" && v !== null && typeof v.id === "string" && typeof v.name === "string";
+}
+
+/** The institution that verified the signed-in owner's account, or null: the one they can describe. */
+export async function myInstitution(request: Request): Promise<Institution | null> {
+  const found = await request<unknown>("/institutions/mine");
+  return isInstitution(found) ? found : null;
+}
+
+export async function updateInstitution(
+  request: Request,
+  id: string,
+  info: InstitutionInfo,
+): Promise<Institution> {
+  const saved = await request<unknown>(`/institutions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: info,
+  });
+  if (!isInstitution(saved)) throw new Error("unexpected institution response");
+  return saved;
 }
 
 /** A visitor reads a published opportunity; the signed-in owner also reads their draft. */

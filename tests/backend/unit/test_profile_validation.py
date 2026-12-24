@@ -171,6 +171,12 @@ def test_valid_preferences():
     ]
 
 
+@pytest.mark.parametrize("work_time", ["full_time", "part_time", "flexible", None])
+def test_the_working_time_preference(work_time):
+    assert ProfilePreferences(work_time=work_time).work_time == work_time
+    assert ProfilePreferences().work_time is None  # a profile saved before it has none
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -178,6 +184,7 @@ def test_valid_preferences():
         {"locations": [123]},
         {"opportunity_types": [""]},
         {"opportunity_types": [None]},
+        {"work_time": "weekends"},
         {"unexpected": True},
     ],
 )

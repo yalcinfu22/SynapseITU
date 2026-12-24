@@ -169,6 +169,7 @@ def test_get_returns_current_students_profile(
         "preferences": {
             "locations": [],
             "opportunity_types": [],
+            "work_time": None,
         },
         "completeness": {
             "completed_sections": 2,

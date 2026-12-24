@@ -11,6 +11,7 @@ Reopening needs a deadline in the future, as publishing does. It does not emit t
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -19,7 +20,12 @@ from app.auth.current_user import CurrentUser
 from app.errors import ApiError, FieldError, validation_error
 from app.opportunities.models import Institution, Opportunity, Requirement, Status
 from app.opportunities.repository import OpportunityRepository
-from app.opportunities.schemas import OpportunityCreate, OpportunityUpdate, RequirementIn
+from app.opportunities.schemas import (
+    InstitutionUpdate,
+    OpportunityCreate,
+    OpportunityUpdate,
+    RequirementIn,
+)
 
 
 class OpportunityEvents(Protocol):
@@ -96,6 +102,43 @@ class OpportunityService:
         """The institutions an owner can choose in the opportunity form (FR-25)."""
         async with self.repository.transaction():
             return await self.repository.list_institutions()
+
+    async def get_institution(self, institution_id: UUID) -> Institution:
+        async with self.repository.transaction():
+            found = await self.repository.get_institution(institution_id)
+        if found is None:
+            raise ApiError(404, "institution_not_found", "This institution does not exist.")
+        return found
+
+    async def my_institution(self, user: CurrentUser) -> Institution | None:
+        """The institution that verified the owner's account: the one they can describe."""
+        async with self.repository.transaction():
+            institution_id = await self.repository.account_institution(user.id)
+            if institution_id is None:
+                return None
+            return await self.repository.get_institution(institution_id)
+
+    async def update_institution(
+        self, user: CurrentUser, institution_id: UUID, data: InstitutionUpdate
+    ) -> Institution:
+        """An administrator, or a verified owner of this institution (their institutional
+        e-mail verified it), changes what students read about it on its opportunities."""
+        async with self.repository.transaction():
+            institution = await self.repository.get_institution(institution_id, for_update=True)
+            if institution is None:
+                raise ApiError(404, "institution_not_found", "This institution does not exist.")
+            if user.role != "admin":
+                self._check_can_publish_opportunities(user)
+                if await self.repository.account_institution(user.id) != institution_id:
+                    raise ApiError(
+                        403,
+                        "not_institution_member",
+                        "Only owners verified by this institution can describe it.",
+                    )
+            changes = {name: getattr(data, name) for name in data.model_fields_set}
+            institution = replace(institution, **changes)
+            await self.repository.save_institution(institution)
+            return institution
 
     # --- Creating and editing ---
 
