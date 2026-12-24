@@ -16,7 +16,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.eligibility.models import DEGREE_LEVELS
+from app.eligibility.models import CEFR_LEVELS, DEGREE_LEVELS
+from app.languages import ISO_639_1
 
 NonBlankText = Annotated[
     str,
@@ -101,6 +102,33 @@ class ProjectEntry(ProfileModel):
     description: NonBlankText
 
 
+class LanguageEntry(ProfileModel):
+    """A language the student speaks, at a CEFR level: what language requirements check
+    (WBS-7.1). The code is ISO 639-1, as in the requirement vocabulary."""
+
+    code: Annotated[
+        str,
+        StringConstraints(
+            strict=True, strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z]{2}$"
+        ),
+    ]
+    level: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, to_upper=True)]
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        if value not in ISO_639_1:
+            raise ValueError("Unknown language code.")
+        return value
+
+    @field_validator("level")
+    @classmethod
+    def validate_level(cls, value: str) -> str:
+        if value not in CEFR_LEVELS:
+            raise ValueError("Unsupported language level.")
+        return value
+
+
 class ProfilePreferences(ProfileModel):
     locations: list[NonBlankText] = Field(default_factory=list)
     opportunity_types: list[NonBlankText] = Field(default_factory=list)
@@ -114,10 +142,12 @@ class ProfilePreferences(ProfileModel):
 
 
 class ProfileData(ProfileModel):
-    """The five editable sections of a student profile."""
+    """The editable sections of a student profile. Completeness counts the five sections of
+    FR-18; languages are eligibility data and do not change it."""
 
     education: list[EducationEntry] = Field(default_factory=list)
     skills: list[NonBlankText] = Field(default_factory=list)
+    languages: list[LanguageEntry] = Field(default_factory=list)
     projects: list[ProjectEntry] = Field(default_factory=list)
     interests: list[NonBlankText] = Field(default_factory=list)
     preferences: ProfilePreferences = Field(default_factory=ProfilePreferences)
@@ -126,3 +156,11 @@ class ProfileData(ProfileModel):
     @classmethod
     def validate_terms(cls, values: list[str]) -> list[str]:
         return normalize_terms(values)
+
+    @field_validator("languages")
+    @classmethod
+    def validate_languages(cls, values: list[LanguageEntry]) -> list[LanguageEntry]:
+        codes = [value.code for value in values]
+        if len(codes) != len(set(codes)):
+            raise ValueError("Each language can be listed once.")
+        return values

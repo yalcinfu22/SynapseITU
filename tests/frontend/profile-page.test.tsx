@@ -88,6 +88,7 @@ function emptyProfile(): ProfileOut {
   return {
     education: [],
     skills: [],
+    languages: [],
     projects: [],
     interests: [],
     preferences: {
@@ -756,6 +757,56 @@ describe("structured profile editor", () => {
         description: "A PostgreSQL application",
       },
     ]);
+  });
+
+  it("adds a language with its level and saves the languages section", async () => {
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: t.addLanguage }),
+    );
+
+    const select = screen.getByLabelText(
+      new RegExp(`^${t.language} \\*$`),
+    ) as HTMLSelectElement;
+    // The languages are named in the page language, next to their code.
+    expect(
+      within(select).getByRole("option", { name: "en — İngilizce" }),
+    ).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "en" } });
+    fireEvent.change(screen.getByLabelText(t.languageLevel), {
+      target: { value: "C1" },
+    });
+
+    saveSection(t.languages);
+
+    await screen.findByText(t.saved);
+
+    expect(serverProfile.languages).toEqual([
+      { code: "en", level: "C1" },
+    ]);
+    // Languages are not one of the five completeness sections (FR-18).
+    expect(serverProfile.completeness.completed_sections).toBe(0);
+  });
+
+  it("shows a saved language and removes it", async () => {
+    serverProfile.languages = [{ code: "de", level: "A2" }];
+    renderPage();
+
+    const select = (await screen.findByLabelText(
+      new RegExp(`^${t.language} \\*$`),
+    )) as HTMLSelectElement;
+    expect(select.value).toBe("de");
+    expect((screen.getByLabelText(t.languageLevel) as HTMLSelectElement).value).toBe("A2");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `${t.remove}: ${t.languageEntry} 1` }),
+    );
+    saveSection(t.languages);
+
+    await screen.findByText(t.saved);
+    expect(serverProfile.languages).toEqual([]);
   });
 
   it("saves both fields of the preferences section", async () => {
