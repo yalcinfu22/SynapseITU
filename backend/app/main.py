@@ -65,6 +65,7 @@ from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_rou
 from app.discovery.http_boundary import DiscoveryCacheMiddleware
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
+from app.eligibility.export import HiddenOpportunitiesExporter
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -290,6 +291,7 @@ def create_app(
                     ApplicationsExporter(database),
                     OpportunitiesExporter(database),
                     BoardsExporter(database),
+                    HiddenOpportunitiesExporter(database),
                 ],
                 jobs=SqlExportJobs(session_factory(engine)),
                 transaction=database.snapshot,
