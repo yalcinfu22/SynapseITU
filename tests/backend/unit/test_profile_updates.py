@@ -71,6 +71,7 @@ def test_empty_preferences_do_not_count(preferences):
     [
         {"locations": ["Istanbul"]},
         {"opportunity_types": ["research"]},
+        {"work_time": "part_time"},
     ],
 )
 def test_populated_preferences_count_as_one_section(preferences):

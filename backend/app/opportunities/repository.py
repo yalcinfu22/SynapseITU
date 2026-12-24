@@ -13,6 +13,7 @@ run inside it too.
 from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
+from dataclasses import replace
 from typing import Protocol
 from uuid import UUID
 
@@ -50,15 +51,33 @@ class OpportunityRepository(Protocol):
         """Every institution, by name: what the owner chooses from in the form (FR-25)."""
         ...
 
+    async def get_institution(
+        self, institution_id: UUID, *, for_update: bool = False
+    ) -> Institution | None: ...
+
+    async def save_institution(self, institution: Institution) -> None:
+        """Save the type, city, website and description (the name stays)."""
+        ...
+
+    async def account_institution(self, user_id: UUID) -> UUID | None:
+        """The institution whose e-mail domain verified this account, if any."""
+        ...
+
 
 class InMemoryOpportunityRepository:
     """For tests. Keeps copies, so a caller that changes a returned object does not change
     the store."""
 
-    def __init__(self, institutions: Iterable[UUID] | Mapping[UUID, str] = ()) -> None:
-        """``institutions``: ids, or ids with their names."""
+    def __init__(
+        self,
+        institutions: Iterable[UUID] | Mapping[UUID, str] = (),
+        accounts: Mapping[UUID, UUID] | None = None,
+    ) -> None:
+        """``institutions``: ids, or ids with their names. ``accounts``: user id to the
+        institution that verified the account."""
         names = dict(institutions) if isinstance(institutions, Mapping) else {}
-        self._institutions = {i: names.get(i, str(i)) for i in institutions}
+        self._institutions = {i: Institution(i, names.get(i, str(i))) for i in institutions}
+        self._accounts = dict(accounts or {})
         self._items: dict[UUID, Opportunity] = {}
 
     @asynccontextmanager
@@ -87,5 +106,17 @@ class InMemoryOpportunityRepository:
         return institution_id in self._institutions
 
     async def list_institutions(self) -> list[Institution]:
-        found = [Institution(i, name) for i, name in self._institutions.items()]
+        found = list(self._institutions.values())
         return sorted(found, key=lambda i: (i.name.casefold(), str(i.id)))
+
+    async def get_institution(
+        self, institution_id: UUID, *, for_update: bool = False
+    ) -> Institution | None:
+        return self._institutions.get(institution_id)
+
+    async def save_institution(self, institution: Institution) -> None:
+        old = self._institutions[institution.id]
+        self._institutions[institution.id] = replace(institution, name=old.name)
+
+    async def account_institution(self, user_id: UUID) -> UUID | None:
+        return self._accounts.get(user_id)

@@ -6,11 +6,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import {
+  NO_DETAIL_FILTERS,
   hideOpportunity,
   listHiddenOpportunities,
   requirementDetail,
   searchOpportunities,
   showOpportunity,
+  type DetailFilters,
   type HiddenItem,
   type RequirementOut,
   type SearchItem,
@@ -19,6 +21,8 @@ import {
 import { formatDate, formatDateTime } from "@/lib/format-date";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/search";
+import { texts as opportunityTexts } from "@/i18n/resources/opportunities";
+import { INSTITUTION_KINDS, LOCATION_TYPES, WORK_TIMES } from "@/lib/opportunities";
 import { commonTexts } from "@/i18n/resources/common";
 import { authTexts } from "@/i18n/resources/auth";
 
@@ -39,7 +43,7 @@ import {
 type State =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "done"; items: SearchItem[] }
+  | { kind: "done"; items: SearchItem[]; workTime?: string | null }
   | { kind: "error" | "login" | "profile" };
 
 type Texts = (typeof texts)[keyof typeof texts];
@@ -58,6 +62,31 @@ const BADGE_ICON: Record<SearchItem["verdict"], IconName> = {
 };
 
 const MAIN = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6";
+
+const SELECT =
+  "min-h-11 w-full min-w-0 rounded-lg border border-[var(--input-border)] bg-[var(--surface)] px-3 py-2 text-sm";
+
+/** A select of the detail filters: "Any" first, then each value with its label. */
+function DetailSelect({
+  id, label, any, value, options, onChange,
+}: {
+  id: string;
+  label: string;
+  any: string;
+  value: string;
+  options: [string, string][];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <select id={id} className={SELECT} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{any}</option>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </div>
+  );
+}
 const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)]";
 
 // Rule types that the profile has no field for. For such a requirement the server answers
@@ -154,15 +183,27 @@ function Result({
   item,
   marking,
   index,
+  workTime = null,
 }: {
   item: SearchItem;
   marking: Marking | null;
   index: number;
+  /** The student's working-time preference: a result that fits it is marked. */
+  workTime?: string | null;
 }) {
   const { language } = useLanguage();
   const t = texts[language];
+  const od = opportunityTexts[language].details;
+  const kinds = opportunityTexts[language].institution.kinds;
 
   const { opportunity: o } = item;
+  const facts = [
+    o.work_time ? od.workTimes[o.work_time as keyof typeof od.workTimes] : null,
+    o.location_type ? od.locationTypes[o.location_type as keyof typeof od.locationTypes] : null,
+    o.city,
+    o.institution_kind ? kinds[o.institution_kind] : null,
+  ].filter(Boolean).join(" · ");
+  const fits = !!workTime && !!o.work_time && (o.work_time === workTime || o.work_time === "flexible");
 
   // Only missing profile data can be fixed on the profile page, and only when the profile
   // has a field for it. For the other case the student gets the effect and a way to ask.
@@ -195,6 +236,15 @@ function Result({
 
         {o.institution && <p className="text-sm">{o.institution}</p>}
 
+        {facts && <p className="text-[0.8125rem] text-[var(--muted)]">{facts}</p>}
+        {o.tags && o.tags.length > 0 && (
+          <ul aria-label={od.tags} className="mt-1 flex flex-wrap gap-1.5">
+            {o.tags.map((tag) => (
+              <li key={tag} className="rounded-full bg-[var(--selected)] px-2.5 py-0.5 text-xs font-medium">{tag}</li>
+            ))}
+          </ul>
+        )}
+
         {/* The instant, in the time zone of the browser, as on the opportunity's page. The
             day alone (`deadline`) is the UTC day: only for an answer with no instant. */}
         {(o.closes_at || o.deadline) && (
@@ -214,6 +264,7 @@ function Result({
           </StatusBadge>
 
           {item.hidden && <StatusBadge>{t.hidden}</StatusBadge>}
+          {fits && <StatusBadge tone="success">{t.fitsWorkTime}</StatusBadge>}
         </div>
 
         {hasReasons && (
@@ -345,9 +396,14 @@ function SearchForm() {
   const [institution, setInstitution] = useState("");
   const [eligibleOnly, setEligibleOnly] = useState(false);
   const [includeHidden, setIncludeHidden] = useState(false);
+  const [details, setDetails] = useState<DetailFilters>(NO_DETAIL_FILTERS);
   const [state, setState] = useState<State>({
     kind: "idle",
   });
+  const od = opportunityTexts[language].details;
+  const kinds = opportunityTexts[language].institution.kinds;
+  const detail = (key: keyof DetailFilters) => (value: string) =>
+    setDetails((d) => ({ ...d, [key]: value }));
 
   // The last search, so that a "Show again" in the panel can read the results again.
   const lastQuery = useRef<SearchQuery | null>(null);
@@ -364,12 +420,16 @@ function SearchForm() {
 
     try {
       let items: SearchItem[] = [];
+      let workTime: string | null = null;
       await withSession(async (session) => {
-        items = (await searchOpportunities(session, query)).items;
+        const result = await searchOpportunities(session, query);
+        items = result.items;
+        // The preference marks the results that fit it; it filters nothing.
+        workTime = result.work_time_preference ?? null;
       });
 
       if (number !== latestRun.current) return;
-      setState({ kind: "done", items });
+      setState({ kind: "done", items, workTime });
     } catch (err) {
       if (number !== latestRun.current) return;
       if (
@@ -393,7 +453,7 @@ function SearchForm() {
 
     if (state.kind === "loading") return;
 
-    void run({ q, institution, eligibleOnly, includeHidden });
+    void run({ q, institution, eligibleOnly, includeHidden, ...details });
   }
 
   // Hide and show (#139). Only a verified student can change marks, so only that student
@@ -437,7 +497,7 @@ function SearchForm() {
         s.kind !== "done"
           ? s
           : {
-              kind: "done",
+              ...s,
               items: s.items
                 .filter((i) => i.opportunity.id !== id || includeHidden || !hide)
                 .map((i) => (i.opportunity.id === id ? { ...i, hidden: hide } : i)),
@@ -457,7 +517,7 @@ function SearchForm() {
     if (state.kind !== "done") return;
     if (state.items.some((i) => i.opportunity.id === id)) {
       setState({
-        kind: "done",
+        ...state,
         items: state.items.map((i) => (i.opportunity.id === id ? { ...i, hidden: false } : i)),
       });
     } else if (lastQuery.current) {
@@ -473,7 +533,7 @@ function SearchForm() {
     setIncludeHidden(next.includeHidden);
 
     if (state.kind !== "idle") {
-      void run({ q, institution, ...next });
+      void run({ q, institution, ...details, ...next });
     }
   }
 
@@ -521,6 +581,52 @@ function SearchForm() {
                 {t.search}
               </Button>
             </div>
+
+            <details className="mt-3" open={Object.values(details).some(Boolean) || undefined}>
+              <summary className="cursor-pointer text-sm font-semibold text-[var(--primary)]">
+                {t.moreFilters}
+              </summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <DetailSelect
+                  id="search-work-time"
+                  label={od.workTime}
+                  any={t.anyValue}
+                  value={details.workTime}
+                  options={WORK_TIMES.map((w) => [w, od.workTimes[w]])}
+                  onChange={detail("workTime")}
+                />
+                <DetailSelect
+                  id="search-location-type"
+                  label={od.locationType}
+                  any={t.anyValue}
+                  value={details.locationType}
+                  options={LOCATION_TYPES.map((l) => [l, od.locationTypes[l]])}
+                  onChange={detail("locationType")}
+                />
+                <DetailSelect
+                  id="search-institution-kind"
+                  label={t.institutionKind}
+                  any={t.anyValue}
+                  value={details.institutionKind}
+                  options={INSTITUTION_KINDS.map((k) => [k, kinds[k]])}
+                  onChange={detail("institutionKind")}
+                />
+                <FormField
+                  id="search-city"
+                  label={t.city}
+                  value={details.city}
+                  maxLength={80}
+                  onChange={(e) => detail("city")(e.target.value)}
+                />
+                <FormField
+                  id="search-tag"
+                  label={t.tag}
+                  value={details.tag}
+                  maxLength={40}
+                  onChange={(e) => detail("tag")(e.target.value)}
+                />
+              </div>
+            </details>
 
             <div className="mt-4 flex flex-wrap gap-2 border-t border-hairline pt-4">
               <FilterChip
@@ -587,6 +693,7 @@ function SearchForm() {
                         key={item.opportunity.id}
                         item={item}
                         index={index}
+                        workTime={state.workTime}
                         marking={
                           user?.verified
                             ? {

@@ -5,7 +5,7 @@ by WBS-14.7. Eligibility vocabulary is shared with WBS-7.1.
 """
 
 from datetime import date
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -132,6 +132,8 @@ class LanguageEntry(ProfileModel):
 class ProfilePreferences(ProfileModel):
     locations: list[NonBlankText] = Field(default_factory=list)
     opportunity_types: list[NonBlankText] = Field(default_factory=list)
+    # The working time the student looks for; the search marks the opportunities that fit it.
+    work_time: Literal["full_time", "part_time", "flexible"] | None = None
 
     @field_validator("locations", "opportunity_types")
     @classmethod
