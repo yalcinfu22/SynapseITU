@@ -27,7 +27,14 @@ import {
 
 type Asking = { application: Application; status: "accepted" | "rejected" } | null;
 
-export function ApplicantList({ opportunityId }: { opportunityId: string }) {
+export function ApplicantList({
+  opportunityId,
+  onAccepted,
+}: {
+  opportunityId: string;
+  /** After an acceptance: the student is now a member, so a member list can read again. */
+  onAccepted?: () => void;
+}) {
   const { request } = useAuth();
   const { language } = useLanguage();
   const t = texts[language];
@@ -66,8 +73,12 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
     setBusy(application.id);
     try {
       const updated = await changeApplicationStatus(request, application.id, status);
-      setItems((list) => list?.map((a) => (a.id === updated.id ? updated : a)) ?? null);
+      // The answer of a status change has no name (only the applicant list has it): keep it.
+      setItems((list) => list?.map((a) => (
+        a.id === updated.id ? { ...updated, student_name: updated.student_name ?? a.student_name } : a
+      )) ?? null);
       note(application.id, true, t.statusChanged);
+      if (updated.status === "accepted") onAccepted?.();
     } catch (err) {
       const code = err instanceof ApiRequestError ? err.code : "";
       note(application.id, false, t.changeError[code] ?? t.changeError.general);
@@ -95,12 +106,13 @@ export function ApplicantList({ opportunityId }: { opportunityId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-[var(--muted)]">{t.namesLater}</p>
       <ul className="flex flex-col gap-3">
         {items.map((a, index) => (
           <Card as="li" key={a.id}>
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="min-w-0 font-medium">{t.applicant(index + 1, shortId(a.student_id))}</h3>
+              <h3 className="min-w-0 font-medium">
+                {a.student_name || t.applicant(index + 1, shortId(a.student_id))}
+              </h3>
               <StatusBadge tone={APPLICATION_TONE[a.status]}>{t.status[a.status]}</StatusBadge>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">

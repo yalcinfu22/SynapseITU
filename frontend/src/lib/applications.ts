@@ -1,5 +1,6 @@
 // Types and requests of applications and interest requests (WBS-6.1, FR-30 to FR-33).
-// Every call needs the signed-in session (`useAuth().request`).
+// Every call needs the signed-in session (`useAuth().request`), except the member count.
+import { apiFetch } from "@/lib/api";
 import type { AuthenticatedRequestOptions } from "@/lib/browser-session";
 
 export type Status = "submitted" | "under_review" | "accepted" | "rejected" | "withdrawn";
@@ -25,6 +26,8 @@ export interface Application {
   id: string;
   opportunity_id: string;
   student_id: string;
+  /** Only in the owner's applicant list. */
+  student_name?: string | null;
   status: Status;
   created_at: string;
   updated_at: string;
@@ -60,6 +63,24 @@ export function myApplications(request: Request): Promise<{ items: Application[]
 
 export function applicants(request: Request, opportunityId: string): Promise<{ items: Application[] }> {
   return request<{ items: Application[] }>(`/opportunities/${id(opportunityId)}/applications`);
+}
+
+/** Accepted students of an opportunity (FR-50). `members` is null unless the reader is its
+ * owner or one of the members; everyone sees the count. */
+export interface Members {
+  count: number;
+  members: { name: string; since: string }[] | null;
+}
+
+export async function opportunityMembers(opportunityId: string, request?: Request): Promise<Members> {
+  const path = `/opportunities/${id(opportunityId)}/members`;
+  const data: unknown = await (request ? request<unknown>(path) : apiFetch<unknown>(path));
+  const value = data as Partial<Members> | null;
+  const list = value?.members;
+  const valid = typeof value?.count === "number" && (list === null || (Array.isArray(list) &&
+    list.every((m) => typeof m?.name === "string" && typeof m?.since === "string")));
+  if (!valid) throw new Error("Unexpected members answer.");
+  return { count: value!.count!, members: list ?? null };
 }
 
 export function changeApplicationStatus(
