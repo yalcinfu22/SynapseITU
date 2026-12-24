@@ -176,7 +176,7 @@ async function main() {
         }
 
         await page.getByRole("button", {
-          name: "English",
+          name: "EN English",
         }).click();
 
         await page.getByText(
@@ -213,7 +213,7 @@ async function main() {
         const searchesBeforeSwitch = searchRequests;
 
         await page.getByRole("button", {
-          name: "English",
+          name: "EN English",
         }).click();
 
         await page.getByRole("heading", {
@@ -251,7 +251,7 @@ async function main() {
         assert.equal(aiRequests, 1);
 
         await page.getByRole("button", {
-          name: "English",
+          name: "EN English",
         }).click();
 
         await page.getByRole("heading", {

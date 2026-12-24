@@ -4,9 +4,10 @@ The decisions D-8.2-00, 01, 06 and 08 are in the decision log of issue #51.
 """
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     ELIGIBLE,
     STUDENT,
     SUMMARY,
@@ -17,8 +18,10 @@ from conftest import (
 )
 
 from app.ai.errors import AIProviderError
+from app.ai_search.ports import ReservationAlreadyClaimed
 from app.ai_search.ranking import Mode
 from app.ai_search.service import Outcome
+from app.credits.allowance import AllowancePolicy, InMemoryAllowance
 from app.eligibility.rules import Status
 
 KEY = "request-1"
@@ -41,6 +44,49 @@ async def test_switch_off_stops_the_search(make_search):
     assert result.outcome is Outcome.SWITCH_OFF and result.items == []
     assert parts.switch.asked == ["ai_search"]
     assert parts.allowance.reserve_calls == [] and no_ai_call(parts)
+
+
+async def test_disabling_during_pool_read_releases_allowance_without_provider_calls(make_search):
+    parts = make_search()
+    read_pool = parts.search.eligibility.eligible_pool
+
+    async def pool(student_id):
+        result = await read_pool(student_id)
+        parts.switch.on = False
+        return result
+
+    parts.search.eligibility.eligible_pool = pool
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert no_ai_call(parts)
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
+
+
+async def test_disabling_after_embeddings_prevents_llm_and_releases_allowance(make_search):
+    class DisablingEmbedder(ScriptedEmbedder):
+        async def embed(self, texts):
+            batch = await super().embed(texts)
+            parts.switch.on = False
+            return batch
+
+    parts = make_search(embedder=DisablingEmbedder())
+    parts.ranker.switch = parts.switch
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert parts.embedder.calls and not parts.llm.calls
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
+
+
+async def test_disabling_after_provider_error_prevents_llm_retry(make_search):
+    class FailingLLM(ScoringLLM):
+        async def complete(self, messages, schema):
+            self.calls.append(messages)
+            parts.switch.on = False
+            raise AIProviderError("retryable", retryable=True)
+
+    parts = make_search(llm=FailingLLM(), max_retries=2)
+    parts.ranker.switch = parts.switch
+    assert (await parts.search.run(STUDENT, KEY)).outcome is Outcome.SWITCH_OFF
+    assert len(parts.llm.calls) == 1
+    assert len(parts.allowance.released) == 1 and parts.allowance.settled == []
 
 
 async def test_limit_reached_starts_no_run(make_search):
@@ -150,3 +196,46 @@ async def test_a_run_counts_only_when_the_llm_ranking_succeeds(
     assert result.outcome is Outcome.OK and result.mode is mode
     assert len(parts.allowance.settled) == settled
     assert len(parts.allowance.released) == released
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["settled", "released"])
+async def test_only_the_reservation_owner_ranks(make_search, monkeypatch, fallback):
+    parts = make_search(llm=ScoringLLM(fail_ids={"vision"}) if fallback else None)
+    allowance = InMemoryAllowance(
+        AsyncMock(return_value=AllowancePolicy(monthly_limit=1)), AsyncMock(return_value=0)
+    )
+    parts.search.allowance = allowance
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    rank = parts.ranker.rank
+
+    async def wait_to_rank(summary, opportunities, **options):
+        started.set()
+        await finish.wait()
+        return await rank(summary, opportunities, **options)
+
+    ranking = AsyncMock(side_effect=wait_to_rank)
+    monkeypatch.setattr(parts.ranker, "rank", ranking)
+    owner = asyncio.create_task(parts.search.run(STUDENT, KEY))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        with pytest.raises(ReservationAlreadyClaimed):
+            await parts.search.run(STUDENT, KEY)
+        ranking.assert_awaited_once()
+        assert (await allowance.options(STUDENT)).remaining_runs == 0
+    finally:
+        finish.set()
+        result = await owner
+
+    if fallback:
+        assert result.mode is Mode.SIMILARITY
+        assert (await allowance.options(STUDENT)).remaining_runs == 1
+        # An explicit retry is allowed after the owner releases its reservation.
+        assert (await parts.search.run(STUDENT, KEY)).mode is Mode.SIMILARITY
+        assert ranking.await_count == 2
+    else:
+        assert result.mode is Mode.LLM
+        assert (await allowance.options(STUDENT)).remaining_runs == 0
+        with pytest.raises(ReservationAlreadyClaimed):
+            await parts.search.run(STUDENT, KEY)
+        ranking.assert_awaited_once()

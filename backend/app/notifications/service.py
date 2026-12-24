@@ -22,6 +22,8 @@ from app.notifications.repository import NotificationRepository, NotificationWri
 MAX_PAGE_SIZE = 100
 # Proposed default for a category with no explicit preference row.
 DEFAULT_ENABLED = True
+# An e-mail copy of each in-app notice is on until the recipient turns it off.
+DEFAULT_EMAIL = True
 
 
 class NotificationService:
@@ -76,21 +78,56 @@ class NotificationService:
     async def get_preferences(
         self, actor: CurrentUser | None
     ) -> tuple[NotificationPreference, ...]:
-        stored = await self._repository.read_preferences(_recipient(actor))
+        recipient = _recipient(actor)
+        stored = await self._repository.read_preferences(recipient)
+        email = await self._repository.read_email_preferences(recipient)
         return tuple(
-            NotificationPreference(category, stored.get(category, DEFAULT_ENABLED))
+            NotificationPreference(
+                category,
+                stored.get(category, DEFAULT_ENABLED),
+                email.get(category, DEFAULT_EMAIL),
+            )
             for category in CATEGORIES
+            if category != "university_import_failures" or (actor and actor.role == "admin")
         )
 
     async def set_preference(self, actor: CurrentUser | None, category: str, enabled: bool) -> None:
         recipient = _recipient(actor)
         if category not in CATEGORIES:
             raise _invalid("category", "Choose a known notification category.")
+        if category == "university_import_failures" and (actor is None or actor.role != "admin"):
+            raise ApiError(403, "forbidden", "Administrator access is required.")
         if not isinstance(enabled, bool):
             raise _invalid("enabled", "Choose true or false.")
         try:
             saved = await self._repository.save_preference(
                 recipient, cast(Category, category), enabled
+            )
+        except NotificationWriteError:
+            pass
+        else:
+            if not saved:
+                raise ApiError(
+                    404,
+                    "notification_recipient_unavailable",
+                    "Notification preferences are unavailable.",
+                )
+            return
+        raise _unavailable()
+
+    async def set_email_preference(
+        self, actor: CurrentUser | None, category: str, enabled: bool
+    ) -> None:
+        recipient = _recipient(actor)
+        if category not in CATEGORIES:
+            raise _invalid("category", "Choose a known notification category.")
+        if category == "university_import_failures" and (actor is None or actor.role != "admin"):
+            raise ApiError(403, "forbidden", "Administrator access is required.")
+        if not isinstance(enabled, bool):
+            raise _invalid("enabled", "Choose true or false.")
+        try:
+            saved = await self._repository.save_email_preference(
+                recipient, cast(Category, category), enabled, default_enabled=DEFAULT_ENABLED
             )
         except NotificationWriteError:
             pass

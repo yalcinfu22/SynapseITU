@@ -1,83 +1,70 @@
-
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import {
-  getCurrentUserId,
-  getCurrentUserRole,
-  type UserRole,
-} from "@/lib/current-user";
+import { Suspense, type ReactNode } from "react";
+import { useAuth } from "@/components/auth-provider";
+import type { UserRole } from "@/lib/current-user";
 import { useLanguage } from "@/i18n/language-provider";
 import { commonTexts } from "@/i18n/resources/common";
+import { FrostCanvas } from "./frost-canvas";
 import { LanguageSwitcher } from "./language-switcher";
 import { RoleNavigation } from "./role-navigation";
-import { Button } from "@/components/ui/button";
 
 interface AppShellProps {
   children: ReactNode;
   role: UserRole | null;
   pathname: string;
+  verified?: boolean;
+  showInbox?: boolean;
 }
 
 export function AppShell({
   children,
   role,
   pathname,
+  verified,
+  showInbox,
 }: AppShellProps) {
   const { language } = useLanguage();
   const t = commonTexts[language];
 
-  const [menuOpen, setMenuOpen] = useState(false);
-
   return (
-    <div className="flex min-h-screen min-w-0 flex-col">
+    // On a phone the navigation is a bar at the bottom; the padding keeps content above it.
+    <div className="flex min-h-screen min-w-0 flex-col pb-16 md:pb-0">
       <a
         href="#main-content"
-        className="sr-only z-50 rounded-lg bg-[var(--primary)] px-4 py-3 text-[var(--primary-foreground)] focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+        className="sr-only z-50 rounded-full bg-[var(--primary)] px-5 py-3 text-[var(--primary-foreground)] focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
       >
         {t.skipToContent}
       </a>
 
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto w-full max-w-6xl px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link
-              href="/"
-              className="text-xl font-bold tracking-tight text-[var(--primary)]"
-            >
-              {t.brand}
-            </Link>
+      <header className="relative isolate z-30 bg-navy text-white">
+        <FrostCanvas />
 
-            <div className="flex items-center gap-2">
-              <LanguageSwitcher />
-
-              <Button
-                variant="secondary"
-                className="md:hidden"
-                aria-expanded={menuOpen}
-                aria-controls="primary-navigation"
-                onClick={() =>
-                  setMenuOpen((previous) => !previous)
-                }
-              >
-                {t.menu}
-              </Button>
-            </div>
-          </div>
-
-          <div
-            id="primary-navigation"
-            className={`mt-4 border-t border-[var(--border)] pt-3 ${
-              menuOpen ? "block" : "hidden"
-            } md:block`}
+        <div className="mx-auto flex min-h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6 md:min-h-16">
+          <Link
+            href="/"
+            className="flex shrink-0 items-center gap-2.5 text-lg font-semibold tracking-tight text-white"
           >
+            <span
+              aria-hidden="true"
+              className="flex size-9 items-center justify-center rounded-md bg-gold text-lg font-bold text-navy"
+            >
+              S
+            </span>
+            {t.brand}
+          </Link>
+
+          <div className="ml-auto flex items-center gap-2 md:gap-4">
             <RoleNavigation
               role={role}
               pathname={pathname}
-              onNavigate={() => setMenuOpen(false)}
+              verified={verified}
+              showInbox={showInbox}
             />
+
+            <LanguageSwitcher />
           </div>
         </div>
       </header>
@@ -101,14 +88,37 @@ export function CurrentUserShell({
 }: {
   children: ReactNode;
 }) {
-  const pathname = usePathname();
+  // The path only marks the active link. A route with parameters (for example
+  // /opportunities/[id]) knows its path only at request time, so the shell renders inside a
+  // Suspense boundary; until the path is known, no link is marked active.
+  return (
+    <Suspense fallback={<UserShell pathname={null}>{children}</UserShell>}>
+      <PathnameShell>{children}</PathnameShell>
+    </Suspense>
+  );
+}
 
-  const role = getCurrentUserId()
-    ? getCurrentUserRole()
-    : null;
+function PathnameShell({ children }: { children: ReactNode }) {
+  return <UserShell pathname={usePathname()}>{children}</UserShell>;
+}
+
+function UserShell({
+  children,
+  pathname,
+}: {
+  children: ReactNode;
+  pathname: string | null;
+}) {
+  const { ready, unavailable, user } = useAuth();
+  const active = ready && !unavailable && user?.id && !user.suspended ? user : null;
 
   return (
-    <AppShell role={role} pathname={pathname ?? "/"}>
+    <AppShell
+      role={active?.role ?? null}
+      verified={active?.verified}
+      showInbox={active !== null}
+      pathname={pathname ?? ""}
+    >
       {children}
     </AppShell>
   );

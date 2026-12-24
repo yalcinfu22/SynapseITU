@@ -12,10 +12,12 @@ from app.notifications.events import (
     AnswerEvent,
     ApplicationStatusEvent,
     BoostEvent,
+    DataExportEvent,
     DeadlineEvent,
     InterestEvent,
     InvalidNotificationEvent,
     ModerationEvent,
+    delivery_for,
     paid_boost_from_credit_row,
     parse_event,
 )
@@ -45,7 +47,9 @@ class NotificationStore:
     def __init__(self) -> None:
         self.users = {STUDENT.id, OWNER.id}
         self.rows: dict[tuple[UUID, str], Notification] = {}
+        self.suppressed: set[tuple[UUID, str]] = set()
         self.preferences: dict[tuple[UUID, Category], bool] = {}
+        self.emails: dict[tuple[UUID, Category], bool] = {}
         self.lock = asyncio.Lock()
         self.fail_writes = False
         self.calls = 0
@@ -65,7 +69,11 @@ class NotificationStore:
                 return DeliveryOutcome.RECIPIENT_UNAVAILABLE
             if key in self.rows:
                 return DeliveryOutcome.DUPLICATE
+            if key in self.suppressed:
+                return DeliveryOutcome.DISABLED
             if not self.preferences.get((recipient, delivery.category), default_enabled):
+                self.check_write()
+                self.suppressed.add(key)
                 return DeliveryOutcome.DISABLED
             staged = self.rows | {key: item}
             self.check_write()
@@ -124,6 +132,25 @@ class NotificationStore:
         self.preferences[recipient, category] = enabled
         return True
 
+    async def read_email_preferences(self, recipient: UUID) -> dict[Category, bool]:
+        self.calls += 1
+        return {
+            category: enabled
+            for (user, category), enabled in self.emails.items()
+            if user == recipient
+        }
+
+    async def save_email_preference(
+        self, recipient: UUID, category: Category, enabled: bool, *, default_enabled: bool
+    ) -> bool:
+        self.calls += 1
+        if recipient not in self.users:
+            return False
+        self.check_write()
+        self.preferences.setdefault((recipient, category), default_enabled)
+        self.emails[recipient, category] = enabled
+        return True
+
     def check_write(self) -> None:
         if self.fail_writes:
             raise NotificationWriteError(PRIVATE)
@@ -177,6 +204,16 @@ def service(store: NotificationStore) -> NotificationService:
             "question_boost",
             ObjectReference("post", FIRST),
         ),
+        (
+            DataExportEvent(recipient_id=STUDENT.id, job_id=FIRST, outcome="ready"),
+            "data_export_ready",
+            ObjectReference("data_export", FIRST),
+        ),
+        (
+            DataExportEvent(recipient_id=STUDENT.id, job_id=FIRST, outcome="failed"),
+            "data_export_failed",
+            ObjectReference("data_export", FIRST),
+        ),
     ],
 )
 async def test_supported_events_create_minimal_unread_notifications(
@@ -201,6 +238,7 @@ async def test_preferences_apply_to_subsequent_deliveries_and_are_caller_scoped(
         "deadlines": True,
         "moderation_outcomes": True,
         "question_boosts": True,
+        "data_exports": True,
     }
     assert all(p.enabled for p in await service.get_preferences(OWNER))
     assert await service.deliver(EVENT) is DeliveryOutcome.DISABLED
@@ -210,6 +248,60 @@ async def test_preferences_apply_to_subsequent_deliveries_and_are_caller_scoped(
         await service.deliver(AnswerEvent(recipient_id=STUDENT.id, reply_id=SECOND))
         is DeliveryOutcome.CREATED
     )
+
+
+async def test_email_switch_is_separate_from_the_in_app_switch(
+    service: NotificationService,
+) -> None:
+    assert all(p.email for p in await service.get_preferences(STUDENT))
+    await service.set_email_preference(STUDENT, "answers", False)
+    answers = {p.category: p for p in await service.get_preferences(STUDENT)}["answers"]
+    assert (answers.enabled, answers.email) == (True, False)
+    assert all(p.email for p in await service.get_preferences(OWNER))
+    # Turning in-app off keeps the stored e-mail switch.
+    await service.set_preference(STUDENT, "answers", False)
+    answers = {p.category: p for p in await service.get_preferences(STUDENT)}["answers"]
+    assert (answers.enabled, answers.email) == (False, False)
+
+
+async def test_email_switch_is_validated_like_the_in_app_switch(
+    service: NotificationService,
+) -> None:
+    with pytest.raises(ApiError) as unknown:
+        await service.set_email_preference(STUDENT, "unknown", False)
+    assert unknown.value.status == 422
+    with pytest.raises(ApiError) as admin_only:
+        await service.set_email_preference(STUDENT, "university_import_failures", False)
+    assert admin_only.value.status == 403
+    with pytest.raises(ApiError) as anonymous:
+        await service.set_email_preference(None, "answers", False)
+    assert anonymous.value.status == 401
+
+
+async def test_discussion_replies_and_both_sides_of_a_submission_have_their_own_kinds() -> None:
+    reply = delivery_for(
+        AnswerEvent(recipient_id=STUDENT.id, reply_id=FIRST, parent_kind="discussion"), NOW
+    )
+    answer = delivery_for(AnswerEvent(recipient_id=STUDENT.id, reply_id=SECOND), NOW)
+    assert (reply.category, reply.notification.kind) == ("answers", "reply")
+    assert answer.notification.kind == "answer"
+    owner, student = (
+        delivery_for(
+            parse_event(
+                "application.submitted",
+                json.dumps({"recipient_id": str(who), "application_id": str(FIRST), "side": side}),
+            ),
+            NOW,
+        )
+        for who, side in ((OWNER.id, "owner"), (STUDENT.id, "student"))
+    )
+    assert (owner.notification.kind, student.notification.kind) == (
+        "application_received",
+        "application_sent",
+    )
+    assert owner.category == student.category == "application_status"
+    assert owner.event_key != student.event_key
+    assert owner.notification.target == ObjectReference("application", FIRST)
 
 
 async def test_moderation_wire_contract_and_preference(
@@ -443,22 +535,43 @@ async def test_credit_outbox_replay_and_reward_only(service, store):
         recipient_id=STUDENT.id,
         question_id=FIRST,
         amount=10,
+        boost_payout_amount=0,
         created_at=NOW,
         delivered_at=None,
     )
     # A positive combined amount is insufficient evidence of a boost payout.
-    assert paid_boost_from_credit_row(row, boost_paid=False) is None
+    assert paid_boost_from_credit_row(row) is None
     for recipient, outcome in [
         (STUDENT, DeliveryOutcome.CREATED),
         (STUDENT, DeliveryOutcome.DUPLICATE),
         (OWNER, DeliveryOutcome.CREATED),
     ]:
-        event = paid_boost_from_credit_row(row | {"recipient_id": recipient.id}, boost_paid=True)
+        event = paid_boost_from_credit_row(
+            row | {"recipient_id": recipient.id, "boost_payout_amount": 5}
+        )
         assert event is not None
         wire = parse_event("boost.settled", event.model_dump_json())
         assert await service.deliver(wire) == outcome
     assert store.keys == [key, key, key]
     assert await service.unread_count(STUDENT) == await service.unread_count(OWNER) == 1
+
+
+async def test_paid_boost_preference_suppression_survives_replay(service):
+    event = paid_boost_from_credit_row(
+        {
+            "event_key": f"question-settled:{FIRST}",
+            "recipient_id": STUDENT.id,
+            "question_id": FIRST,
+            "amount": 10,
+            "boost_payout_amount": 5,
+        }
+    )
+    assert event is not None
+    await service.set_preference(STUDENT, "question_boosts", False)
+    assert await service.deliver(event) == DeliveryOutcome.DISABLED
+    await service.set_preference(STUDENT, "question_boosts", True)
+    assert await service.deliver(event) == DeliveryOutcome.DISABLED
+    assert await service.unread_count(STUDENT) == 0
 
 
 @pytest.mark.parametrize(
@@ -470,11 +583,12 @@ def test_credit_event_rejects_inconsistent_source_key(key):
         recipient_id=STUDENT.id,
         event_key=key,
         amount=5,
+        boost_payout_amount=5,
         created_at=NOW,
         delivered_at=None,
     )
     with pytest.raises(InvalidNotificationEvent):
-        paid_boost_from_credit_row(row, boost_paid=True)
+        paid_boost_from_credit_row(row)
     with pytest.raises(InvalidNotificationEvent):
         parse_event(
             "boost.settled",

@@ -193,11 +193,18 @@ def test_an_eligible_result_has_the_opportunity_fields_and_no_reasons(s):
             "description": "PyTorch models for MRI segmentation.",
             "institution": "ITU",
             "deadline": "2026-12-31",
+            "closes_at": None,  # this store has only the day
+            "work_time": None,
+            "location_type": None,
+            "city": None,
+            "tags": [],
+            "institution_kind": None,
         },
         "verdict": "eligible",
         "blockers": [],
         "unmet": [],
         "cannot_check": [],
+        "hidden": False,
     }
 
 
@@ -242,7 +249,7 @@ def test_a_requirement_without_profile_data_is_marked_cannot_check(s):
 def test_no_result_gives_the_hint_to_relax_the_filters(s):
     response = s.get(q="astronomy")
     assert response.status_code == 200
-    assert response.json() == {"items": [], "hint": "relax_filters"}
+    assert response.json() == {"items": [], "hint": "relax_filters", "work_time_preference": None}
 
 
 # --- Errors (NFR-19, UC-06 E1, EP-2) ---------------------------------------------------------
@@ -258,6 +265,20 @@ def test_a_failing_store_gives_the_unified_500_without_details():
     response = Session(store=BrokenStore(opportunities(), profiles())).get()
     assert response.status_code == 500 and error_code(response) == "internal_error"
     assert "database" not in response.text and "student data" not in response.text
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found():
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    response = Session(store=KeyErrorStore(opportunities(), profiles())).get()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
 
 
 # --- Keywords, filters and "eligible only" in one test (FR-35, FR-36) ------------------------

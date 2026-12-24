@@ -4,10 +4,11 @@
 are in the decision log of issue #51.
 """
 
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from conftest import (
+from ai_search_fakes import (
     TODAY,
     FakeAllowance,
     FakeSummaries,
@@ -20,8 +21,10 @@ from fastapi.testclient import TestClient
 
 from app.ai.errors import AIProviderError
 from app.ai_search.api import get_ai_search_service
+from app.ai_search.postgres import PostgresAISearch
 from app.ai_search.service import AISearchService
 from app.auth.current_user import CurrentUser, authenticate
+from app.credits.allowance import AllowancePolicy
 from app.eligibility.service import EligibilityService, InMemoryStore
 from app.main import create_app
 
@@ -70,10 +73,13 @@ class Session:
         )
         self.app = create_app()
         self.user: CurrentUser | None = STUDENT
-        self.app.dependency_overrides[authenticate] = lambda: self.user
+        self.app.dependency_overrides[authenticate] = self._authenticate
         if configured:
             self.app.dependency_overrides[get_ai_search_service] = lambda: service
         self.client = TestClient(self.app, raise_server_exceptions=False)
+
+    async def _authenticate(self) -> CurrentUser | None:
+        return self.user
 
     def run(self, user: CurrentUser | None = STUDENT, body: dict | None = None):
         self.user = user
@@ -114,15 +120,15 @@ def test_no_user_gets_401(session):
 
 
 @pytest.mark.parametrize(
-    ("user", "code"),
+    "user, expected_code",
     [(OWNER, "forbidden"), (ADMIN, "forbidden"), (SUSPENDED, "account_suspended")],
     ids=["owner", "admin", "suspended"],
 )
-def test_only_an_active_student_may_run_the_search(session, user, code):
+def test_only_an_active_student_may_run_the_search(session, user, expected_code):
     """A suspended account is refused by the current-user dependency (ADR-0004, FR-05)."""
     s = session()
     response = s.run(user=user)
-    assert response.status_code == 403 and error_code(response) == code
+    assert response.status_code == 403 and error_code(response) == expected_code
     assert s.allowance.reserve_calls == [] and s.no_ai_call
 
 
@@ -140,9 +146,8 @@ def test_without_the_other_modules_the_endpoint_answers_503_not_configured(sessi
     s = session(configured=False)
     response = s.run()
     assert response.status_code == 503 and error_code(response) == "not_configured"
-    # The API specification lists the statuses that the route really returns, 503 included.
     documented = s.app.openapi()["paths"][URL]["post"]["responses"]
-    assert set(documented) == {"200", "401", "403", "404", "422", "503"}
+    assert set(documented) == {"200", "401", "403", "404", "409", "422", "503"}
 
 
 # --- The request (D-EP-4) --------------------------------------------------------------------
@@ -172,6 +177,12 @@ def test_an_llm_ranking_returns_the_ranked_eligible_opportunities(session):
             "description": "PyTorch models for MRI segmentation.",
             "institution": "ITU",
             "deadline": None,
+            "closes_at": None,
+            "work_time": None,
+            "location_type": None,
+            "city": None,
+            "tags": [],
+            "institution_kind": None,
         },
         "reason": "Fits vision.",
         "missing_plus": [
@@ -234,7 +245,12 @@ def test_an_outcome_without_a_result_is_a_200(session, arguments, outcome):
         s.store._opportunities.clear()
     response = s.run()
     assert response.status_code == 200
-    assert response.json() == {"outcome": outcome, "mode": None, "items": []}
+    assert response.json() == {
+        "outcome": outcome,
+        "mode": None,
+        "items": [],
+        "hidden_eligible": 0,
+    }
     assert s.no_ai_call and s.allowance.settled == []
     # Only the empty pool had a reservation, and it is released.
     assert len(s.allowance.released) == (1 if outcome == "empty_pool" else 0)
@@ -250,3 +266,98 @@ def test_a_student_without_a_profile_gets_404_and_the_reservation_is_released(se
     assert str(NO_PROFILE.id) not in response.text
     assert s.allowance.settled == [] and len(s.allowance.released) == 1
     assert s.no_ai_call
+
+
+@pytest.mark.parametrize("already_claimed", [False, True])
+def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
+    make_ranker, already_claimed
+):
+    pool = AsyncMock()
+    other_reservation = uuid4()
+
+    def fetchval(query, *args):
+        if "reserve_ai_allowance" in query:
+            # p_id, the sixth parameter: the claim ID of this call.
+            return other_reservation if already_claimed else args[5]
+        return True if "finish_ai_allowance" in query else 0
+
+    pool.fetchval.side_effect = fetchval
+    _, profile = student_world()
+    eligibility = EligibilityService(
+        InMemoryStore([], [profile.model_copy(update={"student_id": str(STUDENT.id)})]),
+        today=lambda: TODAY,
+    )
+    app = create_app(
+        postgres_ai_search=PostgresAISearch(
+            pool=pool,
+            settings=AsyncMock(return_value=AllowancePolicy(monthly_limit=1)),
+            credit_balance=AsyncMock(return_value=0),
+            eligibility=eligibility,
+            summaries=FakeSummaries({str(STUDENT.id): SUMMARY}),
+            switch=FakeSwitch(True),
+            ranker=make_ranker().ranker,
+        ),
+    )
+    app.dependency_overrides[authenticate] = lambda: STUDENT
+    with TestClient(app) as client:
+        search = client.post(URL, json={"key": str(uuid4())})
+        options = client.get("/credits/ai-allowance")
+
+    assert options.status_code == 200 and options.json()["remaining_runs"] == 1
+    reserve, *finishes, usage = pool.fetchval.await_args_list
+    assert reserve.args[1] == usage.args[1] == STUDENT.id
+    if already_claimed:
+        assert search.status_code == 409
+        assert error_code(search) == "ai_search_request_already_claimed"
+        assert finishes == []
+    else:
+        assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
+        [release] = finishes
+        assert release.args[1:] == (reserve.args[6], False)
+
+
+# --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("language", "word", "example"),
+    [
+        (None, "English", "Your Python skill"),
+        ("en", "English", "Your Python skill"),
+        ("tr", "Turkish", "Python beceriniz"),
+    ],
+)
+def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word, example):
+    s = session()
+    body = {"key": str(uuid4())} | ({"language": language} if language else {})
+
+    assert s.run(body=body).json()["outcome"] == "ok"
+    system = s.parts.llm.calls[-1]["messages"][0]
+    assert system["role"] == "system"
+    assert system["content"].endswith(f"Write each reason in {word}.")
+    # The student reads the reason: it speaks to the student, with an example in the language.
+    assert "second person" in system["content"] and example in system["content"]
+
+
+def test_a_language_that_the_platform_does_not_have_is_refused(session):
+    s = session()
+    response = s.run(body={"key": str(uuid4()), "language": "de"})
+
+    assert response.status_code == 422 and error_code(response) == "validation_failed"
+    assert s.allowance.reserve_calls == [] and s.no_ai_call
+
+
+class KeyErrorStore(InMemoryStore):
+    """An adapter fault that is a LookupError too: a missing key in its own data."""
+
+    async def open_opportunities(self):
+        raise KeyError("institution_id")
+
+
+def test_a_lookup_error_of_an_adapter_is_a_500_not_profile_not_found(session):
+    # Only a missing profile is "profile_not_found". The student has a profile here.
+    s = session(store_class=KeyErrorStore)
+    response = s.run()
+    assert response.status_code == 500 and error_code(response) == "internal_error"
+    assert "institution_id" not in response.text
+    assert s.allowance.settled == [] and len(s.allowance.released) == 1

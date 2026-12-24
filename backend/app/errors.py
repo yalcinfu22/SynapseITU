@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.security_headers import response_security_headers
+
 logger = logging.getLogger(__name__)
 
 # Parts of a validation error location that say where the value came from, not which field.
@@ -114,7 +116,9 @@ async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
 async def _unexpected_error(_: Request, exc: Exception) -> JSONResponse:
     # The type only: the message may contain personal data.
     logger.error("unexpected error: %s", type(exc).__name__)
-    return _response(500, ErrorDetail(code="internal_error", message="Something went wrong."))
+    response = _response(500, ErrorDetail(code="internal_error", message="Something went wrong."))
+    response.headers.update(response_security_headers())
+    return response
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -125,11 +129,14 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 _DESCRIPTIONS = {
+    400: "The request cannot be used, for example an invalid or expired link",
     401: "Not logged in",
     403: "Not allowed",
     404: "Not found",
     409: "The record's state does not allow this",
+    410: "The record is gone for good, for example an expired download",
     422: "A field is not valid",
+    429: "Too many requests; try again later",
     500: "Unexpected error",
     503: "The service is not configured or not available",
 }
