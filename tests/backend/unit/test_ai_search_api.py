@@ -178,6 +178,11 @@ def test_an_llm_ranking_returns_the_ranked_eligible_opportunities(session):
             "institution": "ITU",
             "deadline": None,
             "closes_at": None,
+            "work_time": None,
+            "location_type": None,
+            "city": None,
+            "tags": [],
+            "institution_kind": None,
         },
         "reason": "Fits vision.",
         "missing_plus": [
