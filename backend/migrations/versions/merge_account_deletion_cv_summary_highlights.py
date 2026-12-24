@@ -1,6 +1,6 @@
 """Merge the account-erasure and CV-summary migration branches."""
 
-revision = "merge_account_deletion_cv_summary_highlights"
+revision = "merge_acct_cvsum"
 down_revision = ("account_deletion_confirmation", "cv_summary_highlights")
 branch_labels = None
 depends_on = None
