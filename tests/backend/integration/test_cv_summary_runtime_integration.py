@@ -179,15 +179,15 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
                     await asyncio.sleep(0.05)
                 else:
                     pytest.fail("Configured summary worker did not publish a ready result")
-            assert response.json() == {
-                "status": "ready",
-                "summary": {"skills": ["Python"], "interests": []},
-            }
+            # The CV has too little text for the paragraph: no second request is made.
+            lists = {"skills": ["Python"], "interests": []}
+            without_paragraph = lists | {"highlights": None, "inferred_interests": []}
+            assert response.json() == {"status": "ready", "summary": without_paragraph}
             assert response.headers["cache-control"] == "no-store"
             assert len(messages) == 2
             assert messages[0] == messages[1]
             assert messages[0][-1]["content"] == "Skills: Python"
-            assert json.loads(await port.text(str(identity))) == response.json()["summary"]
+            assert json.loads(await port.text(str(identity))) == lists
             assert (
                 await connection.fetchval("SELECT count(*) FROM cv_summary_dispatch_intents") == 0
             )
@@ -218,7 +218,7 @@ async def test_configured_summary_worker_and_reader(database, tmp_path):
                     if response.json()["status"] == "ready":
                         break
                     await asyncio.sleep(0.05)
-            assert response.json()["summary"] == {"skills": ["Python"], "interests": []}
+            assert response.json()["summary"] == without_paragraph
             assert len(messages) == 3
 
             await connection.execute(

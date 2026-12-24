@@ -1362,6 +1362,56 @@ describe("summary presentation", () => {
     ).toBeTruthy();
   });
 
+  it("shows the AI-generated paragraph and the inferred interests under a label", async () => {
+    currentDocument = { ...INITIAL_CV };
+
+    summaryResult = {
+      status: "ready",
+      summary: {
+        skills: ["Python"],
+        interests: [],
+        highlights: "Built a line follower robot with Python.",
+        inferred_interests: ["Robotics"],
+      },
+    };
+
+    renderPage();
+
+    expect(await screen.findByText(t.aiGenerated)).toBeTruthy();
+    expect(screen.getByText(t.aiGeneratedHint)).toBeTruthy();
+    expect(screen.getByText("Built a line follower robot with Python.")).toBeTruthy();
+    expect(screen.getByText(t.inferredInterests)).toBeTruthy();
+    expect(screen.getByText("Robotics")).toBeTruthy();
+  });
+
+  it.each([
+    ["no new fields", {}],
+    ["empty new fields", { highlights: null, inferred_interests: [] }],
+  ])("shows no AI-generated part for a summary with %s", async (_, extra) => {
+    currentDocument = { ...INITIAL_CV };
+
+    summaryResult = {
+      status: "ready",
+      summary: { skills: ["Python"], interests: [], ...extra },
+    };
+
+    renderPage();
+
+    expect(await screen.findByText(t.ready)).toBeTruthy();
+    expect(screen.queryByText(t.aiGenerated)).toBeNull();
+    expect(screen.queryByText(t.highlights)).toBeNull();
+    expect(screen.queryByText(t.inferredInterests)).toBeNull();
+  });
+
+  it("tells the student in both languages that the summary is used for matching", () => {
+    expect(profileTexts.en.consentIntro).toContain(
+      "The CV summary is used to match you with opportunities.",
+    );
+    expect(profileTexts.tr.consentIntro).toContain(
+      "CV özeti, sizi fırsatlarla eşleştirmek için kullanılır.",
+    );
+  });
+
   it("does not display a summary under obsolete consent", async () => {
     currentDocument = {
       ...INITIAL_CV,
