@@ -134,6 +134,7 @@ _DESCRIPTIONS = {
     403: "Not allowed",
     404: "Not found",
     409: "The record's state does not allow this",
+    410: "The record is gone for good, for example an expired download",
     422: "A field is not valid",
     429: "Too many requests; try again later",
     500: "Unexpected error",

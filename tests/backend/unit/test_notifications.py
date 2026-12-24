@@ -12,6 +12,7 @@ from app.notifications.events import (
     AnswerEvent,
     ApplicationStatusEvent,
     BoostEvent,
+    DataExportEvent,
     DeadlineEvent,
     InterestEvent,
     InvalidNotificationEvent,
@@ -203,6 +204,16 @@ def service(store: NotificationStore) -> NotificationService:
             "question_boost",
             ObjectReference("post", FIRST),
         ),
+        (
+            DataExportEvent(recipient_id=STUDENT.id, job_id=FIRST, outcome="ready"),
+            "data_export_ready",
+            ObjectReference("data_export", FIRST),
+        ),
+        (
+            DataExportEvent(recipient_id=STUDENT.id, job_id=FIRST, outcome="failed"),
+            "data_export_failed",
+            ObjectReference("data_export", FIRST),
+        ),
     ],
 )
 async def test_supported_events_create_minimal_unread_notifications(
@@ -227,6 +238,7 @@ async def test_preferences_apply_to_subsequent_deliveries_and_are_caller_scoped(
         "deadlines": True,
         "moderation_outcomes": True,
         "question_boosts": True,
+        "data_exports": True,
     }
     assert all(p.enabled for p in await service.get_preferences(OWNER))
     assert await service.deliver(EVENT) is DeliveryOutcome.DISABLED

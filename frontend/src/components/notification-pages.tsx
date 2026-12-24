@@ -122,6 +122,8 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
         </div>
         {user?.role === "admin" && item.kind === "university_import_failed" && item.target.kind === "university_import_run" &&
           <Link className="underline" href={`/administration/university-import?run=${encodeURIComponent(item.target.id)}`}>{t.importDetails}</Link>}
+        {item.target.kind === "data_export" &&
+          <Link className="underline" href="/account">{t.exportDetails}</Link>}
         {!item.read_at && <button className={secondary} disabled={pending || failed}
           onClick={() => void markRead(item.id)}>{t.markRead}</button>}
       </li>)}

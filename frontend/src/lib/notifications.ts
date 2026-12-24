@@ -1,6 +1,6 @@
 export const categories = [
   "application_status", "answers", "interest_requests", "deadlines",
-  "moderation_outcomes", "question_boosts", "university_import_failures",
+  "moderation_outcomes", "question_boosts", "university_import_failures", "data_exports",
 ] as const;
 
 export type Category = typeof categories[number];
@@ -8,7 +8,8 @@ export type NotificationKind =
   | "application_status" | "application_received" | "application_sent"
   | "answer" | "reply" | "interest_sent" | "interest_accepted"
   | "interest_declined" | "interest_withdrawn" | "deadline" | "post_hidden"
-  | "user_warned" | "question_boost" | "university_import_failed";
+  | "user_warned" | "question_boost" | "university_import_failed"
+  | "data_export_ready" | "data_export_failed";
 
 export type Notice = {
   id: string;

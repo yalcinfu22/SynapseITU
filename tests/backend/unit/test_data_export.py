@@ -1,6 +1,5 @@
-"""The data export service, its zip file and its route (#140, first phase)."""
+"""The data export service, its zip file and its routes (#140; background job of #253)."""
 
-import asyncio
 import base64
 import csv
 import io
@@ -23,6 +22,7 @@ from app.data_export.archive import (
     list_files,
 )
 from app.data_export.budget import budget, read_rows
+from app.data_export.jobs import AccountGone, ExportJob, StoredFile
 from app.data_export.service import DataExportService
 from app.errors import ApiError
 from app.main import create_app
@@ -37,8 +37,10 @@ DESC = Description("Türkçe açıklama", "English description")
 class Credentials:
     def __init__(self, stored=HASH):
         self.stored = stored
+        self.calls = 0
 
     async def password_hash(self, user_id):
+        self.calls += 1
         return self.stored
 
 
@@ -55,9 +57,44 @@ class Exporter:
         return self.files
 
 
-def service(*exporters, credentials=None, transaction=None):
+class Jobs:
+    """The job store in memory: the last job of each user, and the stored files."""
+
+    def __init__(self):
+        self.last: dict = {}
+        self.files: dict = {}
+        self.gone = False
+        self.block_on_start = False
+
+    async def latest(self, user_id):
+        return self.last.get(user_id)
+
+    async def blocking(self, user_id):
+        job = self.last.get(user_id)
+        return job if job is not None and job.state != "failed" else None
+
+    async def start(self, user_id):
+        if self.gone:
+            raise AccountGone
+        if self.block_on_start or await self.blocking(user_id) is not None:
+            return None
+        job = ExportJob(uuid4(), "preparing", NOW)
+        self.last[user_id] = job
+        return job
+
+    async def download(self, user_id, job_id):
+        return self.files.get((user_id, job_id))
+
+
+def service(*exporters, credentials=None, transaction=None, jobs=None):
     kwargs = {"transaction": transaction} if transaction else {}
-    return DataExportService(credentials or Credentials(), exporters, clock=lambda: NOW, **kwargs)
+    return DataExportService(
+        credentials or Credentials(),
+        exporters,
+        jobs=Jobs() if jobs is None else jobs,
+        clock=lambda: NOW,
+        **kwargs,
+    )
 
 
 def unzip(content: bytes) -> dict[str, bytes]:
@@ -68,7 +105,7 @@ def unzip(content: bytes) -> dict[str, bytes]:
 async def test_the_zip_has_a_readme_and_the_files_of_every_exporter():
     account = json_file("account.json", {"email": "ayse@itu.edu.tr"}, DESC)
     posts = list_files("board_posts", [{"body": "Merhaba"}], DESC)
-    archive = await service(Exporter(account), Exporter(*posts)).export(USER, PASSWORD)
+    archive = await service(Exporter(account), Exporter(*posts)).build(USER)
 
     assert archive.filename == "synapseitu-data-2026-12-18.zip"
     files = unzip(archive.content)
@@ -86,29 +123,31 @@ async def test_the_zip_has_a_readme_and_the_files_of_every_exporter():
         assert area.tr in readme and area.en in readme
 
 
-async def test_a_wrong_password_exports_nothing():
-    exporter = Exporter(json_file("account.json", {}, DESC))
+async def test_a_wrong_password_starts_nothing():
+    jobs = Jobs()
     with pytest.raises(ApiError) as error:
-        await service(exporter).export(USER, "wrong password!")
+        await service(Exporter(), jobs=jobs).start(USER, "wrong password!")
     assert (error.value.status, error.value.code) == (422, "invalid_password")
     assert [f.field for f in error.value.fields] == ["password"]
-    assert exporter.calls == []
+    assert jobs.last == {}
 
 
 async def test_a_deleted_account_is_logged_out():
     with pytest.raises(ApiError) as error:
-        await service(Exporter(), credentials=Credentials(None)).export(USER, PASSWORD)
+        await service(Exporter(), credentials=Credentials(None)).start(USER, PASSWORD)
+    assert (error.value.status, error.value.code) == (401, "not_authenticated")
+    jobs = Jobs()
+    jobs.gone = True  # deleted between the password check and the start
+    with pytest.raises(ApiError) as error:
+        await service(Exporter(), jobs=jobs).start(USER, PASSWORD)
     assert (error.value.status, error.value.code) == (401, "not_authenticated")
 
 
-async def test_a_failing_exporter_gives_no_partial_zip_and_no_details():
+async def test_a_failing_exporter_raises_and_gives_no_zip():
     first = Exporter(json_file("account.json", {}, DESC))
-    failing = Exporter(fail=RuntimeError("private diagnostic: connection to 10.0.0.5"))
-    with pytest.raises(ApiError) as error:
-        await service(first, failing).export(USER, PASSWORD)
-    assert (error.value.status, error.value.code) == (503, "export_unavailable")
-    assert "private diagnostic" not in str(error.value)
-    assert error.value.__cause__ is None
+    failing = Exporter(fail=RuntimeError("private diagnostic"))
+    with pytest.raises(RuntimeError):
+        await service(first, failing).build(USER)
 
 
 async def test_every_exporter_runs_in_one_transaction():
@@ -126,14 +165,14 @@ async def test_every_exporter_runs_in_one_transaction():
             events.append("export")
             return []
 
-    await service(Recording(), Recording(), transaction=Transaction).export(USER, PASSWORD)
+    await service(Recording(), Recording(), transaction=Transaction).build(USER)
     assert events == ["begin", "export", "export", "end"]
 
 
 async def test_two_exporters_cannot_write_the_same_file():
     same = json_file("account.json", {}, DESC)
     with pytest.raises(RuntimeError):
-        await service(Exporter(same), Exporter(same)).export(USER, PASSWORD)
+        await service(Exporter(same), Exporter(same)).build(USER)
 
 
 def test_files_are_readable_dates_ids_nested_values_and_turkish_letters():
@@ -166,7 +205,7 @@ def test_an_empty_list_gives_no_file():
     assert csv_file("x.csv", [], DESC).content == "\ufeff\n".encode()
 
 
-# --- The route ---
+# --- The routes ---
 
 
 class Route:
@@ -179,24 +218,25 @@ class Route:
         return self.client.post("/data-exports", json=body)
 
 
-def test_the_route_answers_with_the_zip_and_is_not_cached():
-    files = Exporter(json_file("account.json", {"name": "Ayşe"}, DESC))
-    resp = Route(service(files)).post({"password": PASSWORD})
+def test_the_start_answers_202_with_a_job_in_preparation_and_is_not_cached():
+    exporter = Exporter(json_file("account.json", {"name": "Ayşe"}, DESC))
+    jobs = Jobs()
+    resp = Route(service(exporter, jobs=jobs)).post({"password": PASSWORD})
 
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 202, resp.text
     assert resp.headers["cache-control"] == "no-store"
     body = resp.json()
-    assert body["filename"] == "synapseitu-data-2026-12-18.zip"
-    assert body["content_type"] == "application/zip"
-    content = unzip(base64.b64decode(body["content_base64"]))
-    assert json.loads(content["account.json"]) == {"name": "Ayşe"}
-    assert files.calls == [USER]
+    assert body["state"] == "preparing"
+    assert body["id"] == str(jobs.last[USER.id].id)
+    assert datetime.fromisoformat(body["next_export_at"]) == NOW + timedelta(hours=24)
+    assert body["expires_at"] is None
+    assert exporter.calls == []  # the worker builds the zip, not the request
 
 
 @pytest.mark.parametrize("role", ["student", "owner", "admin"])
 def test_every_logged_in_role_can_export(role):
     user = CurrentUser(id=uuid4(), role=role, verified=False)
-    assert Route(service(Exporter()), user).post({"password": PASSWORD}).status_code == 200
+    assert Route(service(Exporter()), user).post({"password": PASSWORD}).status_code == 202
 
 
 def test_a_visitor_and_a_suspended_account_are_refused():
@@ -216,18 +256,84 @@ def test_a_wrong_or_missing_password_is_a_422():
     assert (resp.status_code, resp.json()["error"]["code"]) == (422, "validation_failed")
 
 
-def test_without_storage_the_route_is_not_configured():
-    resp = Route(None).post({"password": PASSWORD})
+def test_without_storage_the_routes_are_not_configured():
+    route = Route(None)
+    resp = route.post({"password": PASSWORD})
+    assert (resp.status_code, resp.json()["error"]["code"]) == (503, "not_configured")
+    resp = route.client.get("/data-exports/latest")
+    assert (resp.status_code, resp.json()["error"]["code"]) == (503, "not_configured")
+    resp = route.client.get(f"/data-exports/{uuid4()}/file")
     assert (resp.status_code, resp.json()["error"]["code"]) == (503, "not_configured")
 
 
 async def test_a_user_without_data_still_gets_the_readme():
-    files = unzip((await service(Exporter()).export(USER, PASSWORD)).content)
+    files = unzip((await service(Exporter()).build(USER)).content)
     assert set(files) == {"README.txt"}
     assert "Files:\n-\n" in files["README.txt"].decode()
 
 
-# --- Review of #183: formula cells, one export at a time, size limit ---
+def test_the_latest_export_is_null_before_the_first_one():
+    route = Route(service(Exporter()))
+    resp = route.client.get("/data-exports/latest")
+    assert resp.status_code == 200 and resp.json() is None
+    route.post({"password": PASSWORD})
+    assert route.client.get("/data-exports/latest").json()["state"] == "preparing"
+
+
+def test_a_ready_export_shows_until_when_it_can_be_downloaded():
+    jobs = Jobs()
+    expires = NOW + timedelta(hours=25)
+    jobs.last[USER.id] = ExportJob(uuid4(), "ready", NOW, NOW + timedelta(hours=1), expires)
+    body = Route(service(Exporter(), jobs=jobs)).client.get("/data-exports/latest").json()
+    assert body["state"] == "ready"
+    assert datetime.fromisoformat(body["expires_at"]) == expires
+
+
+def test_a_failed_export_does_not_make_the_user_wait():
+    jobs = Jobs()
+    jobs.last[USER.id] = ExportJob(uuid4(), "failed", NOW, NOW)
+    route = Route(service(Exporter(), jobs=jobs))
+    assert route.client.get("/data-exports/latest").json()["next_export_at"] is None
+    assert route.post({"password": PASSWORD}).status_code == 202
+
+
+def test_the_file_is_given_only_to_its_user():
+    jobs = Jobs()
+    job_id = uuid4()
+    content = b"PK zip bytes"
+    jobs.files[(USER.id, job_id)] = StoredFile("ready", "synapseitu-data-2026-12-18.zip", content)
+
+    resp = Route(service(Exporter(), jobs=jobs)).client.get(f"/data-exports/{job_id}/file")
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["cache-control"] == "no-store"
+    body = resp.json()
+    assert body["filename"] == "synapseitu-data-2026-12-18.zip"
+    assert base64.b64decode(body["content_base64"]) == content
+
+    other = CurrentUser(id=uuid4(), role="student", verified=True)
+    resp = Route(service(Exporter(), jobs=jobs), other).client.get(f"/data-exports/{job_id}/file")
+    assert (resp.status_code, resp.json()["error"]["code"]) == (404, "export_not_found")
+    resp = Route(service(Exporter(), jobs=jobs), None).client.get(f"/data-exports/{job_id}/file")
+    assert resp.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("state", "status", "code"),
+    [
+        ("expired", 410, "export_expired"),
+        ("preparing", 409, "export_not_ready"),
+        ("failed", 409, "export_not_ready"),
+    ],
+)
+def test_a_file_that_is_not_ready_or_expired_is_not_given(state, status, code):
+    jobs = Jobs()
+    job_id = uuid4()
+    jobs.files[(USER.id, job_id)] = StoredFile(state)
+    resp = Route(service(Exporter(), jobs=jobs)).client.get(f"/data-exports/{job_id}/file")
+    assert (resp.status_code, resp.json()["error"]["code"]) == (status, code)
+
+
+# --- Review of #183: formula cells and the size limit ---
 
 
 @pytest.mark.parametrize(
@@ -258,95 +364,58 @@ def test_ordinary_text_and_numbers_stay_unchanged_in_csv():
     assert table[0] == {"title": "a = b", "score": "-3", "note": "Selam @herkes", "share": "-0.5"}
 
 
-class Clock:
-    def __init__(self):
-        self.now = NOW
-
-    def __call__(self):
-        return self.now
-
-
-async def test_a_second_export_within_the_pause_is_refused_before_the_password_check():
-    clock = Clock()
+async def test_a_second_export_within_24_hours_is_refused_before_the_password_check():
     credentials = Credentials()
-    export = DataExportService(credentials, [Exporter()], clock=clock)
-    await export.export(USER, PASSWORD)
+    jobs = Jobs()
+    export = service(Exporter(), credentials=credentials, jobs=jobs)
+    await export.start(USER, PASSWORD)
+    assert credentials.calls == 1
 
-    credentials.stored = None  # a password check would now answer 401
     with pytest.raises(ApiError) as err:
-        await export.export(USER, PASSWORD)
+        await export.start(USER, PASSWORD)
     assert (err.value.status, err.value.code) == (429, "export_rate_limited")
+    assert credentials.calls == 1  # Argon2id is not run again
 
     other = CurrentUser(id=uuid4(), role="owner", verified=True)
-    credentials.stored = HASH
-    await export.export(other, PASSWORD)  # the pause is for each user
-
-    clock.now = NOW + timedelta(minutes=1)
-    await export.export(USER, PASSWORD)
+    await export.start(other, PASSWORD)  # the rule is for each user
 
 
-async def test_a_wrong_password_does_not_start_the_pause():
-    export = DataExportService(Credentials(), [Exporter()], clock=Clock())
-    with pytest.raises(ApiError):
-        await export.export(USER, "wrong password!")
-    await export.export(USER, PASSWORD)
-
-
-async def test_one_export_at_a_time_for_each_user():
-    started, release = asyncio.Event(), asyncio.Event()
-
-    class Slow:
-        async def export(self, user):
-            started.set()
-            await release.wait()
-            return []
-
-    export = DataExportService(Credentials(), [Slow()], clock=Clock())
-    first = asyncio.create_task(export.export(USER, PASSWORD))
-    await started.wait()
+async def test_the_job_store_has_the_last_word_on_two_starts_at_once():
+    jobs = Jobs()
+    jobs.block_on_start = True  # another start passed the first check a moment earlier
     with pytest.raises(ApiError) as err:
-        await export.export(USER, PASSWORD)
+        await service(Exporter(), jobs=jobs).start(USER, PASSWORD)
     assert err.value.code == "export_rate_limited"
-    release.set()
-    await first
 
 
-async def test_files_over_the_size_limit_give_no_zip():
-    big = json_file("board_posts.json", ["x" * 600], DESC)
-    export = DataExportService(Credentials(), [Exporter(big)], clock=Clock(), max_content_bytes=500)
-    with pytest.raises(ApiError) as err:
-        await export.export(USER, PASSWORD)
-    assert (err.value.status, err.value.code) == (503, "export_too_large")
+async def test_a_wrong_password_does_not_use_the_export_of_the_day():
+    export = service(Exporter())
+    with pytest.raises(ApiError):
+        await export.start(USER, "wrong password!")
+    await export.start(USER, PASSWORD)
 
 
 def test_the_route_answers_429_for_a_second_export():
     route = Route(service(Exporter()))
-    assert route.post({"password": PASSWORD}).status_code == 200
+    assert route.post({"password": PASSWORD}).status_code == 202
     resp = route.post({"password": PASSWORD})
     assert (resp.status_code, resp.json()["error"]["code"]) == (429, "export_rate_limited")
 
 
-async def test_a_too_large_or_failed_export_also_starts_the_pause():
+async def test_files_over_the_size_limit_give_no_zip():
     big = json_file("board_posts.json", ["x" * 600], DESC)
-    for exporter in (Exporter(big), Exporter(fail=RuntimeError("db down"))):
-        export = DataExportService(Credentials(), [exporter], clock=Clock(), max_content_bytes=500)
-        with pytest.raises(ApiError) as err:
-            await export.export(USER, PASSWORD)
-        assert err.value.status == 503
-        with pytest.raises(ApiError) as err:  # repeating it at once does no work again
-            await export.export(USER, PASSWORD)
-        assert err.value.code == "export_rate_limited"
-        assert len(exporter.calls) == 1
+    export = DataExportService(Credentials(), [Exporter(big)], max_content_bytes=500)
+    with pytest.raises(ApiError) as err:
+        await export.build(USER)
+    assert (err.value.status, err.value.code) == (503, "export_too_large")
 
 
 async def test_the_exporters_after_the_size_limit_do_not_run():
     big = json_file("board_posts.json", ["x" * 600], DESC)
     later = Exporter()
-    export = DataExportService(
-        Credentials(), [Exporter(big), later], clock=Clock(), max_content_bytes=500
-    )
+    export = DataExportService(Credentials(), [Exporter(big), later], max_content_bytes=500)
     with pytest.raises(ApiError) as err:
-        await export.export(USER, PASSWORD)
+        await export.build(USER)
     assert err.value.code == "export_too_large"
     assert later.calls == []
 
