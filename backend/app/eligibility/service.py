@@ -97,6 +97,7 @@ class SearchResult:
     items: list[Evaluation]
     hint: str | None = None  # "relax_filters" when there is no result (FR-35)
     hidden_ids: set[str] = field(default_factory=set)  # items that the student hid
+    work_time: str | None = None  # the working time of the profile preferences
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,37 @@ def _name_key(name: str | None) -> str:
     ``lower`` or ``casefold`` keeps them apart), and ğ, ü, ş, ö, ç lose their marks.
     """
     return " ".join(fold(name or "").split())
+
+
+# Filters that compare a value exactly; each is named like the field of the opportunity.
+EXACT_FILTERS = ("work_time", "location_type", "institution_kind")
+
+
+def _filtered(opportunities: list[Opportunity], filters: dict[str, str]) -> list[Opportunity]:
+    """The opportunities that match every filter that is given; an empty text is no filter.
+
+    The institution, the city and the topic are found by a part of the text, in any case and
+    with or without the Turkish letters (``_name_key``). A flexible opportunity matches a
+    full-time or a part-time filter too: the student can do it either way. An opportunity
+    without the detail does not match a filter on it.
+    """
+    found = opportunities
+    institution = _name_key(filters.get("institution"))
+    if institution:
+        found = [o for o in found if institution in _name_key(o.institution)]
+    city = _name_key(filters.get("city"))
+    if city:
+        found = [o for o in found if city in _name_key(o.city)]
+    tag = _name_key(filters.get("tag"))
+    if tag:
+        found = [o for o in found if any(tag in _name_key(t) for t in o.tags)]
+    for name in EXACT_FILTERS:
+        wanted = filters.get(name)
+        if not wanted:
+            continue
+        accepted = {wanted, "flexible"} if name == "work_time" else {wanted}
+        found = [o for o in found if getattr(o, name) in accepted]
+    return found
 
 
 class EligibilityService:
@@ -152,9 +184,7 @@ class EligibilityService:
         if not include_hidden:
             opportunities = [o for o in opportunities if o.id not in marks]
 
-        institution = _name_key((filters or {}).get("institution"))
-        if institution:  # an empty text is no filter
-            opportunities = [o for o in opportunities if institution in _name_key(o.institution)]
+        opportunities = _filtered(opportunities, filters or {})
 
         if tokenize(query):
             opportunities = best_matches(query, opportunities, Opportunity.search_text)
@@ -164,7 +194,9 @@ class EligibilityService:
         if eligible_only:
             items = [e for e in items if e.verdict is Verdict.ELIGIBLE]
         hidden_ids = {e.opportunity.id for e in items if e.opportunity.id in marks}
-        return SearchResult(items, None if items else "relax_filters", hidden_ids)
+        return SearchResult(
+            items, None if items else "relax_filters", hidden_ids, profile.work_time
+        )
 
     async def eligible_pool(self, student_id: str) -> list[Evaluation]:
         """The one interface for the AI search (FR-37).

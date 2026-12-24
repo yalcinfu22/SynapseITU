@@ -13,16 +13,10 @@ const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)] 
 
 export function NotificationPage({ preferences = false }: { preferences?: boolean }) {
   const { ready, user, unavailable } = useAuth();
-  const { language, setLanguage, t } = useNotificationLanguage();
+  const { language, t } = useNotificationLanguage();
   return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-3xl flex-1 space-y-4 px-4 py-6 sm:px-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{preferences ? t.preferences : t.inbox}</h1>
-      <label>{t.language}
-        <select value={language} onChange={event => setLanguage(event.target.value === "tr" ? "tr" : "en")}
-          className="ml-3 rounded-md border border-[var(--input-border)] bg-[var(--surface)] p-2">
-          <option value="en">English</option><option value="tr">Türkçe</option>
-        </select>
-      </label>
     </div>
     {!ready ? <p role="status" className={PANEL}>{t.loading}</p> : unavailable || !user?.id || user.suspended ?
       <div className={`${PANEL} space-y-2`}><p>{t.signIn}</p><Link className="text-action" href="/login">{t.login}</Link></div> :
@@ -122,6 +116,8 @@ function InboxRows({ path, setCursor }: { path: string; setCursor: (notice?: Not
         </div>
         {user?.role === "admin" && item.kind === "university_import_failed" && item.target.kind === "university_import_run" &&
           <Link className="underline" href={`/administration/university-import?run=${encodeURIComponent(item.target.id)}`}>{t.importDetails}</Link>}
+        {item.target.kind === "data_export" &&
+          <Link className="underline" href="/account">{t.exportDetails}</Link>}
         {!item.read_at && <button className={secondary} disabled={pending || failed}
           onClick={() => void markRead(item.id)}>{t.markRead}</button>}
       </li>)}
@@ -143,14 +139,15 @@ function Preferences() {
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  async function save(preference: Preference) {
+  async function save(preference: Preference, channel: "preference" | "email") {
     if (busy.current || failed || !isCurrent()) return;
     busy.current = true;
     setPending(true);
     setSaved(false);
     try {
+      const current = channel === "email" ? preference.email !== false : preference.enabled;
       const updated = await updateNotification<Preference>({
-        kind: "preference", category: preference.category, enabled: !preference.enabled,
+        kind: channel, category: preference.category, enabled: !current,
       });
       if (!isCurrent()) return;
       data.replace(updated, item => item.category === preference.category);
@@ -172,9 +169,21 @@ function Preferences() {
       {data.items.filter(item => categories.includes(item.category)).map(item =>
         <li key={item.category} className="flex flex-wrap items-center justify-between gap-4 py-4">
           <span>{t.categories[item.category]}</span>
-          <button type="button" role="switch" aria-label={t.categories[item.category]} aria-checked={item.enabled}
-            className={item.enabled ? primary : secondary} disabled={pending || failed}
-            onClick={() => void save(item)}>{item.enabled ? t.enabled : t.disabled}</button>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-[var(--muted)]">{t.inApp}</span>
+            <button type="button" role="switch" aria-label={t.categories[item.category]} aria-checked={item.enabled}
+              className={item.enabled ? primary : secondary} disabled={pending || failed}
+              onClick={() => void save(item, "preference")}>{item.enabled ? t.enabled : t.disabled}</button>
+            {"email" in item && <>
+              <span className="text-sm text-[var(--muted)]">{t.email}</span>
+              {/* A copy needs the in-app notice, so e-mail is off while the inbox switch is. */}
+              <button type="button" role="switch" aria-label={t.emailLabel(t.categories[item.category])}
+                aria-checked={item.enabled && item.email !== false}
+                className={item.enabled && item.email !== false ? primary : secondary}
+                disabled={pending || failed || !item.enabled}
+                onClick={() => void save(item, "email")}>{item.enabled && item.email !== false ? t.enabled : t.disabled}</button>
+            </>}
+          </div>
         </li>)}
     </ul>
   </div>;

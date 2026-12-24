@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from sqlalchemy import make_url
 
+from app.admin.ai_usage import UsageReader, create_ai_usage_router
 from app.admin.api import create_admin_router
 from app.admin.moderation_api import moderation_router
 from app.admin.moderation_delivery import deliver_moderation_notices
@@ -26,7 +27,9 @@ from app.ai_search.runtime import build_ai_search
 from app.applications.api import router as applications_router
 from app.applications.db_repository import (
     SqlApplicationRepository,
+    SqlContacts,
     SqlInterestRequestRepository,
+    SqlPeople,
 )
 from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
@@ -52,7 +55,9 @@ from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
 from app.data_export.account import AccountExporter, ProfileExporter, SqlCredentials
 from app.data_export.api import router as data_export_router
+from app.data_export.jobs import SqlExportJobs
 from app.data_export.service import DataExportService
+from app.data_export.worker import ExportWorker
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.delivery_worker import ENABLE_ENV
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
@@ -67,6 +72,7 @@ from app.knowledge_search.db_repository import SqlKnowledgeSearchRepository
 from app.knowledge_search.service import KnowledgeSearchService
 from app.mailer import Mailer
 from app.notifications.api import create_notification_router
+from app.notifications.email import NotificationMailer, deliver_notification_mails
 from app.notifications.producers import (
     ApplicationNotifications,
     BoardNotifications,
@@ -85,10 +91,14 @@ from app.profiles.cv_api import router as cv_router
 from app.profiles.cv_pdf import PdfTextExtractor
 from app.profiles.cv_summary_api import router as cv_summary_router
 from app.profiles.cv_summary_repository import CvSummaryGenerator
+from app.profiles.export import CvExporter
 from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.suggestions.api import router as suggestions_router
+from app.suggestions.db_repository import SqlSuggestionRepository
+from app.suggestions.service import SuggestionService
 from app.university_import.admin_api import create_admin_import_router
 from app.university_import.admin_runtime import ImportStatusReader
 from app.university_import.failure_notifications import deliver_import_failure_notices
@@ -119,6 +129,7 @@ def create_app(
     credit_options_reader: CreditOptionsReader | None = None,
     postgres_ai_search: PostgresAISearch | None = None,
     ai_ranker: Ranker | None = None,
+    ai_usage_reader: UsageReader | None = None,
     chat_config: ChatRuntimeConfig | None = None,
     discovery_gateway: DiscoveryGateway | None = None,
 ) -> FastAPI:
@@ -244,12 +255,14 @@ def create_app(
             opportunity_service,
             profiles=eligibility_store,
             memberships=board_service,
+            people=SqlPeople(database),
             events=ApplicationNotifications(database.session) if notification_delivery else None,
         )
         interest_request_service = InterestRequestService(
             SqlInterestRequestRepository(database),
             opportunity_service,
             directory=SqlUserDirectory(database),
+            contacts=SqlContacts(database),
             events=InterestNotifications(database.session) if notification_delivery else None,
         )
         # Without an embedding service the search answers from full text alone (FR-52).
@@ -258,19 +271,29 @@ def create_app(
             build_embedding_client(),
             switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
-        # Each module exports its own tables (#140), all from one read-only snapshot.
-        data_export_service = DataExportService(
-            SqlCredentials(database),
-            [
-                AccountExporter(database),
-                ProfileExporter(database),
-                ApplicationsExporter(database),
-                OpportunitiesExporter(database),
-                BoardsExporter(database),
-                HiddenOpportunitiesExporter(database),
-            ],
-            transaction=database.snapshot,
-        )
+        # Each module exports its own tables (#140), all from one read-only snapshot. A test
+        # can give its own service.
+        if data_export_service is None:
+            data_export_service = DataExportService(
+                SqlCredentials(database),
+                [
+                    AccountExporter(database),
+                    ProfileExporter(database),
+                    CvExporter(
+                        database,
+                        lambda: getattr(app.state.profile_runtime, "cv_storage", None),
+                        consent_version=profile_config.consent_policy.version
+                        if profile_config
+                        else None,
+                    ),
+                    ApplicationsExporter(database),
+                    OpportunitiesExporter(database),
+                    BoardsExporter(database),
+                    HiddenOpportunitiesExporter(database),
+                ],
+                jobs=SqlExportJobs(session_factory(engine)),
+                transaction=database.snapshot,
+            )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
     if (
@@ -297,10 +320,23 @@ def create_app(
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
     app.state.data_export_service = data_export_service
+    app.state.data_export_worker = None
+    if engine is not None and data_export_service is not None:
+        # Builds the exports, removes the expired files and sends their notices (#253).
+        export_sessions = session_factory(engine)
+        app.state.data_export_worker = ExportWorker(
+            SqlExportJobs(export_sessions), data_export_service, PostgresOutbox(export_sessions)
+        )
+        app.state.background_jobs.append(app.state.data_export_worker.run)
+    # The catalogue answers without a database; with one, published data adds its terms.
+    app.state.suggestion_service = SuggestionService(
+        SqlSuggestionRepository(Database(engine)) if engine is not None else None
+    )
 
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
         app.include_router(create_notification_router(notifications))
+        app.include_router(create_ai_usage_router(ai_usage_reader or app.state.ai_usage_reader))
         app.state.background_jobs.append(
             lambda: deliver_import_failure_notices(session_factory(engine))
         )
@@ -319,6 +355,11 @@ def create_app(
         app.include_router(create_admin_import_router(import_status_connection))
         sessions = session_factory(engine)
         app.include_router(create_admin_router(sessions))
+        if notification_delivery and mailer is not None:
+            # E-mail copies of the notices that the delivery worker created.
+            notice_mailer = NotificationMailer(sessions, mailer, auth.transport.origin)
+            app.state.notification_mailer = notice_mailer
+            app.state.background_jobs.append(lambda: deliver_notification_mails(notice_mailer))
         if moderation_enabled:
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
@@ -347,6 +388,7 @@ def create_app(
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(catalogue_router)
+    app.include_router(suggestions_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)

@@ -8,8 +8,9 @@ Only IDs, timestamps and allowed enum values enter the outbox payload. The servi
 
 | Producer and trigger | Topic / preference category | Stable notification identity and destination |
 | --- | --- | --- |
-| WBS-6.1 application status history (#73) | application.status_changed / application_status | Both #73 callbacks receive the history row in the application transaction. Use its ID for the transition. Notify the owner on submission or student withdrawal, and the student on every other change. Link to the application. |
-| WBS-9.1 post_created (#70/#71) for an answer to a question | board.answer_created / answers | Notify the question author only for a reply to a question. Skip discussion replies, self-replies and deleted authors. Use the reply ID for identity and navigation. Credits own answer acceptance and vote changes; reports go to the admin queue. |
+| WBS-6.1 application submission (#73, #178) | application.submitted / application_status | One event per side, keyed by application ID and side: the owner gets `application_received` and the student a confirmation, `application_sent`. Link to the application. |
+| WBS-6.1 application status history (#73) | application.status_changed / application_status | The status callback receives the history row in the application transaction. Use its ID for the transition. Notify the owner on student withdrawal and the student on every other change. The person who made the change gets no notice of it. Link to the application. |
+| WBS-9.1 post_created (#70/#71) for a reply to a question or discussion | board.answer_created / answers | Notify the thread author: kind `answer` for a question, `reply` for a discussion (`parent_kind`; older payloads mean a question). Skip self-replies and deleted authors. Use the reply ID for identity and navigation. Credits own answer acceptance and vote changes; reports go to the admin queue. |
 | WBS-6.1 interest_request_sent and interest_request_decided (#74) | interest.changed / interest_requests | Use request ID and phase. Notify the receiver on send or withdrawal and the sender on acceptance or decline. Read the decision phase from request.status and link to the request. |
 | WBS-12.1 deadline producer, coordinated with WBS-5.1/6.1 | deadline.approaching / deadlines | Use the opportunity ID and normalized UTC deadline instant. The object is the opportunity. |
 | WBS-2.2 resolution | moderation.outcome / moderation_outcomes | Preserve the existing moderation:<report UUID> key and report_id, recipient_id and outcome (post_hidden or user_warned). This points to a future recipient-scoped outcome view. Confirm its route with Furkan and retain the Admin report authorization boundary. |
@@ -50,7 +51,8 @@ before serving with the producers or processing jobs.
 Run `docker compose --profile notifications up notification-worker`, or
 `python -m app.delivery_worker --once` from the backend environment to run one bounded pass. The
 worker uses `DATABASE_URL` and `SYNAPSEITU_NOTIFICATION_INTERVAL` (default 30 seconds, 1–3600).
-It consumes `application.status_changed`, `board.answer_created` and `interest.changed`.
+It consumes `application.status_changed`, `application.submitted`, `board.answer_created` and
+`interest.changed`.
 Interest requests reuse the participant checks from #109/#177 and the transaction-bound
 user directory from #173. New requests and withdrawals notify the receiver. Acceptance
 and decline notify the initiator. The `interest_requests` preference applies at delivery
@@ -63,6 +65,23 @@ five-minute `SKIP LOCKED` lease, then locks the recipient before checking claim 
 writing the receipt, inbox row and queue outcome together. A failed write rolls back that delivery
 transaction and the lease makes the intent eligible again. Four abandoned or failed attempts exhaust
 the intent. Terminal outcomes clear the payload. Polling logs report failure types only.
+
+## E-mail copies
+
+Each created in-app notice can also go to the recipient's e-mail address. When the worker
+creates a notice, it queues one `notification.email` job in the same transaction, unless the
+recipient turned e-mail off for the category (`notification_preferences.email_enabled`;
+on when no row exists). There is no copy without the in-app notice, so turning a category off
+in the inbox also stops its e-mails. `PUT /notifications/preferences/{category}/email` with
+`{"enabled": false}` changes only the e-mail switch; both preference answers carry `email`.
+
+The API process sends the copies with the shared mailer when
+`SYNAPSEITU_NOTIFICATION_DELIVERY=enabled` and SMTP is configured
+(`app/notifications/email.py`). The job payload holds only the notice ID. The mail names
+the kind of notice in Turkish and English and links to `/inbox`; it never contains another
+person's name, e-mail or text. The SMTP fence of the verification mail applies: a failure
+before submission is retried after 30 s, 2 and 8 minutes; an uncertain one is not resent.
+A suspended or deleted recipient gets no mail.
 
 For local PostgreSQL coverage, set `SYNAPSEITU_TEST_POSTGRES=1` and run
 `pytest ../tests/backend/integration/test_notification_delivery_storage.py` from `backend`.

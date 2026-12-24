@@ -51,6 +51,10 @@ def _recipient(
 Actor = Annotated[CurrentUser, Depends(_recipient)]
 
 
+def _current(items: tuple[NotificationPreference, ...], category: str) -> NotificationPreference:
+    return next(item for item in items if item.category == category)
+
+
 def create_notification_router(service: NotificationService) -> APIRouter:
     router = APIRouter(
         prefix="/notifications",
@@ -94,6 +98,14 @@ def create_notification_router(service: NotificationService) -> APIRouter:
         category: Category, data: PreferenceUpdate, actor: Actor
     ) -> NotificationPreference:
         await service.set_preference(actor, category, data.enabled)
-        return NotificationPreference(category, data.enabled)
+        return _current(await service.get_preferences(actor), category)
+
+    @router.put("/preferences/{category}/email", responses=error_responses(404))
+    async def set_email_preference(
+        category: Category, data: PreferenceUpdate, actor: Actor
+    ) -> NotificationPreference:
+        """Turn the e-mail copy of the category's notices on or off."""
+        await service.set_email_preference(actor, category, data.enabled)
+        return _current(await service.get_preferences(actor), category)
 
     return router

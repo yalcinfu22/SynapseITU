@@ -171,6 +171,12 @@ def test_valid_preferences():
     ]
 
 
+@pytest.mark.parametrize("work_time", ["full_time", "part_time", "flexible", None])
+def test_the_working_time_preference(work_time):
+    assert ProfilePreferences(work_time=work_time).work_time == work_time
+    assert ProfilePreferences().work_time is None  # a profile saved before it has none
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -178,6 +184,7 @@ def test_valid_preferences():
         {"locations": [123]},
         {"opportunity_types": [""]},
         {"opportunity_types": [None]},
+        {"work_time": "weekends"},
         {"unexpected": True},
     ],
 )
@@ -226,3 +233,36 @@ def test_complete_profile_can_round_trip_through_json():
     restored = ProfileData.model_validate_json(profile.model_dump_json())
 
     assert restored == profile
+
+
+def test_languages_are_normalized_iso_codes_with_cefr_levels():
+    profile = ProfileData(
+        languages=[{"code": " EN ", "level": "b2"}, {"code": "tr", "level": "C2"}]
+    )
+
+    assert [(entry.code, entry.level) for entry in profile.languages] == [
+        ("en", "B2"),
+        ("tr", "C2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"code": "english", "level": "B2"},
+        {"code": "e1", "level": "B2"},
+        {"code": "zz", "level": "B2"},  # two letters, but not an ISO 639-1 code
+        {"code": "QQ", "level": "B2"},
+        {"code": "en", "level": "native"},
+        {"code": "en"},
+        {"code": "en", "level": "B2", "certificate": "IELTS"},
+    ],
+)
+def test_invalid_language_entries_are_rejected(entry):
+    with pytest.raises(ValidationError):
+        ProfileData(languages=[entry])
+
+
+def test_a_language_can_be_listed_once():
+    with pytest.raises(ValidationError, match="once"):
+        ProfileData(languages=[{"code": "en", "level": "B1"}, {"code": "EN", "level": "C1"}])

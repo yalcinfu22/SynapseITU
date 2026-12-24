@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from postgres import drop_database, new_database, query, requires_postgres, url
+from postgres import drop_database, export_data, new_database, query, requires_postgres, url
 from sqlalchemy import text
 
 from app.applications import export as applications_export
@@ -77,9 +77,11 @@ def seeded():
             T0,
         )
     run(
-        "INSERT INTO student_profiles (user_id, skills, preferences) VALUES ($1, $2, $3)",
+        "INSERT INTO student_profiles (user_id, skills, languages, preferences)"
+        " VALUES ($1, $2, $3, $4)",
         ids["ayse"],
         json.dumps(["Python", "Görüntü işleme"]),
+        json.dumps([{"code": "en", "level": "B2"}]),
         json.dumps({"remote": True}),
     )
     run(
@@ -217,8 +219,9 @@ def seeded():
 def export(db, user_id, role, password=PASSWORD):
     app = create_app(database_url=url(db))
     app.dependency_overrides[authenticate] = lambda: CurrentUser(user_id, role, True)
+    query(db, "DELETE FROM data_export_jobs WHERE user_id = $1", user_id)
     with TestClient(app) as client:
-        return client.post("/data-exports", json={"password": password})
+        return export_data(client, password, db)
 
 
 def files_of(resp) -> dict[str, str]:
@@ -260,6 +263,7 @@ def test_a_student_gets_every_area_with_own_data(seeded):
         "email_verified_at": T0.isoformat(),
     }
     assert json.loads(files["profile.json"])["skills"] == ["Python", "Görüntü işleme"]
+    assert json.loads(files["profile.json"])["languages"] == [{"code": "en", "level": "B2"}]
 
     [application] = json.loads(files["applications.json"])
     assert application["opportunity"] == "Görüntü işleme asistanı"
@@ -453,7 +457,7 @@ async def test_an_application_saved_during_the_export_is_not_seen_half(seeded, m
             [applications_export.ApplicationsExporter(database)],
             transaction=database.snapshot,
         )
-        archive = await service.export(CurrentUser(deniz, "student", True), PASSWORD)
+        archive = await service.build(CurrentUser(deniz, "student", True))
     finally:
         await engine.dispose()
         query(db, "DELETE FROM application_events WHERE application_id = $1", application)
@@ -496,7 +500,7 @@ async def test_a_large_export_stops_while_its_first_rows_are_read(seeded, monkey
             max_content_bytes=10,
         )
         with pytest.raises(ApiError) as err:
-            await service.export(CurrentUser(ids["ayse"], "student", True), PASSWORD)
+            await service.build(CurrentUser(ids["ayse"], "student", True))
     finally:
         await engine.dispose()
     assert (err.value.status, err.value.code) == (503, "export_too_large")
