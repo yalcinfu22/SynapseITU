@@ -179,6 +179,8 @@ let profileFailure: Failure | null;
 let patchFailure: Failure | null;
 let consentFailure: Failure | null;
 let uploadFailure: Failure | null;
+// The known terms GET /suggestions answers with (the catalogue in the real app).
+let suggestions: { value: string; label: string }[] = [];
 
 const dialogPrototype = HTMLDialogElement.prototype;
 
@@ -212,6 +214,7 @@ beforeEach(() => {
   patchFailure = null;
   consentFailure = null;
   uploadFailure = null;
+  suggestions = [];
 
   fetchMock = vi.fn(
     async (
@@ -221,6 +224,14 @@ beforeEach(() => {
       const url = new URL(String(input));
 
       const method = init?.method ?? "GET";
+
+      if (url.pathname === "/suggestions" && method === "GET") {
+        return json({
+          items: suggestions.filter((item) =>
+            item.value.toLowerCase().includes((url.searchParams.get("q") ?? "").toLowerCase()),
+          ),
+        });
+      }
 
       if (
         url.pathname === PROFILE_URL &&
@@ -538,13 +549,13 @@ describe("structured profile editor", () => {
   it("saves only the edited section and uses server completeness", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
+    const skills = await screen.findByRole("combobox", { name: `${t.skills} 1` });
 
     // One box per skill (no more one item per line).
     fireEvent.change(skills, { target: { value: "Python" } });
     fireEvent.click(screen.getByRole("button", { name: t.addSkill }));
     fireEvent.change(
-      screen.getByRole("textbox", { name: `${t.skills} 2` }),
+      screen.getByRole("combobox", { name: `${t.skills} 2` }),
       { target: { value: "PostgreSQL" } },
     );
 
@@ -573,7 +584,7 @@ describe("structured profile editor", () => {
   it("preserves unsaved input in a different section", async () => {
     renderPage();
 
-    const interests = await screen.findByRole("textbox", { name: `${t.interests} 1` });
+    const interests = await screen.findByRole("combobox", { name: `${t.interests} 1` });
 
     fireEvent.change(interests, {
       target: {
@@ -582,7 +593,7 @@ describe("structured profile editor", () => {
     });
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: `${t.skills} 1` }),
+      screen.getByRole("combobox", { name: `${t.skills} 1` }),
       {
         target: {
           value: "Python",
@@ -596,7 +607,7 @@ describe("structured profile editor", () => {
 
     expect(
       (
-        screen.getByRole("textbox", { name: `${t.interests} 1` }) as HTMLInputElement
+        screen.getByRole("combobox", { name: `${t.interests} 1` }) as HTMLInputElement
       ).value,
     ).toBe(
       "Unsaved machine learning interest",
@@ -622,7 +633,7 @@ describe("structured profile editor", () => {
 
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
+    const skills = await screen.findByRole("combobox", { name: `${t.skills} 1` });
 
     fireEvent.change(skills, {
       target: {
@@ -815,12 +826,12 @@ describe("structured profile editor", () => {
     serverProfile.skills = ["Python", "SQL"];
     renderPage();
 
-    const first = (await screen.findByRole("textbox", {
+    const first = (await screen.findByRole("combobox", {
       name: `${t.skills} 1`,
     })) as HTMLInputElement;
     expect(first.value).toBe("Python");
     expect(
-      (screen.getByRole("textbox", { name: `${t.skills} 2` }) as HTMLInputElement).value,
+      (screen.getByRole("combobox", { name: `${t.skills} 2` }) as HTMLInputElement).value,
     ).toBe("SQL");
 
     // Remove the first item, add an empty box: only the filled one is sent.
@@ -828,7 +839,7 @@ describe("structured profile editor", () => {
       screen.getByRole("button", { name: `${t.remove}: ${t.skills} 1` }),
     );
     fireEvent.click(screen.getByRole("button", { name: t.addSkill }));
-    expect(screen.getAllByRole("textbox", { name: new RegExp(`^${t.skills} \\d$`) }))
+    expect(screen.getAllByRole("combobox", { name: new RegExp(`^${t.skills} \\d$`) }))
       .toHaveLength(2);
     saveSection(t.skills);
 
@@ -845,24 +856,58 @@ describe("structured profile editor", () => {
     renderPage();
 
     fireEvent.change(
-      await screen.findByRole("textbox", { name: `${t.interests} 1` }),
+      await screen.findByRole("combobox", { name: `${t.interests} 1` }),
       { target: { value: "Robotics" } },
     );
     fireEvent.click(screen.getByRole("button", { name: t.addInterest }));
     fireEvent.click(screen.getByRole("button", { name: t.addInterest }));
     fireEvent.change(
-      screen.getByRole("textbox", { name: `${t.interests} 3` }),
+      screen.getByRole("combobox", { name: `${t.interests} 3` }),
       { target: { value: "Rejected" } },
     );
     saveSection(t.interests);
 
     await screen.findByText(t.invalidSection);
     expect(
-      screen.getByRole("textbox", { name: `${t.interests} 3` }).getAttribute("aria-invalid"),
+      screen.getByRole("combobox", { name: `${t.interests} 3` }).getAttribute("aria-invalid"),
     ).toBe("true");
     expect(
-      screen.getByRole("textbox", { name: `${t.interests} 2` }).getAttribute("aria-invalid"),
+      screen.getByRole("combobox", { name: `${t.interests} 2` }).getAttribute("aria-invalid"),
     ).toBe("false");
+  });
+
+  it("suggests known skills in the language of the page and accepts other text", async () => {
+    suggestions = [
+      { value: "Machine learning", label: "Makine öğrenmesi" },
+      { value: "Python", label: "Python" },
+    ];
+    renderPage();
+
+    const box = await screen.findByRole("combobox", { name: `${t.skills} 1` });
+    fireEvent.change(box, { target: { value: "mach" } });
+
+    const list = document.getElementById(box.getAttribute("list")!)!;
+    await waitFor(() =>
+      expect([...list.querySelectorAll("option")].map((o) => [o.value, o.textContent])).toEqual([
+        ["Machine learning", "Makine öğrenmesi"],
+      ]),
+    );
+    const asked = new URL(String(requests("GET", "/suggestions").at(-1)![0]));
+    expect(asked.searchParams.get("kind")).toBe("skill");
+    expect(asked.searchParams.get("lang")).toBe("tr");
+
+    fireEvent.change(box, { target: { value: "Machinima" } });
+    saveSection(t.skills);
+    await screen.findByText(t.saved);
+    expect(serverProfile.skills).toEqual(["Machinima"]);
+  });
+
+  it("suggests nothing for locations and opportunity types", async () => {
+    renderPage();
+
+    const location = await screen.findByRole("textbox", { name: `${t.locations} 1` });
+
+    expect(location.getAttribute("list")).toBeNull();
   });
 
   it("saves both fields of the preferences section", async () => {
@@ -1345,7 +1390,7 @@ describe("profile localization", () => {
   it("changes language without fetching again or losing unsaved input", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", { name: `${t.skills} 1` });
+    const skills = await screen.findByRole("combobox", { name: `${t.skills} 1` });
 
     await screen.findByText(t.noCv);
 
@@ -1371,7 +1416,7 @@ describe("profile localization", () => {
 
     expect(
       (
-        screen.getByRole("textbox", { name: `${profileTexts.en.skills} 1` }) as HTMLInputElement
+        screen.getByRole("combobox", { name: `${profileTexts.en.skills} 1` }) as HTMLInputElement
       ).value,
     ).toBe("Unsaved Python");
 
@@ -1389,7 +1434,7 @@ describe("profile privacy hardening", () => {
   it("prevents profile mutations after an observed account change", async () => {
     renderPage();
 
-    const skills = await screen.findByRole("textbox", {
+    const skills = await screen.findByRole("combobox", {
       name: `${t.skills} 1`,
     });
 

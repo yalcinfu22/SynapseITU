@@ -1,6 +1,6 @@
 """Request and response models of the application endpoints (the API contract)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -12,6 +12,7 @@ from app.applications.models import (
     Contact,
     InterestRequest,
     InterestStatus,
+    MemberView,
     Side,
     Status,
 )
@@ -45,6 +46,8 @@ class ApplicationOut(BaseModel):
     id: UUID
     opportunity_id: UUID
     student_id: UUID
+    # Only in the owner's applicant list; the account's name, never its e-mail.
+    student_name: str | None = None
     status: Status
     created_at: datetime
     updated_at: datetime
@@ -57,6 +60,7 @@ class ApplicationOut(BaseModel):
             id=a.id,
             opportunity_id=a.opportunity_id,
             student_id=a.student_id,
+            student_name=view.student_name,
             status=a.status,
             created_at=a.created_at,
             updated_at=a.updated_at,
@@ -66,6 +70,28 @@ class ApplicationOut(BaseModel):
 
 class ApplicationList(BaseModel):
     items: list[ApplicationOut]
+
+
+class MemberOut(BaseModel):
+    name: str
+    since: date
+
+
+class MemberList(BaseModel):
+    """``members`` is null for anyone but the owner and the members themselves."""
+
+    count: int
+    members: list[MemberOut] | None
+
+    @classmethod
+    def of(cls, view: MemberView) -> "MemberList":
+        members = view.members
+        return cls(
+            count=view.count,
+            members=None
+            if members is None
+            else [MemberOut(name=m.name, since=m.since) for m in members],
+        )
 
 
 # --- Interest requests (FR-33) ---

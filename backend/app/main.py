@@ -29,6 +29,7 @@ from app.applications.db_repository import (
     SqlApplicationRepository,
     SqlContacts,
     SqlInterestRequestRepository,
+    SqlPeople,
 )
 from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
@@ -94,6 +95,9 @@ from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.suggestions.api import router as suggestions_router
+from app.suggestions.db_repository import SqlSuggestionRepository
+from app.suggestions.service import SuggestionService
 from app.university_import.admin_api import create_admin_import_router
 from app.university_import.admin_runtime import ImportStatusReader
 from app.university_import.failure_notifications import deliver_import_failure_notices
@@ -250,6 +254,7 @@ def create_app(
             opportunity_service,
             profiles=eligibility_store,
             memberships=board_service,
+            people=SqlPeople(database),
             events=ApplicationNotifications(database.session) if notification_delivery else None,
         )
         interest_request_service = InterestRequestService(
@@ -321,6 +326,10 @@ def create_app(
             SqlExportJobs(export_sessions), data_export_service, PostgresOutbox(export_sessions)
         )
         app.state.background_jobs.append(app.state.data_export_worker.run)
+    # The catalogue answers without a database; with one, published data adds its terms.
+    app.state.suggestion_service = SuggestionService(
+        SqlSuggestionRepository(Database(engine)) if engine is not None else None
+    )
 
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
@@ -377,6 +386,7 @@ def create_app(
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(catalogue_router)
+    app.include_router(suggestions_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
