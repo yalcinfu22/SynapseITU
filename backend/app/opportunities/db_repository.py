@@ -26,7 +26,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,6 +55,13 @@ opportunities = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=True),
+    Column("work_time", Text, nullable=True),
+    Column("location_type", Text, nullable=True),
+    Column("city", Text, nullable=True),
+    Column("project_status", Text, nullable=True),
+    Column("tags", ARRAY(Text), nullable=False),
+    # None is SQL NULL (no contact), not the JSON value null.
+    Column("contact", JSONB(none_as_null=True), nullable=True),
 )
 
 opportunity_requirements = Table(
@@ -79,6 +86,12 @@ _FIELDS = (
     "created_at",
     "updated_at",
     "published_at",
+    "work_time",
+    "location_type",
+    "city",
+    "project_status",
+    "tags",
+    "contact",
 )
 
 
@@ -213,6 +226,6 @@ def _row(opportunity: Opportunity) -> dict[str, Any]:
 
 
 def _opportunity(row: Any, requirements: Iterable[Requirement]) -> Opportunity:
-    return Opportunity(
-        id=row["id"], **{name: row[name] for name in _FIELDS}, requirements=list(requirements)
-    )
+    values = {name: row[name] for name in _FIELDS}
+    values["tags"] = list(values["tags"] or [])
+    return Opportunity(id=row["id"], **values, requirements=list(requirements))

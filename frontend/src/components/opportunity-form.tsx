@@ -4,6 +4,7 @@
 // an existing opportunity. On a failed save the input stays as it is (FR-25.4) and each field
 // the server names gets its own error (FR-25.2).
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { OpportunityDetailsFields, detailsDraftOf, detailsInput } from "@/components/opportunity-details-fields";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
@@ -155,6 +156,7 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
   const [institutionId, setInstitutionId] = useState(initial?.institution_id ?? "");
   const [deadline, setDeadline] = useState(initial ? deadlineToInput(initial.deadline) : "");
   const [rows, setRows] = useState<RequirementRow[]>(() => initial?.requirements.map(rowOf) ?? []);
+  const [details, setDetails] = useState(() => detailsDraftOf(initial));
   const [busy, setBusy] = useState<"draft" | "publish" | null>(null);
   const [fieldErrors, setFieldErrors] = useState<readonly string[]>([]);
   const [failure, setFailure] = useState<"invalid" | "general" | null>(null);
@@ -188,6 +190,7 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
           institution_id: institutionId,
           deadline: deadlineToApi(deadline),
           requirements: rows.map(requirementOf),
+          ...detailsInput(details),
         },
         publish,
       );
@@ -252,6 +255,10 @@ export function OpportunityForm({ institutions, initial, onSubmit, disabled = fa
           value={deadline} disabled={disabled} error={fieldError("deadline")}
           onChange={(e) => setDeadline(e.target.value)} />
       </div>
+
+      <OpportunityDetailsFields draft={details} onChange={setDetails} t={t} disabled={disabled}
+        error={(name) => fieldErrors.some((f) => f === name || f.startsWith(`${name}.`))
+          ? t.invalidField : undefined} />
 
       <fieldset className="flex flex-col gap-3" disabled={disabled}>
         <legend className="mb-2 text-sm font-medium">{t.fields.requirements}</legend>
