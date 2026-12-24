@@ -103,9 +103,20 @@ async def test_empty_proposals_offer_only_the_cited_and_permitted_highlights():
     ]
 
 
-async def test_missing_evidence_never_produces_an_edit():
+@pytest.mark.parametrize(
+    "cv_text",
+    [
+        "Skills: Java",
+        # A denied skill, or one after an untrusted scope, in a row of a table.
+        "SKILLS Java, Docker, no prior Python experience.",
+        "EXPERIENCE\nBuilt a tool\nSKILLS Java, Docker, Python bilgim yok.",
+        "EXPERIENCE\nBuilt a tool\nSKILLS Java, Docker\n- Worked with a colleague\n"
+        "TECHNICAL SKILLS\nPython, SQL",
+    ],
+)
+async def test_missing_evidence_never_produces_an_edit(cv_text):
     model, _ = service([MISSING | {"id": 1}, MISSING])
-    result = await model.generate("Skills: Java", REQUIREMENTS)
+    result = await model.generate(cv_text, REQUIREMENTS)
     assert result.draft.suggestions == []
 
 

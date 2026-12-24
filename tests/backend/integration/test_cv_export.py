@@ -127,6 +127,8 @@ def test_only_the_current_students_original_and_summary_are_exported(database, c
     assert files["README.txt"].count(b"cv.pdf") == 2
     assert files["README.txt"].count(b"cv_summary.json") == 2
     assert b"WBS-3.1" not in files["README.txt"]
+    readme = files["README.txt"].decode()
+    assert "are AI-generated" in readme and "yapay zekâ üretti" in readme
     for private in (
         "OtherPrivateSkill",
         "OtherPrivateParagraph",
