@@ -157,11 +157,35 @@ def test_ready_summary_returns_only_public_schema(
     assert set(response.json()["summary"]) == {
         "skills",
         "interests",
+        "highlights",
+        "inferred_interests",
     }
 
     assert str(student.id) not in response.text
 
     reader.get.assert_awaited_once_with(student.id)
+
+
+def test_ready_summary_returns_the_paragraph_and_the_inferred_interests(
+    client,
+    reader,
+):
+    reader.get.return_value = CvSummaryResult(
+        status="ready",
+        summary=CvSummary(
+            skills=["Python"],
+            interests=[],
+            highlights="Built a line follower robot with Python.",
+            inferred_interests=["Robotics"],
+        ),
+    )
+
+    assert client.get(SUMMARY_URL).json()["summary"] == {
+        "skills": ["Python"],
+        "interests": [],
+        "highlights": "Built a line follower robot with Python.",
+        "inferred_interests": ["Robotics"],
+    }
 
 
 def test_pending_summary_returns_200(
@@ -217,6 +241,8 @@ def test_empty_ready_summary_is_valid(
         "summary": {
             "skills": [],
             "interests": [],
+            "highlights": None,
+            "inferred_interests": [],
         },
     }
 

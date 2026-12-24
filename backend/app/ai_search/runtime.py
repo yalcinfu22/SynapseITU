@@ -19,7 +19,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
@@ -29,6 +29,7 @@ from app.admin.service import SettingsReader
 from app.ai import build_embedding_client, build_llm_gateway
 from app.ai.config import AISettings
 from app.ai.embeddings import EmbeddingClient, OpenAICompatibleEmbeddingBackend
+from app.ai.recipient import is_local_url
 from app.ai_search.ports import FeatureSwitch
 from app.ai_search.postgres import PostgresAISearch
 from app.ai_search.ranking import FEATURE, Ranker
@@ -56,8 +57,8 @@ def ranker_settings(env: Mapping[str, str] | None = None) -> AISettings:
     as they are.
 
     Why: the CV summary must stay on a local model (WBS-4.2), and that rule is on ``LLM_*``.
-    The ranker sends less: the skills and interests of the CV summary and the opportunity
-    texts, never the CV. So one installation can rank with a hosted model.
+    A hosted ranker gets less: the skills and interests of the CV summary and the opportunity
+    texts, never the paragraph and never the CV (``Ranker.rank``). So one installation can rank with a hosted model.
 
     A wrong value raises ``ValueError`` with the name of the variable and without its value.
     """
@@ -198,6 +199,12 @@ class RuntimeCvSummaries:
         self._state = state
 
     async def text(self, student_id: str) -> str | None:
+        return await self._read("text", student_id)
+
+    async def local_text(self, student_id: str) -> str | None:
+        return await self._read("local_text", student_id)
+
+    async def _read(self, method: Literal["text", "local_text"], student_id: str) -> str | None:
         runtime = getattr(self._state, "profile_runtime", None)
         if runtime is None:
             return None
@@ -206,10 +213,24 @@ class RuntimeCvSummaries:
         except (ValueError, TypeError, AttributeError):
             return None
         try:
-            return await runtime.summary_reader.text(student_id)
+            return await getattr(runtime.summary_reader, method)(student_id)
         except ProfileAccessDenied:
             # The account may have been suspended or erased since eligibility selection.
             return None
+
+
+def build_ranker(models: AISettings, switch: FeatureSwitch) -> Ranker:
+    """A model server on this machine gets a direct connection: no proxy of the environment
+    can read the paragraph of a CV. A hosted server keeps the default client."""
+
+    def direct(url: str) -> Any:
+        return httpx.AsyncClient(trust_env=False) if is_local_url(models, url) else None
+
+    return Ranker(
+        build_embedding_client(models, client=direct(models.embedding_base_url)),
+        build_llm_gateway(models, client=direct(models.llm_base_url)),
+        switch=switch,
+    )
 
 
 def build_ai_search(
@@ -229,7 +250,7 @@ def build_ai_search(
             models.llm_model,
             httpx.URL(models.llm_base_url).host,
         )
-        ranker = Ranker(build_embedding_client(), build_llm_gateway(models), switch=settings)
+        ranker = build_ranker(models, settings)
         interval = keep_warm_seconds()
         jobs = getattr(state, "background_jobs", None)
         if interval is not None and jobs is not None:

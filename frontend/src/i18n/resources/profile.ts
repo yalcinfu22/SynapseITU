@@ -83,7 +83,7 @@ const en = {
 
   consent: "CV processing consent",
   consentIntro:
-    "Review this disclosure before uploading. Processing may include extracting PDF text and generating a CV summary.",
+    "Review this disclosure before uploading. Processing may include extracting PDF text and generating a CV summary. An AI model on this system makes lists of your skills and interests and writes a short paragraph from your CV. The CV summary is used to match you with opportunities. An external matching model receives only the two lists, never the paragraph.",
   externalServices: "External services receiving CV data",
   localOnly: "The configured policy declares no external recipients.",
   consentVersion: "Processing policy version",
@@ -120,6 +120,11 @@ const en = {
   noSummary: "No CV summary is available.",
   emptySkills: "No skills were identified.",
   emptyInterests: "No interests were identified.",
+  aiGenerated: "AI-generated",
+  aiGeneratedHint:
+    "An AI model wrote this part from your CV. It is used to match you with opportunities.",
+  highlights: "Summary of your CV",
+  inferredInterests: "Interests that your CV shows",
 
   errors: {
     loginRequired: "Sign in to manage your profile.",
@@ -230,7 +235,7 @@ const tr: ProfileTexts = {
 
   consent: "CV işleme onayı",
   consentIntro:
-    "Yükleme öncesinde bu bilgilendirmeyi inceleyin. İşleme, PDF metninin çıkarılmasını ve CV özeti oluşturulmasını içerebilir.",
+    "Yükleme öncesinde bu bilgilendirmeyi inceleyin. İşleme, PDF metninin çıkarılmasını ve CV özeti oluşturulmasını içerebilir. Bu sistemdeki bir yapay zekâ modeli, CV’nizden beceri ve ilgi alanı listeleri çıkarır ve kısa bir paragraf yazar. CV özeti, sizi fırsatlarla eşleştirmek için kullanılır. Harici bir eşleştirme modeli yalnızca iki listeyi alır, paragrafı almaz.",
   externalServices: "CV verilerini alan harici hizmetler",
   localOnly:
     "Yapılandırılan politika herhangi bir harici veri alıcısı belirtmiyor.",
@@ -268,6 +273,11 @@ const tr: ProfileTexts = {
   noSummary: "Kullanılabilir CV özeti bulunmuyor.",
   emptySkills: "Herhangi bir beceri belirlenmedi.",
   emptyInterests: "Herhangi bir ilgi alanı belirlenmedi.",
+  aiGenerated: "AI ile oluşturuldu",
+  aiGeneratedHint:
+    "Bu bölümü bir yapay zekâ modeli CV’nizden yazdı. Sizi fırsatlarla eşleştirmek için kullanılır.",
+  highlights: "CV’nizin özeti",
+  inferredInterests: "CV’nizin gösterdiği ilgi alanları",
 
   errors: {
     loginRequired: "Profilinizi yönetmek için giriş yapın.",

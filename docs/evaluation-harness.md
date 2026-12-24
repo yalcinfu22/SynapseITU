@@ -115,6 +115,23 @@ Add `--ai-search` to also run the AI search of WBS-8.2 as a third system. It nee
 
 - The harness keeps the embeddings in `backend/evaluation/.cache/`. It does not send the same text twice. Git ignores this folder.
 
+## Ranking time of the AI search (WBS-15.5)
+
+`evaluation.latency` measures the time of the ranking part of the AI search for each query of the labelled sets. MC-04 asks for 20 s at the 95th percentile over at least 30 requests. The script does not measure HTTP, login, the eligibility check or the database. Thus its result is component evidence, not the MC-04 result.
+
+Run it in `backend/` with the same settings as the harness:
+
+    uv run --locked python -m evaluation.latency --data evaluation/data/labelled_set_v1.json evaluation/data/labelled_set_computing.json evaluation/data/labelled_set_engineering.json evaluation/data/labelled_set_interdisciplinary.json --out latency.json --commit <hash> --machine "<CPU, RAM, GPU>"
+
+- The four sets give 40 requests.
+- The report names the models and the two timeouts of the run. NFR-17 sets 12 s for the LLM and 4 s for the embedding. A run with longer timeouts is not evidence for MC-04 or MC-12.
+- A request that falls back is fast. Thus the report gives the mode counts, the share of LLM answers and the 95th percentile of the LLM answers next to the 95th percentile of all requests.
+- The percentile is the nearest rank: with 40 requests, the 95th percentile is the 38th value.
+- The Ranker keeps the vector of each document text that it embedded with success. A request sends to the embedding server only the document texts that the Ranker does not have: the texts of a first request, of a request after an embedding failure, and the texts that left the Ranker's cache. Each sample has `embedded_documents`: the number of document texts that the request sent to the embedding server, also when that call failed. The script counts them at the embedding client of the Ranker. The table has one line for the requests with such texts and one for the requests with none; a 0 means that the request sent no document text to the embedding server (the CV summary of the query is always embedded and is not in the number).
+- The run uses the model settings of the Most Fitting ranker of the application: `AI_SEARCH_LLM_*` when `AI_SEARCH_LLM_BASE_URL` is set, else `LLM_*`. The report names the settings that the run used (`AI_SEARCH_LLM_*` or `LLM_*`), the model, the host and the timeout of each of the two servers, and the reasoning effort and the temperature of the LLM. It names no key and no full address.
+- The script does not start the keep-warm loop of the application (`AI_SEARCH_KEEP_WARM_SECONDS`). With a cold embedding model, the first request also has the load time of the model: send one embedding request before a run that is to show the loaded state.
+- The script ranks the invented texts of the labelled sets with the models of the settings. It is a tool of a developer, not a part of the application: do not give it data of a student.
+
 ## GitHub Actions
 
 The **Matching evaluation** workflow runs offline dataset and metric tests for

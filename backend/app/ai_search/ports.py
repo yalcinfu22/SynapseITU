@@ -9,7 +9,11 @@ from typing import Protocol
 
 class CvSummaries(Protocol):
     async def text(self, student_id: str) -> str | None:
-        """The ready CV summary of the student, or None."""
+        """The skills and interests of the ready CV summary, or None."""
+        ...
+
+    async def local_text(self, student_id: str) -> str | None:
+        """The whole ready CV summary, with the paragraph: only for a model on this machine."""
         ...
 
 

@@ -14,6 +14,9 @@ from app.eligibility.models import Requirement
         "Work experience:\n• Worked without supervision",
         "PROFESSIONAL EXPERIENCE\nBuilt a dashboard without dependencies",
         "EXPERIENCE\r\nI did not require a database\r\n",
+        # The heading in a row of a table, and with spaces between its letters.
+        "Ada Test\nEXPERIENCE Intern at Ornek 2025, Ankara\n- Worked with a colleague",
+        "Ada Test\nE X P E R I E N C E\n- Worked with a colleague",
     ],
 )
 def test_short_experience_actions_do_not_hide_the_next_skills_section(experience):
@@ -47,6 +50,8 @@ def test_short_experience_actions_do_not_hide_the_next_skills_section(experience
         "EXPERIENCE\nDid not need a database\nTarget job requirements",
         "Target job requirements\nEXPERIENCE\n- Worked with a colleague",
         "EXPERIENCE\nEDUCATION\n- Worked with a colleague",
+        # A row of a table ends the experience section too.
+        "EXPERIENCE\nBuilt a tool\nSKILLS Java, Docker\n- Worked with a colleague",
     ],
 )
 def test_experience_does_not_override_an_untrusted_scope(prefix):

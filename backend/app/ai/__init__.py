@@ -28,10 +28,16 @@ __all__ = [
 ]
 
 
-def build_llm_gateway(settings: AISettings | None = None) -> LLMGateway:
+def build_llm_gateway(
+    settings: AISettings | None = None,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> LLMGateway:
     s = settings or AISettings.from_env()
     return LLMGateway(
-        OpenAICompatibleChatBackend(s), timeout_s=s.llm_timeout_s, max_retries=s.llm_max_retries
+        OpenAICompatibleChatBackend(s, client=client),
+        timeout_s=s.llm_timeout_s,
+        max_retries=s.llm_max_retries,
     )
 
 
