@@ -4,13 +4,14 @@
 
 Use **Qwen3-Embedding-0.6B** with 1024 dimensions. Use **bge-m3** as the fallback model.
 
-- Staging and production send requests to DeepInfra. This is the same provider as the LLM (ADR-0001).
-- Developers can run the same model on their own computer. A GPU is not necessary.
+- The model runs in local Ollama on the computer that runs the application, as the LLM (ADR-0001, #43). There is no staging or production server and no hosted provider.
+- A GPU is not necessary.
 
 | Status | Date | Activity | Owners |
 |---|---|---|---|
 | Proposed | 2026-11-13 | WBS-14.1 (issue #25) | Options and test calls: Ahmed Said. This record: Furkan |
 | Accepted | 2026-11-15 | WBS-14.1 (issue #25) | Furkan and Ahmed Said |
+| Amended | 2026-12-24 | Plan change #43: local model only, no DeepInfra | Ahmed Said |
 
 This decision replaces Voyage AI, which the Project Plan specifies. We report the change to the TA and record it in the change log of the Project Plan.
 
@@ -68,13 +69,17 @@ The servers are `t3.small` (2 CPUs, 2 GB memory, no GPU). On a laptop CPU, which
 - The opportunities that match the CV came first. A mechanical design internship and a pastry course came last.
 - Ollama uses a compressed copy of the model. Its vectors differ a little from the vectors of DeepInfra, so each environment makes its own vectors. Do not copy stored vectors between them.
 
+## Update for #43 (2026-12-24)
+
+Reason 3 was about the `t3.small` servers, which we do not have now (#43). The model runs in local Ollama (`qwen3-embedding:0.6b`) on the demo computer. The time limit (MC-12, 4 s) is measured there; `.env.example` gives the embedding calls 30 s, because the first call loads the model. All stored vectors come from this one environment.
+
 ## Results of this decision
 
-| Result | Action | Owner |
-|---|---|---|
-| The consent text names Voyage AI (NFR-06, FR-19). | Change the name to DeepInfra. Do this with ADR-0001. | Team |
-| No hosted test call yet (issue #25) | Send one embedding request to DeepInfra when staging is ready. Measure the time. | Ahmed Said (WBS-14.6) |
-| The baseline scores (WBS-15.4) use no real model yet. | Run the harness with this model on the labelled set. | Amr, Furkan |
-| If we change the model later | Calculate all stored embeddings again. The `embedding_model` column shows which model made each row. | Owner of the change |
+| Result | Action | Owner | Status (#43) |
+|---|---|---|---|
+| The consent text names Voyage AI (NFR-06, FR-19). | Change the name to DeepInfra. Do this with ADR-0001. | Team | Not needed: no external provider |
+| No hosted test call yet (issue #25) | Send one embedding request to DeepInfra when staging is ready. Measure the time. | Ahmed Said (WBS-14.6) | Dropped: no staging |
+| The baseline scores (WBS-15.4) use no real model yet. | Run the harness with this model on the labelled set. | Amr, Furkan | Not changed by #43 |
+| If we change the model later | Calculate all stored embeddings again. The `embedding_model` column shows which model made each row. | Owner of the change | Not changed by #43 |
 
 **How to use the model:** add this text before each query: `Instruct: Given a student's CV summary, retrieve matching academic opportunities\nQuery: `. Do not add text before the documents.
