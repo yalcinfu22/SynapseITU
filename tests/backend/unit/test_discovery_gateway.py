@@ -24,7 +24,7 @@ HEADERS = {"Authorization": "Bearer synthetic", "Cookie": "private=secret", "X-S
 EMPTY = {"outcome": "empty", "mode": "full_text", "coverage_degraded": False, "items": []}
 
 
-def application(handler, user=STUDENT):
+def application(handler, user=STUDENT, *, root_path=""):
     app = FastAPI()
     install_error_handlers(app)
     app.add_middleware(DiscoveryCacheMiddleware)
@@ -32,7 +32,7 @@ def application(handler, user=STUDENT):
         create_discovery_gateway_router(DiscoveryGateway(transport=httpx.MockTransport(handler)))
     )
     app.dependency_overrides[authenticate] = lambda: user
-    return TestClient(app)
+    return TestClient(app, root_path=root_path)
 
 
 def test_gateway_default_disabled_and_auth_required():
@@ -61,6 +61,44 @@ def test_no_upstream_dispatch_for_unauthorized_identity(user, status):
     response = application(handler, user).post("/discovery/search", headers=HEADERS)
     assert response.status_code == status
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("operation", ["availability", "search", "interests"])
+@pytest.mark.parametrize("prefix", ["", "/backend"])
+def test_gateway_unauthorized_response_is_not_cached_under_root_path(operation, prefix):
+    def handler(request):
+        pytest.fail("Unauthorized request reached Discovery")
+
+    client = application(handler, None, root_path=prefix)
+    response = client.post(f"{prefix}/discovery/{operation}")
+    assert response.status_code == 401
+    assert response.headers.get("cache-control") == "no-store"
+
+
+@pytest.mark.parametrize("path", ["/discovery/availability", "/backend/discovery/availability"])
+def test_gateway_root_path_preserves_success_and_unrelated_routes(path):
+    client = application(
+        lambda _: httpx.Response(200, json={"enabled": True}), root_path="/backend"
+    )
+    response = client.post(path, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {"enabled": True}
+    assert response.headers.get("cache-control") == "no-store"
+    unrelated = client.get("/backend/openapi.json")
+    assert unrelated.status_code == 200
+    assert "cache-control" not in unrelated.headers
+
+
+def test_gateway_root_path_contains_unexpected_failure():
+    def handler(request):
+        raise RuntimeError("private synthetic marker")
+
+    client = application(handler, root_path="/backend")
+    response = client.post("/backend/discovery/availability", headers=HEADERS)
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert response.headers.get("cache-control") == "no-store"
+    assert "private synthetic marker" not in response.text
 
 
 def test_gateway_forwards_only_approved_bearer_json_and_paths():

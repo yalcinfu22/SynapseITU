@@ -25,6 +25,11 @@ class DiscoveryCacheMiddleware:
             return
 
         path = scope.get("path", "")
+        # Uvicorn includes --root-path in scope["path"] behind the demo proxy.
+        # Match the same application-relative path as the router.
+        root_path = scope.get("root_path", "")
+        if root_path and (path == root_path or path.startswith(root_path + "/")):
+            path = path[len(root_path) :]
 
         if not (path == "/discovery" or path.startswith("/discovery/")):
             await self.app(scope, receive, send)
