@@ -5,9 +5,10 @@ import { AdminModeration } from "@/components/admin-moderation";
 import { ApiRequestError } from "@/lib/api";
 import { availableActions, reportsPath, type ReportDetails, type ReportItem } from "@/lib/moderation";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 
 function render(ui: Parameters<typeof renderBase>[0], language: "en" | "tr" = "en") {
-  return renderBase(ui, { wrapper: ({ children }) => <LanguageProvider initialLanguage={language}>{children}</LanguageProvider> });
+  return renderBase(ui, { wrapper: ({ children }) => <LanguageProvider initialLanguage={language}><LanguageSwitcher />{children}</LanguageProvider> });
 }
 const state = vi.hoisted(() => ({
   user: { id: "admin", role: "admin", suspended: false } as { id: string; role: string; suspended: boolean } | null,
@@ -186,7 +187,7 @@ it("uses the shared language state and the main-content convention", async () =>
   expect(await screen.findByRole("heading", { name: "Moderasyon" })).toBeTruthy();
   expect(screen.getByLabelText("Bildirim durumu")).toBeTruthy();
   expect(document.querySelectorAll("main#main-content").length).toBe(1);
-  fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "en" } });
+  fireEvent.click(screen.getByRole("button", { name: /^EN/ }));
   expect(await screen.findByRole("heading", { name: "Moderation" })).toBeTruthy();
 });
 
