@@ -4,13 +4,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.auth.current_user import CurrentUser, authenticate
 from app.boards.repository import InMemoryBoardRepository
 from app.boards.service import BoardService
 from app.main import create_app
 from app.opportunities.repository import InMemoryOpportunityRepository
 from app.opportunities.service import OpportunityService
-from fastapi.testclient import TestClient
 
 ITU = uuid4()
 STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)

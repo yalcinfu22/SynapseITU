@@ -3,13 +3,14 @@
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from postgres import add_user, drop_database, new_database, query, requires_postgres, url
+
 from app.auth.current_user import CurrentUser, authenticate
 from app.boards.service import NoBoardEvents
 from app.credits.ledger import CreditError, InactiveRewardIdentity
 from app.credits.service import PostgresCredits
 from app.main import create_app
-from fastapi.testclient import TestClient
-from postgres import add_user, drop_database, new_database, query, requires_postgres, url
 
 pytestmark = requires_postgres
 

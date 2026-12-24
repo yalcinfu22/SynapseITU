@@ -9,6 +9,13 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_cv_summary_runtime_integration import synthetic_pdf
+
 from app.ai import AISettings
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
@@ -30,12 +37,6 @@ from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_erasure import read_cv_erasure_obligations
 from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
 from app.profiles.runtime_config import ProfileRuntimeConfig
-from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
-from postgres import alembic, drop_database, new_database, requires_postgres, url
-from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_cv_summary_runtime_integration import synthetic_pdf
 
 ROOT = Path(__file__).resolve().parents[3]
 DRAFT = ROOT / "backend/migrations/drafts"
