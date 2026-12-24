@@ -5,6 +5,7 @@ services:
     command: ["/app/backend/.venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--root-path", "/backend"]
     environment:
       AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set a local demo signing key of at least 32 bytes}
+      AUTH_RESET_DELIVERY_KEY: ${AUTH_RESET_DELIVERY_KEY:-}
       AUTH_ISSUER: ${AUTH_ISSUER:-synapseitu-demo}
       AUTH_AUDIENCE: ${AUTH_AUDIENCE:-synapseitu-demo}
       AUTH_BROWSER_ORIGIN: http://localhost
