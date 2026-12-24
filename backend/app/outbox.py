@@ -35,6 +35,7 @@ DELIVERY_TOPICS = (
     "deadline.approaching",
     "boost.settled",
     "university_import.failed",
+    "data_export.finished",
 )
 type DeadlineCheck = Callable[[AsyncSession, DeadlineEvent], Awaitable[bool]]
 

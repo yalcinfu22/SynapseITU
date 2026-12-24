@@ -55,7 +55,9 @@ from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
 from app.data_export.account import AccountExporter, ProfileExporter, SqlCredentials
 from app.data_export.api import router as data_export_router
+from app.data_export.jobs import SqlExportJobs
 from app.data_export.service import DataExportService
+from app.data_export.worker import ExportWorker
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.delivery_worker import ENABLE_ENV
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
@@ -268,25 +270,28 @@ def create_app(
             build_embedding_client(),
             switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
-        # Each module exports its own tables (#140), all from one read-only snapshot.
-        data_export_service = DataExportService(
-            SqlCredentials(database),
-            [
-                AccountExporter(database),
-                ProfileExporter(database),
-                CvExporter(
-                    database,
-                    lambda: getattr(app.state.profile_runtime, "cv_storage", None),
-                    consent_version=profile_config.consent_policy.version
-                    if profile_config
-                    else None,
-                ),
-                ApplicationsExporter(database),
-                OpportunitiesExporter(database),
-                BoardsExporter(database),
-            ],
-            transaction=database.snapshot,
-        )
+        # Each module exports its own tables (#140), all from one read-only snapshot. A test
+        # can give its own service.
+        if data_export_service is None:
+            data_export_service = DataExportService(
+                SqlCredentials(database),
+                [
+                    AccountExporter(database),
+                    ProfileExporter(database),
+                    CvExporter(
+                        database,
+                        lambda: getattr(app.state.profile_runtime, "cv_storage", None),
+                        consent_version=profile_config.consent_policy.version
+                        if profile_config
+                        else None,
+                    ),
+                    ApplicationsExporter(database),
+                    OpportunitiesExporter(database),
+                    BoardsExporter(database),
+                ],
+                jobs=SqlExportJobs(session_factory(engine)),
+                transaction=database.snapshot,
+            )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
     if (
@@ -313,6 +318,14 @@ def create_app(
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
     app.state.data_export_service = data_export_service
+    app.state.data_export_worker = None
+    if engine is not None and data_export_service is not None:
+        # Builds the exports, removes the expired files and sends their notices (#253).
+        export_sessions = session_factory(engine)
+        app.state.data_export_worker = ExportWorker(
+            SqlExportJobs(export_sessions), data_export_service, PostgresOutbox(export_sessions)
+        )
+        app.state.background_jobs.append(app.state.data_export_worker.run)
     # The catalogue answers without a database; with one, published data adds its terms.
     app.state.suggestion_service = SuggestionService(
         SqlSuggestionRepository(Database(engine)) if engine is not None else None

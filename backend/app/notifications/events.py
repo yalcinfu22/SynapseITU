@@ -58,6 +58,13 @@ class ImportFailureEvent(_RecipientEvent):
     run_id: UUID
 
 
+class DataExportEvent(_RecipientEvent):
+    """The user's own data export finished: its zip is ready, or it failed (#253)."""
+
+    job_id: UUID
+    outcome: Literal["ready", "failed"]
+
+
 class BoostEvent(_RecipientEvent):
     question_id: UUID
     event_key: str
@@ -78,6 +85,7 @@ type NotificationEvent = (
     | ModerationEvent
     | BoostEvent
     | ImportFailureEvent
+    | DataExportEvent
 )
 
 _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
@@ -89,6 +97,7 @@ _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
     "moderation.outcome": ModerationEvent,
     "boost.settled": BoostEvent,
     "university_import.failed": ImportFailureEvent,
+    "data_export.finished": DataExportEvent,
 }
 NOTIFICATION_TOPICS = tuple(_EVENT_MODELS)
 
@@ -162,6 +171,11 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             category, kind = "university_import_failures", "university_import_failed"
             key = f"university-import-failed:{event.run_id}"
             target = ObjectReference("university_import_run", event.run_id)
+        case DataExportEvent():
+            category = "data_exports"
+            kind = "data_export_ready" if event.outcome == "ready" else "data_export_failed"
+            key = f"data-export:{event.job_id}:{event.outcome}"
+            target = ObjectReference("data_export", event.job_id)
         case BoostEvent():
             category, kind = "question_boosts", "question_boost"
             key = event.event_key
