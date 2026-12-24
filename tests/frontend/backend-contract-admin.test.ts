@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 // The runtime does not serve these routes yet (teammate or policy owned). No page may call them.
 it("calls no route that the backend runtime leaves unmounted", () => {
   const unavailable = [
-    "/auth/account-deletions", "/admin/verification-requests", "/admin/university-import", "/admin/ai-usage",
+    "/auth/account-deletions",
   ];
   const files: string[] = [];
   const walk = (dir: string) => {

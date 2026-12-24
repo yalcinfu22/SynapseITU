@@ -5,6 +5,8 @@ import { useLanguage } from "@/i18n/language-provider";
 import { createContext, useContext, useEffect, useState } from "react";
 import { useAuth } from "./auth-provider";
 import { english, turkish } from "./notification-texts";
+import { navItemClass } from "./layout/nav-styles";
+import { Icon } from "./ui/icons";
 
 const NotificationContext = createContext<{
   refreshBadge: () => void;
@@ -19,9 +21,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 }
 export function useNotificationLanguage() {
   const context = useContext(NotificationContext);
-  const { language, setLanguage } = useLanguage();
+  const { language } = useLanguage();
   if (!context) throw new Error("Notification provider is required.");
-  return { ...context, language, setLanguage, t: language === "tr" ? turkish : english };
+  return { ...context, language, t: language === "tr" ? turkish : english };
 }
 
 type NotificationLinkProps = { active?: boolean; onNavigate?: () => void };
@@ -62,15 +64,18 @@ function UnreadLink({ active, onNavigate }: NotificationLinkProps) {
     };
   }, [get, badgeRevision]);
 
+  const unread = count !== null && count > 0;
   return <Link href="/inbox" lang={language} aria-current={active ? "page" : undefined}
     onClick={onNavigate}
-    className={`flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
-      active ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-        : "text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
-    }`}>
-    {t.inbox}
-    {count !== null && count > 0 && <span className="rounded-full border px-2 text-sm">
-      <span aria-hidden="true">{count}</span><span className="sr-only">{t.count(count)}</span>
-    </span>}
+    className={navItemClass(Boolean(active))}>
+    <span className="relative">
+      <Icon name="bell" className="size-6" />
+      {unread && <span aria-hidden="true"
+        className="absolute -top-1 -right-2.5 h-4 min-w-4 rounded-full bg-[#c0392b] px-1 text-center text-[10px] leading-4 font-bold text-white">
+        {count}
+      </span>}
+    </span>
+    <span>{t.inbox}</span>
+    {unread && <span className="sr-only">{t.count(count!)}</span>}
   </Link>;
 }

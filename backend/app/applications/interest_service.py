@@ -13,11 +13,12 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
-from app.applications.models import InterestRequest, InterestStatus
+from app.applications.models import Contact, InterestRequest, InterestStatus
 from app.applications.repository import ConcurrentChange, InterestRequestRepository
 from app.applications.schemas import InterestCreate
 from app.applications.service import OpportunityReader
 from app.auth.current_user import CurrentUser
+from app.auth.user_directory import UserDirectory
 from app.errors import ApiError, FieldError, validation_error
 
 
@@ -43,17 +44,31 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class ContactDirectory(Protocol):
+    """Name and e-mail address of accounts, read in the caller's transaction."""
+
+    async def contacts(self, user_ids: list[UUID]) -> dict[UUID, tuple[str, str]]: ...
+
+
 class InterestRequestService:
     def __init__(
         self,
         repository: InterestRequestRepository,
         opportunities: OpportunityReader,
         *,
+        directory: UserDirectory,
+        contacts: ContactDirectory | None = None,
         events: InterestRequestEvents | None = None,
         clock: Callable[[], datetime] = _utc_now,
     ) -> None:
+        """``directory`` checks the recipient (UC-10, #109). It is required: without it the
+        service cannot tell whether the person written to is a verified, active student or
+        owner. Give it the same ``Database`` as the repository, so the check and the saved
+        request are one transaction."""
         self.repository = repository
         self.opportunities = opportunities
+        self.directory = directory
+        self.contacts = contacts
         self.events = events or NoInterestRequestEvents()
         self.clock = clock
 
@@ -91,6 +106,7 @@ class InterestRequestService:
                         [_field("student_id", "self", "You cannot send a request to yourself.")]
                     )
                 student_id, owner_id = data.student_id, user.id
+            await self._check_recipient(user, student_id, owner_id)
             now = self.clock()
             request = InterestRequest(
                 id=uuid4(),
@@ -114,6 +130,32 @@ class InterestRequestService:
             if created:
                 await self.events.interest_request_sent(stored)
             return stored, created
+
+    async def _check_recipient(self, user: CurrentUser, student_id: UUID, owner_id: UUID) -> None:
+        """The person written to must be a verified, active student or owner (UC-10, #109).
+
+        The sender was checked from the login. The lookup locks the recipient's user row
+        until the request is saved, so a suspension or role change at the same moment waits
+        (#173). Before the pending-request lookup too: an existing request is not shown to
+        someone who may no longer write to this recipient.
+        """
+        if user.role == "owner":
+            recipient = await self.directory.get(student_id)
+            if recipient is None or recipient.role != "student":
+                # One answer for both, so the endpoint cannot be used to probe accounts.
+                raise ApiError(404, "student_not_found", "This student does not exist.")
+        else:
+            recipient = await self.directory.get(owner_id)
+            if recipient is None or recipient.role != "owner":
+                raise ApiError(
+                    409, "recipient_unavailable", "This opportunity's owner cannot be contacted."
+                )
+        if recipient.suspended:
+            raise ApiError(409, "recipient_unavailable", "This person cannot be contacted now.")
+        if not recipient.verified:
+            raise ApiError(
+                409, "recipient_not_verified", "This person has not verified their e-mail yet."
+            )
 
     async def decide(
         self,
@@ -149,6 +191,25 @@ class InterestRequestService:
         """Sent and received, newest first."""
         async with self.repository.transaction():
             return await self.repository.list_for(user.id)
+
+    async def other_parties(
+        self, user: CurrentUser, requests: list[InterestRequest]
+    ) -> dict[UUID, Contact]:
+        """For each request of the user, the other person: the name, and the e-mail address
+        once the request is accepted. Empty without a contact directory."""
+        mine = [r for r in requests if user.id in (r.student_id, r.owner_id)]
+        if self.contacts is None or not mine:
+            return {}
+        other = {r.id: r.owner_id if user.id == r.student_id else r.student_id for r in mine}
+        async with self.repository.transaction():
+            known = await self.contacts.contacts(sorted(set(other.values())))
+        result: dict[UUID, Contact] = {}
+        for r in mine:
+            found = known.get(other[r.id])
+            if found is not None:
+                name, email = found
+                result[r.id] = Contact(name, email if r.status == "accepted" else None)
+        return result
 
     async def _participant(
         self, user: CurrentUser, request_id: UUID, *, for_update: bool = False

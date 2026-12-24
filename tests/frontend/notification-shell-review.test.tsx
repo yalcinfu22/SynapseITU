@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/components/auth-provider";
 import { CurrentUserShell } from "@/components/layout/app-shell";
@@ -19,6 +19,11 @@ vi.mock("@/lib/browser-session", () => ({
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/inbox/preferences" }));
 
+// The shell is in the page within some 25 ms, but one role query over the whole shell costs
+// 50 to 250 ms here, more when the machine is busy, so the default wait of 1 s can run out
+// before the second try. This file waits longer; a wait ends as soon as the element is there.
+configure({ asyncUtilTimeout: 5000 });
+
 const student = { role: "student", verified: true, suspended: false };
 beforeEach(() => {
   session.get.mockReset();
@@ -37,7 +42,7 @@ function show(preferences = false) {
     <JoinButton />
     <NotificationPage preferences={preferences} />
   </CurrentUserShell></NotificationProvider></AuthProvider></LanguageProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "EN English" }));
 }
 
 it("uses the shared Turkish/English setting for inbox navigation, unread count and preferences", async () => {
@@ -50,11 +55,11 @@ it("uses the shared Turkish/English setting for inbox navigation, unread count a
   const badge = await screen.findByRole("link", { name: new RegExp(english.count(2)) });
   expect(badge.getAttribute("href")).toBe("/inbox");
   expect(badge.getAttribute("aria-current")).toBe("page");
-  const setting = await screen.findByRole("switch", { name: "Answers to your questions" });
-  fireEvent.click(screen.getByRole("button", { name: "Türkçe" }));
+  const setting = await screen.findByRole("switch", { name: "Replies to your questions and discussions" });
+  fireEvent.click(screen.getByRole("button", { name: "TR Türkçe" }));
   expect(screen.getByRole("link", { name: new RegExp(turkish.count(2)) })).toBe(badge);
   expect(setting.getAttribute("aria-checked")).toBe("false");
-  expect(setting.textContent).not.toContain("Answers to your questions");
+  expect(setting.textContent).not.toContain("Replies to your questions and discussions");
   expect(screen.getAllByRole("main")).toHaveLength(1);
   const main = screen.getByRole("main");
   expect(main.id).toBe("main-content");

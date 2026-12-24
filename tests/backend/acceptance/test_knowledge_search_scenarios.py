@@ -6,6 +6,8 @@ with its Given / When / Then steps.
 
 from uuid import uuid4
 
+from ai_search_fakes import FakeSwitch
+
 from app.ai.embeddings import EmbeddingClient
 from app.ai.testing import FakeEmbedder
 from app.knowledge_search.repository import InMemoryKnowledgeSearchRepository
@@ -29,7 +31,9 @@ def board_with_an_answered_question():
 async def test_us44_a_user_gets_linked_past_answers():
     # Given a board where a question about the robotics lab was answered
     repo, question, answer = board_with_an_answered_question()
-    search = KnowledgeSearchService(repo, EmbeddingClient(FakeEmbedder(), on_usage=lambda u: None))
+    search = KnowledgeSearchService(
+        repo, EmbeddingClient(FakeEmbedder(), on_usage=lambda u: None), switch=FakeSwitch()
+    )
     await search.index_all()
     # When anyone (no account is needed) asks about the robotics lab
     result = await search.search("Does the robotics lab accept 2nd-years?")
@@ -44,7 +48,9 @@ async def test_us44_a_user_gets_linked_past_answers():
 async def test_uc14_a1_nothing_relevant_gives_no_answer_found():
     # Given a board without posts about housing
     repo, _, _ = board_with_an_answered_question()
-    search = KnowledgeSearchService(repo, EmbeddingClient(FakeEmbedder(), on_usage=lambda u: None))
+    search = KnowledgeSearchService(
+        repo, EmbeddingClient(FakeEmbedder(), on_usage=lambda u: None), switch=FakeSwitch()
+    )
     await search.index_all()
     # When a user asks about housing
     result = await search.search("dormitory housing")
@@ -56,7 +62,7 @@ async def test_uc14_e1_slow_similarity_falls_back_to_full_text():
     # Given the embedding call takes longer than its limit (NFR-17: 4 s; shortened here)
     repo, _, answer = board_with_an_answered_question()
     slow = EmbeddingClient(FakeEmbedder(delay_s=1), timeout_s=0.05, on_usage=lambda u: None)
-    search = KnowledgeSearchService(repo, slow)
+    search = KnowledgeSearchService(repo, slow, switch=FakeSwitch())
     # When a user asks about the robotics lab
     result = await search.search("robotics lab")
     # Then the full-text search answers, with links

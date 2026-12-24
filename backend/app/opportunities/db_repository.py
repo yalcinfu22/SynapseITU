@@ -26,7 +26,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,17 @@ institutions = Table(
     metadata,
     Column("id", PgUUID(as_uuid=True), primary_key=True),
     Column("name", Text),
+    Column("kind", Text),
+    Column("city", Text),
+    Column("website", Text),
+    Column("about", Text),
+)
+
+users = Table(
+    "users",
+    metadata,
+    Column("id", PgUUID(as_uuid=True), primary_key=True),
+    Column("institution_id", PgUUID(as_uuid=True)),
 )
 
 opportunities = Table(
@@ -55,6 +66,13 @@ opportunities = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=True),
+    Column("work_time", Text, nullable=True),
+    Column("location_type", Text, nullable=True),
+    Column("city", Text, nullable=True),
+    Column("project_status", Text, nullable=True),
+    Column("tags", ARRAY(Text), nullable=False),
+    # None is SQL NULL (no contact), not the JSON value null.
+    Column("contact", JSONB(none_as_null=True), nullable=True),
 )
 
 opportunity_requirements = Table(
@@ -79,6 +97,12 @@ _FIELDS = (
     "created_at",
     "updated_at",
     "published_at",
+    "work_time",
+    "location_type",
+    "city",
+    "project_status",
+    "tags",
+    "contact",
 )
 
 
@@ -153,10 +177,33 @@ class SqlOpportunityRepository:
         return bool(await self._session().scalar(query))
 
     async def list_institutions(self) -> list[Institution]:
-        query = select(institutions.c.id, institutions.c.name).order_by(
-            func.lower(institutions.c.name), institutions.c.id
+        query = select(institutions).order_by(func.lower(institutions.c.name), institutions.c.id)
+        return [_institution(r) for r in await self._session().execute(query)]
+
+    async def get_institution(
+        self, institution_id: UUID, *, for_update: bool = False
+    ) -> Institution | None:
+        query = select(institutions).where(institutions.c.id == institution_id)
+        if for_update:
+            query = query.with_for_update()
+        row = (await self._session().execute(query)).first()
+        return _institution(row) if row else None
+
+    async def save_institution(self, institution: Institution) -> None:
+        await self._session().execute(
+            update(institutions)
+            .where(institutions.c.id == institution.id)
+            .values(
+                kind=institution.kind,
+                city=institution.city,
+                website=institution.website,
+                about=institution.about,
+            )
         )
-        return [Institution(r.id, r.name) for r in await self._session().execute(query)]
+
+    async def account_institution(self, user_id: UUID) -> UUID | None:
+        query = select(users.c.institution_id).where(users.c.id == user_id)
+        return await self._session().scalar(query)
 
     async def _load(
         self, condition: Any, *, order_by: Sequence[Any] = (), for_update: bool = False
@@ -213,6 +260,17 @@ def _row(opportunity: Opportunity) -> dict[str, Any]:
 
 
 def _opportunity(row: Any, requirements: Iterable[Requirement]) -> Opportunity:
-    return Opportunity(
-        id=row["id"], **{name: row[name] for name in _FIELDS}, requirements=list(requirements)
+    values = {name: row[name] for name in _FIELDS}
+    values["tags"] = list(values["tags"] or [])
+    return Opportunity(id=row["id"], **values, requirements=list(requirements))
+
+
+def _institution(row: Any) -> Institution:
+    return Institution(
+        id=row.id,
+        name=row.name,
+        kind=row.kind,
+        city=row.city,
+        website=row.website,
+        about=row.about,
     )

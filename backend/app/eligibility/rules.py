@@ -3,9 +3,10 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
+from app.catalogue import find
 from app.eligibility.models import CEFR_LEVELS, DEGREE_LEVELS, Opportunity, Profile, Requirement
 from app.text import fold, tokenize
 
@@ -86,11 +87,27 @@ def _field_of_study(t: dict, p: Profile):
     return MET if ok else (Status.NOT_MET, "field_not_accepted")
 
 
+def _same_skill(have: str, need: str) -> bool:
+    """Two spellings of one catalogue entry are one skill ("React.js" and "React", "JS" and
+    "JavaScript", "Makine öğrenmesi" and "Machine learning"). An alias is a whole spelling: it
+    is never looked for as a word in a longer text.
+
+    The word rule stays until each skill text of the database is an entry
+    (``python -m app.catalogue.unmapped`` lists the ones that are not). It is here only so that
+    no pair that was met becomes not met. Then the rule is the entry alone.
+    """
+    if _covers(have, need):
+        return True
+    entry = find("skill", need)
+    return entry is not None and find("skill", have) is entry
+
+
 def _skill(t: dict, p: Profile):
     skill = _text(t["skill"])
     if not p.skills:
         return MISSING
-    return MET if any(_covers(s, skill) for s in p.skills) else (Status.NOT_MET, "skill_missing")
+    met = any(_same_skill(s, skill) for s in p.skills)
+    return MET if met else (Status.NOT_MET, "skill_missing")
 
 
 def _language(t: dict, p: Profile):
@@ -166,27 +183,56 @@ class Evaluation:
         return [r for r in self.results if not r.must_have and r.status is not Status.MET]
 
 
-def _blockers(opportunity: Opportunity, today: date) -> list[str]:
+def clocks(
+    today: Callable[[], date] | None, now: Callable[[], datetime] | None
+) -> tuple[Callable[[], datetime] | None, Callable[[], date]]:
+    """The clocks of a caller of the rules, as ``(now, today)``, from what the caller got.
+
+    With ``today`` the caller keeps it, and it has an instant only when ``now`` was given too:
+    a clock that gives only the day makes the rules compare days. Without ``today`` the day
+    is the day of the instant, and the instant is ``now`` or the real time in UTC.
+    """
+    if today is not None:
+        return now, today
+    instant = now or (lambda: datetime.now(UTC))
+    return instant, lambda: instant().date()
+
+
+def _deadline_passed(opportunity: Opportunity, today: date, now: datetime | None) -> bool:
+    """With the instant of the deadline and a clock that gives the instant, the rule is the one
+    of the opportunity module (WBS-5.1): an application is accepted only while ``now`` is
+    before the deadline. Without one of the two, the days are compared, and the deadline day
+    still counts."""
+    if opportunity.closes_at is not None and now is not None:
+        return now >= opportunity.closes_at
+    return bool(opportunity.deadline and opportunity.deadline < today)
+
+
+def _blockers(opportunity: Opportunity, today: date, now: datetime | None = None) -> list[str]:
     blockers = []
     if opportunity.status != "open":
         blockers.append("not_open")
-    if opportunity.deadline and opportunity.deadline < today:  # the deadline day still counts
+    if _deadline_passed(opportunity, today, now):
         blockers.append("deadline_passed")
     return blockers
 
 
-def accepts_applications(opportunity: Opportunity, today: date) -> bool:
+def accepts_applications(
+    opportunity: Opportunity, today: date, now: datetime | None = None
+) -> bool:
     """Open status, and no deadline or a deadline that has not passed (D-10.3-06).
 
     The one rule for the blockers of the verdict and for the chatbot tools.
     """
-    return not _blockers(opportunity, today)
+    return not _blockers(opportunity, today, now)
 
 
-def evaluate(opportunity: Opportunity, profile: Profile, today: date) -> Evaluation:
+def evaluate(
+    opportunity: Opportunity, profile: Profile, today: date, now: datetime | None = None
+) -> Evaluation:
     """Plus requirements never change the verdict."""
     results = [check(r, profile) for r in opportunity.requirements]
-    blockers = _blockers(opportunity, today)
+    blockers = _blockers(opportunity, today, now)
 
     evaluation = Evaluation(opportunity, Verdict.ELIGIBLE, results, blockers)
     if blockers or evaluation.unmet:

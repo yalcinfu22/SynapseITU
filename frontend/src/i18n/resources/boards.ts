@@ -1,0 +1,171 @@
+// Texts of the Questions & Discussions pages (WBS-9.1, UI-07; FR-46 to FR-51).
+
+const en = {
+  generalTitle: "General board",
+  institutionTitle: (name: string) => `Board of ${name}`,
+  opportunityTitle: (title: string) => `Questions & Discussions: ${title}`,
+  boardFallback: "Board",
+  institutionBoards: "Boards of institutions",
+  tabs: { question: "Questions", discussion: "Discussions" },
+  loading: "Loading…",
+  loadError: "The board could not be loaded.",
+  boardMissing: "This board does not exist.",
+  threadMissing: "This post does not exist or is no longer visible.",
+  threadLoadError: "The thread could not be loaded.",
+  retry: "Try again",
+  emptyQuestions: "No questions yet. Ask the first one.",
+  emptyDiscussions: "No discussions yet. Start the first one.",
+  previous: "Previous page",
+  next: "Next page",
+  replies: (n: number) => (n === 1 ? "1 reply" : `${n} replies`),
+  open: "Open",
+  back: "Back to the board",
+  backGeneral: "General board",
+
+  // Posting (FR-47)
+  ask: "Ask a question",
+  startDiscussion: "Start a discussion",
+  title: "Title",
+  body: "Text",
+  post: "Post",
+  posting: "Posting…",
+  replyTitle: "Reply",
+  replyButton: "Send reply",
+  loginToPost: "Log in to post.",
+  verifyToPost: "Verify your institutional e-mail to post.",
+  suspended: "This account is suspended.",
+  postError: "Your post could not be published. Your text is kept; try again.",
+  postInvalid: "Enter a title (up to 200 characters) and a text.",
+
+  // Post details (FR-49, FR-50)
+  roles: { student: "Student", owner: "Opportunity owner", admin: "Administrator" } as Record<string, string>,
+  deletedAuthor: "Deleted account",
+  memberLabels: { current_member: "Current member", former_member: "Former member" },
+  ownerAnswer: "Owner's answer",
+  bestAnswer: "Best answer",
+  question: "Question",
+  discussion: "Discussion",
+  score: (n: number) => `Score ${n}`,
+
+  // Votes (FR-48)
+  upvote: "Upvote",
+  downvote: "Downvote",
+  voteErrors: {
+    self_vote: "You cannot vote on your own post.",
+    not_verified: "Verify your institutional e-mail to vote.",
+    post_not_found: "This post is no longer visible.",
+    general: "The vote could not be saved. Try again.",
+  } as Record<string, string>,
+
+  // Best answer (FR-49)
+  accept: "Mark as best answer",
+  acceptTitle: "Mark this reply as the best answer?",
+  acceptMessage: "You can choose the best answer only once.",
+  accepted: "Marked as the best answer.",
+  acceptErrors: {
+    answer_already_accepted: "This question already has a best answer.",
+    own_answer: "You cannot choose your own reply.",
+    answer_author_deleted: "The author of this reply deleted their account; choose another reply.",
+    not_asker: "Only the person who asked can choose.",
+    general: "The best answer could not be saved. Try again.",
+  } as Record<string, string>,
+
+  // Reports (FR-51)
+  reportButton: "Report",
+  reportTitle: "Report this post",
+  reportReason: "Why should a moderator look at it?",
+  sendReport: "Send report",
+  cancel: "Cancel",
+  reported: "Thank you. A moderator will look at it.",
+  reportErrors: {
+    already_reported: "You have already reported this post.",
+    not_verified: "Verify your institutional e-mail to report.",
+    general: "The report could not be sent. Try again.",
+  } as Record<string, string>,
+  loginToAct: "Log in to vote, reply or report.",
+};
+
+type Texts = typeof en;
+
+const tr: Texts = {
+  generalTitle: "Genel pano",
+  institutionTitle: (name: string) => `${name} panosu`,
+  opportunityTitle: (title: string) => `Sorular ve Tartışmalar: ${title}`,
+  boardFallback: "Pano",
+  institutionBoards: "Kurum panoları",
+  tabs: { question: "Sorular", discussion: "Tartışmalar" },
+  loading: "Yükleniyor…",
+  loadError: "Pano yüklenemedi.",
+  boardMissing: "Bu pano yok.",
+  threadMissing: "Bu gönderi yok ya da artık görünmüyor.",
+  threadLoadError: "Konu yüklenemedi.",
+  retry: "Tekrar dene",
+  emptyQuestions: "Henüz soru yok. İlk soruyu siz sorun.",
+  emptyDiscussions: "Henüz tartışma yok. İlk tartışmayı siz başlatın.",
+  previous: "Önceki sayfa",
+  next: "Sonraki sayfa",
+  replies: (n: number) => `${n} yanıt`,
+  open: "Aç",
+  back: "Panoya dön",
+  backGeneral: "Genel pano",
+
+  ask: "Soru sor",
+  startDiscussion: "Tartışma başlat",
+  title: "Başlık",
+  body: "Metin",
+  post: "Gönder",
+  posting: "Gönderiliyor…",
+  replyTitle: "Yanıtla",
+  replyButton: "Yanıtı gönder",
+  loginToPost: "Gönderi paylaşmak için giriş yapın.",
+  verifyToPost: "Gönderi paylaşmak için kurumsal e-postanızı doğrulayın.",
+  suspended: "Bu hesap askıya alınmış.",
+  postError: "Gönderiniz yayımlanamadı. Metniniz korundu; tekrar deneyin.",
+  postInvalid: "Bir başlık (en çok 200 karakter) ve metin girin.",
+
+  roles: { student: "Öğrenci", owner: "Fırsat sahibi", admin: "Yönetici" } as Record<string, string>,
+  deletedAuthor: "Silinmiş hesap",
+  memberLabels: { current_member: "Güncel üye", former_member: "Eski üye" },
+  ownerAnswer: "Fırsat sahibinin yanıtı",
+  bestAnswer: "En iyi yanıt",
+  question: "Soru",
+  discussion: "Tartışma",
+  score: (n: number) => `Puan ${n}`,
+
+  upvote: "Artı oy",
+  downvote: "Eksi oy",
+  voteErrors: {
+    self_vote: "Kendi gönderinize oy veremezsiniz.",
+    not_verified: "Oy vermek için kurumsal e-postanızı doğrulayın.",
+    post_not_found: "Bu gönderi artık görünmüyor.",
+    general: "Oy kaydedilemedi. Tekrar deneyin.",
+  } as Record<string, string>,
+
+  accept: "En iyi yanıt olarak işaretle",
+  acceptTitle: "Bu yanıt en iyi yanıt olarak işaretlensin mi?",
+  acceptMessage: "En iyi yanıtı yalnızca bir kez seçebilirsiniz.",
+  accepted: "En iyi yanıt olarak işaretlendi.",
+  acceptErrors: {
+    answer_already_accepted: "Bu sorunun zaten bir en iyi yanıtı var.",
+    own_answer: "Kendi yanıtınızı seçemezsiniz.",
+    answer_author_deleted: "Bu yanıtın yazarı hesabını sildi; başka bir yanıt seçin.",
+    not_asker: "Yalnızca soruyu soran kişi seçebilir.",
+    general: "En iyi yanıt kaydedilemedi. Tekrar deneyin.",
+  } as Record<string, string>,
+
+  reportButton: "Bildir",
+  reportTitle: "Bu gönderiyi bildir",
+  reportReason: "Bir moderatör neden bakmalı?",
+  sendReport: "Bildirimi gönder",
+  cancel: "İptal",
+  reported: "Teşekkürler. Bir moderatör inceleyecek.",
+  reportErrors: {
+    already_reported: "Bu gönderiyi zaten bildirdiniz.",
+    not_verified: "Bildirmek için kurumsal e-postanızı doğrulayın.",
+    general: "Bildirim gönderilemedi. Tekrar deneyin.",
+  } as Record<string, string>,
+  loginToAct: "Oy vermek, yanıtlamak ya da bildirmek için giriş yapın.",
+};
+
+export const texts = { tr, en };
+export type BoardTexts = Texts;

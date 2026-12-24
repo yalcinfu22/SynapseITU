@@ -14,6 +14,7 @@ from app.applications.interest_service import InterestRequestService
 from app.applications.models import InterestRequest
 from app.applications.schemas import InterestCreate
 from app.auth.current_user import CurrentUser
+from app.auth.user_directory import SqlUserDirectory
 from app.db import Database, create_engine
 from app.errors import ApiError
 from app.opportunities.db_repository import SqlOpportunityRepository
@@ -39,9 +40,13 @@ async def engine(database):
     await engine.dispose()
 
 
-def person(database, role):
-    user = CurrentUser(id=uuid4(), role=role, verified=True)
+def person(database, role, *, verified=True):
+    """A user in the database, verified as its CurrentUser says (the recipient checks of #109
+    read verification from the database)."""
+    user = CurrentUser(id=uuid4(), role=role, verified=verified)
     add_user(database, user.id, role)
+    if verified:
+        query(database, "UPDATE users SET verified_at = now() WHERE id = $1", user.id)
     return user
 
 
@@ -52,7 +57,9 @@ async def setup(database, engine):
     query(database, "INSERT INTO institutions (id, name) VALUES ($1, 'Demo')", institution)
     db = Database(engine)
     opportunities = OpportunityService(SqlOpportunityRepository(db))
-    interest = InterestRequestService(SqlInterestRequestRepository(db), opportunities)
+    interest = InterestRequestService(
+        SqlInterestRequestRepository(db), opportunities, directory=SqlUserDirectory(db)
+    )
     owner, student = person(database, "owner"), person(database, "student")
     opportunity = await opportunities.create(
         owner,
@@ -184,3 +191,40 @@ async def test_a_pending_request_that_keeps_changing_gives_409_try_again(setup, 
     assert (error.value.status, error.value.code) == (409, "try_again")
     rows = query(database, "SELECT id FROM interest_requests WHERE student_id = $1", student.id)
     assert [r["id"] for r in rows] == [first.id]
+
+
+# --- The recipient (UC-10, #109) ---
+
+
+async def test_an_owner_cannot_write_to_an_unverified_student(setup, database):
+    interest, _, opportunity, owner, _ = setup
+    unverified = person(database, "student", verified=False)
+    with pytest.raises(ApiError) as exc:
+        await interest.send(owner, opportunity.id, InterestCreate(student_id=unverified.id))
+    assert exc.value.code == "recipient_not_verified"
+    rows = query(database, "SELECT id FROM interest_requests WHERE student_id = $1", unverified.id)
+    assert rows == []
+
+
+async def test_a_send_waits_for_a_suspension_at_the_same_moment_and_is_refused(
+    setup, database, engine
+):
+    """The recipient's row is locked by the lookup (#173): a suspension that is being saved
+    makes the send wait, and the send then sees the suspended account."""
+    import asyncio
+
+    interest, _, opportunity, owner, student = setup
+    async with engine.begin() as admin:
+        await admin.execute(
+            text("UPDATE users SET suspended_at = now() WHERE id = :id"), {"id": student.id}
+        )
+        sending = asyncio.create_task(
+            interest.send(owner, opportunity.id, InterestCreate(student_id=student.id))
+        )
+        await asyncio.sleep(0.5)
+        assert not sending.done()  # it waits for the admin's change
+    with pytest.raises(ApiError) as exc:
+        await sending
+    assert exc.value.code == "recipient_unavailable"
+    rows = query(database, "SELECT id FROM interest_requests WHERE student_id = $1", student.id)
+    assert rows == []

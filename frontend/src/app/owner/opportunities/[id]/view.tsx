@@ -5,6 +5,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ApplicantList } from "@/components/applicant-list";
+import { MemberList } from "@/components/member-list";
 import { useAuth } from "@/components/auth-provider";
 import { OpportunityForm } from "@/components/opportunity-form";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
@@ -16,6 +18,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useLanguage } from "@/i18n/language-provider";
+import { texts as applicationTexts } from "@/i18n/resources/applications";
 import { texts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
 import {
@@ -27,6 +30,7 @@ import {
   type Opportunity,
   type OpportunityInput,
 } from "@/lib/opportunities";
+import { formatDateTime } from "@/lib/format-date";
 
 const CONFIRM: Partial<Record<Action, "close" | "archive">> = { close: "close", archive: "archive" };
 
@@ -39,6 +43,7 @@ function Manage({ id }: { id: string }) {
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
+  const [memberVersion, setMemberVersion] = useState(0);
   const [asking, setAsking] = useState<Action | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -92,7 +97,7 @@ function Manage({ id }: { id: string }) {
           <StatusBadge tone={STATUS_TONE[opportunity.status]}>{t.status[opportunity.status]}</StatusBadge>
         </div>
         <p className="mt-1 text-sm text-[var(--muted)]">
-          {[institution?.name, `${t.deadlineLabel}: ${new Date(opportunity.deadline).toLocaleString(language)}`]
+          {[institution?.name, `${t.deadlineLabel}: ${formatDateTime(opportunity.deadline, language)}`]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -130,6 +135,20 @@ function Manage({ id }: { id: string }) {
           </Link>
         )}
       </Card>
+
+      {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} version={memberVersion} />}
+
+      {opportunity.status !== "draft" && (
+        <section aria-labelledby="applicants-heading">
+          <h2 id="applicants-heading" className="mb-3 text-lg font-semibold">
+            {applicationTexts[language].applicantsTitle}
+          </h2>
+          <ApplicantList
+            opportunityId={opportunity.id}
+            onAccepted={() => setMemberVersion((v) => v + 1)}
+          />
+        </section>
+      )}
 
       <section aria-labelledby="edit-heading">
         <h2 id="edit-heading" className="mb-3 text-lg font-semibold">{t.editTitle}</h2>

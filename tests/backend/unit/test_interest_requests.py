@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from user_directory_fakes import KnownUsers, known
 
 from app.applications.interest_service import InterestRequestService
 from app.applications.repository import InMemoryInterestRequestRepository
@@ -19,7 +20,8 @@ ITU = uuid4()
 
 
 def person(role="student", verified=True):
-    return CurrentUser(id=uuid4(), role=role, verified=verified)
+    """A user the directory knows (#109): the recipient checks look it up."""
+    return known(CurrentUser(id=uuid4(), role=role, verified=verified))
 
 
 class Recorder:
@@ -42,6 +44,7 @@ class World:
         self.interest = InterestRequestService(
             InMemoryInterestRequestRepository(users=users),
             self.opportunities,
+            directory=KnownUsers(),
             events=self.events,
             clock=lambda: NOW,
         )
@@ -119,8 +122,8 @@ async def test_the_student_field_is_required_for_an_owner_and_not_allowed_for_a_
 
 
 async def test_an_unknown_student_is_not_found():
-    known = person()
-    world = World(users=[known.id])
+    existing = person()
+    world = World(users=[existing.id])
     opportunity = await world.opportunity()
     await raises(
         "student_not_found",
@@ -197,3 +200,120 @@ async def test_only_its_two_people_see_a_request():
     assert [r.id for r in await world.interest.mine(student)] == [request.id]
     assert [r.id for r in await world.interest.mine(world.owner)] == [request.id]
     assert await world.interest.mine(person()) == []
+
+
+# --- The recipient (UC-10, #109) ---
+
+
+async def test_an_owner_cannot_write_to_someone_who_is_not_a_student():
+    """Not a student and unknown give the same 404: the endpoint cannot probe accounts."""
+    world = World()
+    opportunity = await world.opportunity()
+    other_owner = person("owner")
+    await raises(
+        "student_not_found",
+        world.interest.send(world.owner, opportunity.id, InterestCreate(student_id=other_owner.id)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("verified", "suspended", "code"),
+    [(False, False, "recipient_not_verified"), (True, True, "recipient_unavailable")],
+)
+async def test_an_owner_writes_only_to_a_verified_active_student(verified, suspended, code):
+    world = World()
+    opportunity = await world.opportunity()
+    student = known(person(), verified=verified, suspended=suspended)
+    await raises(
+        code,
+        world.interest.send(world.owner, opportunity.id, InterestCreate(student_id=student.id)),
+    )
+    assert world.events.calls == []
+    assert await world.interest.mine(world.owner) == []
+
+
+@pytest.mark.parametrize(
+    ("verified", "suspended", "code"),
+    [(False, False, "recipient_not_verified"), (True, True, "recipient_unavailable")],
+)
+async def test_a_student_writes_only_to_a_verified_active_owner(verified, suspended, code):
+    world = World()
+    opportunity = await world.opportunity()
+    known(world.owner, verified=verified, suspended=suspended)
+    student = person()
+    await raises(code, world.interest.send(student, opportunity.id, InterestCreate()))
+    assert world.events.calls == []
+    assert await world.interest.mine(student) == []
+
+
+async def test_an_owner_who_is_no_longer_an_owner_cannot_be_contacted():
+    world = World()
+    opportunity = await world.opportunity()
+    known(world.owner, role="student")  # an admin changed the role
+    await raises(
+        "recipient_unavailable", world.interest.send(person(), opportunity.id, InterestCreate())
+    )
+
+
+async def test_a_pending_request_is_not_returned_once_the_recipient_is_suspended():
+    """The check comes before the pending-request lookup, so sending again does not show a
+    request to someone who may no longer write to this recipient."""
+    world = World()
+    opportunity = await world.opportunity()
+    student = person()
+    sent, created = await world.interest.send(
+        world.owner, opportunity.id, InterestCreate(student_id=student.id)
+    )
+    assert created
+    known(student, suspended=True)
+    await raises(
+        "recipient_unavailable",
+        world.interest.send(world.owner, opportunity.id, InterestCreate(student_id=student.id)),
+    )
+
+
+# --- The other person: name always, e-mail once accepted ---
+
+
+class Contacts:
+    def __init__(self, *people):
+        self.known = {p.id: (f"Name {i}", f"person{i}@example.test") for i, p in enumerate(people)}
+
+    async def contacts(self, user_ids):
+        return {i: self.known[i] for i in user_ids if i in self.known}
+
+
+async def test_each_side_sees_the_others_name_and_the_email_only_once_accepted():
+    world, student, request = await sent_by_student()
+    world.interest.contacts = Contacts(student, world.owner)
+    pending = await world.interest.other_parties(student, [request])
+    assert (pending[request.id].name, pending[request.id].email) == ("Name 1", None)
+    owner_view = await world.interest.other_parties(world.owner, [request])
+    assert (owner_view[request.id].name, owner_view[request.id].email) == ("Name 0", None)
+
+    accepted = await world.interest.decide(world.owner, request.id, "accepted")
+    assert (await world.interest.other_parties(student, [accepted]))[accepted.id].email == (
+        "person1@example.test"
+    )
+    assert (await world.interest.other_parties(world.owner, [accepted]))[accepted.id].email == (
+        "person0@example.test"
+    )
+
+
+@pytest.mark.parametrize("decision", ["declined", "withdrawn"])
+async def test_a_declined_or_withdrawn_request_shares_no_email(decision):
+    world, student, request = await sent_by_student()
+    world.interest.contacts = Contacts(student, world.owner)
+    who = world.owner if decision == "declined" else student
+    answered = await world.interest.decide(who, request.id, decision)
+    other = await world.interest.other_parties(student, [answered])
+    assert other[answered.id].email is None
+
+
+async def test_nobody_else_gets_a_contact_and_no_directory_means_none():
+    world, student, request = await sent_by_student()
+    assert await world.interest.other_parties(student, [request]) == {}
+    world.interest.contacts = Contacts(student, world.owner)
+    await world.interest.decide(world.owner, request.id, "accepted")
+    accepted = await world.interest.get(student, request.id)
+    assert await world.interest.other_parties(person(), [accepted]) == {}

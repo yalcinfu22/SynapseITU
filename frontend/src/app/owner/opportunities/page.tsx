@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { InstitutionEditor } from "@/components/institution-editor";
 import { OwnerGate } from "@/components/owner-gate";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -12,6 +13,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/opportunities";
 import { listMine, type Opportunity } from "@/lib/opportunities";
+import { formatDateTime } from "@/lib/format-date";
 
 const LINK = "font-medium text-[var(--primary)] underline";
 
@@ -57,7 +59,7 @@ function MyOpportunities() {
             <StatusBadge tone={STATUS_TONE[o.status]}>{t.status[o.status]}</StatusBadge>
           </div>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            {t.deadlineLabel}: {new Date(o.deadline).toLocaleString(language)}
+            {t.deadlineLabel}: {formatDateTime(o.deadline, language)}
           </p>
           <Link href={`/owner/opportunities/${o.id}`} className={`mt-3 inline-block text-sm ${LINK}`}>
             {t.manage}
@@ -83,6 +85,7 @@ export default function MyOpportunitiesPage() {
         </Link>
       </div>
       <OwnerGate>
+        <InstitutionEditor t={t} />
         <MyOpportunities />
       </OwnerGate>
     </main>

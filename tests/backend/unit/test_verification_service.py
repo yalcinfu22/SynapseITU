@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from app.auth.current_user import CurrentUser
-from app.mailer import MailDeliveryError
+from app.mailer import MailDeliveryError, MailNotSubmittedError
 from app.verification.ports import DeliveryJob, TokenCheck
 from app.verification.service import (
     MAX_RETRIES,
@@ -43,6 +43,7 @@ class Job:
     retry_at: datetime | None = None
     done: bool = False
     manual: bool = False
+    uncertain: bool = False
 
 
 @dataclass
@@ -58,9 +59,18 @@ class FakeOutbox:
         ready = [
             DeliveryJob(job_id, job.user_id, job.attempts)
             for job_id, job in self.jobs.items()
-            if not job.done and not job.manual and (job.retry_at is None or job.retry_at <= now)
+            if not job.done
+            and not job.manual
+            and not job.uncertain
+            and (job.retry_at is None or job.retry_at <= now)
         ]
         return ready[:limit]
+
+    async def begin_dispatch(self, job_id: str) -> bool:
+        return True
+
+    async def uncertain(self, job_id: str) -> None:
+        self.jobs[job_id].uncertain = True
 
     async def done(self, job_id: str) -> None:
         self.jobs[job_id].done = True
@@ -103,8 +113,11 @@ class FakeTokens:
 
     async def save(
         self, user_id: UUID, digest: str, issued_at: datetime, expires_at: datetime
-    ) -> None:
+    ) -> bool:
+        if await self.accounts.pending_email(user_id) is None:
+            return False
         self.rows[digest] = Row(user_id, issued_at, expires_at)
+        return True
 
     async def last_issued(self, user_id: UUID) -> datetime | None:
         times = [r.issued_at for r in self.rows.values() if r.user_id == user_id]
@@ -139,12 +152,16 @@ class FakeMailer:
     failures: int = 0  # the next sends that fail
     sent: list[tuple[str, str, str]] = field(default_factory=list)
     tried: int = 0
+    unknown: bool = False
 
     async def send(self, to: str, subject: str, text: str) -> None:
         self.tried += 1
+        if self.unknown:
+            self.unknown = False
+            raise MailDeliveryError("SMTP delivery could not be confirmed.")
         if self.failures:
             self.failures -= 1
-            raise MailDeliveryError("SMTP delivery could not be confirmed.")
+            raise MailNotSubmittedError("SMTP did not start submission.")
         self.sent.append((to, subject, text))
 
 
@@ -291,13 +308,18 @@ async def test_after_three_retries_an_admin_approves_the_account():
     assert ELIF not in w.accounts.verified
 
 
-async def test_the_link_of_an_unconfirmed_mail_still_works_after_a_retry():
-    # MailDeliveryError can mean "outcome unknown": the first mail may have arrived.
-    w = world(failures=1)
+async def test_unknown_submission_is_not_replayed_and_the_link_survives_resend():
+    w = world()
+    w.mailer.unknown = True
     await w.service.deliver_due()
     first = next(iter(w.tokens.rows))
+    [job] = w.outbox.jobs.values()
+    assert job.uncertain
     w.clock.advance(hours=1)
-    await w.service.deliver_due()
+    assert await w.service.deliver_due() == 0
+    assert w.mailer.tried == 1
+    assert await w.service.resend(student()) is Resend.QUEUED
+    assert await w.service.deliver_due() == 1
     assert len(w.tokens.rows) == 2
     assert not w.tokens.rows[first].consumed
 

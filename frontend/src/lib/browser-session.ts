@@ -11,10 +11,11 @@ const AI_SEARCH_TIMEOUT_MS = 150_000;
 
 type Registration = { email: string; name: string; password: string; role: "student" | "owner" };
 
-/** JSON-only bearer requests. Cookie-changing auth operations use their dedicated methods. */
+/** Bearer feature requests. Multipart upload and deletion are restricted to the CV endpoint. */
 export type AuthenticatedRequestOptions =
-  | { method?: "GET" }
-  | { method: "POST" | "PATCH"; body?: object; timeoutMs?: number };
+  | { method?: "GET"; signal?: AbortSignal }
+  | { method: "POST" | "PATCH"; body?: object; timeoutMs?: number; signal?: AbortSignal }
+  | { method: "DELETE"; signal?: AbortSignal };
 
 /** Auth forms show errors only for their own fields. Feature requests (``request``) keep
  * every field name, so a form such as the opportunity form can mark each invalid field. */
@@ -186,10 +187,12 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   // Release the Web Lock after dispatch so a long AI request cannot block logout.
   // Its response is still fenced against account changes and is never replayed.
   async function postJson<T>(path: string, body: object | undefined, timeoutMs: number,
-    accept?: (result: T) => void, method: "POST" | "PATCH" = "POST",
-    allFields = false): Promise<T> {
+    accept?: (result: T) => void, method: "POST" | "PATCH" | "DELETE" = "POST",
+    allFields = false, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     const url = resolveApiPath(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const multipart = body instanceof FormData;
+    const payload = body === undefined || multipart ? body as FormData | undefined : JSON.stringify(body);
     const marker = reconcile();
     const expected = bound();
     const started = generation;
@@ -199,16 +202,18 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
 
     const { pending, credential } = await locked(async () => {
       assertCurrent();
+      signal?.throwIfAborted();
       // Serialize credential rotation and dispatch. The POST cannot rotate the cookie.
       await issueLocked(undefined, expected);
       assertCurrent();
+      signal?.throwIfAborted();
       const credential = access;
       if (!credential) throw new ApiRequestError(401, "not_authenticated");
       const pending = fetch(url.href, {
         method,
         headers: {
           Accept: "application/json",
-          ...(payload !== undefined && { "Content-Type": "application/json" }),
+          ...(payload !== undefined && !multipart && { "Content-Type": "application/json" }),
           Authorization: `Bearer ${credential}`,
           "X-Synapse-Request": "browser",
         },
@@ -217,7 +222,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         redirect: "error",
         referrerPolicy: "no-referrer",
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       }).then((response) => ({ response }), (error: unknown) => ({ error }));
       // Return the pending request without awaiting it under the lock.
       return { pending, credential };
@@ -226,11 +231,13 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
     try {
       const received = await pending;
       assertCurrent();
+      signal?.throwIfAborted();
       if ("error" in received) throw received.error;
       const { response } = received;
       await check(response, allFields);
       const result = response.status === 204 && !accept ? undefined as T : (await response.json()) as T;
       assertCurrent();
+      signal?.throwIfAborted();
       accept?.(result);
       return result;
     } catch (error) {
@@ -309,10 +316,88 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         publish();
       });
     },
-    async runAiSearch(key: string, accept: (result: RunResult) => void): Promise<void> {
-      await postJson<RunResult>("/ai-search/runs", { key }, AI_SEARCH_TIMEOUT_MS, accept);
+    async runAiSearch(
+      key: string,
+      accept: (result: RunResult) => void,
+      language: "tr" | "en" = "en",
+    ): Promise<void> {
+      // The reasons of the ranking come in the language of the page.
+      await postJson<RunResult>("/ai-search/runs", { key, language }, AI_SEARCH_TIMEOUT_MS, accept);
     },
-    async get<T>(path: string): Promise<T> {
+    async downloadCvAdaptation(adaptationId: string): Promise<{
+      blob: Blob;
+      filename: string;
+    }> {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(adaptationId)) {
+        throw new Error("Invalid adaptation ID.");
+      }
+
+      const url = resolveApiPath(`/cv-adaptations/${adaptationId}/export`);
+      const marker = reconcile();
+
+      if (!access) throw new ApiRequestError(401, "not_authenticated");
+
+      const expected = bound();
+
+      return locked(async () => {
+        if (reconcile() !== marker || bound() !== expected) throw changed();
+        if (!access) throw new ApiRequestError(401, "not_authenticated");
+
+        const read = () => fetch(url.href, {
+          signal: AbortSignal.timeout(15_000),
+          headers: {
+            Accept: "application/pdf, text/html",
+            Authorization: `Bearer ${access}`,
+          },
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache: "no-store",
+        });
+
+        let response = await read();
+
+        if (response.status === 401) {
+          if (reconcile() !== marker || bound() !== expected) throw changed();
+          await issueLocked(undefined, expected);
+          response = await read();
+        }
+
+        if (response.status === 401) publish();
+        if (response.status === 403) invalidate();
+
+        await check(response, true);
+
+        const contentType = response.headers.get("content-type")
+          ?.split(";")[0].trim().toLowerCase();
+
+        if (contentType !== "application/pdf" && contentType !== "text/html") {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        const length = Number(response.headers.get("content-length"));
+
+        if (length > 10_000_000) {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        const blob = await response.blob();
+
+        if (reconcile() !== marker || !access) throw changed();
+
+        if (blob.size === 0 || blob.size > 10_000_000) {
+          throw new ApiRequestError(503, "cv_export_unavailable");
+        }
+
+        return {
+          blob,
+          filename: contentType === "application/pdf"
+            ? "original-cv.pdf"
+            : "adapted-cv.html",
+        };
+      });
+    },
+    async get<T>(path: string, signal?: AbortSignal): Promise<T> {
       const url = resolveApiPath(path);
       const marker = reconcile();
       if (!access) throw new ApiRequestError(401, "not_authenticated");
@@ -321,7 +406,7 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
         if (reconcile() !== marker || bound() !== expected) throw changed();
         if (!access) throw new ApiRequestError(401, "not_authenticated");
         const read = () => fetch(url.href, {
-          signal: AbortSignal.timeout(15_000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
           headers: { Accept: "application/json", Authorization: `Bearer ${access}` },
           credentials: "omit",
           redirect: "error",
@@ -359,6 +444,9 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       if (change.kind === "preference" && categories.includes(change.category) && typeof change.enabled === "boolean") {
         return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}`), "PUT", { enabled: change.enabled });
       }
+      if (change.kind === "email" && categories.includes(change.category) && typeof change.enabled === "boolean") {
+        return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}/email`), "PUT", { enabled: change.enabled });
+      }
       return Promise.reject(new Error("Invalid notification update."));
     },
     dispose() {
@@ -373,8 +461,8 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
   return {
     ...client,
     async request<T>(path: string, options: AuthenticatedRequestOptions = {}): Promise<T> {
-      if (!options.method || options.method === "GET") return client.get<T>(path);
-      if (options.method !== "POST" && options.method !== "PATCH") {
+      if (!options.method || options.method === "GET") return client.get<T>(path, options.signal);
+      if (options.method !== "POST" && options.method !== "PATCH" && options.method !== "DELETE") {
         throw new Error("Unsupported authenticated request method.");
       }
       const route = resolveApiPath(path).pathname.slice(apiPrefix.length);
@@ -382,11 +470,18 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       if (route.startsWith("/auth/") && route !== "/auth/verification/resend") {
         throw new Error("Use the dedicated authentication method.");
       }
+      if (options.method === "DELETE") {
+        if (route !== "/profiles/me/cv") throw new Error("Unsupported authenticated deletion.");
+        return postJson<T>(path, undefined, 15_000, undefined, "DELETE", true, options.signal);
+      }
+      if (options.body instanceof FormData && (options.method !== "POST" || route !== "/profiles/me/cv")) {
+        throw new Error("Unsupported multipart request.");
+      }
       const timeout = options.timeoutMs ?? 15_000;
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > AI_SEARCH_TIMEOUT_MS) {
         throw new Error("Invalid authenticated request timeout.");
       }
-      return postJson<T>(path, options.body, timeout, undefined, options.method, true);
+      return postJson<T>(path, options.body, timeout, undefined, options.method, true, options.signal);
     },
   };
 }
