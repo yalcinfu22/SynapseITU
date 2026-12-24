@@ -163,11 +163,13 @@ def test_get_returns_current_students_profile(
     assert response.json() == {
         "education": [],
         "skills": ["Python", "SQL"],
+        "languages": [],
         "projects": [],
         "interests": ["Research"],
         "preferences": {
             "locations": [],
             "opportunity_types": [],
+            "work_time": None,
         },
         "completeness": {
             "completed_sections": 2,

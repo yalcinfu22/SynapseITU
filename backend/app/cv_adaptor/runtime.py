@@ -137,7 +137,8 @@ async def build_cv_adaptor(
                 backend,
                 timeout_s=config.settings.llm_timeout_s,
                 max_retries=0,
-            )
+            ),
+            compact_ids=True,
         )
 
         execution = CvAdaptorExecution(

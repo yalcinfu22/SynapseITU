@@ -9,10 +9,11 @@ membership of an accepted student are saved together (data contract of WBS-14.7)
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
+from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from app.applications.models import Application, ApplicationEvent, InterestRequest
+from app.applications.models import Application, ApplicationEvent, InterestRequest, Member
 
 
 class ApplicationRepository(Protocol):
@@ -101,6 +102,27 @@ class InMemoryApplicationRepository:
             deepcopy(a)
             for a in sorted(applications, key=lambda a: (a.created_at, a.id), reverse=True)
         ]
+
+
+class InMemoryPeople:
+    """For tests: names by account and (user, opportunity, start, end) memberships."""
+
+    def __init__(self, names: dict[UUID, str] | None = None) -> None:
+        self.known = dict(names or {})
+        self.memberships: list[tuple[UUID, UUID, date, date | None]] = []
+
+    async def names(self, user_ids: list[UUID]) -> dict[UUID, str]:
+        return {i: self.known[i] for i in user_ids if i in self.known}
+
+    async def members(self, opportunity_id: UUID, today: date) -> list[Member]:
+        since: dict[UUID, date] = {}
+        for user, opportunity, start, end in self.memberships:
+            if opportunity == opportunity_id and start <= today and (end is None or end >= today):
+                since[user] = min(start, since.get(user, start))
+        return sorted(
+            (Member(user, self.known.get(user, ""), start) for user, start in since.items()),
+            key=lambda m: (m.since, m.name, m.user_id),
+        )
 
 
 class ConcurrentChange(Exception):

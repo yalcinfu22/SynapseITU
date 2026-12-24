@@ -194,6 +194,11 @@ def test_an_eligible_result_has_the_opportunity_fields_and_no_reasons(s):
             "institution": "ITU",
             "deadline": "2026-12-31",
             "closes_at": None,  # this store has only the day
+            "work_time": None,
+            "location_type": None,
+            "city": None,
+            "tags": [],
+            "institution_kind": None,
         },
         "verdict": "eligible",
         "blockers": [],
@@ -244,7 +249,7 @@ def test_a_requirement_without_profile_data_is_marked_cannot_check(s):
 def test_no_result_gives_the_hint_to_relax_the_filters(s):
     response = s.get(q="astronomy")
     assert response.status_code == 200
-    assert response.json() == {"items": [], "hint": "relax_filters"}
+    assert response.json() == {"items": [], "hint": "relax_filters", "work_time_preference": None}
 
 
 # --- Errors (NFR-19, UC-06 E1, EP-2) ---------------------------------------------------------

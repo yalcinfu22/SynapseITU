@@ -8,6 +8,9 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplyPanel } from "@/components/apply-panel";
 import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
+import { MemberList } from "@/components/member-list";
+import { InstitutionAbout } from "@/components/institution-about";
+import { OpportunityDetails } from "@/components/opportunity-details";
 import { useAuth } from "@/components/auth-provider";
 import { RequirementList, STATUS_TONE } from "@/components/opportunity-requirements";
 import { PerUser } from "@/components/per-user";
@@ -84,10 +87,13 @@ function Details({ id }: { id: string }) {
         <Card>
           <p className="leading-relaxed whitespace-pre-line">{opportunity.description}</p>
         </Card>
+        <OpportunityDetails opportunity={opportunity} t={t} />
         <Card as="section" aria-labelledby="requirements-heading">
           <h2 id="requirements-heading" className="mb-3 text-lg font-semibold">{t.requirementsTitle}</h2>
           <RequirementList requirements={opportunity.requirements} />
         </Card>
+        {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} />}
+        {institution && <InstitutionAbout institution={institution} t={t} />}
         <CvAdaptorPanel opportunity={opportunity} />
       </div>
       <div className="min-w-0 lg:sticky lg:top-6">

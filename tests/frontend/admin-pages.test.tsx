@@ -8,10 +8,11 @@ import { AdminAudit } from "@/components/admin-audit";
 import { validSetting,numericKeys } from "@/lib/admin";
 import { ApiRequestError } from "@/lib/api";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
-    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en"><LanguageSwitcher />{children}</LanguageProvider>,
   });
 }
 
@@ -42,7 +43,7 @@ it("hides protected children during identity restoration and account switching",
 });
 it("switches administration text resources at runtime",()=>{
   renderAdmin(<Dashboard/>);
-  fireEvent.change(screen.getByLabelText("Language"),{target:{value:"tr"}});
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   expect(screen.getByRole("heading",{level:1,name:"Yönetim"})).toBeTruthy();
 });
 
@@ -98,7 +99,7 @@ it("shows and saves the Knowledge Search switch in both languages", async () => 
   state.get.mockResolvedValue({ items: [{ key: "ai_feature.knowledge_search", value: false }] });
   renderAdmin(<AdminSettings />);
   await screen.findByLabelText("Knowledge search");
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   const setting = screen.getByLabelText("Bilgi arama");
   fireEvent.change(setting, { target: { value: "true" } });
   fireEvent.submit(setting.closest("form")!);

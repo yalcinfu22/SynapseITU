@@ -26,8 +26,17 @@ class ApplicationStatusEvent(_RecipientEvent):
     transition_id: UUID
 
 
+class ApplicationSubmittedEvent(_RecipientEvent):
+    """A new application: the owner receives it and the student gets a confirmation."""
+
+    application_id: UUID
+    side: Literal["owner", "student"]
+
+
 class AnswerEvent(_RecipientEvent):
     reply_id: UUID
+    # Older payloads have no parent kind: they were all replies to questions.
+    parent_kind: Literal["question", "discussion"] = "question"
 
 
 class InterestEvent(_RecipientEvent):
@@ -49,6 +58,13 @@ class ImportFailureEvent(_RecipientEvent):
     run_id: UUID
 
 
+class DataExportEvent(_RecipientEvent):
+    """The user's own data export finished: its zip is ready, or it failed (#253)."""
+
+    job_id: UUID
+    outcome: Literal["ready", "failed"]
+
+
 class BoostEvent(_RecipientEvent):
     question_id: UUID
     event_key: str
@@ -62,22 +78,26 @@ class BoostEvent(_RecipientEvent):
 
 type NotificationEvent = (
     ApplicationStatusEvent
+    | ApplicationSubmittedEvent
     | AnswerEvent
     | InterestEvent
     | DeadlineEvent
     | ModerationEvent
     | BoostEvent
     | ImportFailureEvent
+    | DataExportEvent
 )
 
 _EVENT_MODELS: dict[str, type[NotificationEvent]] = {
     "application.status_changed": ApplicationStatusEvent,
+    "application.submitted": ApplicationSubmittedEvent,
     "board.answer_created": AnswerEvent,
     "interest.changed": InterestEvent,
     "deadline.approaching": DeadlineEvent,
     "moderation.outcome": ModerationEvent,
     "boost.settled": BoostEvent,
     "university_import.failed": ImportFailureEvent,
+    "data_export.finished": DataExportEvent,
 }
 NOTIFICATION_TOPICS = tuple(_EVENT_MODELS)
 
@@ -124,8 +144,14 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             category, kind = "application_status", "application_status"
             key = f"application-status:{event.transition_id}"
             target = ObjectReference("application", event.application_id)
+        case ApplicationSubmittedEvent():
+            category = "application_status"
+            kind = "application_received" if event.side == "owner" else "application_sent"
+            key = f"application-submitted:{event.application_id}:{event.side}"
+            target = ObjectReference("application", event.application_id)
         case AnswerEvent():
-            category, kind = "answers", "answer"
+            category = "answers"
+            kind = "answer" if event.parent_kind == "question" else "reply"
             key = f"answer:{event.reply_id}"
             target = ObjectReference("post", event.reply_id)
         case InterestEvent():
@@ -145,6 +171,11 @@ def delivery_for(event: NotificationEvent, now: datetime) -> NotificationDeliver
             category, kind = "university_import_failures", "university_import_failed"
             key = f"university-import-failed:{event.run_id}"
             target = ObjectReference("university_import_run", event.run_id)
+        case DataExportEvent():
+            category = "data_exports"
+            kind = "data_export_ready" if event.outcome == "ready" else "data_export_failed"
+            key = f"data-export:{event.job_id}:{event.outcome}"
+            target = ObjectReference("data_export", event.job_id)
         case BoostEvent():
             category, kind = "question_boosts", "question_boost"
             key = event.event_key

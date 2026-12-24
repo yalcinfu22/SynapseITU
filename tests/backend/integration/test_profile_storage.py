@@ -72,7 +72,8 @@ def profile_database_url():
     )
 
     try:
-        alembic(name, "upgrade", "001")
+        # The newest schema: the languages section came after the baseline.
+        alembic(name, "upgrade", "head")
         yield url
     finally:
         psql(
@@ -553,3 +554,32 @@ async def test_committed_profile_is_visible_to_eligibility_reader(
             assert actual.field == expected.field
             assert actual.grade == expected.grade
             assert actual.grade_scale == expected.grade_scale
+
+
+async def test_languages_are_stored_and_reach_the_eligibility_reader(
+    sessions,
+    student,
+):
+    """The languages section has its own column; eligibility reads it (WBS-7.1)."""
+    reward = create_autospec(ProfileReward, instance=True)
+    reward.reward_profile.return_value = None
+
+    async with sessions.begin() as session:
+        service = ProfileService(SqlProfileRepository(session), reward)
+        await service.update(
+            student,
+            ProfileUpdate(languages=[{"code": "EN", "level": "b2"}, {"code": "tr", "level": "C2"}]),
+        )
+
+    async with sessions.begin() as session:
+        repository = SqlProfileRepository(session)
+        stored = await repository.get(student)
+        profile = await EligibilityProfileReader(repository).profile(student)
+
+    assert stored is not None
+    assert [(entry.code, entry.level) for entry in stored.languages] == [("en", "B2"), ("tr", "C2")]
+    assert profile is not None
+    assert [(entry.code, entry.level) for entry in profile.languages] == [
+        ("en", "B2"),
+        ("tr", "C2"),
+    ]

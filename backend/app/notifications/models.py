@@ -14,6 +14,7 @@ type Category = Literal[
     "moderation_outcomes",
     "question_boosts",
     "university_import_failures",
+    "data_exports",
 ]
 CATEGORIES: tuple[Category, ...] = (
     "application_status",
@@ -23,11 +24,15 @@ CATEGORIES: tuple[Category, ...] = (
     "moderation_outcomes",
     "question_boosts",
     "university_import_failures",
+    "data_exports",
 )
 
 type NotificationKind = Literal[
     "application_status",
+    "application_received",
+    "application_sent",
     "answer",
+    "reply",
     "interest_sent",
     "interest_accepted",
     "interest_declined",
@@ -37,6 +42,8 @@ type NotificationKind = Literal[
     "user_warned",
     "question_boost",
     "university_import_failed",
+    "data_export_ready",
+    "data_export_failed",
 ]
 type ObjectKind = Literal[
     "application",
@@ -45,6 +52,7 @@ type ObjectKind = Literal[
     "opportunity",
     "moderation_outcome",
     "university_import_run",
+    "data_export",
 ]
 
 
@@ -73,6 +81,8 @@ class NotificationCursor:
 class NotificationPreference:
     category: Category
     enabled: bool
+    # An e-mail copy of each in-app notice of the category (on when no row is stored).
+    email: bool = True
 
 
 @dataclass(frozen=True)

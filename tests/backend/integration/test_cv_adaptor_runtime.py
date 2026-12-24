@@ -118,15 +118,15 @@ async def test_mounted_cv_adaptor_workflow(database, tmp_path, with_summary):
         draft = {
             "assessments": [
                 {
-                    "requirement_id": str(requirement_id),
+                    "id": 1,
                     "status": "met",
-                    "evidence_ids": ["ev-1"],
+                    "refs": [1],
                 }
             ],
             "suggestions": [
                 {
                     "kind": "highlight",
-                    "evidence_ids": ["ev-1"],
+                    "refs": [1],
                 }
             ],
         }

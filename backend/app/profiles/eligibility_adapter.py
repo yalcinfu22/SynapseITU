@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from app.eligibility.models import Education, Profile
+from app.eligibility.models import Education, Language, Profile
 from app.profiles.models import ProfileData
 from app.profiles.repository import ProfileRepository
 
@@ -24,7 +24,7 @@ def to_eligibility_profile(
             for entry in profile.education
         ],
         skills=list(profile.skills),
-        languages=[],
+        languages=[Language(code=entry.code, level=entry.level) for entry in profile.languages],
     )
 
 

@@ -10,6 +10,8 @@ import {
 } from "react";
 
 import { useProfileApi } from "./use-profile-api";
+import { LanguageSelect } from "@/components/language-select";
+import { SuggestionList, useSuggestions } from "@/components/suggestions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
@@ -26,14 +28,17 @@ import {
   DEGREE_LEVELS,
   ProfileRequestError,
   fieldHasError,
-  parseTerms,
   type DegreeLevel,
   type EducationEntry,
+  type LanguageEntry,
   type ProfileData,
+  type ProfilePreferences,
   type ProfileFieldError,
   type ProfileOut,
   type ProjectEntry,
 } from "@/lib/profile";
+import type { SuggestionKind } from "@/lib/suggestions";
+import { CEFR_LEVELS } from "@/lib/opportunities";
 
 type Section = keyof ProfileData;
 
@@ -265,6 +270,38 @@ function SectionEditor<K extends Section, D>({
   );
 }
 
+/** The field of study, with known fields suggested under it; any other text is accepted. */
+function StudyField({
+  id,
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  const suggestions = useSuggestions("field_of_study", value);
+  return (
+    <>
+      <FormField
+        id={id}
+        label={label}
+        value={value}
+        required
+        autoComplete="off"
+        list={`${id}-suggestions`}
+        error={error}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <SuggestionList id={`${id}-suggestions`} items={suggestions} />
+    </>
+  );
+}
+
 interface EducationDraft
   extends Omit<
     EducationEntry,
@@ -428,17 +465,12 @@ function EducationFields({
               </div>
 
               <div className="sm:col-span-2">
-                <FormField
+                <StudyField
                   id={`${id}-field`}
                   label={t.field}
                   value={value.field}
-                  required
                   error={error(`${path}.field`)}
-                  onChange={(event) =>
-                    update(index, {
-                      field: event.target.value,
-                    })
-                  }
+                  onChange={(field) => update(index, { field })}
                 />
               </div>
 
@@ -669,8 +701,283 @@ function ProjectFields({
   );
 }
 
-function termsDraft(values: string[]): string {
-  return values.join("\n");
+type LanguageDraft = LanguageEntry & {
+  key: number;
+};
+
+function languageDraft(values: LanguageEntry[]): LanguageDraft[] {
+  return values.map((value, key) => ({ ...value, key }));
+}
+
+function languageValue(values: LanguageDraft[]): LanguageEntry[] {
+  return values.map(({ code, level }) => ({ code, level }));
+}
+
+function LanguageFields({
+  values,
+  onChange,
+  error,
+}: {
+  values: LanguageDraft[];
+  onChange: (values: LanguageDraft[]) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const prefix = useId();
+
+  function update(index: number, changes: Partial<LanguageEntry>) {
+    onChange(
+      values.map((item, position) =>
+        position === index ? { ...item, ...changes } : item,
+      ),
+    );
+  }
+
+  return (
+    <>
+      <p className="text-sm text-[var(--muted)]">{t.languagesHint}</p>
+
+      {values.map((value, index) => {
+        const id = `${prefix}-${value.key}`;
+        const path = `languages.${index}`;
+
+        return (
+          <fieldset
+            key={value.key}
+            className="min-w-0 rounded-lg border border-[var(--border)] p-3"
+          >
+            <legend className="px-2 font-medium">
+              {t.languageEntry} {index + 1}
+            </legend>
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_10rem] sm:items-start">
+              <LanguageSelect
+                id={`${id}-code`}
+                label={t.language}
+                value={value.code}
+                texts={{
+                  choose: t.chooseLanguage,
+                  common: t.commonLanguages,
+                  all: t.allLanguages,
+                }}
+                error={error(`${path}.code`)}
+                onChange={(code) => update(index, { code })}
+              />
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${id}-level`} className="text-sm font-medium">
+                  {t.languageLevel}
+                </label>
+                <select
+                  id={`${id}-level`}
+                  value={value.level}
+                  className={`${INPUT_CLASS} border-[var(--input-border)]`}
+                  onChange={(event) => update(index, { level: event.target.value })}
+                >
+                  {CEFR_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {(error(path) || error(`${path}.level`)) && (
+              <p className="mt-2 text-sm text-[var(--error-foreground)]">
+                {t.invalidField}
+              </p>
+            )}
+
+            <Button
+              variant="danger"
+              className="mt-3"
+              aria-label={`${t.remove}: ${t.languageEntry} ${index + 1}`}
+              onClick={() =>
+                onChange(values.filter((_, position) => position !== index))
+              }
+            >
+              {t.remove}
+            </Button>
+          </fieldset>
+        );
+      })}
+
+      {error("languages") && (
+        <p className="text-sm text-[var(--error-foreground)]">{t.invalidField}</p>
+      )}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...values,
+            {
+              key: Math.max(-1, ...values.map((item) => item.key)) + 1,
+              code: "",
+              level: "B2",
+            },
+          ])
+        }
+      >
+        {t.addLanguage}
+      </Button>
+    </>
+  );
+}
+
+/** One box per item; the keys keep each box (and its focus) when another one is removed. */
+type TermsDraft = { key: number; value: string }[];
+
+function termsDraft(values: string[]): TermsDraft {
+  // An empty list still shows one box to type into.
+  const items = values.length > 0 ? values : [""];
+  return items.map((value, key) => ({ key, value }));
+}
+
+function termsValue(draft: TermsDraft): string[] {
+  return draft.map((item) => item.value.trim()).filter(Boolean);
+}
+
+function TermInput({
+  id,
+  label,
+  value,
+  error,
+  kind,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  kind?: SuggestionKind;
+  onChange: (value: string) => void;
+}) {
+  // Without a kind (locations, opportunity types) nothing is suggested.
+  const suggestions = useSuggestions(kind ?? "skill", kind ? value : "");
+  return (
+    <>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        aria-label={label}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        autoComplete="off"
+        list={kind ? `${id}-suggestions` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT_CLASS} ${
+          error
+            ? "border-[var(--error-foreground)]"
+            : "border-[var(--input-border)]"
+        }`}
+      />
+      {kind && <SuggestionList id={`${id}-suggestions`} items={suggestions} />}
+    </>
+  );
+}
+
+function TermListField({
+  name,
+  label,
+  addLabel,
+  values,
+  onChange,
+  error,
+  kind,
+}: {
+  /** The section path of the server's field errors, for example "skills". */
+  name: string;
+  /** Known terms of this kind are suggested in each box. */
+  kind?: SuggestionKind;
+  label: string;
+  addLabel: string;
+  values: TermsDraft;
+  onChange: (values: TermsDraft) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+  const prefix = useId();
+
+  // The server numbers only the saved items: empty boxes are not sent.
+  const positions = values.map((item, index) =>
+    item.value.trim()
+      ? values.slice(0, index).filter((before) => before.value.trim()).length
+      : null,
+  );
+
+  function update(index: number, value: string) {
+    onChange(values.map((item, position) => (position === index ? { ...item, value } : item)));
+  }
+
+  function remove(index: number) {
+    const rest = values.filter((_, position) => position !== index);
+    onChange(rest.length > 0 ? rest : [{ key: values[index].key + 1, value: "" }]);
+  }
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium">{label}</legend>
+
+      {values.map((item, index) => {
+        const id = `${prefix}-${item.key}`;
+        const position = positions[index];
+        const itemError = position === null ? undefined : error(`${name}.${position}`);
+        const itemLabel = `${label} ${index + 1}`;
+
+        return (
+          <div key={item.key} className="flex min-w-0 items-start gap-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <TermInput
+                id={id}
+                label={itemLabel}
+                value={item.value}
+                error={itemError}
+                kind={kind}
+                onChange={(value) => update(index, value)}
+              />
+              {itemError && (
+                <p id={`${id}-error`} className="text-sm text-[var(--error-foreground)]">
+                  {itemError}
+                </p>
+              )}
+            </div>
+
+            <Button
+              variant="secondary"
+              aria-label={`${t.remove}: ${itemLabel}`}
+              onClick={() => remove(index)}
+            >
+              {t.remove}
+            </Button>
+          </div>
+        );
+      })}
+
+      {error(name) && (
+        <p className="text-sm text-[var(--error-foreground)]">{t.invalidField}</p>
+      )}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...values,
+            { key: Math.max(-1, ...values.map((item) => item.key)) + 1, value: "" },
+          ])
+        }
+      >
+        {addLabel}
+      </Button>
+    </fieldset>
+  );
 }
 
 export function ProfileEditor({
@@ -804,18 +1111,37 @@ export function ProfileEditor({
         title={t.skills}
         initial={profile.skills}
         fromValue={termsDraft}
-        toValue={parseTerms}
+        toValue={termsValue}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
-            id="profile-skills"
+          <TermListField
+            name="skills"
+            kind="skill"
             label={t.skills}
-            hint={t.onePerLine}
-            value={draft}
+            addLabel={t.addSkill}
+            values={draft}
             onChange={change}
-            error={error("skills")}
+            error={error}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="languages"
+        title={t.languages}
+        initial={profile.languages}
+        fromValue={languageDraft}
+        toValue={languageValue}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <LanguageFields
+            values={draft}
+            onChange={change}
+            error={error}
           />
         )}
       </SectionEditor>
@@ -843,18 +1169,19 @@ export function ProfileEditor({
         title={t.interests}
         initial={profile.interests}
         fromValue={termsDraft}
-        toValue={parseTerms}
+        toValue={termsValue}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
-          <TextArea
-            id="profile-interests"
+          <TermListField
+            name="interests"
+            kind="interest"
             label={t.interests}
-            hint={t.onePerLine}
-            value={draft}
+            addLabel={t.addInterest}
+            values={draft}
             onChange={change}
-            error={error("interests")}
+            error={error}
           />
         )}
       </SectionEditor>
@@ -868,42 +1195,54 @@ export function ProfileEditor({
           opportunity_types: termsDraft(
             value.opportunity_types,
           ),
+          work_time: value.work_time ?? "",
         })}
         toValue={(draft) => ({
-          locations: parseTerms(draft.locations),
-          opportunity_types: parseTerms(
-            draft.opportunity_types,
-          ),
+          locations: termsValue(draft.locations),
+          opportunity_types: termsValue(draft.opportunity_types),
+          work_time: (draft.work_time || null) as ProfilePreferences["work_time"],
         })}
         busy={busy}
         onSave={save}
       >
         {(draft, change, error) => (
           <>
-            <TextArea
-              id="profile-locations"
+            <TermListField
+              name="preferences.locations"
               label={t.locations}
-              hint={t.onePerLine}
-              value={draft.locations}
-              error={error("preferences.locations")}
-              onChange={(locations) =>
-                change({ ...draft, locations })
+              addLabel={t.addLocation}
+              values={draft.locations}
+              error={error}
+              onChange={(locations) => change({ ...draft, locations })}
+            />
+
+            <TermListField
+              name="preferences.opportunity_types"
+              label={t.opportunityTypes}
+              addLabel={t.addOpportunityType}
+              values={draft.opportunity_types}
+              error={error}
+              onChange={(opportunity_types) =>
+                change({ ...draft, opportunity_types })
               }
             />
 
-            <TextArea
-              id="profile-opportunity-types"
-              label={t.opportunityTypes}
-              hint={t.onePerLine}
-              value={draft.opportunity_types}
-              error={error("preferences.opportunity_types")}
-              onChange={(opportunity_types) =>
-                change({
-                  ...draft,
-                  opportunity_types,
-                })
-              }
-            />
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="profile-work-time" className="text-sm font-medium">{t.workTime}</label>
+              <select
+                id="profile-work-time"
+                aria-describedby="profile-work-time-hint"
+                value={draft.work_time}
+                onChange={(e) => change({ ...draft, work_time: e.target.value })}
+                className="min-h-11 w-full min-w-0 rounded-lg border border-[var(--input-border)] bg-[var(--surface)] px-3 py-2 text-sm"
+              >
+                <option value="">{t.workTimeAny}</option>
+                {(["full_time", "part_time", "flexible"] as const).map((w) => (
+                  <option key={w} value={w}>{t.workTimes[w]}</option>
+                ))}
+              </select>
+              <p id="profile-work-time-hint" className="text-sm text-[var(--muted)]">{t.workTimeHint}</p>
+            </div>
           </>
         )}
       </SectionEditor>

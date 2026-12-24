@@ -9,7 +9,7 @@ Related issues: #113, #64 and #101.
 The profile module provides:
 
 - Verified-student structured profile management.
-- Education, skills, projects, interests and preferences.
+- Education, skills, languages, projects, interests and preferences.
 - Server-calculated profile completeness.
 - A transactional interface for the initial profile credit reward.
 - Versioned explicit CV processing consent.
@@ -99,6 +99,7 @@ Example profile response:
 {
   "education": [],
   "skills": ["Python", "PostgreSQL"],
+  "languages": [{ "code": "en", "level": "B2" }],
   "projects": [],
   "interests": ["Software engineering"],
   "preferences": {
@@ -114,7 +115,7 @@ Example profile response:
 }
 ```
 
-PATCH accepts any subset of the five profile sections.
+PATCH accepts any subset of the profile sections.
 
 Example:
 
@@ -149,10 +150,15 @@ Supported degree levels:
 
 Project entries contain `title` and `description`.
 
+Language entries contain an ISO 639-1 `code` (for example `en`) and a CEFR `level`
+(`A1` to `C2`). Each language can be listed once. The eligibility check reads them for
+language requirements (WBS-7.1); without them, a language requirement cannot be checked.
+
 The backend validates dates, grades, required fields and
 structured section types.
 
-Completeness uses five sections. At least four must be complete,
+Completeness uses five sections (FR-18); languages are eligibility data and do not count.
+At least four must be complete,
 including education and skills, for reward qualification.
 
 Reward qualification is not evidence of actual credit issuance.

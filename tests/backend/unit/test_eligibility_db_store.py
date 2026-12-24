@@ -74,6 +74,9 @@ class Store(SqlEligibilityStore):
         self.reads.append("institutions")
         return {ITU: "ITU"} if ITU in ids else {}
 
+    async def _institution_kinds(self, ids: set[UUID]) -> dict[UUID, str]:
+        return {ITU: "university"} if ITU in ids else {}
+
     async def _profile_sections(self, user_id: UUID) -> tuple[list, list] | None:
         self.reads.append("profile")
         return self.profiles.get(user_id)
@@ -183,8 +186,16 @@ def test_the_two_sql_reads_name_tables_and_columns_of_the_baseline():
 
     assert str(INSTITUTION_NAMES) == "SELECT id, name FROM institutions WHERE id = ANY(:ids)"
     assert "id uuid PRIMARY KEY" in institutions and "name text" in institutions
-    assert str(PROFILE) == "SELECT education, skills FROM student_profiles WHERE user_id = :user_id"
-    for column in ("user_id uuid PRIMARY KEY", "education jsonb", "skills jsonb"):
+    assert str(PROFILE) == (
+        "SELECT education, skills, preferences->>'work_time' AS work_time "
+        "FROM student_profiles WHERE user_id = :user_id"
+    )
+    for column in (
+        "user_id uuid PRIMARY KEY",
+        "education jsonb",
+        "skills jsonb",
+        "preferences jsonb",
+    ):
         assert column in profiles
 
 

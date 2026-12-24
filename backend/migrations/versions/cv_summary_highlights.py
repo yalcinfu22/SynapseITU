@@ -5,7 +5,7 @@ from pathlib import Path
 from migrations.sql import execute_script
 
 revision = "cv_summary_highlights"
-down_revision = "chat_conversations"
+down_revision = "data_export_jobs"
 branch_labels = None
 depends_on = None
 
