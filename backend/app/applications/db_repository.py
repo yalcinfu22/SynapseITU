@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -21,7 +22,7 @@ from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
-from app.applications.models import Application, ApplicationEvent, InterestRequest
+from app.applications.models import Application, ApplicationEvent, InterestRequest, Member
 from app.applications.repository import ConcurrentChange
 from app.db import Database
 
@@ -80,6 +81,36 @@ _INTEREST_FIELDS = (
     "updated_at",
     "decided_at",
 )
+
+
+class SqlPeople:
+    """Names from ``users`` and current members from ``memberships`` (FR-50), in the
+    transaction of the caller. Only the name leaves: never an e-mail address."""
+
+    def __init__(self, database: Database) -> None:
+        self._database = database
+
+    async def names(self, user_ids: list[UUID]) -> dict[UUID, str]:
+        if not user_ids:
+            return {}
+        rows = await self._database.session().execute(
+            text("SELECT id, name FROM users WHERE id = ANY(:ids)"), {"ids": list(user_ids)}
+        )
+        return {row.id: row.name for row in rows}
+
+    async def members(self, opportunity_id: UUID, today: date) -> list[Member]:
+        rows = await self._database.session().execute(
+            text("""
+                SELECT u.id, u.name, min(m.start_date) AS since
+                FROM memberships m JOIN users u ON u.id = m.user_id
+                WHERE m.opportunity_id = :opportunity AND m.start_date <= :today
+                  AND (m.end_date IS NULL OR m.end_date >= :today)
+                GROUP BY u.id, u.name
+                ORDER BY since, u.name, u.id
+            """),
+            {"opportunity": opportunity_id, "today": today},
+        )
+        return [Member(row.id, row.name, row.since) for row in rows]
 
 
 class SqlContacts:
