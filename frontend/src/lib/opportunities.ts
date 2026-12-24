@@ -14,6 +14,32 @@ export const DEGREE_LEVELS = [
 ] as const;
 export const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 
+export const WORK_TIMES = ["full_time", "part_time", "flexible"] as const;
+export const LOCATION_TYPES = ["on_site", "hybrid", "remote"] as const;
+export const PROJECT_STATUSES = ["planned", "ongoing", "completed"] as const;
+export const MAX_TAGS = 10;
+export type WorkTime = (typeof WORK_TIMES)[number];
+export type LocationType = (typeof LOCATION_TYPES)[number];
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** What the owner chooses to publish as the contact of the opportunity. */
+export interface Contact {
+  name?: string;
+  email?: string;
+  phone?: string;
+  url?: string;
+}
+
+/** The optional details of an opportunity; older servers leave them out. */
+export interface OpportunityDetails {
+  work_time?: WorkTime | null;
+  location_type?: LocationType | null;
+  city?: string | null;
+  project_status?: ProjectStatus | null;
+  tags?: string[];
+  contact?: Contact | null;
+}
+
 /** The status changes an owner can make from each status (backend TRANSITIONS, FR-26, FR-73). */
 export const ACTIONS: Record<Status, Action[]> = {
   draft: ["publish", "archive"],
@@ -30,7 +56,7 @@ export interface Requirement {
   weight: number;
 }
 
-export interface Opportunity {
+export interface Opportunity extends OpportunityDetails {
   id: string;
   owner_id: string | null;
   institution_id: string;
@@ -44,7 +70,20 @@ export interface Opportunity {
   updated_at: string;
 }
 
-export interface Institution {
+export const INSTITUTION_KINDS = [
+  "university", "hospital", "private_company", "state_institution", "research_center", "ngo", "other",
+] as const;
+export type InstitutionKind = (typeof INSTITUTION_KINDS)[number];
+
+/** What students read about an institution on each of its opportunities. */
+export interface InstitutionInfo {
+  kind?: InstitutionKind | null;
+  city?: string | null;
+  website?: string | null;
+  about?: string | null;
+}
+
+export interface Institution extends InstitutionInfo {
   id: string;
   name: string;
 }
@@ -56,7 +95,7 @@ export interface RequirementInput {
   weight: number;
 }
 
-export interface OpportunityInput {
+export interface OpportunityInput extends OpportunityDetails {
   title: string;
   description: string;
   institution_id: string;
@@ -68,6 +107,30 @@ type Request = <T>(path: string, options?: AuthenticatedRequestOptions) => Promi
 
 export function listInstitutions(): Promise<{ items: Institution[] }> {
   return apiFetch<{ items: Institution[] }>("/institutions");
+}
+
+function isInstitution(value: unknown): value is Institution {
+  const v = value as Partial<Institution> | null;
+  return typeof v === "object" && v !== null && typeof v.id === "string" && typeof v.name === "string";
+}
+
+/** The institution that verified the signed-in owner's account, or null: the one they can describe. */
+export async function myInstitution(request: Request): Promise<Institution | null> {
+  const found = await request<unknown>("/institutions/mine");
+  return isInstitution(found) ? found : null;
+}
+
+export async function updateInstitution(
+  request: Request,
+  id: string,
+  info: InstitutionInfo,
+): Promise<Institution> {
+  const saved = await request<unknown>(`/institutions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: info,
+  });
+  if (!isInstitution(saved)) throw new Error("unexpected institution response");
+  return saved;
 }
 
 /** A visitor reads a published opportunity; the signed-in owner also reads their draft. */

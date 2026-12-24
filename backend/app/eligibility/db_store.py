@@ -24,7 +24,13 @@ from app.errors import ApiError
 from app.opportunities import models as stored
 
 INSTITUTION_NAMES = text("SELECT id, name FROM institutions WHERE id = ANY(:ids)")
-PROFILE = text("SELECT education, skills FROM student_profiles WHERE user_id = :user_id")
+INSTITUTION_KINDS = text(
+    "SELECT id, kind FROM institutions WHERE id = ANY(:ids) AND kind IS NOT NULL"
+)
+PROFILE = text(
+    "SELECT education, skills, preferences->>'work_time' AS work_time "
+    "FROM student_profiles WHERE user_id = :user_id"
+)
 MARKS = text(
     "SELECT opportunity_id, created_at FROM hidden_opportunities WHERE student_id = :student_id"
 )
@@ -46,9 +52,12 @@ class OpenOpportunities(Protocol):
     async def get(self, user: None, opportunity_id: UUID) -> stored.Opportunity: ...
 
 
-def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) -> Opportunity:
+def eligibility_opportunity(
+    record: stored.Opportunity, names: dict[UUID, str], kinds: dict[UUID, str] | None = None
+) -> Opportunity:
     """The stored opportunity as the rules read it: the instant of the deadline for the rule,
-    and its calendar day in UTC for the pages."""
+    and its calendar day in UTC for the pages. ``kinds``: the institution types, for the
+    filter."""
     return Opportunity(
         id=str(record.id),
         title=record.title,
@@ -57,6 +66,11 @@ def eligibility_opportunity(record: stored.Opportunity, names: dict[UUID, str]) 
         status=record.status,
         deadline=record.deadline.date(),
         closes_at=record.deadline,
+        work_time=record.work_time,
+        location_type=record.location_type,
+        city=record.city,
+        tags=list(record.tags),
+        institution_kind=(kinds or {}).get(record.institution_id),
         requirements=[
             Requirement(
                 id=str(r.id),
@@ -88,9 +102,12 @@ def _text(value: Any) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def eligibility_profile(user_id: UUID, education: list[Any], skills: list[Any]) -> Profile:
+def eligibility_profile(
+    user_id: UUID, education: list[Any], skills: list[Any], work_time: Any = None
+) -> Profile:
     """The two profile sections as the rules read them. An entry of another form is not used:
-    the rules then say "cannot be checked", never a wrong "met"."""
+    the rules then say "cannot be checked", never a wrong "met". ``work_time``: the working
+    time of the preferences, which the search returns."""
     entries = [
         Education(
             degree_level=_text(e.get("degree_level")),
@@ -105,6 +122,7 @@ def eligibility_profile(user_id: UUID, education: list[Any], skills: list[Any]) 
         student_id=str(user_id),
         education=[e for e in entries if e.degree_level or e.field],
         skills=[s for s in map(_text, skills) if s],
+        work_time=_text(work_time),
     )
 
 
@@ -118,8 +136,9 @@ class SqlEligibilityStore:
         records = await self._opportunities.list_open()
         if not records:
             return []
-        names = await self._institution_names({r.institution_id for r in records})
-        return [eligibility_opportunity(r, names) for r in records]
+        ids = {r.institution_id for r in records}
+        names, kinds = await self._institution_names(ids), await self._institution_kinds(ids)
+        return [eligibility_opportunity(r, names, kinds) for r in records]
 
     async def opportunity(self, opportunity_id: str) -> Opportunity | None:
         """A published opportunity of any status; never a draft (a visitor's view of WBS-5.1)."""
@@ -132,8 +151,9 @@ class SqlEligibilityStore:
             if err.status == 404:
                 return None
             raise
-        names = await self._institution_names({record.institution_id})
-        return eligibility_opportunity(record, names)
+        ids = {record.institution_id}
+        names, kinds = await self._institution_names(ids), await self._institution_kinds(ids)
+        return eligibility_opportunity(record, names, kinds)
 
     async def profile(self, student_id: str | UUID) -> Profile | None:
         user_id = _uuid(student_id)
@@ -150,11 +170,17 @@ class SqlEligibilityStore:
             rows = await session.execute(INSTITUTION_NAMES, {"ids": list(ids)})
             return {row.id: row.name for row in rows}
 
-    async def _profile_sections(self, user_id: UUID) -> tuple[list[Any], list[Any]] | None:
+    async def _institution_kinds(self, ids: set[UUID]) -> dict[UUID, str]:
+        async with self._database.transaction():
+            session = self._database.session()
+            rows = await session.execute(INSTITUTION_KINDS, {"ids": list(ids)})
+            return {row.id: row.kind for row in rows}
+
+    async def _profile_sections(self, user_id: UUID) -> tuple[Any, ...] | None:
         async with self._database.transaction():
             session = self._database.session()
             row = (await session.execute(PROFILE, {"user_id": user_id})).first()
-            return None if row is None else (row.education, row.skills)
+            return None if row is None else (row.education, row.skills, row.work_time)
 
 
 class SqlHiddenOpportunities:

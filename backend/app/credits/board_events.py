@@ -6,10 +6,11 @@ from app.admin.service import SettingsReader
 from app.boards.models import Post, Report
 from app.boards.repository import BoardRepository
 from app.boards.service import BoardEvents, NoBoardEvents
-from app.credits.ledger import CreditError
+from app.credits.ledger import CreditError, InactiveRewardIdentity
 from app.credits.profile_runtime import BoundSettings
 from app.credits.service import Answer, PostgresCredits
 from app.db import Database
+from app.errors import ApiError
 
 
 async def bound_credits(database: Database):
@@ -70,13 +71,20 @@ class BoardCreditEvents:
             if parent is not None and parent.kind == "question":
                 driver, credits, policy = await self._bound()
                 # The ledger deduplicates the voter/answer pair across vote toggles.
-                await credits.reward_upvote(
-                    driver,
-                    policy=policy,
-                    answer_id=post.id,
-                    voter_id=voter_id,
-                    author_id=post.author_id,
-                )
+                try:
+                    await credits.reward_upvote(
+                        driver,
+                        policy=policy,
+                        answer_id=post.id,
+                        voter_id=voter_id,
+                        author_id=post.author_id,
+                    )
+                except InactiveRewardIdentity as exc:
+                    raise ApiError(
+                        409,
+                        "vote_reward_unavailable",
+                        "The vote could not be completed because an account is unavailable.",
+                    ) from exc
         await self.downstream.vote_changed(post, voter_id, previous, current)
 
     async def answer_accepted(self, question: Post, answer: Post) -> None:

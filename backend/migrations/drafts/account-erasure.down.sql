@@ -18,4 +18,5 @@ ALTER TABLE outbox_events DROP CONSTRAINT outbox_events_topic_check;
 ALTER TABLE outbox_events ADD CONSTRAINT outbox_events_topic_check
     CHECK (topic IN ('application.status_changed','board.answer_created','interest.changed',
                      'deadline.approaching','moderation.outcome','boost.settled',
-                     'auth.verification_requested','auth.reset_requested'));
+                     'auth.verification_requested','auth.reset_requested',
+                     'university_import.failed','application.submitted','notification.email'));

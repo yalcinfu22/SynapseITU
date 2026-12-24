@@ -5,10 +5,11 @@ import { NotificationLink, NotificationProvider } from "@/components/notificatio
 import { ApiRequestError } from "@/lib/api";
 import type { Notice } from "@/lib/notifications";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
-    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en"><LanguageSwitcher />{children}</LanguageProvider>,
   });
 }
 
@@ -178,7 +179,7 @@ it("drops stale count and inbox responses on cross-tab account change or logout"
 it("uses Turkish labels and descriptions at runtime", async () => {
   render(<Page />);
   await screen.findByText("Someone answered your question.");
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   expect(within(screen.getByRole("main")).getByText("Sorunuza yanıt verildi.")).toBeTruthy();
 });
 

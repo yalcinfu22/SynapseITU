@@ -1,6 +1,6 @@
 """HTTP API of the eligibility search (WBS-7.1, UC-06; D-EP-0 to D-EP-2; ADR-0004)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
@@ -56,6 +56,20 @@ async def search_opportunities(
     service: Annotated[EligibilityService, Depends(get_eligibility_service)],
     q: Annotated[str, Query(max_length=200)] = "",
     institution: str | None = None,
+    work_time: Literal["full_time", "part_time", "flexible"] | None = None,
+    location_type: Literal["on_site", "remote", "hybrid"] | None = None,
+    city: Annotated[str | None, Query(max_length=80)] = None,
+    tag: Annotated[str | None, Query(max_length=40)] = None,
+    institution_kind: Literal[
+        "university",
+        "hospital",
+        "private_company",
+        "state_institution",
+        "research_center",
+        "ngo",
+        "other",
+    ]
+    | None = None,
     eligible_only: bool = False,
     include_hidden: Annotated[
         bool,
@@ -69,7 +83,19 @@ async def search_opportunities(
         result = await service.search(
             str(student.id),
             q,
-            filters={"institution": institution} if institution else None,
+            filters={
+                name: value
+                for name, value in {
+                    "institution": institution,
+                    "work_time": work_time,
+                    "location_type": location_type,
+                    "city": city,
+                    "tag": tag,
+                    "institution_kind": institution_kind,
+                }.items()
+                if value
+            }
+            or None,
             eligible_only=eligible_only,
             include_hidden=include_hidden,
         )
@@ -78,6 +104,7 @@ async def search_opportunities(
     return SearchOut(
         items=[SearchItemOut.of(e, e.opportunity.id in result.hidden_ids) for e in result.items],
         hint=result.hint,
+        work_time_preference=result.work_time,
     )
 
 

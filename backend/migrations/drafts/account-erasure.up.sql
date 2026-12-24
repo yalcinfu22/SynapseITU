@@ -1,10 +1,11 @@
--- Review draft. Requires the shared outbox in delivery revision 011 and auth persistence.
+-- Review draft. Reviewed against profile_languages; preserves notification_email topics.
 -- The rollback refuses to discard pending work.
 ALTER TABLE outbox_events DROP CONSTRAINT outbox_events_topic_check;
 ALTER TABLE outbox_events ADD CONSTRAINT outbox_events_topic_check
     CHECK (topic IN ('application.status_changed','board.answer_created','interest.changed',
                      'deadline.approaching','moderation.outcome','boost.settled',
-                     'auth.verification_requested','auth.reset_requested','account.file_erasure'));
+                     'auth.verification_requested','auth.reset_requested',
+                     'university_import.failed','application.submitted','notification.email','account.file_erasure'));
 
 -- No departing user ID, address, credential, storage path or provider URL.
 CREATE TABLE account_erasure_log (

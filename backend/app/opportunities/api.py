@@ -15,6 +15,7 @@ from app.errors import ApiError, error_responses
 from app.opportunities.schemas import (
     InstitutionList,
     InstitutionOut,
+    InstitutionUpdate,
     OpportunityCreate,
     OpportunityList,
     OpportunityOut,
@@ -101,3 +102,26 @@ async def list_institutions(service: Service) -> InstitutionList:
     """The institutions an owner chooses from in the opportunity form (FR-25), by name.
     Public: the names are shown on public opportunity pages too."""
     return InstitutionList(items=[InstitutionOut.of(i) for i in await service.list_institutions()])
+
+
+@institutions_router.get("/mine", responses=error_responses(401, 403, 503))
+async def my_institution(user: User, service: Service) -> InstitutionOut | None:
+    """The institution that verified the current account, or ``null``: the one an owner can
+    describe."""
+    found = await service.my_institution(user)
+    return InstitutionOut.of(found) if found else None
+
+
+@institutions_router.get("/{institution_id}", responses=error_responses(404, 422, 503))
+async def get_institution(institution_id: UUID, service: Service) -> InstitutionOut:
+    """Public: what students read about the institution of an opportunity."""
+    return InstitutionOut.of(await service.get_institution(institution_id))
+
+
+@institutions_router.patch("/{institution_id}", responses=error_responses(401, 403, 404, 422, 503))
+async def update_institution(
+    institution_id: UUID, data: InstitutionUpdate, user: User, service: Service
+) -> InstitutionOut:
+    """Change the type, city, website or description of an institution. An administrator,
+    or a verified owner whose institutional e-mail this institution verified."""
+    return InstitutionOut.of(await service.update_institution(user, institution_id, data))

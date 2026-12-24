@@ -13,16 +13,10 @@ const PANEL = "rounded-[10px] border border-[var(--border)] bg-[var(--surface)] 
 
 export function NotificationPage({ preferences = false }: { preferences?: boolean }) {
   const { ready, user, unavailable } = useAuth();
-  const { language, setLanguage, t } = useNotificationLanguage();
+  const { language, t } = useNotificationLanguage();
   return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-3xl flex-1 space-y-4 px-4 py-6 sm:px-6">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">{preferences ? t.preferences : t.inbox}</h1>
-      <label>{t.language}
-        <select value={language} onChange={event => setLanguage(event.target.value === "tr" ? "tr" : "en")}
-          className="ml-3 rounded-md border border-[var(--input-border)] bg-[var(--surface)] p-2">
-          <option value="en">English</option><option value="tr">Türkçe</option>
-        </select>
-      </label>
     </div>
     {!ready ? <p role="status" className={PANEL}>{t.loading}</p> : unavailable || !user?.id || user.suspended ?
       <div className={`${PANEL} space-y-2`}><p>{t.signIn}</p><Link className="text-action" href="/login">{t.login}</Link></div> :

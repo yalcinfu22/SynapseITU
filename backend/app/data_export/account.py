@@ -21,7 +21,8 @@ _ACCOUNT = text("""
 """)
 
 _PROFILE = text("""
-    SELECT education, skills, projects, interests, preferences, updated_at AS last_changed_at
+    SELECT education, skills, languages, projects, interests, preferences,
+        updated_at AS last_changed_at
     FROM student_profiles WHERE user_id = :id
 """)
 
@@ -67,6 +68,6 @@ class ProfileExporter:
             return []
         description = Description(
             "Öğrenci profiliniz: eğitim, beceriler, projeler, ilgi alanları ve tercihler.",
-            "Your student profile: education, skills, projects, interests and preferences.",
+            "Your student profile: education, skills, languages, projects, interests and preferences.",
         )
         return [json_file("profile.json", profile, description)]

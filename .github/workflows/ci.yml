@@ -15,6 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  auth-demo-setup:
+    name: Authentication demo setup tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Authentication demo setup regression tests
+        run: python3 -m unittest discover -s scripts -p 'test_setup_auth_demo.py' -v
+
   backend:
     name: Backend lint and tests
     runs-on: ubuntu-latest

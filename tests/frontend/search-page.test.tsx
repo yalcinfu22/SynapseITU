@@ -216,6 +216,47 @@ describe("search form", () => {
     expect(url.searchParams.get("eligible_only") ?? "false").toBe("false");
   });
 
+  it("sends the detail filters that are chosen, and no empty one", async () => {
+    const od = opportunityTexts[DEFAULT_LANGUAGE].details;
+    answer(() => json(200, { items: [VISION], hint: null }));
+    await open();
+    fireEvent.click(screen.getByText(t.moreFilters));
+    fireEvent.change(screen.getByLabelText(od.workTime), { target: { value: "part_time" } });
+    fireEvent.change(screen.getByLabelText(od.locationType), { target: { value: "hybrid" } });
+    fireEvent.change(screen.getByLabelText(t.institutionKind), { target: { value: "hospital" } });
+    fireEvent.change(screen.getByLabelText(t.city), { target: { value: " Ankara " } });
+    search();
+    await result(VISION.opportunity.title);
+
+    const [url] = requests();
+    expect(url.searchParams.get("work_time")).toBe("part_time");
+    expect(url.searchParams.get("location_type")).toBe("hybrid");
+    expect(url.searchParams.get("institution_kind")).toBe("hospital");
+    expect(url.searchParams.get("city")).toBe("Ankara");
+    expect(url.searchParams.has("tag")).toBe(false);
+  });
+
+  it("shows the details of a result and marks one that fits the working-time preference", async () => {
+    const o = opportunityTexts[DEFAULT_LANGUAGE];
+    const details = { work_time: "flexible", location_type: "remote", tags: ["NLP", "Türkçe"], institution_kind: "university" };
+    const FITS = item("fits", "Remote NLP assistant", "eligible");
+    FITS.opportunity = { ...FITS.opportunity, ...details } as typeof FITS.opportunity;
+    const OTHER = item("other", "Full-time lab engineer", "eligible");
+    OTHER.opportunity = { ...OTHER.opportunity, work_time: "full_time" } as typeof OTHER.opportunity;
+    answer(() => json(200, { items: [FITS, OTHER], hint: null, work_time_preference: "part_time" }));
+    await open();
+    search();
+
+    const fits = await result("Remote NLP assistant");
+    expect(within(fits).getByText(
+      `${o.details.workTimes.flexible} · ${o.details.locationTypes.remote} · ${o.institution.kinds.university}`,
+    )).toBeTruthy();
+    expect(within(within(fits).getByRole("list", { name: o.details.tags })).getAllByRole("listitem")
+      .map((li) => li.textContent)).toEqual(["NLP", "Türkçe"]);
+    expect(within(fits).getByText(t.fitsWorkTime)).toBeTruthy();
+    expect(within(await result("Full-time lab engineer")).queryByText(t.fitsWorkTime)).toBeNull();
+  });
+
   it("asks the server again when the student switches to eligible only", async () => {
     answer(() => json(200, { items: [VISION, MSC], hint: null }));
     await open();

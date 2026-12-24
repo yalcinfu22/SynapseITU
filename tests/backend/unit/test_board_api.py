@@ -4,14 +4,13 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.auth.current_user import CurrentUser, authenticate
 from app.boards.repository import InMemoryBoardRepository
 from app.boards.service import BoardService
 from app.main import create_app
 from app.opportunities.repository import InMemoryOpportunityRepository
 from app.opportunities.service import OpportunityService
+from fastapi.testclient import TestClient
 
 ITU = uuid4()
 STUDENT = CurrentUser(id=uuid4(), role="student", verified=True)
@@ -162,7 +161,7 @@ def test_without_storage_the_boards_answer_503():
         ("post", "/boards/{board_id}/threads", {"401", "403", "404", "422", "503"}),
         ("get", "/posts/{post_id}", {"404", "422", "503"}),
         ("post", "/posts/{post_id}/replies", {"401", "403", "404", "409", "422", "503"}),
-        ("post", "/posts/{post_id}/votes", {"401", "403", "404", "422", "503"}),
+        ("post", "/posts/{post_id}/votes", {"401", "403", "404", "409", "422", "503"}),
         ("post", "/posts/{post_id}/accepted-answer", {"401", "403", "404", "409", "422", "503"}),
         ("post", "/posts/{post_id}/reports", {"401", "403", "404", "409", "422", "503"}),
     ],

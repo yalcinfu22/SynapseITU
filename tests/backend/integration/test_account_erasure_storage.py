@@ -9,13 +9,6 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
-from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
-from postgres import alembic, drop_database, new_database, requires_postgres, url
-from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from test_cv_summary_runtime_integration import synthetic_pdf
-
 from app.ai import AISettings
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
@@ -37,6 +30,12 @@ from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_erasure import read_cv_erasure_obligations
 from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
 from app.profiles.runtime_config import ProfileRuntimeConfig
+from httpx import ASGITransport, AsyncClient, MockTransport, ReadError, Response
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_cv_summary_runtime_integration import synthetic_pdf
 
 ROOT = Path(__file__).resolve().parents[3]
 DRAFT = ROOT / "backend/migrations/drafts"
@@ -692,3 +691,67 @@ async def test_shared_file_outbox_dispatch_and_exhaustion(erasure_sessions):
             await db.scalar(text("SELECT outcome FROM outbox_events WHERE outcome='exhausted'"))
             == "exhausted"
         )
+
+
+async def test_erasure_migration_preserves_existing_outbox_topics():
+    topics = (
+        "application.status_changed",
+        "application.submitted",
+        "board.answer_created",
+        "interest.changed",
+        "deadline.approaching",
+        "moderation.outcome",
+        "boost.settled",
+        "auth.verification_requested",
+        "auth.reset_requested",
+        "university_import.failed",
+        "notification.email",
+    )
+    name = new_database(None)
+    try:
+        alembic(name, "upgrade", "head")
+        conn = await asyncpg.connect(url(name))
+        try:
+
+            async def insert_topic(prefix, topic):
+                await conn.execute(
+                    """INSERT INTO outbox_events
+                       (event_key, topic, fingerprint, payload)
+                       VALUES ($1, $2, 'synthetic', '{}'::jsonb)""",
+                    f"{prefix}:{topic}",
+                    topic,
+                )
+
+            async def snapshot():
+                return await conn.fetch("SELECT * FROM outbox_events ORDER BY event_key")
+
+            for topic in topics:
+                await insert_topic("before", topic)
+            before = await snapshot()
+
+            async with conn.transaction():
+                await conn.execute((DRAFT / "account-erasure.up.sql").read_text(encoding="utf-8"))
+
+            assert await snapshot() == before
+
+            for topic in topics:
+                await insert_topic("upgraded", topic)
+            upgraded = await snapshot()
+            await insert_topic("erasure", "account.file_erasure")
+
+            async with conn.transaction():
+                await conn.execute((DRAFT / "account-erasure.down.sql").read_text(encoding="utf-8"))
+
+            assert await snapshot() == upgraded
+
+            for topic in topics:
+                await insert_topic("downgraded", topic)
+
+            with pytest.raises(asyncpg.CheckViolationError) as rejected:
+                await insert_topic("rejected", "account.file_erasure")
+            assert rejected.value.constraint_name == "outbox_events_topic_check"
+            assert len(await snapshot()) == 3 * len(topics)
+        finally:
+            await conn.close()
+    finally:
+        drop_database(name)

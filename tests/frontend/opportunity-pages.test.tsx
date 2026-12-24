@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ManageOpportunityPage from "@/app/owner/opportunities/[id]/page";
 import NewOpportunityPage from "@/app/owner/opportunities/new/page";
 import MyOpportunitiesPage from "@/app/owner/opportunities/page";
+import AdminInstitutionsPage from "@/app/administration/institutions/page";
 import OpportunityPage from "@/app/opportunities/[id]/page";
 import { DEFAULT_LANGUAGE, LanguageProvider } from "@/i18n/language-provider";
 import { texts } from "@/i18n/resources/opportunities";
 import { ApiRequestError } from "@/lib/api";
+import { detailsDraftOf, detailsInput, tagsOf } from "@/components/opportunity-details-fields";
 import {
   deadlineToApi,
   deadlineToInput,
@@ -22,6 +24,7 @@ import {
   type Requirement,
 } from "@/lib/opportunities";
 import { languageLabel, languageOptions, LANGUAGE_CODES } from "@/lib/languages";
+import { lastListItem } from "@/lib/suggestions";
 
 const t = texts[DEFAULT_LANGUAGE];
 
@@ -256,6 +259,79 @@ describe("creating an opportunity (FR-25)", () => {
     });
   });
 
+  it("suggests known skills and keeps a skill of the owner's own", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) {
+        expect(url.searchParams.get("kind")).toBe("skill");
+        expect(url.searchParams.get("lang")).toBe("tr");
+        return json(200, { items: [{ value: "Python", label: "Python" }, { value: "PyTorch", label: "PyTorch" }] });
+      }
+      return json(404, {});
+    }) as typeof fetch;
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    const skill = screen.getByLabelText(new RegExp(t.skill));
+    fireEvent.change(skill, { target: { value: "Py" } });
+
+    const list = document.getElementById(skill.getAttribute("list")!)!;
+    await waitFor(() =>
+      expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["Python", "PyTorch"]),
+    );
+    // Not a closed list: a skill that is not suggested is saved as typed.
+    fireEvent.change(skill, { target: { value: "Pyomo modelling" } });
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    await waitFor(() => expect(state.request).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body.requirements[0].threshold).toEqual({ skill: "Pyomo modelling" });
+  });
+
+  it("suggests the next field of a comma-separated list without losing the earlier ones", async () => {
+    expect(lastListItem("EE, Comp")).toEqual(["EE, ", "Comp"]);
+    expect(lastListItem("Comp")).toEqual(["", "Comp"]);
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) {
+        expect(url.searchParams.get("q")).toBe("Comp");
+        return json(200, { items: [{ value: "Computer Engineering", label: "Computer Engineering" }] });
+      }
+      return json(404, {});
+    }) as typeof fetch;
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(screen.getByLabelText(t.ruleType), { target: { value: "field_of_study" } });
+    const fields = screen.getByLabelText(new RegExp(t.studyFields));
+    fireEvent.change(fields, { target: { value: "EE, Comp" } });
+
+    const list = document.getElementById(fields.getAttribute("list")!)!;
+    await waitFor(() =>
+      expect([...list.querySelectorAll("option")].map((o) => o.value)).toEqual(["EE, Computer Engineering"]),
+    );
+  });
+
+  it("shows no suggestions, and keeps the form, when the answer has another shape", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/institutions")) return json(200, { items: [ITU] });
+      if (url.pathname.endsWith("/suggestions")) return json(200, { unexpected: true });
+      return json(404, {});
+    }) as typeof fetch;
+    render(<NewOpportunityPage />);
+    await fillForm();
+    const skill = screen.getByLabelText(new RegExp(t.skill));
+    fireEvent.change(skill, { target: { value: "Py" } });
+
+    await waitFor(() =>
+      expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).includes("/suggestions")))
+        .toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.getElementById(skill.getAttribute("list")!)!.children).toHaveLength(0);
+    expect(screen.getByRole("button", { name: t.publish })).toBeTruthy();
+  });
+
   it("saves a draft", async () => {
     state.request.mockResolvedValue(opportunity({ id: "new-2" }));
     render(<NewOpportunityPage />);
@@ -290,6 +366,81 @@ describe("creating an opportunity (FR-25)", () => {
     expect(await screen.findByText(t.saveError)).toBeTruthy();
     expect((screen.getByLabelText(new RegExp(t.fields.title)) as HTMLInputElement).value)
       .toBe("Vision lab assistant");
+  });
+});
+
+describe("the details of an opportunity", () => {
+  const d = t.details;
+
+  it("turns topics into a list with each topic once", () => {
+    expect(tagsOf(" computer vision, MRI ,, Computer Vision ,sağlık")).toEqual(["computer vision", "MRI", "sağlık"]);
+    expect(tagsOf(Array.from({ length: 12 }, (_, i) => `t${i}`).join(","))).toHaveLength(10);
+  });
+
+  it("sends every detail, null for an empty one, and no city when remote", () => {
+    const draft = detailsDraftOf();
+    expect(detailsInput(draft)).toEqual({
+      work_time: null, location_type: null, city: null, project_status: null, tags: [], contact: null,
+    });
+    expect(detailsInput({ ...draft, location_type: "remote", city: "Ankara", contact: { ...draft.contact, email: " a@b.co " } }))
+      .toMatchObject({ location_type: "remote", city: null, contact: { email: "a@b.co" } });
+  });
+
+  it("publishes with the details the owner entered", async () => {
+    state.request.mockResolvedValue(opportunity({ id: "new-1", status: "open" }));
+    render(<NewOpportunityPage />);
+    await fillForm();
+    fireEvent.change(screen.getByLabelText(d.workTime), { target: { value: "part_time" } });
+    fireEvent.change(screen.getByLabelText(d.locationType), { target: { value: "hybrid" } });
+    fireEvent.change(screen.getByLabelText(d.city), { target: { value: "İstanbul" } });
+    fireEvent.change(screen.getByLabelText(d.projectStatus), { target: { value: "ongoing" } });
+    fireEvent.change(screen.getByLabelText(d.tags), { target: { value: "NLP, Türkçe" } });
+    fireEvent.change(screen.getByLabelText(d.contactEmail), { target: { value: "lab@itu.edu.tr" } });
+    fireEvent.click(screen.getByRole("button", { name: t.publish }));
+    await waitFor(() => expect(state.push).toHaveBeenCalled());
+    expect(state.request.mock.calls[0][1].body).toMatchObject({
+      work_time: "part_time", location_type: "hybrid", city: "İstanbul", project_status: "ongoing",
+      tags: ["NLP", "Türkçe"], contact: { email: "lab@itu.edu.tr" },
+    });
+  });
+
+  it("hides the city for a remote opportunity", async () => {
+    render(<NewOpportunityPage />);
+    fireEvent.change(await screen.findByLabelText(d.locationType), { target: { value: "remote" } });
+    expect(screen.queryByLabelText(d.city)).toBeNull();
+  });
+
+  it("shows the details and the contact on the public page", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions")
+        ? json(200, { items: [ITU] })
+        : String(input).endsWith("/members") ? json(200, { count: 0, members: null })
+        : json(200, opportunity({
+          status: "open", work_time: "full_time", location_type: "on_site", city: "Ankara",
+          project_status: "planned", tags: ["NLP"],
+          contact: { name: "Dr. Kaya", email: "lab@itu.edu.tr", url: "https://lab.example.test" },
+        })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    const details = await screen.findByRole("region", { name: d.title });
+    expect(within(details).getByText(d.workTimes.full_time)).toBeTruthy();
+    expect(within(details).getByText(`${d.locationTypes.on_site} · Ankara`)).toBeTruthy();
+    expect(within(details).getByText(d.projectStatuses.planned)).toBeTruthy();
+    expect(within(details).getByText("NLP")).toBeTruthy();
+    expect(within(details).getByText("Dr. Kaya")).toBeTruthy();
+    expect(within(details).getByRole("link", { name: "lab@itu.edu.tr" }).getAttribute("href")).toBe("mailto:lab@itu.edu.tr");
+    expect(within(details).getByRole("link", { name: "https://lab.example.test" }).getAttribute("rel")).toContain("noopener");
+  });
+
+  it("shows no details section without details", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions") ? json(200, { items: [ITU] }) : json(200, opportunity({ status: "open" })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    expect(await screen.findByRole("heading", { name: "Vision lab assistant" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: d.title })).toBeNull();
   });
 });
 
@@ -374,6 +525,110 @@ describe("the owner's list", () => {
     state.request.mockResolvedValue({ items: [] });
     render(<MyOpportunitiesPage />);
     expect(await screen.findByText(t.empty)).toBeTruthy();
+  });
+});
+
+describe("an administrator's institutions (#269)", () => {
+  const it_ = t.institution;
+  const ADMIN = { id: "admin-1", role: "admin", verified: true, suspended: false };
+  const BOUN = { id: "inst-boun", name: "Boğaziçi" };
+
+  it("lets a verified admin with no linked institution choose and describe any institution", async () => {
+    state.user = ADMIN;
+    globalThis.fetch = vi.fn(async () => json(200, { items: [ITU, BOUN] })) as typeof fetch;
+    state.request.mockImplementation(async (path: string, options?: { body?: object }) => {
+      if (path === `/institutions/${BOUN.id}`) return { ...BOUN, ...options?.body };
+      throw new Error(`unexpected ${path}`);
+    });
+    render(<AdminInstitutionsPage />);
+    fireEvent.change(await screen.findByLabelText(it_.choose), { target: { value: BOUN.id } });
+    const form = await screen.findByRole("region", { name: BOUN.name });
+    fireEvent.change(within(form).getByLabelText(it_.kind), { target: { value: "research_center" } });
+    fireEvent.click(within(form).getByRole("button", { name: it_.save }));
+    expect(await within(form).findByText(it_.saved)).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith(`/institutions/${BOUN.id}`, {
+      method: "PATCH",
+      body: { kind: "research_center", city: null, website: null, about: null },
+    });
+    expect(state.request).not.toHaveBeenCalledWith("/institutions/mine");
+
+    // Choosing it again after another one shows what was saved.
+    fireEvent.change(screen.getByLabelText(it_.choose), { target: { value: ITU.id } });
+    fireEvent.change(screen.getByLabelText(it_.choose), { target: { value: BOUN.id } });
+    const again = await screen.findByRole("region", { name: BOUN.name });
+    expect((within(again).getByLabelText(it_.kind) as HTMLSelectElement).value).toBe("research_center");
+  });
+
+  it("keeps My opportunities for owners only, also for an admin", async () => {
+    state.user = ADMIN;
+    state.request.mockResolvedValue(ITU);
+    render(<MyOpportunitiesPage />);
+    expect(await screen.findByText(t.ownersOnly)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: it_.save })).toBeNull();
+  });
+});
+
+describe("the owner's institution", () => {
+  const it_ = t.institution;
+  const INFO = { kind: "hospital", city: "Ankara", website: "https://hastane.example.test", about: "A research hospital." };
+
+  function serve(mine: unknown, saved?: unknown) {
+    state.request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path === "/institutions/mine") return mine;
+      if (path === `/institutions/${ITU.id}` && options?.method === "PATCH") {
+        if (saved instanceof Error) throw saved;
+        return saved;
+      }
+      return { items: [] };
+    });
+  }
+
+  it("lets the owner describe the institution that verified them", async () => {
+    serve(ITU, { ...ITU, ...INFO });
+    render(<MyOpportunitiesPage />);
+    const editor = await screen.findByRole("region", { name: `${it_.editTitle}: ${ITU.name}` });
+    fireEvent.change(within(editor).getByLabelText(it_.kind), { target: { value: "hospital" } });
+    fireEvent.change(within(editor).getByLabelText(it_.city), { target: { value: " Ankara " } });
+    fireEvent.change(within(editor).getByLabelText(it_.website), { target: { value: INFO.website } });
+    fireEvent.change(within(editor).getByLabelText(it_.about), { target: { value: INFO.about } });
+    fireEvent.click(within(editor).getByRole("button", { name: it_.save }));
+    expect(await within(editor).findByText(it_.saved)).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith(`/institutions/${ITU.id}`, {
+      method: "PATCH",
+      body: { kind: "hospital", city: "Ankara", website: INFO.website, about: INFO.about },
+    });
+  });
+
+  it("says when the institution could not be saved", async () => {
+    serve({ ...ITU, ...INFO }, new Error("422"));
+    render(<MyOpportunitiesPage />);
+    const editor = await screen.findByRole("region", { name: `${it_.editTitle}: ${ITU.name}` });
+    expect((within(editor).getByLabelText(it_.city) as HTMLInputElement).value).toBe("Ankara");
+    fireEvent.change(within(editor).getByLabelText(it_.city), { target: { value: "" } });
+    fireEvent.click(within(editor).getByRole("button", { name: it_.save }));
+    expect(await within(editor).findByText(it_.saveError)).toBeTruthy();
+    expect(state.request.mock.calls.at(-1)?.[1].body.city).toBeNull();
+  });
+
+  it("is hidden for an account without an institution", async () => {
+    serve(null);
+    render(<MyOpportunitiesPage />);
+    expect(await screen.findByText(t.empty)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: it_.save })).toBeNull();
+  });
+
+  it("is shown to students on every opportunity of the institution", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/institutions")
+        ? json(200, { items: [{ ...ITU, ...INFO }] })
+        : json(200, opportunity({ status: "open" })),
+    ) as typeof fetch;
+    render(<OpportunityPage />);
+    const about = await screen.findByRole("region", { name: it_.aboutTitle(ITU.name) });
+    expect(within(about).getByText(`${it_.kinds.hospital} · Ankara`)).toBeTruthy();
+    expect(within(about).getByText(INFO.about)).toBeTruthy();
+    expect(within(about).getByRole("link", { name: INFO.website }).getAttribute("rel")).toContain("noopener");
   });
 });
 

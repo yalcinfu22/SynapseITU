@@ -8,6 +8,10 @@ class CreditError(ValueError):
     """A credit operation violates a business rule."""
 
 
+class InactiveRewardIdentity(CreditError):
+    """A reward participant no longer exists."""
+
+
 class InsufficientCredits(CreditError):
     pass
 

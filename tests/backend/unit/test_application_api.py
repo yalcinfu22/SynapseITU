@@ -1,7 +1,7 @@
 """HTTP behaviour of the application endpoints (WBS-6.1, ADR-0004)."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +11,7 @@ from app.applications.interest_service import InterestRequestService
 from app.applications.repository import (
     InMemoryApplicationRepository,
     InMemoryInterestRequestRepository,
+    InMemoryPeople,
 )
 from app.applications.service import ApplicationService
 from app.auth.current_user import CurrentUser, authenticate
@@ -32,10 +33,12 @@ class Profiles:
 class Session:
     def __init__(self, profiles=True):
         opportunities = OpportunityService(InMemoryOpportunityRepository(institutions=[ITU]))
+        self.people = InMemoryPeople({STUDENT.id: "Ayşe Yılmaz"})
         applications = ApplicationService(
             InMemoryApplicationRepository(),
             opportunities,
             profiles=Profiles() if profiles else None,
+            people=self.people,
         )
         interest = InterestRequestService(
             InMemoryInterestRequestRepository(), opportunities, directory=KnownUsers()
@@ -98,6 +101,28 @@ def test_the_owner_decides_and_the_student_sees_it(s):
     mine = s.as_(STUDENT).get("/applications/mine").json()["items"][0]
     assert mine["status"] == "accepted"
     assert [h["new_status"] for h in mine["history"]] == ["submitted", "accepted"]
+
+
+def test_the_owner_sees_names_and_the_members_route_hides_them_from_outsiders(s):
+    opportunity_id = opportunity(s)
+    s.as_(STUDENT).post(f"/opportunities/{opportunity_id}/applications")
+    (listed,) = s.as_(OWNER).get(f"/opportunities/{opportunity_id}/applications").json()["items"]
+    assert listed["student_name"] == "Ayşe Yılmaz"
+    assert s.as_(STUDENT).get("/applications/mine").json()["items"][0]["student_name"] is None
+
+    s.people.memberships.append((STUDENT.id, UUID(opportunity_id), datetime.now(UTC).date(), None))
+    path = f"/opportunities/{opportunity_id}/members"
+    insider = s.as_(OWNER).get(path)
+    assert insider.status_code == 200, insider.text
+    assert insider.json() == {
+        "count": 1,
+        "members": [{"name": "Ayşe Yılmaz", "since": datetime.now(UTC).date().isoformat()}],
+    }
+    assert s.as_(STUDENT).get(path).json()["members"][0]["name"] == "Ayşe Yılmaz"
+    stranger = CurrentUser(id=uuid4(), role="student", verified=True)
+    for viewer in (stranger, None):
+        assert s.as_(viewer).get(path).json() == {"count": 1, "members": None}
+    assert s.as_(None).get(f"/opportunities/{uuid4()}/members").status_code == 404
 
 
 def test_errors_use_the_unified_format(s):
