@@ -233,3 +233,12 @@ it("links an administrator import failure notice to its authorized report", asyn
   expect(screen.getByRole("link", { name: "Review import run" }).getAttribute("href"))
     .toBe("/administration/university-import?run=12345678-1234-4123-8123-123456789abc");
 });
+
+it("links a data export notice to the account page, where the file is (#253)", async () => {
+  const ready: Notice = { ...notice, kind: "data_export_ready",
+    target: { kind: "data_export", id: "12345678-1234-4123-8123-123456789abc" } };
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 1 } : { items: [ready] });
+  render(<Page />);
+  expect(await screen.findByText("Your data export is ready to download.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open my data export" }).getAttribute("href")).toBe("/account");
+});

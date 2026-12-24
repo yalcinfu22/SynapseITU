@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from postgres import drop_database, new_database, query, requires_postgres, url
+from postgres import drop_database, export_data, new_database, query, requires_postgres, url
 from pypdf import PdfWriter
 from sqlalchemy import make_url
 
@@ -99,8 +99,9 @@ def add_cv(db, config, user, skill, *, version=POLICY.version, ready=True):
 def download(db, user, config):
     app = create_app(database_url=url(db), profile_config=config, run_profile_workers=False)
     app.dependency_overrides[authenticate] = lambda: user
+    query(db, "DELETE FROM data_export_jobs WHERE user_id = $1", user.id)
     with TestClient(app) as client:
-        return client.post("/data-exports", json={"password": PASSWORD})
+        return export_data(client, PASSWORD, db)
 
 
 def unpack(response):
@@ -127,9 +128,17 @@ def test_only_the_current_students_original_and_summary_are_exported(database, c
 
 
 @pytest.mark.parametrize("role,verified", [("owner", True), ("student", False)])
-def test_other_roles_and_unverified_sessions_cannot_download_a_cv(database, config, role, verified):
+def test_other_roles_and_unverified_accounts_cannot_download_a_cv(database, config, role, verified):
     user = student(database)
     add_cv(database, config, user, "Python")
+    # The worker reads the role and the verification from the account when it builds the zip.
+    query(
+        database,
+        "UPDATE users SET role = $2, verified_at = CASE WHEN $3 THEN verified_at END WHERE id = $1",
+        user.id,
+        role,
+        verified,
+    )
     files = unpack(download(database, CurrentUser(user.id, role, verified), config))
     assert "account.json" in files
     assert "cv.pdf" not in files and "cv_summary.json" not in files
@@ -165,9 +174,16 @@ def test_unavailable_or_changed_file_aborts_the_archive(database, config, failur
     else:
         path.write_bytes(pdf[:-1] if failure == "short" else pdf + b"x")
     response = download(database, user, config)
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "export_unavailable"
+    # Never a partial zip: the job is tried three times and then fails (#253).
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "export_not_ready"
     assert "content_base64" not in response.text and key.hex not in response.text
+    [job] = query(
+        database,
+        "SELECT state, attempt_count, content FROM data_export_jobs WHERE user_id = $1",
+        user.id,
+    )
+    assert (job["state"], job["attempt_count"], job["content"]) == ("failed", 3, None)
 
 
 async def test_pdf_uses_remaining_shared_budget_before_storage_access(database, config):
