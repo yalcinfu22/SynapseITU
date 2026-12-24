@@ -444,6 +444,9 @@ export function createBrowserSession({ localDevelopment = false, localDemo = fal
       if (change.kind === "preference" && categories.includes(change.category) && typeof change.enabled === "boolean") {
         return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}`), "PUT", { enabled: change.enabled });
       }
+      if (change.kind === "email" && categories.includes(change.category) && typeof change.enabled === "boolean") {
+        return mutate<T>(resolveApiPath(`/notifications/preferences/${change.category}/email`), "PUT", { enabled: change.enabled });
+      }
       return Promise.reject(new Error("Invalid notification update."));
     },
     dispose() {

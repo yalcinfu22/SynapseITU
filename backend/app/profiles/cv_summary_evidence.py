@@ -193,6 +193,7 @@ _POINTER = re.compile(
 _LEARN = r"(?:learn|study|gain|acquire|master)\b(?!\s+(?:new|more|how|about)\b)"
 _AGAINST = re.compile(
     # not known
+    r"\bknow(?:s)?\s+(?:absolutely\s+)?nothing\s+(?:about|of)\b|"
     rf"\bnot\s+(?:mine|my\s+own|my\s+{_QUALIFICATION})\b|\b(?:not|don't|doesn't)\s+belong\s+to\s+me\b|"
     r"(?<!\bwere\s)(?<!\bare\s)\b(?:not|never|cannot|can't|don't|haven't|didn't)\s+(?:(?!only\b)\w+\s+){0,2}?"
     r"(?:have|know|use|used|learn(?:ed|t)?|master(?:ed)?|worked|familiar|experienced)\b|"
@@ -203,7 +204,8 @@ _AGAINST = re.compile(
     rf"\b(?:bende|henüz|hiç|\w+[iu]m|{_SKILL_TR})\s+yok\b|\bbilm(?:iyor|em|ez)\w*|"
     r"\b(?:ö[ğg]ren|kullan|edin|kazan|çaliş)m[ea]di\w*|"
     # only wanted
-    rf"\b(?:want|hope|plan|planning|like|aim|goal|intend|wish|need|going)(?:\s+\w+)?\s+to\s+"
+    r"\bsahip\s+olmayi\s+(?:umuyor|isti|planli|hedefli)\w*|"
+    rf"\b(?:want|hope|hoping|plan|planning|like|aim|goal|intend|wish|need|going)(?:\s+\w+)?\s+to\s+"
     rf"(?:\w+\s+)?{_LEARN}\b|\bwill\s+(?:\w+\s+)?{_LEARN}\b|\b{_SKILL}\s+to\s+{_LEARN}\b|"
     r"\b(?:am|still|currently|started|interested\s+in)\s+learning\b|"
     r"(?<!machine\s)(?<!deep\s)\blearning\s+(?:these|those|the)\b|"
@@ -217,6 +219,8 @@ _AGAINST = re.compile(
     rf"\b(?:istenen|beklenen|aranan|gereken)\s+{_SKILL_TR}|"
     r"\biş\s+için\s+gerek\w*|"
     # of another person
+    rf"\b{_ANOTHER}\s+(?:is|was)\s+the\s+one\s+(?:who|that)\s+(?:uses?|knows?|has)\b|"
+    rf"\b{_ANOTHER_TR}(?:in|un)d[iu]r\b|"
     rf"\b{_ANOTHER}s?\s+(?:\w+\s+)?(?:(?:has|have|had)\s+(?:all\s+(?:of\s+)?)?(?:these|those|the|below)|"
     r"knows?|uses?|is\s+(?:skilled|experienced|good))\b|"
     rf"\b{_SKILL}\s+(?:that\s+|which\s+)?{_ANOTHER}\s+(?:has|knows|uses)\b|"
@@ -266,6 +270,51 @@ def _fold_lines(text: str) -> str:
     return folded.replace("’", "'").replace("‘", "'")
 
 
+def _explicit_skills(text: str) -> str | None:
+    """Keep a complete affirmative list before a narrowly scoped, terminal denial.
+
+    Require a named, distinct catalogue skill in the denial. A bare "no experience"
+    could refer to the entire list. Never accept a substring of a sentence.
+    """
+    if len(text) > MAX_QUALIFICATION_LINE_CHARS:
+        return None
+    items = [part.strip() for part in _fold(text).split(",")]
+    if len(items) < 2:
+        return None
+    tail = items.pop()
+    denial = re.fullmatch(r"no (?:prior )?(.+) experience[.]", tail)
+    if not denial:
+        denial = re.fullmatch(r"(.+) bilgim yok[.]", tail)
+        if not denial or len(items) != 1 or not items[0].endswith(" biliyorum"):
+            return None
+        items[0] = items[0].removesuffix(" biliyorum")
+    denied = find("skill", denial[1])
+    if denied is None:
+        return None
+    names = []
+    for item in items:
+        term = find("skill", item)
+        if term is None or term == denied:
+            return None
+        names.append(term.name)
+    return ", ".join(names)
+
+
+def _wrapped_term(kind: Kind, prior: str, line: str) -> str | None:
+    """Only join two unrecognized fragments at a real word boundary in a spelling."""
+    if max(len(prior), len(line)) > MAX_QUALIFICATION_LINE_CHARS or ":" in prior + line:
+        return None
+    left = _ITEM_BREAK.split(prior)[-1].strip()
+    right = _ITEM_BREAK.split(line)[0].strip().removesuffix(".")
+    if not left or not right or find(kind, left) or find(kind, right):
+        return None
+    joined = _fold(f"{left} {right}")
+    term = find(kind, joined)
+    if term and any(_fold(spelling) == joined for spelling in term.spellings):
+        return term.name
+    return None
+
+
 def _sentences(text: str) -> Iterator[str]:
     """The sentences of the text, folded. A sentence can go over a line end of the PDF: the next
     line goes on with it when it starts with a small letter."""
@@ -280,11 +329,20 @@ def _sentences(text: str) -> Iterator[str]:
     yield from _SENTENCE_BREAK.split(_fold_lines(block))
 
 
+# Here "my friend" receives instruction. Do not exempt any other clause.
+_TEACHING = re.compile(
+    rf"i (?:taught|trained) {_ANOTHER} to use (?:these|those) (?:technical )?{_SKILL}[.]?"
+)
+
+
 def denies_ownership(text: str) -> bool:
     """One sentence of the text points at a list of skills and gives a reason why they are not
     the person's: "These skills are not mine.", "My colleague has these skills.", "I want to
     learn the following skills.", "Bu beceriler bende yok." It reads words, not the meaning."""
-    return any(_POINTER.search(s) and _AGAINST.search(s) for s in _sentences(text))
+    return any(
+        _POINTER.search(s) and _AGAINST.search(s) and not _TEACHING.fullmatch(s.strip())
+        for s in _sentences(text)
+    )
 
 
 def names_another_person(line: str) -> bool:
@@ -378,7 +436,8 @@ def select_summary_evidence(cv_text: str) -> str:
     heading: one item on a line, items with commas, and lines with a sub-label
     ("Languages: Python, Java"). Prose and text outside these sections are never read.
 
-    A doubt in a section ("no experience with", "currently learning") takes its sentence
+    For a list ending in a separate denial of a named skill, _explicit_skills can
+    retain the affirmative items. Otherwise a doubt in a section takes its sentence
     away: the line with the doubt, and the lines after it until the sentence ends, a bullet,
     an empty line or a heading. The other lines of the section stay. A heading in a section
     with a doubt or another person ("Skills I do not have:", "Colleague:") takes away all that
@@ -412,11 +471,13 @@ def select_summary_evidence(cv_text: str) -> str:
     # (section, its lines)
     sections: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
+    previous = ""  # immediately preceding eligible list line for a wrapped item
     one_block = False  # the section came with its list on the heading line ("Skills: a, b")
     open_doubt = False  # a sentence of doubt goes on in the next line
     blocked: Kind | None = None  # the kind of a section with a heading like "Colleague:" in it
     for raw, folded in zip(lines, folded_lines, strict=True):
         line = _BULLET.sub("", raw).strip()
+        prior, previous = previous, ""
         bullet = line != raw.strip()
         doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
         doubt = doubt or names_another_person(line)
@@ -452,6 +513,9 @@ def select_summary_evidence(cv_text: str) -> str:
             # An item in capital letters alone on its line ("SQL") is an item, not a heading.
             or (not bullet and _looks_like_heading(line) and (kind is None or not find(kind, line)))
         )
+        if section == "Skills" and doubt and (positive := _explicit_skills(values)):
+            values = positive
+            doubt = False
         if section is not None or unknown_heading:
             if doubt and (unknown_heading or section != _OTHER):
                 # "Skills I do not have:" says something about the lists below it.
@@ -460,6 +524,7 @@ def select_summary_evidence(cv_text: str) -> str:
             open_doubt = False
             if section in _KINDS:
                 current = [values] if values.strip() else []
+                previous = values
                 one_block = bool(values.strip())
                 sections.append((section, current))
             continue
@@ -468,6 +533,9 @@ def select_summary_evidence(cv_text: str) -> str:
             continue
         if bullet:
             open_doubt = False  # each bullet is one item
+        if kind == "skill" and doubt and not open_doubt and (positive := _explicit_skills(line)):
+            current.append(positive)
+            continue
         if doubt or open_doubt:
             # A doubt takes away its sentence, not its section: this line, and the lines
             # after it until the sentence ends ("I have no experience / with Kubernetes.").
@@ -475,7 +543,10 @@ def select_summary_evidence(cv_text: str) -> str:
                 return ""
             open_doubt = _ENDS_SENTENCE.search(line) is None
             continue
+        if prior and not bullet and kind and (wrapped := _wrapped_term(kind, prior, line)):
+            current.append(wrapped)
         current.append(line)
+        previous = line
 
     selected: dict[str, list[str]] = {"Skills": [], "Interests": []}
     for section, body in sections:

@@ -18,10 +18,11 @@ from app.applications.schemas import (
     InterestDecision,
     InterestRequestList,
     InterestRequestOut,
+    MemberList,
     StatusChange,
 )
 from app.applications.service import ApplicationService
-from app.auth.current_user import CurrentUser, get_current_user
+from app.auth.current_user import CurrentUser, get_current_user, get_optional_user
 from app.errors import ApiError, error_responses
 
 router = APIRouter(tags=["applications"])
@@ -36,6 +37,7 @@ def get_application_service(request: Request) -> ApplicationService:
 
 Service = Annotated[ApplicationService, Depends(get_application_service)]
 User = Annotated[CurrentUser, Depends(get_current_user)]
+Visitor = Annotated[CurrentUser | None, Depends(get_optional_user)]
 
 
 @router.post(
@@ -71,6 +73,13 @@ async def applicants(opportunity_id: UUID, user: User, service: Service) -> Appl
     """The applications to one opportunity, for its owner (UI-06), newest first."""
     views = await service.applicants(user, opportunity_id)
     return ApplicationList(items=[ApplicationOut.of(v) for v in views])
+
+
+@router.get("/opportunities/{opportunity_id}/members", responses=error_responses(404, 422, 503))
+async def members(opportunity_id: UUID, user: Visitor, service: Service) -> MemberList:
+    """How many accepted students work in the opportunity (FR-50). Its owner and its members
+    also see their names; everyone else gets ``members: null``."""
+    return MemberList.of(await service.members(user, opportunity_id))
 
 
 @router.get("/applications/{application_id}", responses=error_responses(401, 403, 404, 422, 503))
@@ -122,15 +131,19 @@ async def send_interest_request(
     """A student writes to the opportunity's owner; the owner writes to a student
     (``student_id``). 201 new, or 200 with the pending request of the two (FR-33)."""
     interest, created = await service.send(user, opportunity_id, data)
+    other = await service.other_parties(user, [interest])
     if not created:
         response.status_code = status.HTTP_200_OK
-    return InterestRequestOut.of(interest)
+    return InterestRequestOut.of(interest, other.get(interest.id))
 
 
 @router.get("/interest-requests/mine", responses=error_responses(401, 403, 503))
 async def my_interest_requests(user: User, service: InterestService) -> InterestRequestList:
-    """Sent and received, newest first."""
-    return InterestRequestList(items=[InterestRequestOut.of(r) for r in await service.mine(user)])
+    """Sent and received, newest first. Each carries the other person's name, and the
+    e-mail address once the request is accepted."""
+    requests = await service.mine(user)
+    other = await service.other_parties(user, requests)
+    return InterestRequestList(items=[InterestRequestOut.of(r, other.get(r.id)) for r in requests])
 
 
 @router.get("/interest-requests/{request_id}", responses=error_responses(401, 403, 404, 422, 503))
@@ -138,7 +151,9 @@ async def get_interest_request(
     request_id: UUID, user: User, service: InterestService
 ) -> InterestRequestOut:
     """For its two people only."""
-    return InterestRequestOut.of(await service.get(user, request_id))
+    interest = await service.get(user, request_id)
+    other = await service.other_parties(user, [interest])
+    return InterestRequestOut.of(interest, other.get(interest.id))
 
 
 @router.post(
@@ -148,5 +163,8 @@ async def get_interest_request(
 async def decide_interest_request(
     request_id: UUID, data: InterestDecision, user: User, service: InterestService
 ) -> InterestRequestOut:
-    """The receiver accepts or declines; the sender withdraws; only while pending."""
-    return InterestRequestOut.of(await service.decide(user, request_id, data.decision))
+    """The receiver accepts or declines; the sender withdraws; only while pending.
+    Accepting shares both e-mail addresses between the two people."""
+    interest = await service.decide(user, request_id, data.decision)
+    other = await service.other_parties(user, [interest])
+    return InterestRequestOut.of(interest, other.get(interest.id))

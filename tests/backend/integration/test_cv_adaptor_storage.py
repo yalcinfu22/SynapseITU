@@ -96,6 +96,10 @@ def database():
                 await connection.execute(
                     (MIGRATIONS / "cv_adaptations.up.sql").read_text(encoding="utf-8")
                 )
+                # The opportunity repository reads the details of an opportunity (#268).
+                await connection.execute(
+                    (MIGRATIONS / "opportunity_details.up.sql").read_text(encoding="utf-8")
+                )
         finally:
             await connection.close()
 

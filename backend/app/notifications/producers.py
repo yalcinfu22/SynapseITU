@@ -9,7 +9,12 @@ from uuid import UUID
 from sqlalchemy import text
 
 from app.db import AsyncSession
-from app.notifications.events import AnswerEvent, ApplicationStatusEvent, InterestEvent
+from app.notifications.events import (
+    AnswerEvent,
+    ApplicationStatusEvent,
+    ApplicationSubmittedEvent,
+    InterestEvent,
+)
 from app.outbox import enqueue_notification
 
 if TYPE_CHECKING:
@@ -36,7 +41,27 @@ class ApplicationNotifications:
     ) -> None:
         if event.previous_status is not None or event.new_status != "submitted":
             raise ValueError("Expected the application submission event.")
-        await self._publish(application, event, to_owner=True)
+        if event.application_id != application.id or event.new_status != application.status:
+            raise ValueError("Application event does not match the source change.")
+        if event.actor_id is None:
+            return
+        db = self._session()
+        owner = await db.scalar(
+            text("SELECT owner_id FROM opportunities WHERE id=:id"),
+            {"id": application.opportunity_id},
+        )
+        # The owner receives the application and the student gets a confirmation (#178).
+        sides: list[tuple[UUID | None, Literal["owner", "student"]]] = [
+            (owner, "owner"),
+            (application.student_id, "student"),
+        ]
+        for recipient, side in sides:
+            if recipient is None:
+                continue
+            payload = ApplicationSubmittedEvent(
+                recipient_id=recipient, application_id=application.id, side=side
+            )
+            await enqueue_notification(db, "application.submitted", payload.model_dump_json())
 
     async def application_status_changed(
         self,
@@ -121,16 +146,21 @@ class BoardNotifications:
         if post.kind != "reply" or post.parent_id is None or post.author_id is None:
             return
         db = self._session()
-        recipient = await db.scalar(
-            text("""
-                SELECT author_id FROM posts
-                WHERE id=:parent AND board_id=:board AND kind='question' AND visibility='visible'
+        parent = (
+            await db.execute(
+                text("""
+                SELECT author_id, kind FROM posts
+                WHERE id=:parent AND board_id=:board AND kind IN ('question','discussion')
+                  AND visibility='visible'
             """),
-            {"parent": post.parent_id, "board": post.board_id},
-        )
-        if recipient is None or recipient == post.author_id:
+                {"parent": post.parent_id, "board": post.board_id},
+            )
+        ).one_or_none()
+        if parent is None or parent.author_id is None or parent.author_id == post.author_id:
             return
-        payload = AnswerEvent(recipient_id=recipient, reply_id=post.id)
+        payload = AnswerEvent(
+            recipient_id=parent.author_id, reply_id=post.id, parent_kind=parent.kind
+        )
         await enqueue_notification(db, "board.answer_created", payload.model_dump_json())
 
     async def vote_changed(

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from test_cv_persistence import BASELINE, CV_UP
+from test_cv_persistence import BASELINE, CV_UP, MIGRATIONS
 from test_database_baseline import psql
 
 from app.profiles.cv_cleanup import CvCleanupWorker
@@ -91,7 +91,8 @@ def database_url():
     )
 
     try:
-        for script in (BASELINE, CV_UP):
+        # The profile runtime reads every section, the languages column included.
+        for script in (BASELINE, CV_UP, MIGRATIONS / "profile_languages.up.sql"):
             psql(
                 name,
                 "--single-transaction",

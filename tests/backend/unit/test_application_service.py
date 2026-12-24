@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.applications.repository import InMemoryApplicationRepository
+from app.applications.repository import InMemoryApplicationRepository, InMemoryPeople
 from app.applications.service import ApplicationService
 from app.auth.current_user import CurrentUser
 from app.boards.repository import InMemoryBoardRepository
@@ -61,11 +61,13 @@ class World:
         )
         self.boards.opportunities = self.opportunities
         self.events = Recorder()
+        self.people = InMemoryPeople()
         self.applications = ApplicationService(
             InMemoryApplicationRepository(),
             self.opportunities,
             profiles=Profiles(*profiles) if with_profiles else None,
             memberships=self.boards,
+            people=self.people,
             events=self.events,
             clock=self.now,
         )
@@ -305,3 +307,60 @@ async def test_each_event_carries_the_history_row_it_describes():
         "under_review",
         world.owner.id,
     )
+
+
+# --- Names and members (FR-50) ---
+
+
+async def test_the_owner_sees_each_applicants_name():
+    first, second = person(), person()
+    world = World(skilled(first, "PyTorch"), skilled(second, "PyTorch"))
+    world.people.known.update({first.id: "Ayşe Yılmaz", second.id: "Mehmet Demir"})
+    opportunity = await world.open_opportunity()
+    await world.applications.apply(first, opportunity.id)
+    world.clock = NOW + timedelta(minutes=1)
+    await world.applications.apply(second, opportunity.id)
+    views = await world.applications.applicants(world.owner, opportunity.id)
+    assert [v.student_name for v in views] == ["Mehmet Demir", "Ayşe Yılmaz"]
+    # A student's own list carries no names.
+    (mine,) = await world.applications.mine(first)
+    assert mine.student_name is None
+
+
+async def test_everyone_sees_the_member_count_and_only_insiders_see_names():
+    member, other = person(), person()
+    world = World(skilled(member, "PyTorch"))
+    world.people.known[member.id] = "Ayşe Yılmaz"
+    opportunity = await world.open_opportunity()
+    world.people.memberships.append((member.id, opportunity.id, NOW.date(), None))
+    for viewer in (world.owner, member):
+        view = await world.applications.members(viewer, opportunity.id)
+        assert view.count == 1
+        assert [(m.name, m.since) for m in view.members] == [("Ayşe Yılmaz", NOW.date())]
+    for viewer in (other, person("owner"), None):
+        view = await world.applications.members(viewer, opportunity.id)
+        assert (view.count, view.members) == (1, None)
+
+
+async def test_former_and_future_members_are_not_counted():
+    current, former, future = person(), person(), person()
+    world = World()
+    opportunity = await world.open_opportunity()
+    today = NOW.date()
+    world.people.memberships += [
+        (current.id, opportunity.id, today - timedelta(days=30), None),
+        (former.id, opportunity.id, today - timedelta(days=30), today - timedelta(days=1)),
+        (future.id, opportunity.id, today + timedelta(days=1), None),
+        (current.id, uuid4(), today, None),  # another opportunity
+    ]
+    view = await world.applications.members(world.owner, opportunity.id)
+    assert [m.user_id for m in view.members] == [current.id]
+    # A former member is an outsider now.
+    assert (await world.applications.members(former, opportunity.id)).members is None
+
+
+async def test_the_members_of_a_draft_are_hidden_like_the_draft():
+    world = World()
+    draft = await world.open_opportunity(publish=False)
+    await raises("opportunity_not_found", world.applications.members(person(), draft.id))
+    assert (await world.applications.members(world.owner, draft.id)).count == 0

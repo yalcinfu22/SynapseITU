@@ -96,6 +96,69 @@ async def test_invalid_final_answers_raise_after_the_last_retry():
         await step(FakeLLM(["not json"] * 3), max_retries=2)
 
 
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        f'{{"properties": {VALID}}}',
+        f'{{"properties": {VALID}, "title": "Answer", "type": "object"}}',
+        # a field outside, and the same field in the two places: the inner one counts
+        '{"properties": {"text": "There are two labs."}, "kind": "answer", "required": []}',
+        f'{{"kind": "not_in_data", "properties": {VALID}}}',
+    ],
+)
+async def test_an_answer_in_the_wrapper_of_the_schema_passes(wrapped):
+    """The prompt shows the schema, and a small model can copy its "properties" key and other
+    keywords. The step takes the answer out; the validation stays the judge."""
+    result = await step(FakeLLM([wrapped]), max_retries=0)
+    assert result.output == Answer.model_validate_json(VALID)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"properties": {"title": "a", "size": 1}}',  # an extra field inside
+        '{"properties": {}, "title": "Strict"}',  # a keyword is no value
+    ],
+)
+async def test_the_wrapper_does_not_make_an_answer_right(answer):
+    class Strict(BaseModel, extra="forbid"):
+        title: str
+
+    with pytest.raises(AIResponseError):
+        await gateway(FakeLLM([answer]), max_retries=0).call_with_tools(
+            MESSAGES, [SEARCH], Strict, feature="chatbot"
+        )
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        f'{{"properties": {VALID}, "{SECRET}": 1}}',  # a key that is no field and no keyword
+        f'{{"properties": {json.dumps(Answer.model_json_schema()["properties"])}}}',  # no answer
+        '{"properties": {"text": "?"}, "type": "object"}',  # a field is missing
+        f'{{"properties": {{"kind": "{SECRET}", "text": "?"}}}}',  # the answer in it is wrong
+        f'{{"properties": [{VALID}]}}',
+    ],
+)
+async def test_a_wrong_answer_in_a_wrapper_is_retried_with_safe_feedback(wrong):
+    fake = FakeLLM([wrong, VALID])
+    result = await step(fake)
+    assert result.attempts == 2
+    assert "kind" in fake.calls[1]["messages"][-1]["content"]
+    assert SECRET not in sent_text(fake)
+
+
+async def test_a_schema_with_its_own_field_properties_is_not_unwrapped():
+    class Table(BaseModel):
+        properties: dict[str, str]
+
+    answer = '{"properties": {"properties": "a", "size": "b"}}'
+    result = await gateway(FakeLLM([answer])).call_with_tools(
+        MESSAGES, [SEARCH], Table, feature="chatbot"
+    )
+    assert result.output.properties == {"properties": "a", "size": "b"}
+
+
 async def test_arguments_that_are_not_json_are_kept_raw_for_the_tool():
     """The tool answers invalid arguments as data (#59), so the model can correct the call."""
     result = await step(FakeLLM([[("search_opportunities", "{query: robotics")]]))
