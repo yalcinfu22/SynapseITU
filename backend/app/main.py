@@ -92,6 +92,9 @@ from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.suggestions.api import router as suggestions_router
+from app.suggestions.db_repository import SqlSuggestionRepository
+from app.suggestions.service import SuggestionService
 from app.university_import.admin_api import create_admin_import_router
 from app.university_import.admin_runtime import ImportStatusReader
 from app.university_import.failure_notifications import deliver_import_failure_notices
@@ -308,6 +311,10 @@ def create_app(
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
     app.state.data_export_service = data_export_service
+    # The catalogue answers without a database; with one, published data adds its terms.
+    app.state.suggestion_service = SuggestionService(
+        SqlSuggestionRepository(Database(engine)) if engine is not None else None
+    )
 
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
@@ -364,6 +371,7 @@ def create_app(
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(catalogue_router)
+    app.include_router(suggestions_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)
