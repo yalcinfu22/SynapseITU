@@ -1,0 +1,70 @@
+{
+  "revision": "R4 (file names keep the R2 prefix)",
+  "previous_clauses": 217,
+  "current_clauses": 217,
+  "acceptance_cases": 217,
+  "families": 73,
+  "nfrs": 28,
+  "use_cases": 25,
+  "diagrams": 7,
+  "new_ids": [],
+  "proposed_pending_decision": [
+    "FR-59.3",
+    "FR-59.4",
+    "FR-59.5"
+  ],
+  "validation": "R4 current review: 217 unique clause IDs and 217 matching AC IDs; existing IDs only. Yusuf acceptance variants and Yavuz FR-51.2 wording refined. No acceptance execution or whole-team sign-off.",
+  "files": {
+    "RequirementsSpec_v1.1_R2.md": {
+      "bytes": 58570,
+      "sha256": "026bc8e217caee91a217e1595993491d8a653f681d7d483fb1f19888ba94faab"
+    },
+    "RequirementsSpec_v1.1_R2_acceptance.md": {
+      "bytes": 37906,
+      "sha256": "3ffb82aa92deb4a3077ba38cec2d4a6aa5e7a035250f28dc7b55363a01e3b30d"
+    },
+    "RequirementsSpec_v1.1_R2_reconciliation.md": {
+      "bytes": 27511,
+      "sha256": "13b9e908d38f5f889217b9ad97bdaa00b020affb0cb1ed99bd6f3d96e21e1f4d"
+    }
+  },
+  "correction": "R4 incorporates Yusuf's owner feedback and 18 acceptance refinements without new scope; merged #99 crosswalk and Design O10–O13 remain explicit.",
+  "refined_acceptance_ids": [
+    "AC-FR-09.8",
+    "AC-FR-15",
+    "AC-FR-18.2",
+    "AC-FR-18.3",
+    "AC-FR-19.1",
+    "AC-FR-19.2",
+    "AC-FR-71.1",
+    "AC-FR-71.3",
+    "AC-FR-21.1",
+    "AC-FR-22.2",
+    "AC-FR-22.3",
+    "AC-FR-22.4",
+    "AC-FR-24.1",
+    "AC-FR-41.3",
+    "AC-FR-41.4",
+    "AC-FR-42.2",
+    "AC-FR-60.3",
+    "AC-FR-60.6"
+  ],
+  "release_scenario_crosswalk": {
+    "source": "b5653e45de019bad14c4404fd26894ce22f46a30",
+    "explicit_fr_families": 65,
+    "explicit_nfrs": 27,
+    "contingent_fr_families": [
+      "FR-20",
+      "FR-28",
+      "FR-29",
+      "FR-34",
+      "FR-44",
+      "FR-45",
+      "FR-55",
+      "FR-64"
+    ],
+    "contingent_nfr": "NFR-28",
+    "all_e_results": "Pending",
+    "limitation": "Family references only; no step-level execution or coverage guarantee."
+  }
+}
