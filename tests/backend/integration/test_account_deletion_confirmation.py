@@ -7,6 +7,12 @@ from uuid import UUID
 
 import asyncpg
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
 from app.auth.deletion_confirmation import (
@@ -23,11 +29,6 @@ from app.credits.ledger import Transfer, post_transfer, user_account
 from app.errors import ApiError
 from app.mailer import MailDeliveryError
 from app.outbox import enqueue_file_erasure
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from postgres import alembic, drop_database, new_database, requires_postgres, url
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 STUDENT = CurrentUser(UUID(int=300), "student", True)
 OTHER_STUDENT = CurrentUser(UUID(int=301), "student", True)

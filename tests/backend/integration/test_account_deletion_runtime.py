@@ -7,6 +7,12 @@ from uuid import UUID
 
 import asyncpg
 import pytest
+from httpx import ASGITransport, AsyncClient
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.auth.browser import CookieTransport
 from app.auth.current_user import CurrentUser
 from app.auth.passwords import hash_password
@@ -16,11 +22,6 @@ from app.main import create_app
 from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_storage import STORAGE_ID_FILENAME
 from app.profiles.runtime_config import ProfileRuntimeConfig
-from httpx import ASGITransport, AsyncClient
-from postgres import alembic, drop_database, new_database, requires_postgres, url
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 STUDENT = CurrentUser(UUID(int=400), "student", True)
 ADMIN = CurrentUser(UUID(int=401), "admin", True)

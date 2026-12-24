@@ -80,9 +80,7 @@ def derive_deletion_token(delivery_key: bytes, nonce: str) -> str:
     """Derive a reproducible opaque token from a queued nonce and secret key."""
     _require_delivery_key(delivery_key)
     nonce_digest = bytes.fromhex(digest_opaque_token(nonce))
-    mac = hmac.digest(
-        delivery_key, b"synapseitu/account-deletion/v1\0" + nonce_digest, "sha256"
-    )
+    mac = hmac.digest(delivery_key, b"synapseitu/account-deletion/v1\0" + nonce_digest, "sha256")
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
 
 
@@ -504,9 +502,7 @@ def account_deletion_confirmation_router(
         status_code=201,
         responses=error_responses(401, 403, 409, 422, 503)
         | {
-            202: {
-                "description": "Database erasure committed; external erasure obligations remain."
-            }
+            202: {"description": "Database erasure committed; external erasure obligations remain."}
         },
     )
     async def confirm_deletion(

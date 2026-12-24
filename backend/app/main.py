@@ -397,7 +397,11 @@ def create_app(
             queue = PostgresOutbox(sessions)
             app.include_router(moderation_router(sessions, auth.tokens, enqueue_notification))
             app.state.background_jobs.append(lambda: deliver_moderation_notices(queue))
-        if account_deletion_enabled and mailer is not None and auth.deletion_delivery_key is not None:
+        if (
+            account_deletion_enabled
+            and mailer is not None
+            and auth.deletion_delivery_key is not None
+        ):
             deletion_worker = DeletionConfirmationDeliveryWorker(
                 sessions, auth.deletion_delivery_key, mailer, auth.transport.origin
             )

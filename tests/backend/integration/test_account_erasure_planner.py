@@ -10,6 +10,10 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+from postgres import alembic, drop_database, new_database, requires_postgres, url
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.auth.current_user import CurrentUser
 from app.auth.deletion import AccountDeletion, SqlAccountDeletion
 from app.auth.erasure import (
@@ -32,9 +36,6 @@ from app.profiles.cv_summary_db_repository import SqlCvSummaryRepository
 from app.profiles.cv_summary_repository import SummaryClaim
 from app.profiles.db_repository import SqlProfileRepository
 from app.profiles.models import ProfileData
-from postgres import alembic, drop_database, new_database, requires_postgres, url
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 STUDENT = CurrentUser(UUID(int=200), "student", True)
 OTHER_STUDENT = CurrentUser(UUID(int=201), "student", True)
