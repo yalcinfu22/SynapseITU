@@ -1,0 +1,9 @@
+DROP INDEX opportunities_location_idx;
+DROP INDEX opportunities_work_time_idx;
+ALTER TABLE opportunities
+    DROP COLUMN contact,
+    DROP COLUMN tags,
+    DROP COLUMN project_status,
+    DROP COLUMN city,
+    DROP COLUMN location_type,
+    DROP COLUMN work_time;
