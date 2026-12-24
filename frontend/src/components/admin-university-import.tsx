@@ -27,7 +27,7 @@ const texts = {
   },
 };
 
-export function AdminUniversityImport() {
+export function AdminUniversityImport({ initialRunId }: { initialRunId?: string }) {
   const { get } = useAuth();
   const { t: admin, language } = useAdminLanguage();
   const t = texts[language];
@@ -36,7 +36,7 @@ export function AdminUniversityImport() {
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<unknown>(null);
   const [detail, setDetail] = useState<ImportRunDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(!!initialRunId);
   const [detailError, setDetailError] = useState<unknown>(null);
   const sequence = useRef(0);
 
@@ -74,6 +74,27 @@ export function AdminUniversityImport() {
       if (token === sequence.current) setDetailLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (!initialRunId) return;
+    let live = true;
+    const token = ++sequence.current;
+    void get<ImportRunDetail>(IMPORT_RUNS + "/" + encodeURIComponent(initialRunId)).then(
+      result => {
+        if (live && token === sequence.current) {
+          setDetail(result);
+          setDetailLoading(false);
+        }
+      },
+      error => {
+        if (live && token === sequence.current) {
+          setDetailError(error);
+          setDetailLoading(false);
+        }
+      },
+    );
+    return () => { live = false; };
+  }, [get, initialRunId]);
 
   const time = (value: string | null) => value
     ? new Date(value).toLocaleString(language === "tr" ? "tr-TR" : "en-GB")

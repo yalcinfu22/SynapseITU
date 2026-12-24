@@ -177,6 +177,12 @@ def test_an_llm_ranking_returns_the_ranked_eligible_opportunities(session):
             "description": "PyTorch models for MRI segmentation.",
             "institution": "ITU",
             "deadline": None,
+            "closes_at": None,
+            "work_time": None,
+            "location_type": None,
+            "city": None,
+            "tags": [],
+            "institution_kind": None,
         },
         "reason": "Fits vision.",
         "missing_plus": [
@@ -271,7 +277,8 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
 
     def fetchval(query, *args):
         if "reserve_ai_allowance" in query:
-            return other_reservation if already_claimed else args[-1]
+            # p_id, the sixth parameter: the claim ID of this call.
+            return other_reservation if already_claimed else args[5]
         return True if "finish_ai_allowance" in query else 0
 
     pool.fetchval.side_effect = fetchval
@@ -306,16 +313,21 @@ def test_configured_postgres_allowance_is_shared_by_search_and_credit_options(
     else:
         assert search.status_code == 200 and search.json()["outcome"] == "empty_pool"
         [release] = finishes
-        assert release.args[1:] == (reserve.args[-1], False)
+        assert release.args[1:] == (reserve.args[6], False)
 
 
 # --- The language of the reasons (NFR-16: Turkish and English) -------------------------------
 
 
 @pytest.mark.parametrize(
-    ("language", "word"), [(None, "English"), ("en", "English"), ("tr", "Turkish")]
+    ("language", "word", "example"),
+    [
+        (None, "English", "Your Python skill"),
+        ("en", "English", "Your Python skill"),
+        ("tr", "Turkish", "Python beceriniz"),
+    ],
 )
-def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word):
+def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, word, example):
     s = session()
     body = {"key": str(uuid4())} | ({"language": language} if language else {})
 
@@ -323,6 +335,8 @@ def test_the_reasons_are_asked_in_the_language_of_the_page(session, language, wo
     system = s.parts.llm.calls[-1]["messages"][0]
     assert system["role"] == "system"
     assert system["content"].endswith(f"Write each reason in {word}.")
+    # The student reads the reason: it speaks to the student, with an example in the language.
+    assert "second person" in system["content"] and example in system["content"]
 
 
 def test_a_language_that_the_platform_does_not_have_is_refused(session):

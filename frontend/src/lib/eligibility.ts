@@ -8,7 +8,15 @@ export interface OpportunityOut {
   title: string;
   description: string;
   institution: string | null;
+  /** The calendar day of the deadline in UTC. For a text, use `closes_at` when it is there. */
   deadline: string | null;
+  /** The instant of the deadline (ISO 8601 with a zone); not in an answer with only a day. */
+  closes_at?: string | null;
+  work_time?: string | null;
+  location_type?: string | null;
+  city?: string | null;
+  tags?: string[];
+  institution_kind?: string | null;
 }
 
 export interface RequirementOut {
@@ -32,14 +40,37 @@ export interface SearchItem {
 export interface SearchResult {
   items: SearchItem[];
   hint: string | null;
+  /** The working time of the student's profile preferences; it filters nothing. */
+  work_time_preference?: string | null;
 }
 
-export interface SearchQuery {
+/** The filters on the details of an opportunity; an empty text is no filter. */
+export interface DetailFilters {
+  workTime: string;
+  locationType: string;
+  city: string;
+  tag: string;
+  institutionKind: string;
+}
+
+export const NO_DETAIL_FILTERS: DetailFilters = {
+  workTime: "", locationType: "", city: "", tag: "", institutionKind: "",
+};
+
+export interface SearchQuery extends Partial<DetailFilters> {
   q: string;
   institution: string;
   eligibleOnly: boolean;
   includeHidden?: boolean;
 }
+
+const DETAIL_PARAMS: Record<keyof DetailFilters, string> = {
+  workTime: "work_time",
+  locationType: "location_type",
+  city: "city",
+  tag: "tag",
+  institutionKind: "institution_kind",
+};
 
 /** One mark of the student's hidden list (#139). */
 export interface HiddenItem {
@@ -78,6 +109,10 @@ export function searchOpportunities(
   const params = new URLSearchParams({ q: query.q, eligible_only: String(query.eligibleOnly) });
   if (query.institution) params.set("institution", query.institution);
   if (query.includeHidden) params.set("include_hidden", "true");
+  for (const [key, param] of Object.entries(DETAIL_PARAMS) as [keyof DetailFilters, string][]) {
+    const value = query[key]?.trim();
+    if (value) params.set(param, value);
+  }
   return readWithSession<SearchResult>(session, `/eligibility/opportunities?${params}`);
 }
 

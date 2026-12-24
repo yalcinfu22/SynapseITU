@@ -637,12 +637,15 @@ it("refreshes the latest JTI and sends only the supported notification PUTs", as
   const { a, b } = await joinedTabs(backend);
   await a.updateNotification({ kind: "read", id: sid });
   await b.updateNotification({ kind: "preference", category: "answers", enabled: false });
+  await b.updateNotification({ kind: "email", category: "answers", enabled: false });
   const writes = backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT");
-  expect(writes).toHaveLength(2);
+  expect(writes).toHaveLength(3);
   expect(writes[0]).toMatchObject([origin + "/notifications/" + sid + "/read", { body: undefined }]);
   expect(writes[1]).toMatchObject([origin + "/notifications/preferences/answers", { body: '{"enabled":false}' }]);
+  expect(writes[2]).toMatchObject([origin + "/notifications/preferences/answers/email", { body: '{"enabled":false}' }]);
   await expect(a.updateNotification({ kind: "read", id: "../preferences" })).rejects.toThrow();
-  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(2);
+  await expect(a.updateNotification({ kind: "email", category: "../x" as "answers", enabled: true })).rejects.toThrow();
+  expect(backend.fetcher.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(3);
   a.dispose();
   b.dispose();
 });

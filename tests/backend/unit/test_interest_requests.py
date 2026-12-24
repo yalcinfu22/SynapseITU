@@ -270,3 +270,50 @@ async def test_a_pending_request_is_not_returned_once_the_recipient_is_suspended
         "recipient_unavailable",
         world.interest.send(world.owner, opportunity.id, InterestCreate(student_id=student.id)),
     )
+
+
+# --- The other person: name always, e-mail once accepted ---
+
+
+class Contacts:
+    def __init__(self, *people):
+        self.known = {p.id: (f"Name {i}", f"person{i}@example.test") for i, p in enumerate(people)}
+
+    async def contacts(self, user_ids):
+        return {i: self.known[i] for i in user_ids if i in self.known}
+
+
+async def test_each_side_sees_the_others_name_and_the_email_only_once_accepted():
+    world, student, request = await sent_by_student()
+    world.interest.contacts = Contacts(student, world.owner)
+    pending = await world.interest.other_parties(student, [request])
+    assert (pending[request.id].name, pending[request.id].email) == ("Name 1", None)
+    owner_view = await world.interest.other_parties(world.owner, [request])
+    assert (owner_view[request.id].name, owner_view[request.id].email) == ("Name 0", None)
+
+    accepted = await world.interest.decide(world.owner, request.id, "accepted")
+    assert (await world.interest.other_parties(student, [accepted]))[accepted.id].email == (
+        "person1@example.test"
+    )
+    assert (await world.interest.other_parties(world.owner, [accepted]))[accepted.id].email == (
+        "person0@example.test"
+    )
+
+
+@pytest.mark.parametrize("decision", ["declined", "withdrawn"])
+async def test_a_declined_or_withdrawn_request_shares_no_email(decision):
+    world, student, request = await sent_by_student()
+    world.interest.contacts = Contacts(student, world.owner)
+    who = world.owner if decision == "declined" else student
+    answered = await world.interest.decide(who, request.id, decision)
+    other = await world.interest.other_parties(student, [answered])
+    assert other[answered.id].email is None
+
+
+async def test_nobody_else_gets_a_contact_and_no_directory_means_none():
+    world, student, request = await sent_by_student()
+    assert await world.interest.other_parties(student, [request]) == {}
+    world.interest.contacts = Contacts(student, world.owner)
+    await world.interest.decide(world.owner, request.id, "accepted")
+    accepted = await world.interest.get(student, request.id)
+    assert await world.interest.other_parties(person(), [accepted]) == {}

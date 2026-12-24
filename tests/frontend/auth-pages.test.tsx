@@ -104,7 +104,9 @@ it("requests a new verification email through the authenticated session", async 
   render(<AccountView />);
   fireEvent.click(screen.getByRole("button", { name: "Request a new verification email" }));
   expect((await screen.findByRole("status")).textContent).toContain("A new verification email has been queued.");
-  expect(state.request).toHaveBeenCalledExactlyOnceWith("/auth/verification/resend", { method: "POST" });
+  // The data export section also reads its last export (#253); one resend only.
+  const resends = state.request.mock.calls.filter(([path]) => path === "/auth/verification/resend");
+  expect(resends).toEqual([["/auth/verification/resend", { method: "POST" }]]);
 });
 
 it("explains the resend cooldown without pretending an email was sent", async () => {

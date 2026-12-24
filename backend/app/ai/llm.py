@@ -170,6 +170,7 @@ class LLMGateway:
         schema: type[T],
         *,
         feature: str,
+        before_attempt: Callable[[], Awaitable[bool]] | None = None,
     ) -> ToolStep[T]:
         """One step: the tool calls that the model asks for, or its validated final answer."""
 
@@ -177,7 +178,7 @@ class LLMGateway:
             if reply.tool_calls:
                 check_tool_calls(reply.tool_calls, tools)
                 return None, [ToolCall.parse(raw) for raw in reply.tool_calls]
-            return schema.model_validate_json(reply.content), []
+            return schema.model_validate_json(_without_wrapper(reply.content, schema)), []
 
         (output, calls), usage = await self._run(
             list(messages),
@@ -185,6 +186,7 @@ class LLMGateway:
             parse,
             schema,
             feature,
+            before_attempt=before_attempt,
         )
         return ToolStep(output, calls, usage)
 
@@ -285,6 +287,31 @@ class LLMGateway:
         else:
             detail = ""
         raise AIResponseError(f"no valid answer after {state['attempts']} attempts: {detail}")
+
+
+# Keywords that stand next to "properties" in the schema of the prompt.
+SCHEMA_KEYWORDS = {"$defs", "additionalProperties", "description", "required", "title", "type"}
+
+
+def _without_wrapper(content: str, schema: type[BaseModel]) -> str:
+    """The answer in ``{"properties": {answer}}``, or the content as it is.
+
+    A step with tools shows the schema only in the prompt, and a small model can copy its keys:
+    "properties", "title", "type". It can also put a field of the answer next to "properties";
+    a field inside counts more. With any other key the content stays as it is. The caller
+    validates the result as always, so a wrong or a missing field is still refused.
+    """
+    if "properties" in schema.model_fields:
+        return content
+    try:
+        answer = json.loads(content)
+    except (ValueError, RecursionError):
+        return content
+    if not isinstance(answer, dict) or not isinstance(answer.get("properties"), dict):
+        return content
+    inner = answer.pop("properties")
+    outer = {name: value for name, value in answer.items() if name not in SCHEMA_KEYWORDS}
+    return json.dumps(outer | inner) if outer.keys() <= schema.model_fields.keys() else content
 
 
 def safe_errors(err: ValidationError, schema: type[BaseModel]) -> str:

@@ -15,7 +15,20 @@ class OpportunityBrief(BaseModel):
     title: str
     description: str
     institution: str | None
-    deadline: date | None
+    deadline: date | None = Field(
+        description="The calendar day of the deadline in UTC. For the text of a page, use "
+        "`closes_at`: in another time zone the day can be a different one."
+    )
+    closes_at: datetime | None = Field(
+        default=None,
+        description="The instant of the deadline, with a time zone. `null` when the source "
+        "has only a day.",
+    )
+    work_time: str | None = None
+    location_type: str | None = None
+    city: str | None = None
+    tags: list[str] = []
+    institution_kind: str | None = None
 
     @classmethod
     def of(cls, o: Opportunity) -> "OpportunityBrief":
@@ -25,6 +38,12 @@ class OpportunityBrief(BaseModel):
             description=o.description,
             institution=o.institution,
             deadline=o.deadline,
+            closes_at=o.closes_at,
+            work_time=o.work_time,
+            location_type=o.location_type,
+            city=o.city,
+            tags=o.tags,
+            institution_kind=o.institution_kind,
         )
 
 
@@ -77,6 +96,11 @@ class SearchItemOut(BaseModel):
 class SearchOut(BaseModel):
     items: list[SearchItemOut]
     hint: str | None  # "relax_filters" when there is no result (FR-35)
+    work_time_preference: str | None = Field(
+        default=None,
+        description="The working time of the student's profile preferences, so that the page "
+        "can mark the results that fit it. It filters nothing.",
+    )
 
 
 class HiddenItemOut(BaseModel):

@@ -2,7 +2,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AdminShell } from "@/components/admin-shell";
 import { AdminUniversityImport } from "@/components/admin-university-import";
+import ImportPage from "@/app/administration/university-import/page";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ApiRequestError } from "@/lib/api";
 import { IMPORT_RUNS, sourceLink } from "@/lib/university-import";
 
@@ -25,7 +27,7 @@ const failed = {
 const good = { ...failed, source_key: "dummy-good", status: "succeeded", error_reason: null };
 function show() {
   return render(
-    <LanguageProvider initialLanguage="en">
+    <LanguageProvider initialLanguage="en"><LanguageSwitcher />
       <AdminShell><AdminUniversityImport /></AdminShell>
     </LanguageProvider>,
   );
@@ -45,7 +47,7 @@ it("shows status counts and read-only source details in both languages", async (
   expect(screen.getAllByRole("link", { name: failed.source_url })[0].getAttribute("href"))
     .toBe(failed.source_url);
   expect(state.get).toHaveBeenCalledWith(IMPORT_RUNS + "/run-1");
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   expect(screen.getByText("Hata nedeni: HTTP 503")).toBeTruthy();
 });
 
@@ -83,4 +85,17 @@ it("does not make untrusted protocols or credentials clickable", () => {
   expect(sourceLink("javascript:alert(1)")).toBeNull();
   expect(sourceLink("https://u:secret@host.example")).toBeNull();
   expect(sourceLink("https://host.example/catalog")).toBe("https://host.example/catalog");
+});
+
+it("opens the failed run selected by an inbox notification", async () => {
+  const id = "12345678-1234-4123-8123-123456789abc";
+  const page = await ImportPage({ searchParams: Promise.resolve({ run: id }) });
+  render(<LanguageProvider initialLanguage="en"><LanguageSwitcher /><AdminShell>{page}</AdminShell></LanguageProvider>);
+  await screen.findByText("Failure reason: HTTP 503");
+  expect(state.get).toHaveBeenCalledWith(IMPORT_RUNS + "/" + id);
+});
+
+it("ignores malformed or repeated run query parameters", async () => {
+  expect((await ImportPage({ searchParams: Promise.resolve({ run: "../private" }) })).props.initialRunId).toBeUndefined();
+  expect((await ImportPage({ searchParams: Promise.resolve({ run: ["one", "two"] }) })).props.initialRunId).toBeUndefined();
 });

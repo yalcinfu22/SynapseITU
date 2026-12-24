@@ -22,6 +22,7 @@ const VERSION = "a".repeat(64);
 const EMPTY_PROFILE = {
   education: [],
   skills: [],
+  languages: [],
   projects: [],
   interests: [],
   preferences: {

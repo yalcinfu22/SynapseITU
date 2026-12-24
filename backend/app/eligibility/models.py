@@ -3,7 +3,7 @@
 The fields follow the data contract of WBS-14.7 (docs/database-design/data-contract.md).
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -32,10 +32,19 @@ class Opportunity(BaseModel):
     institution: str | None = None
     status: Literal["draft", "open", "closed", "archived"] = "open"
     deadline: date | None = None
+    # The instant of the deadline, when the source has it (the stored opportunity does).
+    # ``deadline`` is then its calendar day in UTC, for the pages.
+    closes_at: datetime | None = None
     requirements: list[Requirement] = []
+    # The details of WBS-5.1 that the search filters on; None when the owner did not give one.
+    work_time: str | None = None
+    location_type: str | None = None
+    city: str | None = None
+    tags: list[str] = []
+    institution_kind: str | None = None
 
     def search_text(self) -> str:
-        return f"{self.title} {self.description} {self.institution or ''}"
+        return f"{self.title} {self.description} {self.institution or ''} {' '.join(self.tags)}"
 
 
 class Education(BaseModel):
@@ -57,3 +66,5 @@ class Profile(BaseModel):
     education: list[Education] = []
     skills: list[str] = []
     languages: list[Language] = []
+    # The working time of the profile preferences: no rule reads it, the search returns it.
+    work_time: str | None = None

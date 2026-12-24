@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from typing import Protocol
 
 from app.eligibility.models import Opportunity, Profile
-from app.eligibility.rules import Evaluation, Verdict, evaluate
+from app.eligibility.rules import Evaluation, Verdict, clocks, evaluate
 from app.text import best_matches, fold, tokenize
 
 
@@ -97,6 +97,7 @@ class SearchResult:
     items: list[Evaluation]
     hint: str | None = None  # "relax_filters" when there is no result (FR-35)
     hidden_ids: set[str] = field(default_factory=set)  # items that the student hid
+    work_time: str | None = None  # the working time of the profile preferences
 
 
 @dataclass(frozen=True)
@@ -115,15 +116,48 @@ def _name_key(name: str | None) -> str:
     return " ".join(fold(name or "").split())
 
 
+# Filters that compare a value exactly; each is named like the field of the opportunity.
+EXACT_FILTERS = ("work_time", "location_type", "institution_kind")
+
+
+def _filtered(opportunities: list[Opportunity], filters: dict[str, str]) -> list[Opportunity]:
+    """The opportunities that match every filter that is given; an empty text is no filter.
+
+    The institution, the city and the topic are found by a part of the text, in any case and
+    with or without the Turkish letters (``_name_key``). A flexible opportunity matches a
+    full-time or a part-time filter too: the student can do it either way. An opportunity
+    without the detail does not match a filter on it.
+    """
+    found = opportunities
+    institution = _name_key(filters.get("institution"))
+    if institution:
+        found = [o for o in found if institution in _name_key(o.institution)]
+    city = _name_key(filters.get("city"))
+    if city:
+        found = [o for o in found if city in _name_key(o.city)]
+    tag = _name_key(filters.get("tag"))
+    if tag:
+        found = [o for o in found if any(tag in _name_key(t) for t in o.tags)]
+    for name in EXACT_FILTERS:
+        wanted = filters.get(name)
+        if not wanted:
+            continue
+        accepted = {wanted, "flexible"} if name == "work_time" else {wanted}
+        found = [o for o in found if getattr(o, name) in accepted]
+    return found
+
+
 class EligibilityService:
     def __init__(
         self,
         store: Store,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] | None = None,
         hidden: HiddenOpportunities | None = None,
+        *,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self._store = store
-        self._today = today
+        self._now, self._today = clocks(today, now)
         self._hidden = hidden
 
     async def _profile(self, student_id: str) -> Profile:
@@ -150,19 +184,19 @@ class EligibilityService:
         if not include_hidden:
             opportunities = [o for o in opportunities if o.id not in marks]
 
-        institution = _name_key((filters or {}).get("institution"))
-        if institution:  # an empty text is no filter
-            opportunities = [o for o in opportunities if institution in _name_key(o.institution)]
+        opportunities = _filtered(opportunities, filters or {})
 
         if tokenize(query):
             opportunities = best_matches(query, opportunities, Opportunity.search_text)
 
-        today = self._today()
-        items = [evaluate(o, profile, today) for o in opportunities]
+        today, now = self._today(), self._now and self._now()
+        items = [evaluate(o, profile, today, now) for o in opportunities]
         if eligible_only:
             items = [e for e in items if e.verdict is Verdict.ELIGIBLE]
         hidden_ids = {e.opportunity.id for e in items if e.opportunity.id in marks}
-        return SearchResult(items, None if items else "relax_filters", hidden_ids)
+        return SearchResult(
+            items, None if items else "relax_filters", hidden_ids, profile.work_time
+        )
 
     async def eligible_pool(self, student_id: str) -> list[Evaluation]:
         """The one interface for the AI search (FR-37).
@@ -183,8 +217,10 @@ class EligibilityService:
 
     async def _eligible(self, student_id: str) -> list[Evaluation]:
         profile = await self._profile(student_id)
-        today = self._today()
-        evaluations = [evaluate(o, profile, today) for o in await self._store.open_opportunities()]
+        today, now = self._today(), self._now and self._now()
+        evaluations = [
+            evaluate(o, profile, today, now) for o in await self._store.open_opportunities()
+        ]
         return [e for e in evaluations if e.verdict is Verdict.ELIGIBLE]
 
     async def hide(self, student_id: str, opportunity_id: str) -> None:

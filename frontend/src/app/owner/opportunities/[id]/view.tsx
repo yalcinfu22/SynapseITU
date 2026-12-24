@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplicantList } from "@/components/applicant-list";
+import { MemberList } from "@/components/member-list";
 import { useAuth } from "@/components/auth-provider";
 import { CandidateRanking } from "@/components/candidate-ranking";
 import { OpportunityForm } from "@/components/opportunity-form";
@@ -44,6 +45,7 @@ function Manage({ id }: { id: string }) {
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
   const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
+  const [memberVersion, setMemberVersion] = useState(0);
   const [asking, setAsking] = useState<Action | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -92,12 +94,12 @@ function Manage({ id }: { id: string }) {
   const applicantNames = Object.fromEntries(
     applicantItems.map((a, index) => [
       a.id,
-      applicationTexts[language].applicant(index + 1, shortId(a.student_id)),
+      a.student_name || applicationTexts[language].applicant(index + 1, shortId(a.student_id)),
     ]),
   );
   const rankingRequirements = opportunity.requirements.map((r) => ({
     id: r.id,
-    label: requirementText(r, t),
+    label: requirementText(r, t, language),
   }));
   const dialog = asking ? CONFIRM[asking] : undefined;
 
@@ -148,12 +150,18 @@ function Manage({ id }: { id: string }) {
         )}
       </Card>
 
+      {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} version={memberVersion} />}
+
       {opportunity.status !== "draft" && (
         <section aria-labelledby="applicants-heading">
           <h2 id="applicants-heading" className="mb-3 text-lg font-semibold">
             {applicationTexts[language].applicantsTitle}
           </h2>
-          <ApplicantList opportunityId={opportunity.id} onLoaded={setApplicantItems} />
+          <ApplicantList
+            opportunityId={opportunity.id}
+            onLoaded={setApplicantItems}
+            onAccepted={() => setMemberVersion((v) => v + 1)}
+          />
         </section>
       )}
 
