@@ -1,6 +1,6 @@
 # Demo run guide
 
-State: `dev` at `f042321` (2026-12-22). Issue #233 wants one start command, `docker compose up`. These are the steps that `dev` supports today.
+**Historical snapshot, not a release runbook.** This guide describes `dev` at `f042321` (2026-12-22); "today" below means that commit. Later changes, for example in Compose, the proxy and the AI features, are not in it: for the release use the code-freeze guide. Issue #233 wants one start command, `docker compose up`; these are the steps that `f042321` supports.
 
 ## 1. Before you start
 
@@ -14,13 +14,15 @@ State: `dev` at `f042321` (2026-12-22). Issue #233 wants one start command, `doc
 
 ```bash
 git fetch origin && git switch --detach f042321
-cp .env.example .env    # then set the values below
+[ -e .env ] || cp .env.example .env    # keeps an existing .env; then set the values below
 docker compose up -d --wait db mailpit
 docker compose run --rm --build migrate upgrade head
 docker compose -f compose.yml -f compose.profile-demo.yml up -d --build backend
 cd frontend && npm ci
 NEXT_PUBLIC_AUTH_LOCAL_DEVELOPMENT=true NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 npm run dev
 ```
+
+If you already have a `.env`, keep its keys and its `SYNAPSEITU_PRIVATE_CV_STORAGE_ID`, and add only the values that are missing.
 
 In `.env`: `AUTH_SIGNING_KEY` (`openssl rand -hex 32`; no key, no log-in); `SYNAPSEITU_PRIVATE_CV_HOST_ROOT` and `SYNAPSEITU_PRIVATE_CV_STORAGE_ID` (the private folder: `docs/student-profile-integration.md`, step 2; Windows: Troubleshooting 1); `AI_SEARCH_KEEP_WARM_SECONDS=240`. Keep `LLM_BASE_URL`; do not set `AI_SEARCH_LLM_*`. Two more values, also in `backend/.env` for Section 4:
 
@@ -70,7 +72,7 @@ Only when you do not use `compose.ai-demo.yml`.
    ```
 
    Start it: `docker compose -f compose.yml -f compose.mailpit-smtp.yml up -d mailpit` (with `-p <name>` if you use one). In `backend/.env` set `SMTP_HOST=127.0.0.1` and `SMTP_PORT=1025`; do not set `SMTP_SECURITY`. The port must be 1025: on another port the backend does not start ("Plaintext SMTP is restricted to the local Mailpit profile").
-2. `docker compose stop backend`. In `backend/.env` (from `backend/.env.example`) set `DATABASE_URL=postgresql://synapseitu:synapseitu-local@localhost:5432/synapseitu`, the same `AUTH_SIGNING_KEY`, `LLM_BASE_URL=http://127.0.0.1:11434/v1`, the six profile and CV values of `compose.profile-demo.yml` (database host `localhost`; `SYNAPSEITU_PRIVATE_CV_ROOT` is the private folder), `SYNAPSEITU_CV_SUMMARY_ENABLED=1` and `SYNAPSEITU_CV_ADAPTOR_ENABLED=1`. In `backend/`: `uv run --locked --env-file .env uvicorn app.main:app --port 8000`.
+2. `docker compose stop backend`. In `backend/.env` (a copy of `backend/.env.example`; do not overwrite an existing file) set `DATABASE_URL=postgresql://synapseitu:synapseitu-local@localhost:5432/synapseitu`, the same `AUTH_SIGNING_KEY`, `LLM_BASE_URL=http://127.0.0.1:11434/v1`, the six profile and CV values of `compose.profile-demo.yml` (database host `localhost`; `SYNAPSEITU_PRIVATE_CV_ROOT` is the private folder), `SYNAPSEITU_CV_SUMMARY_ENABLED=1` and `SYNAPSEITU_CV_ADAPTOR_ENABLED=1`. In `backend/`: `uv run --locked --env-file .env uvicorn app.main:app --port 8000`.
 3. Discovery: add `SYNAPSEITU_DISCOVERY_ENABLED=1` and `SYNAPSEITU_DISCOVERY_GATEWAY_ENABLED=1`; start `uv run --locked --env-file .env uvicorn app.discovery.main:app --host 127.0.0.1 --port 8001`; start the backend and `npm run dev` again, the last one also with `NEXT_PUBLIC_DISCOVERY_ENABLED=true`. `dummy-university` has the same default port: set `DUMMY_UNIVERSITY_PORT=8002`.
 4. Inbox messages, in place of the Compose worker of Section 2: in a second terminal in `backend/`, `uv run --locked --env-file .env python -m app.delivery_worker`.
 
@@ -84,13 +86,21 @@ Only when you do not use `compose.ai-demo.yml`.
 
 ## Troubleshooting
 
-1. **Windows: the backend of Section 2 stops with "Private CV storage identity is unavailable or invalid".** A bound Windows folder cannot keep the owner and mode of the marker file. Use a Docker volume, and give the file below as a third `-f`:
+1. **Windows: the backend of Section 2 stops with "Private CV storage identity is unavailable or invalid".** A bound Windows folder cannot keep the owner and mode of the marker file. Use the Docker volume `synapseitu_cv`. All SynapseITU stacks on the computer share it, so look first if it exists:
 
    ```bash
-   docker volume create synapseitu_cv
-   docker compose run --rm --no-deps --build --user root -v synapseitu_cv:/cv --entrypoint sh backend -c \
-     'echo <the UUID of .env> > /cv/.cv-storage-id && chown -R 1001 /cv && chmod 700 /cv && chmod 600 /cv/.cv-storage-id'
+   docker volume ls -q -f name=synapseitu_cv
    ```
+
+   - **It exists:** do not write to it. Its marker belongs to the CVs in it. Read the original UUID with the command below, and set it as `SYNAPSEITU_PRIVATE_CV_STORAGE_ID` in `.env`:
+
+     ```bash
+     docker compose run --rm --no-deps --build --user root -v synapseitu_cv:/cv:ro --entrypoint cat backend /cv/.cv-storage-id
+     ```
+
+   - **It does not exist, or it is empty:** make it one time with the commands of `docs/compose-ai-demo.md`, "One-time setup", step 4. They stop when the volume is not empty.
+
+   Then give this file as a third `-f`:
 
    ```yaml
    # compose.cv-volume.yml
