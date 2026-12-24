@@ -29,8 +29,11 @@ SUSPENDED = CurrentUser(id=uuid4(), role="owner", verified=True, suspended=True)
 PUBLIC = {
     ("GET", "/health"),
     ("GET", "/institutions"),
+    ("GET", "/institutions/{institution_id}"),
+    ("GET", "/suggestions"),
     ("GET", "/knowledge-search"),
     ("GET", "/opportunities/{opportunity_id}"),
+    ("GET", "/opportunities/{opportunity_id}/members"),
     ("POST", "/auth/verify"),
     ("GET", "/boards/general"),
     ("GET", "/boards/institutions/{institution_id}"),
@@ -76,6 +79,7 @@ def dependency_names(dependant):
 def url(path):
     return (
         path.replace("{opportunity_id}", str(uuid4()))
+        .replace("{institution_id}", str(uuid4()))
         .replace("{application_id}", str(uuid4()))
         .replace("{request_id}", str(uuid4()))
     )
@@ -106,6 +110,7 @@ def test_every_mounted_route_names_its_authentication_rule():
     assert set(found) >= PUBLIC
     for path in (
         "/opportunities/{opportunity_id}",
+        "/opportunities/{opportunity_id}/members",
         "/boards/{board_id}/threads",
         "/posts/{post_id}",
     ):
@@ -252,3 +257,98 @@ def test_an_unverified_owner_cannot_publish_opportunities(session):
     unverified = CurrentUser(id=uuid4(), role="owner", verified=False)
     resp = session(unverified).post("/opportunities", json=valid_body())
     assert (resp.status_code, resp.json()["error"]["code"]) == (403, "not_verified")
+
+
+# These routes establish or recover credentials rather than requiring an access token.
+CREDENTIAL_ROUTES = {
+    ("POST", "/auth/registrations"),
+    ("POST", "/auth/sessions"),
+    ("POST", "/auth/sessions/refresh"),
+    ("DELETE", "/auth/sessions/current"),
+    ("POST", "/auth/password-resets"),
+    ("POST", "/auth/password-resets/complete"),
+}
+
+
+class NoDeliveryMailer:
+    async def send(self, to: str, subject: str, text: str) -> None:
+        raise AssertionError("Structural authorization tests must not send mail")
+
+
+@pytest.fixture
+def configured_app():
+    from secrets import token_bytes
+
+    from app.auth.browser import CookieTransport
+    from app.auth.runtime import AuthSettings
+    from app.auth.tokens import AccessTokenConfig
+
+    # Inspect composition only: no lifespan, database queries or delivery workers.
+    return create_app(
+        database_url="postgresql://inventory:inventory@127.0.0.1:1/inventory",
+        auth=AuthSettings(
+            AccessTokenConfig(token_bytes(32), "inventory", "inventory"),
+            CookieTransport("https://synapse.example"),
+            reset_delivery_key=token_bytes(32),
+        ),
+        mailer=NoDeliveryMailer(),
+        moderation_enabled=True,
+        notification_delivery=True,
+        run_profile_workers=False,
+    )
+
+
+def test_configured_runtime_mounts_expected_security_routes(configured_app):
+    listed = [(m, p) for m, p, _ in routes(configured_app)]
+    assert len(listed) == len(set(listed))
+    assert set(listed) >= {(m, p) for m, p, _ in routes(APP)}
+    expected = CREDENTIAL_ROUTES | {
+        ("GET", "/auth/sessions/me"),
+        ("GET", "/admin/users"),
+        ("PATCH", "/admin/users/{user_id}/role"),
+        ("PATCH", "/admin/users/{user_id}/suspension"),
+        ("GET", "/admin/verification-requests"),
+        ("PATCH", "/admin/verification-requests/{request_id}"),
+        ("GET", "/admin/settings"),
+        ("PATCH", "/admin/settings/{key}"),
+        ("GET", "/admin/audit-events"),
+        ("GET", "/admin/audit-events/{event_id}"),
+        ("GET", "/admin/reports"),
+        ("GET", "/admin/reports/{report_id}"),
+        ("PATCH", "/admin/reports/{report_id}/resolution"),
+        ("GET", "/admin/ai-usage"),
+        ("GET", "/admin/university-import/runs"),
+        ("GET", "/admin/university-import/runs/{run_id}"),
+        ("GET", "/notifications"),
+        ("GET", "/notifications/unread-count"),
+        ("PUT", "/notifications/{notification_id}/read"),
+        ("GET", "/notifications/preferences"),
+        ("PUT", "/notifications/preferences/{category}"),
+        ("PUT", "/notifications/preferences/{category}/email"),
+    }
+    assert set(listed) >= expected
+    mounted = {
+        (m.upper(), p) for p, item in configured_app.openapi()["paths"].items() for m in item
+    }
+    hidden = {(m, p) for m, p, r in routes(configured_app) if not r.include_in_schema}
+    assert hidden <= PUBLIC_DOCUMENTATION
+    assert set(listed) - hidden == mounted
+
+
+def test_configured_runtime_protected_routes_require_authentication(configured_app):
+    exceptions = PUBLIC | PUBLIC_DOCUMENTATION | CREDENTIAL_ROUTES
+    for method, path, route in routes(configured_app):
+        if (method, path) not in exceptions:
+            assert "get_current_user" in dependency_names(route.dependant), (
+                f"{method} {path} has no authentication dependency"
+            )
+
+
+def test_configured_runtime_admin_routes_require_admin_guard(configured_app):
+    for method, path, route in routes(configured_app):
+        if path.startswith("/admin/"):
+            names = dependency_names(route.dependant)
+            guard = (
+                "require_admin" if path.startswith("/admin/university-import/") else "active_admin"
+            )
+            assert guard in names, f"{method} {path} has no administrator guard"

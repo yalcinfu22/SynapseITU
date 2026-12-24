@@ -1,5 +1,31 @@
 # D4 owner follow-ups
 
+## Current owner status - December 24, 2026
+
+This section supersedes the historical draft messages and
+blocker table below. Historical messages are retained for
+traceability; they are not new requests sent to owners.
+
+| Owner / area | Current status |
+|---|---|
+| Ahmedsaid3 - #119 | Resolved by #146; focused privacy regression passed |
+| Yusuf - CV worker | Path-sensitive assertion still present at lines 190-196 of test_cv_pdf_worker.py; test reliability follow-up remains |
+| Amr and Najib - credit erasure | #179 remains inactive pending owner-approved retention/anonymization policy for immutable identifying reward history |
+| Najib - mounted authorization | Default inventory corrected and configured-runtime structural coverage added; focused regression and representative PostgreSQL integration passed |
+| Module owners and QA | Broader cross-module behavioral coverage and deployment acceptance remain separate tasks |
+
+The CV worker assertion includes the interpreter path when
+checking for the synthetic PDF marker. This is a historical
+false-positive test finding, not evidence of a secret leak.
+The CV worker test has not been modified or rerun in this update.
+
+Account erasure must not be activated solely on the basis of
+these security tests. Retention, storage reconciliation and
+physical-erasure obligations remain separate owner decisions.
+
+The historical #68/#94 and missing-runtime blockers below
+must not be interpreted as current blanket blockers.
+
 Drafts only; nothing has been sent. Evidence: `docs/security/endpoint-authorization-matrix.md` on `najib/security-authz-evidence`.
 
 ## Ahmedsaid3 (#119, shared LLM gateway)

@@ -1,5 +1,77 @@
 # Endpoint authorization and privacy matrix (D4)
 
+## Current evidence update - December 24, 2026
+
+Reviewed development base: `3a7554d` (#286).
+Local merge commit: `5a6bbb1`, with the authorization test
+changes in the working tree.
+
+This section supersedes outdated status and blocker statements
+in the historical sections below. Historical results are retained
+for traceability and are not current release evidence.
+
+### Current validation
+
+Environment: Windows, CPython 3.13.17, locked backend dependencies
+installed with uv, PostgreSQL 17 with pgvector in an isolated
+local test container.
+
+| Validation | Result |
+|---|---|
+| Mounted authorization, AI retry privacy, security headers, applications and suggestions | 187 passed |
+| Configured-runtime route inventory and authorization dependencies | 3 passed |
+| PostgreSQL admin, notifications, sessions and password reset integration | 4 passed |
+| Ruff check and formatting of the modified test file | Passed |
+
+These are three focused test runs, not a full backend suite.
+No skips or expected failures occurred in these runs.
+
+### Current route authorization
+
+The default inventory explicitly classifies public institution
+detail, institution members and suggestions GET routes.
+Institution member disclosure retains optional-user handling.
+Institution mutations remain protected.
+
+The configured application additionally exercises route composition
+with authentication, mail delivery configuration, password reset,
+administration, moderation and notifications enabled.
+
+The structural tests verify expected routes, uniqueness,
+OpenAPI consistency, authentication dependencies and administrator
+guards. Credential establishment and recovery routes are classified
+separately from access-token-protected endpoints.
+
+Representative PostgreSQL tests verify administrator restrictions,
+notification recipient isolation and preferences, session login,
+refresh and logout, password reset revocation and replay protection.
+
+Applications, boards, profiles, CV, ranking, chat, credits and
+knowledge search are no longer classified as universally unmounted.
+Route presence does not establish operational readiness or complete
+behavioral coverage. The separately configured Discovery gateway
+is outside this configured-runtime test fixture.
+
+### Current findings and remaining limitations
+
+| Finding | Current disposition |
+|---|---|
+| F1 - AI retry privacy (#119) | Resolved by #146; focused regression passed |
+| F2 - Authentication wiring | Superseded by mounted authentication and passing session integration |
+| F3a - Credit erasure | Tracked in #179; immutable identifying reward history requires an owner-approved retention policy |
+| F3b - Account erasure | Remains inactive; complete physical erasure and activation are not established |
+| F4 - CV worker | Historical path-sensitive test assertion remains in source; current CV isolation behavior not independently rerun |
+| F5 - Usage metadata | Historical evidence retained; no new comprehensive usage audit |
+| F6 - Ranking aliases | Historical source evidence retained; no new ranking-specific privacy run |
+
+The historical #68/#94 and authentication-wiring blockers are
+not current blanket blockers for security testing.
+
+Complete cross-module authorization, deleted-account behavior,
+physical erasure, production HTTPS, deployment configuration
+and release-wide security acceptance remain outside this focused
+validation. No production security certification is claimed.
+
 Base: `origin/dev` `662e3b3`. Evidence only; no application code changed. Terms:
 **Mounted** = reachable through `app.main:create_app()` on dev. **Isolated** = router or factory exists in a pending PR or unmerged stack but is not mounted on dev. Isolated rows come from source reading and the PR's own tests; they are not verified at runtime.
 
