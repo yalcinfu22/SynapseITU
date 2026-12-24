@@ -1,5 +1,11 @@
 # Requirements Specification v1.1 — reconciliation and review log
 
+## Current review update — 24 December 2026
+
+The dated R2–R4 record below is historical. Yavuz confirmed D1 all-session logout, D2 intent confirmation before erasure and post-commit receipt, D3 consent before local processing, D4 no AI dispatch when switched off with an approved full-text fallback, D5 unchanged numerical targets on the local demo with HTTPS and MC-14 excepted under #43, D6 dotted-ID/contingent treatment, and the proposed O10 one-counted-run-per-conversation direction. Ahmed confirmed local Ollama/no hosted tracing, switch-off behavior and the local measurement exception. These are documented owner positions, not whole-team release approval. O10 length and final accounting boundaries, O11 local-model timeouts, O12 independent Discovery routing/hidden marks, and O13 CV/adaptation cleanup and settlement remain open with their owners. E02 moderation trace and course UML/whole-team read-through remain pending.
+
+Latest dev `e99b216` includes #146 resolving #119, #194 implementing the #139 hidden-opportunity work, and #284 background data export following #140. #140's complete exporter/privacy/erasure acceptance remains open. PR #179 remains inactive with an unmounted route and unnumbered erasure draft; no full deletion compliance is claimed. FR-74 is a proposal requiring approved ID/trace and final acceptance, not a released requirement. The three refinements below add variants to existing AC IDs only; the 217 clause-to-AC structure and contingent scope remain unchanged.
+
 12 December 2026 · Najib / WBS-16.1 · R4 review candidate; proposed, not approved
 
 ## Decisions requiring explicit confirmation

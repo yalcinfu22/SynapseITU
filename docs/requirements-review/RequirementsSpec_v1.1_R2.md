@@ -209,7 +209,7 @@ Each rule has a stable proposed clause ID and matching acceptance case in the co
 | FR-50.1 | Must | Show author role on every post. | AC-FR-50.1 |
 | FR-50.2 | Must | Show member label only for recorded current or former members of the relevant opportunity/institution. | AC-FR-50.2 |
 | FR-51.1 | Must | Show a report control on every post; only verified authenticated users may submit a report with reason to the admin queue. | AC-FR-51.1 |
-| FR-51.2 | Must | Repeated report by same user for same post shows a message without another report. | AC-FR-51.2 |
+| FR-51.2 | Must | A repeated report by the same user for the same post while the earlier report is open shows a message without another report; a resolved report does not prevent a later report. | AC-FR-51.2 |
 | FR-52.1 | Must | Index Questions & Discussions posts for semantic and full-text search; Visitor, Student and Owner can search past answers and receive relevant snippets linking to exact board posts. | AC-FR-52.1 |
 | FR-52.2 | Must | No relevant snippet returns no answer found and an offer to post a question. | AC-FR-52.2 |
 | FR-52.3 | Must | Embedding timeout falls back to full-text search. | AC-FR-52.3 |

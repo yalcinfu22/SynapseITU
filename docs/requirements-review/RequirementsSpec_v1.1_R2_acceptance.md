@@ -36,7 +36,7 @@ Companion to the R4 review candidate; each AC identifier maps directly to a prop
 | AC-FR-09.5 | US-06 | Given authored posts, when erasure completes, then retained posts are anonymous and identifying content is addressed under the agreed retention policy. |
 | AC-FR-09.6 | US-06 | Given a completed deletion, when audit and operational evidence is inspected, then deletion is recorded without personal data. |
 | AC-FR-09.7 | US-06 | Given successful deletion, when the deletion sequence is exercised, then confirmation precedes erasure, no deleted personal data is retained for delivery and the start page is shown. |
-| AC-FR-09.8 | US-06 | Given a file deletion failure or admitted processing still outstanding, when erasure starts, then pending cleanup is observable and retry follows NFR-18; physical erasure is not declared complete while an obligation remains. |
+| AC-FR-09.8 | US-06 | Given a file deletion failure or admitted summary/adaptation work still outstanding, when erasure starts, then pending cleanup is observable and retry follows NFR-18; a stale completion cannot recreate private data, and physical erasure is not declared complete while an obligation remains. |
 | AC-FR-10.1 | US-07 | Given matching and nonmatching users, when Admin searches, then matching accounts and their states are shown. |
 | AC-FR-10.2 | US-07 | Given an account and valid new role, when Admin confirms, then the new role is applied. |
 | AC-FR-10.3 | US-07 | Given an active account, when Admin confirms suspension, then its state is suspended and restricted access is denied. |
@@ -79,7 +79,7 @@ Companion to the R4 review candidate; each AC identifier maps directly to a prop
 | AC-FR-19.2 | US-13 | Given withheld or stale consent, when upload or processing is attempted, then neither occurs under that consent. |
 | AC-FR-71.1 | US-13 | Given consent and a valid PDF at or below the limit, when uploaded, then its text is extracted and only the authorized owner can access the private file; another account and anonymous access are denied. |
 | AC-FR-71.2 | US-13 | Given each invalid file variant, when uploaded, then it is rejected. |
-| AC-FR-71.3 | US-13 | Given an existing file and summary, when replacement or deletion succeeds and cleanup finishes, then the old file and summary are removed; a failed replacement preserves the current CV and summary, and pending cleanup is not reported complete. |
+| AC-FR-71.3 | US-13 | Given an existing file and summary with admitted summary/adaptation work, when replacement or deletion succeeds and cleanup finishes, then old private data is removed and stale completion cannot recreate it; a failed replacement preserves the current CV and summary, and pending cleanup is not reported complete. |
 | AC-FR-20.1 | US-18 | Given CV autofill is in scope and a CV exists, when autofill is requested, then proposed profile fields are shown. |
 | AC-FR-20.2 | US-18 | Given suggestions, when not confirmed, then no change persists; when confirmed, then confirmed values persist. |
 | AC-FR-21.1 | US-15 | Given consented CVs with bilingual ownership denials, third-party or ambiguous qualifications and unsupported model output, when summarized, then only affirmatively attributed supported items are dispatched, displayed and stored. |
@@ -89,8 +89,8 @@ Companion to the R4 review candidate; each AC identifier maps directly to a prop
 | AC-FR-22.2 | US-16 | Given an opportunity containing each assessment type and CV evidence including third-party or denied qualifications, when adapted, then each assessment is grounded in the student's own evidence and unsupported qualifications are not marked met. |
 | AC-FR-22.3 | US-16 | Given a CV and requirements, when suggestions are generated, then each suggestion fits a permitted category, is grounded in authorized evidence and cannot highlight or add a fabricated qualification. |
 | AC-FR-22.4 | US-16 | Given an invalid suggestion or fabricated preview, when reviewed, then unsupported output is rejected and cannot enter the exported CV. |
-| AC-FR-23.1 | US-17 | Given multiple suggestions, when individual choices are made, then each choice is retained. |
-| AC-FR-23.2 | US-17 | Given mixed or all-rejected choices, when downloaded, then only accepted edits appear, or the original is returned when all are rejected. |
+| AC-FR-23.1 | US-17 | Given multiple suggestions, when the owner makes individual choices, then each choice is retained and another account cannot read or decide them. |
+| AC-FR-23.2 | US-17 | Given mixed or all-rejected choices, when the owner downloads, then only accepted edits appear, or the original is returned when all are rejected; another account cannot read or export the adaptation. |
 | AC-FR-23.3 | US-17 | Given any export, when it completes, then the stored original CV is unchanged. |
 | AC-FR-24.1 | SC-FR-24 | Given available ordinary allowance, when a successful adaptation is finalized or its completion is retried, then exactly one run is consumed and no credits charged. |
 | AC-FR-24.2 | SC-FR-24 | Given timeout/failure or disabled feature, when adaptation is requested, then no run is consumed and the appropriate message appears. |
@@ -153,7 +153,7 @@ Companion to the R4 review candidate; each AC identifier maps directly to a prop
 | AC-FR-39.1 | US-37 | Given ranking failure with embeddings available, when run, then eligible results appear in similarity order. |
 | AC-FR-39.2 | US-37 | Given embedding failure, when run, then only eligible full-text matches appear. |
 | AC-FR-40 | US-35 | Given a CV summary, when searched, then results link to their source opportunities. |
-| AC-FR-41.1 | US-36 | Given matching open/closed and eligible/ineligible opportunities, when discovery runs, then matching items appear with statuses and links. |
+| AC-FR-41.1 | US-36 | Given matching published open/closed or archived and eligible/ineligible opportunities plus a matching unpublished draft, when discovery runs, then published matches appear with statuses and links while the draft remains hidden. |
 | AC-FR-41.2 | US-36 | Given missing interests, when discovery opens, then guidance appears. |
 | AC-FR-41.3 | US-36 | Given a safely searchable catalogue with no match, when discovery runs, then an empty state appears; unavailable or degraded catalogue coverage is distinguishable from genuine no-match. |
 | AC-FR-41.4 | US-36 | Given injected embedding timeout, when discovery runs, then authorized privacy-safe full-text matching is used; no rejected private text is forwarded. |
@@ -184,7 +184,7 @@ Companion to the R4 review candidate; each AC identifier maps directly to a prop
 | AC-FR-50.1 | US-43 | Given posts by different roles, when displayed, then their roles appear subject to FR-09 anonymization. |
 | AC-FR-50.2 | US-43 | Given members and nonmembers, when posts appear, then only qualifying members receive the label. |
 | AC-FR-51.1 | US-42 | Given posts on each board and verified, unverified and anonymous users, when report controls are inspected and reporting attempted, then every visible post offers the control and only authorized reports with reason enter the queue. |
-| AC-FR-51.2 | US-42 | Given a previous report, when repeated, then duplicate is not created and message appears. |
+| AC-FR-51.2 | US-42 | Given an earlier open report by the same user for the same post, when repeated, then no duplicate is created and a message appears; after resolution, a new report may be created. |
 | AC-FR-52.1 | US-44 | Given indexed relevant and irrelevant posts, when an anonymous Visitor, Student or Owner searches, then each can retrieve relevant answer snippets linking to the correct thread and post; verify semantic and keyword paths. |
 | AC-FR-52.2 | US-44 | Given no relevant data, when searched, then no answer found and posting option appear. |
 | AC-FR-52.3 | US-44 | Given embedding timeout, when searched, then full-text results appear with valid links. |
