@@ -13,15 +13,11 @@ export function useAdminLanguage() {
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const { user, ready, unavailable } = useAuth();
-  const { setLanguage } = useLanguage();
   const { language, t } = useAdminLanguage();
   const pathname = usePathname();
   return <main id="main-content" tabIndex={-1} lang={language} className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">{t.administration}</h1>
-        <label>{t.language}<select aria-label={t.language} value={language} onChange={e=>setLanguage(e.target.value === "tr" ? "tr" : "en")} className="ml-3 rounded-md border border-[var(--input-border)] bg-[var(--surface)] p-2">
-          <option value="en">English</option><option value="tr">Türkçe</option>
-        </select></label>
       </div>
       {!ready ? <p role="status" className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">{t.loading}</p> :
         unavailable || !user?.id || user.role !== "admin" || user.suspended ? <section className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-2"><p role="alert">{t.denied}</p><Link href="/login" className="text-action">{t.login}</Link></section> :
