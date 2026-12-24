@@ -53,6 +53,10 @@ const en = {
   preferences: "Preferences",
   locations: "Preferred locations",
   opportunityTypes: "Preferred opportunity types",
+  workTime: "Preferred working time",
+  workTimeAny: "No preference",
+  workTimes: { full_time: "Full-time", part_time: "Part-time", flexible: "Flexible" },
+  workTimeHint: "The search marks the opportunities that fit it.",
   onePerLine: "Enter one item per line.",
   remove: "Remove",
 
@@ -183,6 +187,10 @@ const tr: ProfileTexts = {
   preferences: "Tercihler",
   locations: "Tercih edilen konumlar",
   opportunityTypes: "Tercih edilen fırsat türleri",
+  workTime: "Tercih edilen çalışma süresi",
+  workTimeAny: "Tercih yok",
+  workTimes: { full_time: "Tam zamanlı", part_time: "Yarı zamanlı", flexible: "Esnek" },
+  workTimeHint: "Arama, buna uyan fırsatları işaretler.",
   onePerLine: "Her satıra bir öğe girin.",
   remove: "Kaldır",
 

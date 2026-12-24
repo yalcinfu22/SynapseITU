@@ -25,6 +25,8 @@ def test_the_migrations_are_one_chain_from_the_baseline_to_one_head():
     start = chain.index("009")
     assert chain[start : start + 4] == ["009", "008", "verification_jobs", "auth_sessions"]
     assert chain[:start] == [
+        "institution_info",
+        "opportunity_details",
         "notification_email",
         "chat_conversations",
         "import_failure_notices",

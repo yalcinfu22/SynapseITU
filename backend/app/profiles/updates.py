@@ -39,5 +39,9 @@ def profile_completeness(
         skills=bool(profile.skills),
         projects=bool(profile.projects),
         interests=bool(profile.interests),
-        preferences=bool(profile.preferences.locations or profile.preferences.opportunity_types),
+        preferences=bool(
+            profile.preferences.locations
+            or profile.preferences.opportunity_types
+            or profile.preferences.work_time
+        ),
     )
