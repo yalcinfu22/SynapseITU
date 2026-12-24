@@ -231,7 +231,23 @@ def _blocks(cv_text: str) -> Iterator[list[SourceLine]]:
         yield block
 
 
-def _declares_scope(line: str) -> bool:
+_EXPERIENCE_HEADINGS = frozenset(
+    {"experience", "work experience", "professional experience", "deneyim", "iş deneyimi"}
+)
+
+# Require a complete action, not just a bullet or an occurrence of "colleague".
+# Do not consume a trailing qualification label or an unfinished lead-in to a list.
+_EXPERIENCE_ACTION = re.compile(
+    r"(?:(?:i|we) )?(?:"
+    r"did not (?:need|require) an? (?!skill|qualification|credential|requirement)[\w-]+|"
+    r"(?:worked|collaborated|paired) with (?:a|my|another) colleague|"
+    r"(?:worked|(?:built|developed|delivered) an? [\w-]+) "
+    r"without (?:supervision|assistance|dependencies|downtime)"
+    r")"
+)
+
+
+def _declares_scope(line: str, *, in_experience: bool) -> bool:
     """A heading-like line: it ends with a colon, or it is short with no comma and no full
     stop. A non-affirmative heading ("Target job requirements") declares the scope of what
     follows; a sentence with a doubt ("... did not meet the requirements.") does not."""
@@ -240,6 +256,9 @@ def _declares_scope(line: str) -> bool:
 
     if text.endswith(":"):
         return True
+
+    if in_experience and _EXPERIENCE_ACTION.fullmatch(_normalize(_BULLET.sub("", text))):
+        return False
 
     return "," not in text and not text.endswith((".", "!", "?")) and len(text.split()) <= 6
 
@@ -297,6 +316,7 @@ def qualification_lines(
     section_blocked = False
 
     skills_section = False
+    in_experience = False
     reorder_safe = True
 
     # The document's opening lines (name, one-line headline) precede every
@@ -314,6 +334,7 @@ def qualification_lines(
             section = []
             block_start = 0
             scope_blocked = section_blocked = skills_section = False
+            in_experience = False
 
             # The existing reorder primitive does not recognize
             # these additional owner-attribution headings.
@@ -406,7 +427,7 @@ def qualification_lines(
                 if _RETROSPECTIVE_REFERENCE.search(heading):
                     supported.clear()
 
-                if _declares_scope(line):
+                if _declares_scope(line, in_experience=in_experience):
                     # A declared scope covers what follows it and its own
                     # block; evidence before a blank line stays.
                     del section[block_start:]
@@ -443,6 +464,7 @@ def qualification_lines(
                 block_start = 0
                 section_blocked = False
                 skills_section = opens == "Skills"
+                in_experience = heading.strip(" -_=*#") in _EXPERIENCE_HEADINGS
                 continue
 
             if leading and not separator:

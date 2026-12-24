@@ -174,6 +174,8 @@ TERMS = (
         ("Algorithms", "Data structures", "DSA", "Algoritmalar", "Veri yapıları"),
         BOTH,
     ),
+    ("Software testing", "Yazılım testi", (), INTEREST),
+    ("Accessibility", "Erişilebilirlik", (), INTEREST),
     ("Unit testing", "Birim testi", ("Unit tests", "Birim testleri"), SKILL),
     ("Test automation", "Test otomasyonu", ("Automated testing",), SKILL),
     ("Selenium", "Selenium", (), SKILL),

@@ -156,8 +156,10 @@ class LocalPrivateCvStorage:
             path.unlink(missing_ok=True)
             raise
 
-    def read(self, key: UUID) -> bytes:
-        """Read an existing document without following symbolic links."""
+    def read(self, key: UUID, *, expected_size: int | None = None) -> bytes:
+        """Read a private document, optionally bounded by its recorded size."""
+        if expected_size is not None and expected_size < 1:
+            raise ValueError("Invalid CV size.")
         path = self._path(key)
 
         if path.is_symlink():
@@ -171,7 +173,12 @@ class LocalPrivateCvStorage:
         descriptor = os.open(path, flags)
 
         with os.fdopen(descriptor, "rb") as stream:
-            return stream.read()
+            if expected_size is None:
+                return stream.read()
+            content = stream.read(expected_size + 1)
+            if len(content) != expected_size:
+                raise OSError("CV size differs from the recorded size.")
+            return content
 
     def delete(self, key: UUID) -> None:
         """Remove the document from the verified live storage directory."""

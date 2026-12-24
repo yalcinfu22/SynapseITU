@@ -33,10 +33,6 @@ class ExportFile:
 # Areas whose module has no exporter yet. The README names them as "not exported yet".
 PENDING_AREAS: tuple[Description, ...] = (
     Description(
-        "CV dosyanız ve CV özetiniz (WBS-3.1, WBS-4.2)",
-        "Your CV file and CV summary (WBS-3.1, WBS-4.2)",
-    ),
-    Description(
         "Kredi hareketleriniz ve aylık yapay zekâ hakkınız (WBS-11.1)",
         "Your credit transactions and monthly AI allowance (WBS-11.1)",
     ),
