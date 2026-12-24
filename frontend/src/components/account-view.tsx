@@ -58,20 +58,19 @@ export function AccountView() {
 
 const DELETE_TOKEN_FRAGMENT = /(?:^|[#&])delete-token=([A-Za-z0-9_-]{43})(?:&|$)/;
 
-function readDeleteTokenFromHash(): string {
+function peekDeleteTokenFromHash(): string {
   if (typeof window === "undefined") return "";
   const match = DELETE_TOKEN_FRAGMENT.exec(window.location.hash);
-  if (!match) return "";
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  return match[1];
+  return match ? match[1] : "";
 }
 
 function DeleteAccount({ onComplete }: { onComplete: (status: "deleteDone" | "deletePending") => void }) {
   const t = authTexts[useLanguage().language];
   const { run } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [stage, setStage] = useState<"request" | "confirm">("request");
-  const [token, setToken] = useState("");
+  const [initialToken] = useState(peekDeleteTokenFromHash);
+  const [open, setOpen] = useState(Boolean(initialToken));
+  const [stage, setStage] = useState<"request" | "confirm">(initialToken ? "confirm" : "request");
+  const [token, setToken] = useState(initialToken);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<"" | "deleteEmailSent">("");
@@ -88,13 +87,11 @@ function DeleteAccount({ onComplete }: { onComplete: (status: "deleteDone" | "de
   const inFlight = useRef(false);
 
   useEffect(() => {
-    const fragmentToken = readDeleteTokenFromHash();
-    if (fragmentToken) {
-      setToken(fragmentToken);
-      setStage("confirm");
-      setOpen(true);
+    if (!initialToken) return;
+    if (DELETE_TOKEN_FRAGMENT.test(window.location.hash)) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
     }
-  }, []);
+  }, [initialToken]);
 
   function mapError(error: unknown) {
     if (!(error instanceof ApiRequestError)) return "deleteUncertain" as const;

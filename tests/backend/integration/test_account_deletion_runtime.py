@@ -124,11 +124,36 @@ def test_create_app_fails_closed_when_deletion_requirements_missing(runtime_env)
 
     # Each missing prerequisite fails closed at startup.
     for kwargs in [
-        {"database_url": None, "auth": auth_with_key, "mailer": mailer, "profile_config": profile_config},
-        {"database_url": async_url, "auth": None, "mailer": mailer, "profile_config": profile_config},
-        {"database_url": async_url, "auth": auth_with_key, "mailer": None, "profile_config": profile_config},
-        {"database_url": async_url, "auth": auth_with_key, "mailer": mailer, "profile_config": None},
-        {"database_url": async_url, "auth": auth_without_key, "mailer": mailer, "profile_config": profile_config},
+        {
+            "database_url": None,
+            "auth": auth_with_key,
+            "mailer": mailer,
+            "profile_config": profile_config,
+        },
+        {
+            "database_url": async_url,
+            "auth": None,
+            "mailer": mailer,
+            "profile_config": profile_config,
+        },
+        {
+            "database_url": async_url,
+            "auth": auth_with_key,
+            "mailer": None,
+            "profile_config": profile_config,
+        },
+        {
+            "database_url": async_url,
+            "auth": auth_with_key,
+            "mailer": mailer,
+            "profile_config": None,
+        },
+        {
+            "database_url": async_url,
+            "auth": auth_without_key,
+            "mailer": mailer,
+            "profile_config": profile_config,
+        },
     ]:
         with pytest.raises(ValueError, match="Account deletion requires"):
             create_app(account_deletion_enabled=True, run_profile_workers=False, **kwargs)
@@ -223,6 +248,9 @@ async def test_enabled_runtime_composition_mounts_only_two_stage_and_completes_e
         # Session revoked and no personal data or delivery jobs remain.
         assert (await client.get("/auth/sessions/me", headers=student_headers)).status_code == 401
         async with sessions() as db:
-            assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 0
+            assert (
+                await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id})
+                == 0
+            )
             assert await db.scalar(text("SELECT count(*) FROM account_deletion_jobs")) == 0
             assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 1

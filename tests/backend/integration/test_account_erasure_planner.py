@@ -251,7 +251,9 @@ async def _insert_cv(db, user_id: UUID, *, storage_key: UUID | None = None) -> t
         {"id": doc_id, "uid": user_id, "key": key, "consent": CONSENT_HEX},
     )
     await db.execute(
-        text("INSERT INTO cv_summaries(cv_document_id,status,summary) VALUES (:doc,'pending',NULL)"),
+        text(
+            "INSERT INTO cv_summaries(cv_document_id,status,summary) VALUES (:doc,'pending',NULL)"
+        ),
         {"doc": doc_id},
     )
     return doc_id, key
@@ -380,20 +382,28 @@ async def test_planner_erases_student_preserves_history_and_isolates_other_user(
             ), f"{table} still has rows for deleted user"
 
         # Retained anonymous/historical records stay intact.
-        post = (await db.execute(text("SELECT author_id, body FROM posts WHERE id=:id"), {"id": POST})).one()
+        post = (
+            await db.execute(text("SELECT author_id, body FROM posts WHERE id=:id"), {"id": POST})
+        ).one()
         assert post.author_id is None and post.body == "Retained Body"
         assert (
-            await db.scalar(text("SELECT reporter_id FROM reports WHERE id=:id"), {"id": REPORT_BY_STUDENT})
+            await db.scalar(
+                text("SELECT reporter_id FROM reports WHERE id=:id"), {"id": REPORT_BY_STUDENT}
+            )
             is None
         )
         assert (
-            await db.scalar(text("SELECT target_user_id FROM reports WHERE id=:id"), {"id": REPORT_OF_STUDENT})
+            await db.scalar(
+                text("SELECT target_user_id FROM reports WHERE id=:id"), {"id": REPORT_OF_STUDENT}
+            )
             is None
         )
         assert await db.scalar(text("SELECT count(*) FROM reports")) == 2
         other_event = (
             await db.execute(
-                text("SELECT actor_id, new_status FROM application_events WHERE application_id=:app"),
+                text(
+                    "SELECT actor_id, new_status FROM application_events WHERE application_id=:app"
+                ),
                 {"app": OTHER_APP},
             )
         ).one()
@@ -424,16 +434,70 @@ async def test_planner_erases_student_preserves_history_and_isolates_other_user(
         )
 
         # Unrelated user's data is completely isolated and intact.
-        assert await db.scalar(text("SELECT count(*) FROM student_profiles WHERE user_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT id FROM cv_documents WHERE user_id=:u"), {"u": OTHER_STUDENT.id}) == other_doc
-        assert await db.scalar(text("SELECT count(*) FROM applications WHERE id=:a"), {"a": OTHER_APP}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM interest_requests WHERE student_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM post_votes WHERE voter_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM memberships WHERE user_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM hidden_opportunities WHERE student_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM notifications WHERE recipient_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM data_export_jobs WHERE user_id=:u"), {"u": OTHER_STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT balance FROM credit_accounts WHERE user_id=:u"), {"u": OTHER_STUDENT.id}) == 10
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM student_profiles WHERE user_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT id FROM cv_documents WHERE user_id=:u"), {"u": OTHER_STUDENT.id}
+            )
+            == other_doc
+        )
+        assert (
+            await db.scalar(text("SELECT count(*) FROM applications WHERE id=:a"), {"a": OTHER_APP})
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM interest_requests WHERE student_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM post_votes WHERE voter_id=:u"), {"u": OTHER_STUDENT.id}
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM memberships WHERE user_id=:u"), {"u": OTHER_STUDENT.id}
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM hidden_opportunities WHERE student_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM notifications WHERE recipient_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM data_export_jobs WHERE user_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT balance FROM credit_accounts WHERE user_id=:u"),
+                {"u": OTHER_STUDENT.id},
+            )
+            == 10
+        )
 
         # No non-CV file erasure jobs were created for CVs or DB bytea exports.
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_files")) == 0
@@ -471,7 +535,9 @@ async def test_planner_blocks_unsupported_and_unresolved_non_cv_obligations(plan
         return await prepare_account_erasure(
             db,
             uid,
-            non_cv_collector=lambda _db, _u: _const((PrivateStorageObligation(uuid4(), "s3_bucket"),)),
+            non_cv_collector=lambda _db, _u: _const(
+                (PrivateStorageObligation(uuid4(), "s3_bucket"),)
+            ),
         )
 
     async def unresolved_storage(db, uid):
@@ -493,8 +559,15 @@ async def test_planner_blocks_unsupported_and_unresolved_non_cv_obligations(plan
         assert exc.value.code == "deletion_blocked"
 
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM student_profiles WHERE user_id=:u"), {"u": STUDENT.id}) == 1
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM student_profiles WHERE user_id=:u"), {"u": STUDENT.id}
+            )
+            == 1
+        )
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 0
 
 
@@ -516,7 +589,12 @@ async def test_planner_blocks_duplicate_cv_intent_and_rolls_back(planner_session
     assert exc.value.code == "deletion_blocked"
 
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM cv_documents WHERE user_id=:u"), {"u": STUDENT.id}) == 1
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM cv_documents WHERE user_id=:u"), {"u": STUDENT.id}
+            )
+            == 1
+        )
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 0
 
 
@@ -542,7 +620,9 @@ async def test_planner_blocks_owner_with_opportunities(planner_sessions):
     assert exc.value.code == "owner_has_opportunities"
 
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        )
 
 
 @pytest.mark.parametrize(
@@ -601,8 +681,15 @@ async def test_planner_reuses_credit_blockers_and_rolls_back(planner_sessions, c
     assert exc.value.code == "deletion_blocked"
 
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
-        assert await db.scalar(text("SELECT count(*) FROM student_profiles WHERE user_id=:u"), {"u": STUDENT.id}) == 1
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM student_profiles WHERE user_id=:u"), {"u": STUDENT.id}
+            )
+            == 1
+        )
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 0
 
 

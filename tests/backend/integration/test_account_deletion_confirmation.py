@@ -60,7 +60,11 @@ async def n05_sessions():
                 pw,
                 OTHER_EMAIL,
             )
-            await conn.execute("INSERT INTO student_profiles(user_id) VALUES ($1),($2)", STUDENT.id, OTHER_STUDENT.id)
+            await conn.execute(
+                "INSERT INTO student_profiles(user_id) VALUES ($1),($2)",
+                STUDENT.id,
+                OTHER_STUDENT.id,
+            )
         finally:
             await conn.close()
         engine = create_async_engine(
@@ -125,7 +129,9 @@ async def test_two_stage_deletion_nonce_only_and_cleans_up(n05_sessions):
         assert job_count == 1
         assert (
             await db.scalar(
-                text("SELECT count(*) FROM auth_tokens WHERE user_id=:u AND purpose='account_deletion'"),
+                text(
+                    "SELECT count(*) FROM auth_tokens WHERE user_id=:u AND purpose='account_deletion'"
+                ),
                 {"u": STUDENT.id},
             )
             == 1
@@ -153,12 +159,22 @@ async def test_two_stage_deletion_nonce_only_and_cleans_up(n05_sessions):
     assert status == "deleted"
 
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 0
-        assert await db.scalar(text("SELECT count(*) FROM auth_tokens WHERE user_id=:u"), {"u": STUDENT.id}) == 0
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 0
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM auth_tokens WHERE user_id=:u"), {"u": STUDENT.id}
+            )
+            == 0
+        )
         assert await db.scalar(text("SELECT count(*) FROM account_deletion_jobs")) == 0
         assert await db.scalar(text("SELECT count(*) FROM account_erasure_log")) == 1
         # Unrelated user untouched.
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": OTHER_STUDENT.id}) == 1
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": OTHER_STUDENT.id})
+            == 1
+        )
 
 
 async def test_expired_replayed_superseded_and_wrong_user_tokens_rejected(n05_sessions):
@@ -252,7 +268,9 @@ async def test_rollback_preserves_account_and_unconsumed_token(n05_sessions):
 
     # Token remains unconsumed and account intact after rollback.
     async with sessions() as db:
-        assert await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        assert (
+            await db.scalar(text("SELECT count(*) FROM users WHERE id=:u"), {"u": STUDENT.id}) == 1
+        )
         assert (
             await db.scalar(
                 text(
