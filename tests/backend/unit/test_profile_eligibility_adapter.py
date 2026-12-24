@@ -335,3 +335,24 @@ async def test_reader_propagates_storage_failure(
 
     with pytest.raises(RuntimeError, match="Storage unavailable"):
         await reader.profile(student)
+
+
+def test_maps_languages_so_language_requirements_can_be_checked(student):
+    source = ProfileData(languages=[{"code": "en", "level": "B2"}])
+
+    result = to_eligibility_profile(student, source)
+
+    assert [(entry.code, entry.level) for entry in result.languages] == [("en", "B2")]
+    english = Requirement(id="r", rule_type="language", threshold={"code": "en", "min": "B2"})
+    fluent = Requirement(id="r", rule_type="language", threshold={"code": "en", "min": "C1"})
+    german = Requirement(id="r", rule_type="language", threshold={"code": "de", "min": "A1"})
+    assert check(english, result).status == Status.MET
+    assert check(fluent, result).status == Status.NOT_MET
+    assert check(german, result).status == Status.NOT_MET
+
+
+def test_without_languages_a_language_requirement_cannot_be_checked(student):
+    result = to_eligibility_profile(student, ProfileData(skills=["Python"]))
+    english = Requirement(id="r", rule_type="language", threshold={"code": "en", "min": "B2"})
+
+    assert check(english, result).status == Status.CANNOT_CHECK

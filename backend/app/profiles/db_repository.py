@@ -17,6 +17,7 @@ _GET_PROFILE = text(
     SELECT
         education,
         skills,
+        languages,
         projects,
         interests,
         preferences
@@ -43,6 +44,7 @@ _SAVE_PROFILE = text(
         user_id,
         education,
         skills,
+        languages,
         projects,
         interests,
         preferences,
@@ -52,6 +54,7 @@ _SAVE_PROFILE = text(
         :user_id,
         :education,
         :skills,
+        :languages,
         :projects,
         :interests,
         :preferences,
@@ -61,6 +64,7 @@ _SAVE_PROFILE = text(
     DO UPDATE SET
         education = EXCLUDED.education,
         skills = EXCLUDED.skills,
+        languages = EXCLUDED.languages,
         projects = EXCLUDED.projects,
         interests = EXCLUDED.interests,
         preferences = EXCLUDED.preferences,
@@ -69,6 +73,7 @@ _SAVE_PROFILE = text(
 ).bindparams(
     bindparam("education", type_=JSONB),
     bindparam("skills", type_=JSONB),
+    bindparam("languages", type_=JSONB),
     bindparam("projects", type_=JSONB),
     bindparam("interests", type_=JSONB),
     bindparam("preferences", type_=JSONB),

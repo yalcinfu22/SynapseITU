@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { useProfileApi } from "./use-profile-api";
+import { LanguageSelect } from "@/components/language-select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
@@ -29,12 +30,14 @@ import {
   parseTerms,
   type DegreeLevel,
   type EducationEntry,
+  type LanguageEntry,
   type ProfileData,
   type ProfilePreferences,
   type ProfileFieldError,
   type ProfileOut,
   type ProjectEntry,
 } from "@/lib/profile";
+import { CEFR_LEVELS } from "@/lib/opportunities";
 
 type Section = keyof ProfileData;
 
@@ -670,6 +673,134 @@ function ProjectFields({
   );
 }
 
+type LanguageDraft = LanguageEntry & {
+  key: number;
+};
+
+function languageDraft(values: LanguageEntry[]): LanguageDraft[] {
+  return values.map((value, key) => ({ ...value, key }));
+}
+
+function languageValue(values: LanguageDraft[]): LanguageEntry[] {
+  return values.map(({ code, level }) => ({ code, level }));
+}
+
+function LanguageFields({
+  values,
+  onChange,
+  error,
+}: {
+  values: LanguageDraft[];
+  onChange: (values: LanguageDraft[]) => void;
+  error: FieldError;
+}) {
+  const { language } = useLanguage();
+  const t = profileTexts[language];
+
+  const prefix = useId();
+
+  function update(index: number, changes: Partial<LanguageEntry>) {
+    onChange(
+      values.map((item, position) =>
+        position === index ? { ...item, ...changes } : item,
+      ),
+    );
+  }
+
+  return (
+    <>
+      <p className="text-sm text-[var(--muted)]">{t.languagesHint}</p>
+
+      {values.map((value, index) => {
+        const id = `${prefix}-${value.key}`;
+        const path = `languages.${index}`;
+
+        return (
+          <fieldset
+            key={value.key}
+            className="min-w-0 rounded-lg border border-[var(--border)] p-3"
+          >
+            <legend className="px-2 font-medium">
+              {t.languageEntry} {index + 1}
+            </legend>
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_10rem] sm:items-start">
+              <LanguageSelect
+                id={`${id}-code`}
+                label={t.language}
+                value={value.code}
+                texts={{
+                  choose: t.chooseLanguage,
+                  common: t.commonLanguages,
+                  all: t.allLanguages,
+                }}
+                error={error(`${path}.code`)}
+                onChange={(code) => update(index, { code })}
+              />
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${id}-level`} className="text-sm font-medium">
+                  {t.languageLevel}
+                </label>
+                <select
+                  id={`${id}-level`}
+                  value={value.level}
+                  className={`${INPUT_CLASS} border-[var(--input-border)]`}
+                  onChange={(event) => update(index, { level: event.target.value })}
+                >
+                  {CEFR_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {(error(path) || error(`${path}.level`)) && (
+              <p className="mt-2 text-sm text-[var(--error-foreground)]">
+                {t.invalidField}
+              </p>
+            )}
+
+            <Button
+              variant="danger"
+              className="mt-3"
+              aria-label={`${t.remove}: ${t.languageEntry} ${index + 1}`}
+              onClick={() =>
+                onChange(values.filter((_, position) => position !== index))
+              }
+            >
+              {t.remove}
+            </Button>
+          </fieldset>
+        );
+      })}
+
+      {error("languages") && (
+        <p className="text-sm text-[var(--error-foreground)]">{t.invalidField}</p>
+      )}
+
+      <Button
+        variant="secondary"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...values,
+            {
+              key: Math.max(-1, ...values.map((item) => item.key)) + 1,
+              code: "",
+              level: "B2",
+            },
+          ])
+        }
+      >
+        {t.addLanguage}
+      </Button>
+    </>
+  );
+}
+
 function termsDraft(values: string[]): string {
   return values.join("\n");
 }
@@ -817,6 +948,24 @@ export function ProfileEditor({
             value={draft}
             onChange={change}
             error={error("skills")}
+          />
+        )}
+      </SectionEditor>
+
+      <SectionEditor
+        name="languages"
+        title={t.languages}
+        initial={profile.languages}
+        fromValue={languageDraft}
+        toValue={languageValue}
+        busy={busy}
+        onSave={save}
+      >
+        {(draft, change, error) => (
+          <LanguageFields
+            values={draft}
+            onChange={change}
+            error={error}
           />
         )}
       </SectionEditor>
