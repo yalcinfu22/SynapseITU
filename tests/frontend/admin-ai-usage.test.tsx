@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AiUsagePage from "@/app/administration/ai-usage/page";
 import { AdminShell, Dashboard } from "@/components/admin-shell";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ApiRequestError } from "@/lib/api";
 
 const state = vi.hoisted(() => ({
@@ -23,7 +24,7 @@ const report = {
 };
 
 function page() {
-  return <LanguageProvider initialLanguage="en">
+  return <LanguageProvider initialLanguage="en"><LanguageSwitcher />
     <AdminShell><AiUsagePage /></AdminShell>
   </LanguageProvider>;
 }
@@ -45,7 +46,7 @@ it("links to usage and renders localized aggregates", async () => {
   expect(state.get).toHaveBeenCalledExactlyOnceWith("/admin/ai-usage");
   expect(within(table).getByRole("columnheader", { name: "Input tokens" })).toBeTruthy();
   expect(within(table).getAllByText("1,234")).toHaveLength(2);
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   expect(screen.getByText("Yalnızca arka uçta kaydedilen YZ kullanımı. Keşif ve üniversite veri aktarımları dahil ayrı süreçlerin kullanımı bu rapora dahil değildir.")).toBeTruthy();
   expect(screen.getByRole("table", { name: "YZ kullanımı" })).toBeTruthy();
   expect(within(table).getByRole("columnheader", { name: "Girdi belirteçleri" })).toBeTruthy();
@@ -83,7 +84,7 @@ it("hides usage and drops late responses when administrator access changes", asy
 });
 
 it("adds access from the administration dashboard", () => {
-  render(<LanguageProvider initialLanguage="en"><Dashboard /></LanguageProvider>);
+  render(<LanguageProvider initialLanguage="en"><LanguageSwitcher /><Dashboard /></LanguageProvider>);
   expect(screen.getByRole("link", { name: "AI usage" }).getAttribute("href"))
     .toBe("/administration/ai-usage");
 });
