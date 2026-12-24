@@ -21,9 +21,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 }
 export function useNotificationLanguage() {
   const context = useContext(NotificationContext);
-  const { language, setLanguage } = useLanguage();
+  const { language } = useLanguage();
   if (!context) throw new Error("Notification provider is required.");
-  return { ...context, language, setLanguage, t: language === "tr" ? turkish : english };
+  return { ...context, language, t: language === "tr" ? turkish : english };
 }
 
 type NotificationLinkProps = { active?: boolean; onNavigate?: () => void };

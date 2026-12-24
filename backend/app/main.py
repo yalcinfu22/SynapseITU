@@ -29,6 +29,7 @@ from app.applications.db_repository import (
     SqlApplicationRepository,
     SqlContacts,
     SqlInterestRequestRepository,
+    SqlPeople,
 )
 from app.applications.export import ApplicationsExporter
 from app.applications.interest_service import InterestRequestService
@@ -54,13 +55,16 @@ from app.cv_adaptor.runtime import CvAdaptorConfig, RuntimeRoutes
 from app.cv_summary.runtime import CvSummaryConfig
 from app.data_export.account import AccountExporter, ProfileExporter, SqlCredentials
 from app.data_export.api import router as data_export_router
+from app.data_export.jobs import SqlExportJobs
 from app.data_export.service import DataExportService
+from app.data_export.worker import ExportWorker
 from app.db import Database, async_database_url, create_engine, session_factory
 from app.delivery_worker import ENABLE_ENV
 from app.discovery.gateway import DiscoveryGateway, create_discovery_gateway_router
 from app.discovery.http_boundary import DiscoveryCacheMiddleware
 from app.eligibility.api import router as eligibility_router
 from app.eligibility.db_store import SqlEligibilityStore, SqlHiddenOpportunities
+from app.eligibility.export import HiddenOpportunitiesExporter
 from app.eligibility.service import EligibilityService
 from app.errors import install_error_handlers
 from app.knowledge_search.api import router as knowledge_search_router
@@ -92,6 +96,9 @@ from app.profiles.runtime import RewardFactory, open_profile_runtime
 from app.profiles.runtime_config import ProfileRuntimeConfig
 from app.profiles.runtime_dependencies import install_profile_runtime_dependencies
 from app.security_headers import install_security_headers
+from app.suggestions.api import router as suggestions_router
+from app.suggestions.db_repository import SqlSuggestionRepository
+from app.suggestions.service import SuggestionService
 from app.university_import.admin_api import create_admin_import_router
 from app.university_import.admin_runtime import ImportStatusReader
 from app.university_import.failure_notifications import deliver_import_failure_notices
@@ -248,6 +255,7 @@ def create_app(
             opportunity_service,
             profiles=eligibility_store,
             memberships=board_service,
+            people=SqlPeople(database),
             events=ApplicationNotifications(database.session) if notification_delivery else None,
         )
         interest_request_service = InterestRequestService(
@@ -263,25 +271,29 @@ def create_app(
             build_embedding_client(),
             switch=SettingsReader(SettingsSnapshots(session_factory(engine))),
         )
-        # Each module exports its own tables (#140), all from one read-only snapshot.
-        data_export_service = DataExportService(
-            SqlCredentials(database),
-            [
-                AccountExporter(database),
-                ProfileExporter(database),
-                CvExporter(
-                    database,
-                    lambda: getattr(app.state.profile_runtime, "cv_storage", None),
-                    consent_version=profile_config.consent_policy.version
-                    if profile_config
-                    else None,
-                ),
-                ApplicationsExporter(database),
-                OpportunitiesExporter(database),
-                BoardsExporter(database),
-            ],
-            transaction=database.snapshot,
-        )
+        # Each module exports its own tables (#140), all from one read-only snapshot. A test
+        # can give its own service.
+        if data_export_service is None:
+            data_export_service = DataExportService(
+                SqlCredentials(database),
+                [
+                    AccountExporter(database),
+                    ProfileExporter(database),
+                    CvExporter(
+                        database,
+                        lambda: getattr(app.state.profile_runtime, "cv_storage", None),
+                        consent_version=profile_config.consent_policy.version
+                        if profile_config
+                        else None,
+                    ),
+                    ApplicationsExporter(database),
+                    OpportunitiesExporter(database),
+                    BoardsExporter(database),
+                    HiddenOpportunitiesExporter(database),
+                ],
+                jobs=SqlExportJobs(session_factory(engine)),
+                transaction=database.snapshot,
+            )
     # The AI search and the credit options share one allowance (WBS-11.1). With a database
     # the search is built from the real parts (app.ai_search.runtime); a test can give its own.
     if (
@@ -308,6 +320,18 @@ def create_app(
     app.state.interest_request_service = interest_request_service
     app.state.knowledge_search_service = knowledge_search_service
     app.state.data_export_service = data_export_service
+    app.state.data_export_worker = None
+    if engine is not None and data_export_service is not None:
+        # Builds the exports, removes the expired files and sends their notices (#253).
+        export_sessions = session_factory(engine)
+        app.state.data_export_worker = ExportWorker(
+            SqlExportJobs(export_sessions), data_export_service, PostgresOutbox(export_sessions)
+        )
+        app.state.background_jobs.append(app.state.data_export_worker.run)
+    # The catalogue answers without a database; with one, published data adds its terms.
+    app.state.suggestion_service = SuggestionService(
+        SqlSuggestionRepository(Database(engine)) if engine is not None else None
+    )
 
     if engine is not None and auth is not None:
         notifications = NotificationService(PostgresNotifications(session_factory(engine)))
@@ -364,6 +388,7 @@ def create_app(
     app.include_router(cv_summary_router)
     app.include_router(knowledge_search_router)
     app.include_router(catalogue_router)
+    app.include_router(suggestions_router)
     app.include_router(verification_router)
     app.include_router(candidate_ranking_router)
     app.include_router(chatbot_router)

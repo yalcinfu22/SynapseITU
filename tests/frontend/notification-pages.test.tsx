@@ -5,10 +5,11 @@ import { NotificationLink, NotificationProvider } from "@/components/notificatio
 import { ApiRequestError } from "@/lib/api";
 import type { Notice } from "@/lib/notifications";
 import { LanguageProvider } from "@/i18n/language-provider";
+import { LanguageSwitcher } from "@/components/layout/language-switcher";
 
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, {
-    wrapper: ({ children }) => <LanguageProvider initialLanguage="en">{children}</LanguageProvider>,
+    wrapper: ({ children }) => <LanguageProvider initialLanguage="en"><LanguageSwitcher />{children}</LanguageProvider>,
   });
 }
 
@@ -178,7 +179,7 @@ it("drops stale count and inbox responses on cross-tab account change or logout"
 it("uses Turkish labels and descriptions at runtime", async () => {
   render(<Page />);
   await screen.findByText("Someone answered your question.");
-  fireEvent.change(screen.getByLabelText("Language"), { target: { value: "tr" } });
+  fireEvent.click(screen.getByRole("button", { name: /^TR/ }));
   expect(within(screen.getByRole("main")).getByText("Sorunuza yanıt verildi.")).toBeTruthy();
 });
 
@@ -231,4 +232,13 @@ it("links an administrator import failure notice to its authorized report", asyn
   expect(await screen.findByText("A university data import failed or partially failed.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Review import run" }).getAttribute("href"))
     .toBe("/administration/university-import?run=12345678-1234-4123-8123-123456789abc");
+});
+
+it("links a data export notice to the account page, where the file is (#253)", async () => {
+  const ready: Notice = { ...notice, kind: "data_export_ready",
+    target: { kind: "data_export", id: "12345678-1234-4123-8123-123456789abc" } };
+  auth.get.mockImplementation(async path => path.endsWith("/unread-count") ? { count: 1 } : { items: [ready] });
+  render(<Page />);
+  expect(await screen.findByText("Your data export is ready to download.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open my data export" }).getAttribute("href")).toBe("/account");
 });

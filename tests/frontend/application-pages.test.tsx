@@ -229,6 +229,28 @@ describe("applying on the opportunity page (FR-30)", () => {
   });
 });
 
+describe("members on the opportunity page (FR-50)", () => {
+  it("shows a student who is not a member only how many students work in it", async () => {
+    routes({ "/opportunities/opp-1/members": () => ({ count: 3, members: null }) });
+    render(<OpportunityPage />);
+    expect(await screen.findByText(t.membersCount(3))).toBeTruthy();
+    expect(screen.getByText(t.membersHidden)).toBeTruthy();
+    expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/members");
+  });
+
+  it("asks without a session when nobody is signed in", async () => {
+    state.user = null;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/members")) return json(200, { count: 0, members: null });
+      return url.endsWith("/institutions") ? json(200, { items: [] }) : json(200, opportunity());
+    }) as typeof fetch;
+    render(<OpportunityPage />);
+    expect(await screen.findByText(t.noMembers)).toBeTruthy();
+    expect(state.request).not.toHaveBeenCalledWith("/opportunities/opp-1/members");
+  });
+});
+
 describe("my applications (FR-31, FR-32)", () => {
   it("lists applications with titles and history, and withdraws after confirmation", async () => {
     routes({
@@ -299,6 +321,84 @@ describe("the owner's applicants (FR-31)", () => {
     expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/interest-requests", {
       method: "POST", body: { student_id: application().student_id },
     });
+  });
+
+  it("shows each applicant's name and the members with their names", async () => {
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application({ student_name: "Ayşe Yılmaz" })] }),
+      "/opportunities/opp-1/members": () => ({ count: 1, members: [{ name: "Mehmet Demir", since: "2026-12-20" }] }),
+    });
+    render(<ManageOpportunityPage />);
+    expect(await screen.findByRole("heading", { name: "Ayşe Yılmaz" })).toBeTruthy();
+    expect(await screen.findByText("Mehmet Demir")).toBeTruthy();
+    expect(screen.getByText(t.membersCount(1))).toBeTruthy();
+    expect(screen.getByText(t.memberSince("20 Aralık 2026"))).toBeTruthy();
+  });
+
+  it("keeps the applicant's name after a status change, whose answer has no name", async () => {
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application({ student_name: "Ayşe Yılmaz" })] }),
+      "/applications/app-1/status": () => application({ status: "under_review" }),
+    });
+    render(<ManageOpportunityPage />);
+    fireEvent.click(await screen.findByRole("button", { name: t.setStatus.under_review }));
+    expect(await screen.findByText(t.statusChanged)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ayşe Yılmaz" })).toBeTruthy();
+    expect(screen.getByText(t.status.under_review)).toBeTruthy();
+  });
+
+  it("shows the new member without a reload after an acceptance", async () => {
+    let accepted = false;
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application({ student_name: "Ayşe Yılmaz" })] }),
+      "/opportunities/opp-1/members": () => (accepted
+        ? { count: 1, members: [{ name: "Ayşe Yılmaz", since: "2026-12-23" }] }
+        : { count: 0, members: [] }),
+      "/applications/app-1/status": () => { accepted = true; return application({ status: "accepted" }); },
+    });
+    render(<ManageOpportunityPage />);
+    expect(await screen.findByText(t.noMembers)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: t.setStatus.accepted }));
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: t.setStatus.accepted, hidden: true }));
+
+    expect(await screen.findByText(t.membersCount(1))).toBeTruthy();
+    const members = screen.getByRole("region", { name: t.membersTitle });
+    expect(within(members).getByText("Ayşe Yılmaz")).toBeTruthy();
+    expect(screen.queryByText(t.noMembers)).toBeNull();
+  });
+
+  it("shows the members after an acceptance also when the first read of them failed", async () => {
+    let accepted = false;
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application({ student_name: "Ayşe Yılmaz" })] }),
+      "/opportunities/opp-1/members": () => (accepted
+        ? { count: 1, members: [{ name: "Ayşe Yılmaz", since: "2026-12-23" }] }
+        : new ApiRequestError(503, "not_configured")),
+      "/applications/app-1/status": () => { accepted = true; return application({ status: "accepted" }); },
+    });
+    render(<ManageOpportunityPage />);
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/members"));
+    expect(screen.queryByRole("heading", { name: t.membersTitle })).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: t.setStatus.accepted }));
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: t.setStatus.accepted, hidden: true }));
+
+    expect(await screen.findByText(t.membersCount(1))).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: t.membersTitle })).getByText("Ayşe Yılmaz")).toBeTruthy();
+  });
+
+  it("falls back to the numbered label when a name is missing and hides members on a bad answer", async () => {
+    routes({
+      "/opportunities/opp-1/applications": () => ({ items: [application()] }),
+      "/opportunities/opp-1/members": () => ({ unexpected: true }),
+    });
+    render(<ManageOpportunityPage />);
+    expect(await screen.findByRole("heading", { name: /^Başvuran 1/ })).toBeTruthy();
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith("/opportunities/opp-1/members"));
+    expect(screen.queryByRole("heading", { name: t.membersTitle })).toBeNull();
   });
 
   it("shows no applicants section for a draft", async () => {

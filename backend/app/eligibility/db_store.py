@@ -5,13 +5,12 @@ One adapter for the port ``Store`` of the eligibility service:
 - The open opportunities come through ``OpportunityService.list_open()`` of WBS-5.1, so this
   module reads no opportunity table. It adds the institution name, which the search filter and
   the result need.
-- The profile comes from the table ``student_profiles`` of the baseline (WBS-14.3). The profile
-  module (WBS-3.1) writes it; this module only reads the two sections that the rules use.
-
-The profile contract of WBS-14.7 has no language section yet, so ``Profile.languages`` is
-empty and a language requirement gives "cannot be checked" with ``missing_profile_data``.
+- The profile comes from the table ``student_profiles`` (WBS-14.3, #256). The profile module
+  (WBS-3.1) writes it; this module only reads the sections that the rules use: education,
+  skills and languages, and the working time for the search.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
@@ -19,7 +18,7 @@ from uuid import UUID
 from sqlalchemy import text
 
 from app.db import Database
-from app.eligibility.models import Education, Opportunity, Profile, Requirement
+from app.eligibility.models import Education, Language, Opportunity, Profile, Requirement
 from app.errors import ApiError
 from app.opportunities import models as stored
 
@@ -28,7 +27,7 @@ INSTITUTION_KINDS = text(
     "SELECT id, kind FROM institutions WHERE id = ANY(:ids) AND kind IS NOT NULL"
 )
 PROFILE = text(
-    "SELECT education, skills, preferences->>'work_time' AS work_time "
+    "SELECT education, skills, preferences->>'work_time' AS work_time, languages "
     "FROM student_profiles WHERE user_id = :user_id"
 )
 MARKS = text(
@@ -103,11 +102,15 @@ def _text(value: Any) -> str | None:
 
 
 def eligibility_profile(
-    user_id: UUID, education: list[Any], skills: list[Any], work_time: Any = None
+    user_id: UUID,
+    education: list[Any],
+    skills: list[Any],
+    work_time: Any = None,
+    languages: Sequence[Any] = (),
 ) -> Profile:
-    """The two profile sections as the rules read them. An entry of another form is not used:
-    the rules then say "cannot be checked", never a wrong "met". ``work_time``: the working
-    time of the preferences, which the search returns."""
+    """The profile sections as the rules read them, in the order of ``_profile_sections``. An
+    entry of another form is not used: the rules then say "cannot be checked", never a wrong
+    "met". ``work_time``: the working time of the preferences, which the search returns."""
     entries = [
         Education(
             degree_level=_text(e.get("degree_level")),
@@ -122,6 +125,13 @@ def eligibility_profile(
         student_id=str(user_id),
         education=[e for e in entries if e.degree_level or e.field],
         skills=[s for s in map(_text, skills) if s],
+        languages=[
+            Language(code=code, level=level)
+            for e in languages
+            if isinstance(e, dict)
+            and (code := _text(e.get("code")))
+            and (level := _text(e.get("level")))
+        ],
         work_time=_text(work_time),
     )
 
@@ -180,7 +190,9 @@ class SqlEligibilityStore:
         async with self._database.transaction():
             session = self._database.session()
             row = (await session.execute(PROFILE, {"user_id": user_id})).first()
-            return None if row is None else (row.education, row.skills, row.work_time)
+            if row is None:
+                return None
+            return row.education, row.skills, row.work_time, row.languages
 
 
 class SqlHiddenOpportunities:

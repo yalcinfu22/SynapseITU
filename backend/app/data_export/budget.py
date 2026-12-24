@@ -25,7 +25,7 @@ def too_large() -> ApiError:
     return ApiError(
         503,
         "export_too_large",
-        "Your data is too large for an immediate export. Contact the support team.",
+        "Your data is too large to export. Contact the support team.",
     )
 
 

@@ -36,9 +36,17 @@ export interface ProfilePreferences {
   work_time?: "full_time" | "part_time" | "flexible" | null;
 }
 
+/** A language the student speaks, at a CEFR level (ISO 639-1 code, as in requirements). */
+export interface LanguageEntry {
+  code: string;
+  level: string;
+}
+
 export interface ProfileData {
   education: EducationEntry[];
   skills: string[];
+  /** Eligibility data for language requirements; not one of the five completeness sections. */
+  languages: LanguageEntry[];
   projects: ProjectEntry[];
   interests: string[];
   preferences: ProfilePreferences;

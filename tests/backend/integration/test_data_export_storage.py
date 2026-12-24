@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from postgres import drop_database, new_database, query, requires_postgres, url
+from postgres import drop_database, export_data, new_database, query, requires_postgres, url
 from sqlalchemy import text
 
 from app.applications import export as applications_export
@@ -52,6 +52,8 @@ def seeded():
             "reply",
             "own_reply",
             "application",
+            "closed",
+            "other",
         )
     }
     hashed = hash_password(PASSWORD)
@@ -75,9 +77,11 @@ def seeded():
             T0,
         )
     run(
-        "INSERT INTO student_profiles (user_id, skills, preferences) VALUES ($1, $2, $3)",
+        "INSERT INTO student_profiles (user_id, skills, languages, preferences)"
+        " VALUES ($1, $2, $3, $4)",
         ids["ayse"],
         json.dumps(["Python", "Görüntü işleme"]),
+        json.dumps([{"code": "en", "level": "B2"}]),
         json.dumps({"remote": True}),
     )
     run(
@@ -186,6 +190,28 @@ def seeded():
         ids["bora"],
         ids["thread"],
     )
+    # Ayşe hid an opportunity that is closed now; Bora hid another one.
+    for opportunity, title, status, student, hours in (
+        ("closed", "Kapanan staj", "closed", "ayse", 9),
+        ("other", "Bora's hidden notice", "open", "bora", 10),
+    ):
+        run(
+            "INSERT INTO opportunities (id, institution_id, title, description, deadline, status,"
+            " published_at) VALUES ($1, $2, $3, 'Lab work', $4, $5, $6)",
+            ids[opportunity],
+            ids["itu"],
+            title,
+            at(24 * 40),
+            status,
+            at(0),
+        )
+        run(
+            "INSERT INTO hidden_opportunities (student_id, opportunity_id, created_at)"
+            " VALUES ($1, $2, $3)",
+            ids[student],
+            ids[opportunity],
+            at(hours),
+        )
     yield db, ids, hashed
     drop_database(db)
 
@@ -193,8 +219,9 @@ def seeded():
 def export(db, user_id, role, password=PASSWORD):
     app = create_app(database_url=url(db))
     app.dependency_overrides[authenticate] = lambda: CurrentUser(user_id, role, True)
+    query(db, "DELETE FROM data_export_jobs WHERE user_id = $1", user_id)
     with TestClient(app) as client:
-        return client.post("/data-exports", json={"password": password})
+        return export_data(client, password, db)
 
 
 def files_of(resp) -> dict[str, str]:
@@ -225,6 +252,8 @@ def test_a_student_gets_every_area_with_own_data(seeded):
         "board_memberships.csv",
         "reports.json",
         "reports.csv",
+        "hidden_opportunities.json",
+        "hidden_opportunities.csv",
     }
     assert json.loads(files["account.json"]) == {
         "name": "Ayse Person",
@@ -234,6 +263,7 @@ def test_a_student_gets_every_area_with_own_data(seeded):
         "email_verified_at": T0.isoformat(),
     }
     assert json.loads(files["profile.json"])["skills"] == ["Python", "Görüntü işleme"]
+    assert json.loads(files["profile.json"])["languages"] == [{"code": "en", "level": "B2"}]
 
     [application] = json.loads(files["applications.json"])
     assert application["opportunity"] == "Görüntü işleme asistanı"
@@ -296,6 +326,26 @@ def test_the_zip_has_no_secret_and_nothing_about_another_person(seeded):
     assert "Bora reports Ayşe" not in everything
     for other_id in (ids["bora"], ids["can"]):
         assert str(other_id) not in everything
+
+
+def test_the_hidden_opportunities_are_only_the_students_own(seeded):
+    db, ids, _ = seeded
+    files = files_of(export(db, ids["ayse"], "student"))
+
+    # The closed opportunity stays in the list, by its title and without an id.
+    row = {"opportunity": "Kapanan staj", "institution": "İTÜ Bilgisayar"}
+    row["hidden_at"] = at(9).isoformat()
+    assert json.loads(files["hidden_opportunities.json"]) == [row]
+    assert list(csv.DictReader(io.StringIO(files["hidden_opportunities.csv"]))) == [row]
+    everything = "\n".join(files.values())
+    assert "Bora's hidden notice" not in everything
+    assert str(ids["closed"]) not in everything
+
+    # A deleted opportunity takes its mark with it: Bora has no such file any more.
+    assert "hidden_opportunities.json" in files_of(export(db, ids["bora"], "student"))
+    query(db, "DELETE FROM opportunities WHERE id = $1", ids["other"])
+    left = files_of(export(db, ids["bora"], "student"))
+    assert not [name for name in left if name.startswith("hidden_opportunities")]
 
 
 def test_an_owner_gets_the_opportunities_and_not_the_applicants(seeded):
@@ -407,7 +457,7 @@ async def test_an_application_saved_during_the_export_is_not_seen_half(seeded, m
             [applications_export.ApplicationsExporter(database)],
             transaction=database.snapshot,
         )
-        archive = await service.export(CurrentUser(deniz, "student", True), PASSWORD)
+        archive = await service.build(CurrentUser(deniz, "student", True))
     finally:
         await engine.dispose()
         query(db, "DELETE FROM application_events WHERE application_id = $1", application)
@@ -450,7 +500,7 @@ async def test_a_large_export_stops_while_its_first_rows_are_read(seeded, monkey
             max_content_bytes=10,
         )
         with pytest.raises(ApiError) as err:
-            await service.export(CurrentUser(ids["ayse"], "student", True), PASSWORD)
+            await service.build(CurrentUser(ids["ayse"], "student", True))
     finally:
         await engine.dispose()
     assert (err.value.status, err.value.code) == (503, "export_too_large")

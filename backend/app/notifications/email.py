@@ -48,6 +48,11 @@ SUBJECTS: dict[str, tuple[str, str]] = {
         "Bir üniversite veri aktarımı başarısız oldu",
         "A university data import failed",
     ),
+    "data_export_ready": ("Veri dışa aktarımınız hazır", "Your data export is ready"),
+    "data_export_failed": (
+        "Veri dışa aktarımınız hazırlanamadı",
+        "Your data export could not be prepared",
+    ),
 }
 
 _RECIPIENT = text("""

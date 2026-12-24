@@ -8,6 +8,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplyPanel } from "@/components/apply-panel";
 import { CvAdaptorPanel } from "@/components/cv-adaptor-panel";
+import { MemberList } from "@/components/member-list";
 import { InstitutionAbout } from "@/components/institution-about";
 import { OpportunityDetails } from "@/components/opportunity-details";
 import { useAuth } from "@/components/auth-provider";
@@ -91,6 +92,7 @@ function Details({ id }: { id: string }) {
           <h2 id="requirements-heading" className="mb-3 text-lg font-semibold">{t.requirementsTitle}</h2>
           <RequirementList requirements={opportunity.requirements} />
         </Card>
+        {opportunity.status !== "draft" && <MemberList opportunityId={opportunity.id} />}
         {institution && <InstitutionAbout institution={institution} t={t} />}
         <CvAdaptorPanel opportunity={opportunity} />
       </div>

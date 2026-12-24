@@ -11,8 +11,9 @@ import { FormField } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/states";
 import { useLanguage } from "@/i18n/language-provider";
 import { texts, type OpportunityTexts } from "@/i18n/resources/opportunities";
+import { LanguageSelect } from "@/components/language-select";
+import { SuggestionList, useSuggestions } from "@/components/suggestions";
 import { ApiRequestError } from "@/lib/api";
-import { languageLabel, languageOptions } from "@/lib/languages";
 import {
   CEFR_LEVELS,
   DEGREE_LEVELS,
@@ -83,29 +84,22 @@ function Select({ id, label, value, onChange, children, error, required, hint }:
   );
 }
 
-/** The languages with their names (en — English); a stored code outside the list stays. */
-function LanguageSelect({ id, label, value, onChange }: {
+/** A text field with known terms suggested under it; any other text is accepted too. */
+function SuggestedField({ id, label, value, onChange, kind, list = false }: {
   id: string;
   label: string;
   value: string;
-  onChange: (code: string) => void;
+  onChange: (value: string) => void;
+  kind: "skill" | "field_of_study";
+  list?: boolean;
 }) {
-  const { language } = useLanguage();
-  const t = texts[language];
-  const { common, others } = languageOptions(language);
-  const code = value.trim().toLowerCase();
-  const known = [...common, ...others].some((o) => o.code === code);
+  const suggestions = useSuggestions(kind, value, { list });
   return (
-    <Select id={id} label={label} value={code} required onChange={onChange}>
-      <option value="">{t.chooseLanguage}</option>
-      {code && !known && <option value={code}>{languageLabel(code, language)}</option>}
-      <optgroup label={t.commonLanguages}>
-        {common.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-      </optgroup>
-      <optgroup label={t.allLanguages}>
-        {others.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-      </optgroup>
-    </Select>
+    <>
+      <FormField id={id} label={label} value={value} required autoComplete="off"
+        list={`${id}-suggestions`} onChange={(e) => onChange(e.target.value)} />
+      <SuggestionList id={`${id}-suggestions`} items={suggestions} />
+    </>
   );
 }
 
@@ -124,13 +118,14 @@ function RowInputs({
   switch (row.rule_type) {
     case "skill":
       return (
-        <FormField id={id("skill")} label={t.skill} value={row.skill} required
-          onChange={(e) => update({ skill: e.target.value })} />
+        <SuggestedField id={id("skill")} label={t.skill} value={row.skill} kind="skill"
+          onChange={(skill) => update({ skill })} />
       );
     case "language":
       return (
         <div className="grid gap-3 sm:grid-cols-2">
           <LanguageSelect id={id("language")} label={t.language} value={row.language}
+            texts={{ choose: t.chooseLanguage, common: t.commonLanguages, all: t.allLanguages }}
             onChange={(language) => update({ language })} />
           <Select id={id("level")} label={t.level} value={row.level}
             onChange={(level) => update({ level })}>
@@ -147,8 +142,8 @@ function RowInputs({
       );
     case "field_of_study":
       return (
-        <FormField id={id("fields")} label={t.studyFields} value={row.fields} required
-          onChange={(e) => update({ fields: e.target.value })} />
+        <SuggestedField id={id("fields")} label={t.studyFields} value={row.fields}
+          kind="field_of_study" list onChange={(fields) => update({ fields })} />
       );
     case "grade":
       return (
