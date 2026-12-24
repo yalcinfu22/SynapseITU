@@ -93,6 +93,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 ### 3.1 Create, publish and maintain an opportunity
 
 1. Select **New opportunity**, enter a title, description, available institution and future application deadline.
+   Under **Details**, you can also give the work time (full-time, part-time or flexible), where the work happens (on site, remote or hybrid) and its city, the project status, up to ten topics separated by commas, and a contact name, e-mail, phone or web page. All details are optional and are shown to students on the opportunity's public page. A remote opportunity has no city.
 2. Add structured requirements using the required skill, language, degree, field of study or grade fields. Give each requirement an importance: **Required** means students who do not meet it cannot apply; **Preferred** and **Optional** are pluses that do not block applying, and Preferred is shown to students as preferred. Choose a language requirement by its name and set the minimum CEFR level (for example English, B2). Use clear, accurate data and review the deadline.
 3. Select **Save as draft** to keep it private or **Publish** to make it visible. Publishing also creates the associated Questions & Discussions board.
 4. Open **Manage** from your opportunity list. Review saved requirements, edit allowed fields, and use **View public page** to inspect the student-facing page after publication.

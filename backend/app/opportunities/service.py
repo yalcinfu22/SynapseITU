@@ -115,6 +115,12 @@ class OpportunityService:
             updated_at=now,
             published_at=now if data.publish else None,
             requirements=_requirements(data.requirements),
+            work_time=data.work_time,
+            location_type=data.location_type,
+            city=data.city,
+            project_status=data.project_status,
+            tags=list(data.tags),
+            contact=data.contact.stored() if data.contact else None,
         )
         async with self.repository.transaction():
             await self._check_fields(opportunity)
@@ -138,6 +144,15 @@ class OpportunityService:
                     setattr(opportunity, name, getattr(data, name))
             if "requirements" in sent and data.requirements is not None:
                 opportunity.requirements = _requirements(data.requirements)
+            for name in ("work_time", "location_type", "city", "project_status"):
+                if name in sent:
+                    setattr(opportunity, name, getattr(data, name))
+            if "tags" in sent:
+                opportunity.tags = list(data.tags)
+            if "contact" in sent:
+                opportunity.contact = data.contact.stored() if data.contact else None
+            if opportunity.location_type == "remote":
+                opportunity.city = None  # a city left from before does not apply any more
             await self._check_fields(opportunity)
             opportunity.updated_at = self.clock()
             await self.repository.update(opportunity)
