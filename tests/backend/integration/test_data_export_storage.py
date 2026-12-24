@@ -52,6 +52,8 @@ def seeded():
             "reply",
             "own_reply",
             "application",
+            "closed",
+            "other",
         )
     }
     hashed = hash_password(PASSWORD)
@@ -188,6 +190,28 @@ def seeded():
         ids["bora"],
         ids["thread"],
     )
+    # Ayşe hid an opportunity that is closed now; Bora hid another one.
+    for opportunity, title, status, student, hours in (
+        ("closed", "Kapanan staj", "closed", "ayse", 9),
+        ("other", "Bora's hidden notice", "open", "bora", 10),
+    ):
+        run(
+            "INSERT INTO opportunities (id, institution_id, title, description, deadline, status,"
+            " published_at) VALUES ($1, $2, $3, 'Lab work', $4, $5, $6)",
+            ids[opportunity],
+            ids["itu"],
+            title,
+            at(24 * 40),
+            status,
+            at(0),
+        )
+        run(
+            "INSERT INTO hidden_opportunities (student_id, opportunity_id, created_at)"
+            " VALUES ($1, $2, $3)",
+            ids[student],
+            ids[opportunity],
+            at(hours),
+        )
     yield db, ids, hashed
     drop_database(db)
 
@@ -228,6 +252,8 @@ def test_a_student_gets_every_area_with_own_data(seeded):
         "board_memberships.csv",
         "reports.json",
         "reports.csv",
+        "hidden_opportunities.json",
+        "hidden_opportunities.csv",
     }
     assert json.loads(files["account.json"]) == {
         "name": "Ayse Person",
@@ -300,6 +326,26 @@ def test_the_zip_has_no_secret_and_nothing_about_another_person(seeded):
     assert "Bora reports Ayşe" not in everything
     for other_id in (ids["bora"], ids["can"]):
         assert str(other_id) not in everything
+
+
+def test_the_hidden_opportunities_are_only_the_students_own(seeded):
+    db, ids, _ = seeded
+    files = files_of(export(db, ids["ayse"], "student"))
+
+    # The closed opportunity stays in the list, by its title and without an id.
+    row = {"opportunity": "Kapanan staj", "institution": "İTÜ Bilgisayar"}
+    row["hidden_at"] = at(9).isoformat()
+    assert json.loads(files["hidden_opportunities.json"]) == [row]
+    assert list(csv.DictReader(io.StringIO(files["hidden_opportunities.csv"]))) == [row]
+    everything = "\n".join(files.values())
+    assert "Bora's hidden notice" not in everything
+    assert str(ids["closed"]) not in everything
+
+    # A deleted opportunity takes its mark with it: Bora has no such file any more.
+    assert "hidden_opportunities.json" in files_of(export(db, ids["bora"], "student"))
+    query(db, "DELETE FROM opportunities WHERE id = $1", ids["other"])
+    left = files_of(export(db, ids["bora"], "student"))
+    assert not [name for name in left if name.startswith("hidden_opportunities")]
 
 
 def test_an_owner_gets_the_opportunities_and_not_the_applicants(seeded):
