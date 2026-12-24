@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from app.auth.current_user import CurrentUser
@@ -59,9 +59,26 @@ class Opportunity:
         return user is not None and user.id == self.owner_id
 
 
+InstitutionKind = Literal[
+    "university",
+    "hospital",
+    "private_company",
+    "state_institution",
+    "research_center",
+    "ngo",
+    "other",
+]
+INSTITUTION_KINDS: tuple[InstitutionKind, ...] = get_args(InstitutionKind)
+
+
 @dataclass(frozen=True)
 class Institution:
-    """An institution an opportunity can belong to (its id and display name)."""
+    """An institution an opportunity can belong to: its name, and what students read about it
+    on each of its opportunities (its type, city, website and a short description)."""
 
     id: UUID
     name: str
+    kind: InstitutionKind | None = None
+    city: str | None = None
+    website: str | None = None
+    about: str | None = None

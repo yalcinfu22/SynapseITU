@@ -59,7 +59,7 @@ The private profile/CV runtime and CV Summary generation are opt-in. Use synthet
 
 ### 2.3 Find opportunities
 
-**Filtered search:** Open **Search opportunities** and enter keywords, institution or eligibility filters. Read the requirement and eligibility explanations: Eligible, Not eligible or Cannot check. Where data is missing, correct your profile; the result is not a guarantee of selection. Open a result for its description, deadline and requirements. Use **Not interested** to hide a result and **Show hidden** to find or restore hidden items where the controls are available.
+**Filtered search:** Open **Search opportunities** and enter keywords, institution or eligibility filters. Under **More filters**, choose a working time (a flexible opportunity also matches full-time and part-time), where the work happens, the institution type, a city or a topic; an opportunity whose owner did not give that detail is not shown for that filter. Each result shows its details and topics. If you set **Preferred working time** in your profile preferences, results that fit it are marked; the preference filters nothing. Read the requirement and eligibility explanations: Eligible, Not eligible or Cannot check. Where data is missing, correct your profile; the result is not a guarantee of selection. Open a result for its description, deadline and requirements. Use **Not interested** to hide a result and **Show hidden** to find or restore hidden items where the controls are available.
 
 **Most fitting for me:** A verified student with a ready CV summary can open this page to rank eligible, open opportunities, subject to the AI feature and monthly allowance. Opening the page can start a run; a reload or return may reuse the existing result. Use **Run again** only when you intend another ranking request. Read the reasons and missing plus qualifications. If the AI fails, a simpler similarity or full-text ranking may be displayed. A fallback or failed run does not consume a successful-ranking allowance; review the displayed mode and remaining runs. Ranking is advisory, not an application or acceptance decision.
 
@@ -98,6 +98,7 @@ Sign in as a verified Opportunity Owner. Use **My opportunities** (`/owner/oppor
 3. Select **Save as draft** to keep it private or **Publish** to make it visible. Publishing also creates the associated Questions & Discussions board.
 4. Open **Manage** from your opportunity list. Review saved requirements, edit allowed fields, and use **View public page** to inspect the student-facing page after publication.
 5. Use **Close** to stop accepting applications; **Reopen** is available only with a future deadline. Confirm **Archive** only for an opportunity you no longer intend to modify or reopen.
+6. Under **Your institution** on **My opportunities**, describe the institution that verified your institutional e-mail: its type (university, hospital, private company, state institution, research center, non-profit organisation or other), city, website and a short description. Students read it under **About …** on every opportunity of that institution. Only verified owners of that institution and administrators can change it; its name comes from the verification allow-list. An administrator edits any institution under **Administration → Institutions**.
 
 ### 3.2 Review applicants
 
