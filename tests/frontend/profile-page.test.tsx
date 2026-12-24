@@ -937,7 +937,21 @@ describe("structured profile editor", () => {
     ).toEqual({
       locations: ["Istanbul", "Ankara"],
       opportunity_types: ["Internship"],
+      work_time: null,
     });
+  });
+
+  it("saves the preferred working time", async () => {
+    renderPage();
+
+    fireEvent.change(await screen.findByLabelText(t.workTime), {
+      target: { value: "part_time" },
+    });
+    saveSection(t.preferences);
+    await screen.findByText(t.saved);
+
+    expect(serverProfile.preferences.work_time).toBe("part_time");
+    expect((screen.getByLabelText(t.workTime) as HTMLSelectElement).value).toBe("part_time");
   });
 
   it("shows reward qualification without claiming credit issuance", async () => {

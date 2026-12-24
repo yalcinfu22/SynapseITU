@@ -67,6 +67,10 @@ const en = {
   addInterest: "Add interest",
   addLocation: "Add location",
   addOpportunityType: "Add opportunity type",
+  workTime: "Preferred working time",
+  workTimeAny: "No preference",
+  workTimes: { full_time: "Full-time", part_time: "Part-time", flexible: "Flexible" },
+  workTimeHint: "The search marks the opportunities that fit it.",
   remove: "Remove",
 
   cv: "Private CV",
@@ -210,6 +214,10 @@ const tr: ProfileTexts = {
   addInterest: "İlgi alanı ekle",
   addLocation: "Konum ekle",
   addOpportunityType: "Fırsat türü ekle",
+  workTime: "Tercih edilen çalışma süresi",
+  workTimeAny: "Tercih yok",
+  workTimes: { full_time: "Tam zamanlı", part_time: "Yarı zamanlı", flexible: "Esnek" },
+  workTimeHint: "Arama, buna uyan fırsatları işaretler.",
   remove: "Kaldır",
 
   cv: "Özel CV",

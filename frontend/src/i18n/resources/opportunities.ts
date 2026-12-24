@@ -137,6 +137,32 @@ const en = {
   },
   institutionUnknown: "Institution",
   boardLink: "Questions & Discussions",
+
+  institution: {
+    aboutTitle: (name: string) => `About ${name}`,
+    kinds: {
+      university: "University",
+      hospital: "Hospital",
+      private_company: "Private company",
+      state_institution: "State institution",
+      research_center: "Research center",
+      ngo: "Non-profit organisation",
+      other: "Other",
+    } as Record<string, string>,
+    website: "Website",
+    editTitle: "Your institution",
+    editHint: "Students read this on every opportunity of your institution.",
+    kind: "Institution type",
+    noKind: "Not given",
+    city: "City",
+    about: "About the institution",
+    save: "Save institution",
+    saved: "Institution saved.",
+    saveError: "The institution could not be saved. Check the website (it starts with https://) and try again.",
+    choose: "Institution",
+    chooseHint: "Choose an institution",
+    noInstitutions: "There is no institution yet.",
+  },
 };
 
 type Texts = typeof en;
@@ -279,6 +305,32 @@ const tr: Texts = {
   },
   institutionUnknown: "Kurum",
   boardLink: "Sorular ve Tartışmalar",
+
+  institution: {
+    aboutTitle: (name: string) => `${name} hakkında`,
+    kinds: {
+      university: "Üniversite",
+      hospital: "Hastane",
+      private_company: "Özel şirket",
+      state_institution: "Kamu kurumu",
+      research_center: "Araştırma merkezi",
+      ngo: "Sivil toplum kuruluşu",
+      other: "Diğer",
+    },
+    website: "Web sitesi",
+    editTitle: "Kurumunuz",
+    editHint: "Öğrenciler bunu kurumunuzun her fırsatında okur.",
+    kind: "Kurum türü",
+    noKind: "Belirtilmedi",
+    city: "Şehir",
+    about: "Kurum hakkında",
+    save: "Kurumu kaydet",
+    saved: "Kurum kaydedildi.",
+    saveError: "Kurum kaydedilemedi. Web sitesini (https:// ile başlar) kontrol edip tekrar deneyin.",
+    choose: "Kurum",
+    chooseHint: "Bir kurum seçin",
+    noInstitutions: "Henüz kurum yok.",
+  },
 };
 
 export const texts = { tr, en };

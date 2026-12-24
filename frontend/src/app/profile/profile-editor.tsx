@@ -32,6 +32,7 @@ import {
   type EducationEntry,
   type LanguageEntry,
   type ProfileData,
+  type ProfilePreferences,
   type ProfileFieldError,
   type ProfileOut,
   type ProjectEntry,
@@ -1194,10 +1195,12 @@ export function ProfileEditor({
           opportunity_types: termsDraft(
             value.opportunity_types,
           ),
+          work_time: value.work_time ?? "",
         })}
         toValue={(draft) => ({
           locations: termsValue(draft.locations),
           opportunity_types: termsValue(draft.opportunity_types),
+          work_time: (draft.work_time || null) as ProfilePreferences["work_time"],
         })}
         busy={busy}
         onSave={save}
@@ -1223,6 +1226,23 @@ export function ProfileEditor({
                 change({ ...draft, opportunity_types })
               }
             />
+
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="profile-work-time" className="text-sm font-medium">{t.workTime}</label>
+              <select
+                id="profile-work-time"
+                aria-describedby="profile-work-time-hint"
+                value={draft.work_time}
+                onChange={(e) => change({ ...draft, work_time: e.target.value })}
+                className="min-h-11 w-full min-w-0 rounded-lg border border-[var(--input-border)] bg-[var(--surface)] px-3 py-2 text-sm"
+              >
+                <option value="">{t.workTimeAny}</option>
+                {(["full_time", "part_time", "flexible"] as const).map((w) => (
+                  <option key={w} value={w}>{t.workTimes[w]}</option>
+                ))}
+              </select>
+              <p id="profile-work-time-hint" className="text-sm text-[var(--muted)]">{t.workTimeHint}</p>
+            </div>
           </>
         )}
       </SectionEditor>
