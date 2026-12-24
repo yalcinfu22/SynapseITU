@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -32,7 +33,12 @@ from app.cv_summary.local_backend import LOCAL_CV_BASE_URL
 from app.cv_summary.runtime import CvSummaryConfig
 from app.errors import ApiError
 from app.main import create_app
-from app.outbox import PostgresOutbox, enqueue_file_erasure, enqueue_verification
+from app.outbox import (
+    PostgresOutbox,
+    enqueue_file_erasure,
+    enqueue_notification,
+    enqueue_verification,
+)
 from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_erasure import read_cv_erasure_obligations
 from app.profiles.cv_storage import STORAGE_ID_FILENAME, LocalPrivateCvStorage
@@ -177,8 +183,28 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
     pair = await login(sessions, STUDENT)
     another = await login(sessions, STUDENT)
     object_id = uuid4()
+    export_id = uuid4()
+    running_export_id = uuid4()
     async with sessions.begin() as db:
         await enqueue_verification(db, STUDENT.id)
+        await db.execute(
+            text("""INSERT INTO data_export_jobs
+                (id,user_id,state,filename,content,finished_at,expires_at)
+                VALUES (:id,:uid,'ready','data.zip',:content,now(),now()+interval '1 day')"""),
+            {"id": export_id, "uid": STUDENT.id, "content": b"synthetic zip"},
+        )
+        await db.execute(
+            text("""INSERT INTO data_export_jobs (id,user_id,claim_id,attempt_count)
+                    VALUES (:id,:uid,:claim,1)"""),
+            {"id": running_export_id, "uid": STUDENT.id, "claim": uuid4()},
+        )
+        await enqueue_notification(
+            db,
+            "data_export.finished",
+            json.dumps(
+                {"recipient_id": str(STUDENT.id), "job_id": str(export_id), "outcome": "ready"}
+            ),
+        )
         await db.execute(
             text("""
             INSERT INTO notification_preferences(user_id,event_type,enabled) VALUES (:id,'answers',false)
@@ -207,6 +233,7 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
             ("chat_turn_receipts", "student_id"),
             ("applications", "student_id"),
             ("interest_requests", "student_id"),
+            ("data_export_jobs", "user_id"),
         ]:
             assert (
                 await db.scalar(
@@ -220,6 +247,11 @@ async def test_account_erasure_cascades_and_scrubs_pending_intent(erasure_sessio
             SELECT payload IS NULL AND subject_id IS NULL AND outcome='recipient_unavailable'
             FROM outbox_events WHERE topic='auth.verification_requested'
         """)
+        )
+        assert await db.scalar(
+            text("""SELECT payload IS NULL AND subject_id IS NULL
+                          AND outcome='recipient_unavailable'
+                    FROM outbox_events WHERE topic='data_export.finished'""")
         )
         assert await db.scalar(text("SELECT object_id FROM account_erasure_files")) == object_id
 
@@ -695,24 +727,19 @@ async def test_shared_file_outbox_dispatch_and_exhaustion(erasure_sessions):
 
 
 async def test_erasure_migration_preserves_existing_outbox_topics():
-    topics = (
-        "application.status_changed",
-        "application.submitted",
-        "board.answer_created",
-        "interest.changed",
-        "deadline.approaching",
-        "moderation.outcome",
-        "boost.settled",
-        "auth.verification_requested",
-        "auth.reset_requested",
-        "university_import.failed",
-        "notification.email",
-    )
     name = new_database(None)
     try:
         alembic(name, "upgrade", "head")
         conn = await asyncpg.connect(url(name))
         try:
+            definition = await conn.fetchval("""
+                SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE conrelid = 'outbox_events'::regclass
+                  AND conname = 'outbox_events_topic_check'
+            """)
+            assert definition is not None
+            topics = tuple(re.findall(r"'([^']+)'::text", definition))
+            assert topics and "data_export.finished" in topics
 
             async def insert_topic(prefix, topic):
                 await conn.execute(
