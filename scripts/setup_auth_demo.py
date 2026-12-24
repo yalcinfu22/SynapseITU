@@ -8,6 +8,10 @@ from pathlib import Path
 KEY_NAMES = ("AUTH_SIGNING_KEY", "AUTH_RESET_DELIVERY_KEY")
 
 
+class SetupValidationError(ValueError):
+    """Validation failure with a safe diagnostic message."""
+
+
 def prepare_keys(existing: dict[str, str]) -> dict[str, str]:
     """Preserve configured keys and generate only missing ones."""
     keys = {}
@@ -15,11 +19,11 @@ def prepare_keys(existing: dict[str, str]) -> dict[str, str]:
     for name in KEY_NAMES:
         value = existing.get(name, "")
         if value and len(value.encode("utf-8")) < 32:
-            raise ValueError(f"{name} must contain at least 32 bytes.")
+            raise SetupValidationError(f"{name} must contain at least 32 bytes.")
         keys[name] = value or secrets.token_hex(32)
 
     if keys[KEY_NAMES[0]] == keys[KEY_NAMES[1]]:
-        raise ValueError("Authentication and reset keys must be different.")
+        raise SetupValidationError("Authentication and reset keys must be different.")
 
     return keys
 
@@ -85,7 +89,7 @@ def update_env_text(
         matches = list(re.finditer(pattern, content))
 
         if len(matches) > 1:
-            raise ValueError(f"Duplicate configuration for {name}.")
+            raise SetupValidationError(f"Duplicate configuration for {name}.")
 
         if existing.get(name):
             continue
@@ -93,7 +97,7 @@ def update_env_text(
         if matches:
             match = matches[0]
             if match.group().split("=", 1)[1].strip() not in ("", '""', "''"):
-                raise ValueError(f"Cannot safely replace {name}.")
+                raise SetupValidationError(f"Cannot safely replace {name}.")
             content = (
                 content[:match.start()]
                 + f"{name}={keys[name]}"
@@ -136,7 +140,9 @@ def ensure_fresh_project(
         if result.stdout.strip():
             raise RuntimeError(
                 f"Project {project} already has containers or volumes. "
-                "Existing deployment preserved."
+                "Existing deployment preserved. "
+                "Use --project <new-name> for a fresh project "
+                "with available ports."
             )
 
 
@@ -158,7 +164,9 @@ def ensure_fresh_project(
 
     if existing_volumes.intersection(expected_volumes):
         raise RuntimeError(
-            "Existing named Docker volumes detected. Deployment refused."
+            "Existing named Docker volumes detected. Deployment refused. "
+            "Use --project <new-name> for a fresh project "
+            "with available ports."
         )
 
 
@@ -167,7 +175,7 @@ def write_env_update(path: Path, existing: dict[str, str]) -> bool:
     import tempfile
 
     if path.is_symlink() or not path.is_file():
-        raise ValueError("Expected a regular environment file.")
+        raise SetupValidationError("Expected a regular environment file.")
 
     original = path.read_bytes()
     updated = update_env_text(
@@ -225,17 +233,17 @@ def required_demo_ports(config: dict) -> set[int]:
     for name in ("db", "mailpit", "backend", "frontend", "proxy"):
         for mapping in config["services"][name].get("ports", []):
             if mapping.get("protocol", "tcp") != "tcp":
-                raise ValueError("Unsupported demo port protocol.")
+                raise SetupValidationError("Unsupported demo port protocol.")
 
             published = str(mapping.get("published", ""))
 
             if not published.isdecimal():
-                raise ValueError("Unsupported published port configuration.")
+                raise SetupValidationError("Unsupported published port configuration.")
 
             port = int(published)
 
             if not 1 <= port <= 65535:
-                raise ValueError("Invalid published port.")
+                raise SetupValidationError("Invalid published port.")
 
             ports.add(port)
 
@@ -288,10 +296,10 @@ def validate_backend_keys(config: dict) -> None:
     for name in KEY_NAMES:
         value = environment.get(name)
         if not isinstance(value, str) or len(value.encode("utf-8")) < 32:
-            raise ValueError(f"Backend requires a valid {name}.")
+            raise SetupValidationError(f"Backend requires a valid {name}.")
 
     if environment[KEY_NAMES[0]] == environment[KEY_NAMES[1]]:
-        raise ValueError("Backend authentication keys must be different.")
+        raise SetupValidationError("Backend authentication keys must be different.")
 
 
 def execute_startup(commands: list[list[str]]) -> None:
@@ -366,11 +374,11 @@ def main() -> None:
                     )
 
         if path.is_symlink():
-            raise ValueError("Symbolic environment files are unsupported.")
+            raise SetupValidationError("Symbolic environment files are unsupported.")
 
         if path.exists():
             if not path.is_file():
-                raise ValueError("Expected a regular environment file.")
+                raise SetupValidationError("Expected a regular environment file.")
             existing = read_compose_environment(args.wsl_distro)
             write_env_update(path, existing)
         else:
@@ -403,7 +411,7 @@ def main() -> None:
 
         print("Authentication demo started successfully.")
 
-    except RuntimeError as error:
+    except (RuntimeError, SetupValidationError) as error:
         raise SystemExit(f"Setup stopped: {error}") from None
     except (ValueError, OSError,
             KeyError, subprocess.CalledProcessError):

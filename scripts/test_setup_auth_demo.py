@@ -34,7 +34,9 @@ class AuthDemoSetupTests(unittest.TestCase):
         self.assertEqual(prepare_keys(existing), existing)
 
     def test_reject_short_key(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(
+            ValueError, "AUTH_SIGNING_KEY must contain at least 32 bytes"
+        ):
             prepare_keys({"AUTH_SIGNING_KEY": "short"})
 
     def test_reject_identical_keys(self):
@@ -77,7 +79,9 @@ class AuthDemoSetupTests(unittest.TestCase):
     def test_existing_project_rejected(self):
         response = CompletedProcess([], 0, "container-id\n", "")
         with patch("subprocess.run", return_value=response):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(
+                RuntimeError, "Use --project <new-name>"
+            ):
                 ensure_fresh_project("demo-test")
 
     def test_unlabeled_volume_rejected(self):
@@ -87,7 +91,9 @@ class AuthDemoSetupTests(unittest.TestCase):
             CompletedProcess([], 0, "demo-test_db-data\n", ""),
         ]
         with patch("subprocess.run", side_effect=responses):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(
+                RuntimeError, "Use --project <new-name>"
+            ):
                 ensure_fresh_project("demo-test")
 
     def test_custom_port_conflict(self):

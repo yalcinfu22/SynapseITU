@@ -31,6 +31,15 @@ Automated startup is intended for fresh local deployments only.
 It refuses existing Compose projects and detected conflicting Docker
 resources. It never automatically deletes containers or volumes.
 
+If the default project (synapseitu) already exists, choose an unused
+project name:
+
+    python3 scripts/setup_auth_demo.py --start --project synapseitu-demo
+
+For WSL, also include --wsl-distro DISTRO_NAME.
+A different project name does not resolve occupied ports. The required
+ports must still be available.
+
 If startup fails, inspect the reported stage before attempting recovery.
 
 Institutional domain configuration and administrator provisioning
@@ -55,7 +64,6 @@ Existing environment files should use simple dotenv assignments.
 Complex multiline configurations are not supported reliably.
 
 ## Manual setup
-
 
 Set a local `AUTH_SIGNING_KEY` of at least 32 bytes, then run
 `docker compose -f compose.yml -f compose.auth-demo.yml up --build`.
