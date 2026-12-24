@@ -71,7 +71,7 @@ class Jobs:
 
     async def blocking(self, user_id):
         job = self.last.get(user_id)
-        return job if job is not None and job.state != "failed" else None
+        return job
 
     async def start(self, user_id):
         if self.gone:
@@ -289,12 +289,14 @@ def test_a_ready_export_shows_until_when_it_can_be_downloaded():
     assert datetime.fromisoformat(body["expires_at"]) == expires
 
 
-def test_a_failed_export_does_not_make_the_user_wait():
+def test_a_failed_export_also_makes_the_user_wait_24_hours():
     jobs = Jobs()
     jobs.last[USER.id] = ExportJob(uuid4(), "failed", NOW, NOW)
     route = Route(service(Exporter(), jobs=jobs))
-    assert route.client.get("/data-exports/latest").json()["next_export_at"] is None
-    assert route.post({"password": PASSWORD}).status_code == 202
+    body = route.client.get("/data-exports/latest").json()
+    assert datetime.fromisoformat(body["next_export_at"]) == NOW + timedelta(hours=24)
+    resp = route.post({"password": PASSWORD})
+    assert (resp.status_code, resp.json()["error"]["code"]) == (429, "export_rate_limited")
 
 
 def test_the_file_is_given_only_to_its_user():

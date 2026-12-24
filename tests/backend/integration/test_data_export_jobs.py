@@ -165,7 +165,8 @@ def test_a_failing_export_is_tried_three_times_then_reported(database):
             retry_now(database)
 
         latest = client.get("/data-exports/latest").json()
-        assert latest["state"] == "failed" and latest["next_export_at"] is None
+        assert latest["state"] == "failed"
+        assert latest["next_export_at"] == job["next_export_at"]
         assert exporter.calls == 3
         [row] = jobs_of(database, ayse.id)
         assert (row["attempt_count"], row["has_file"]) == (3, False)
@@ -173,8 +174,9 @@ def test_a_failing_export_is_tried_three_times_then_reported(database):
         resp = client.get(f"/data-exports/{job['id']}/file")
         assert (resp.status_code, resp.json()["error"]["code"]) == (409, "export_not_ready")
 
-        # A failed export does not count against the 24 hours.
-        assert client.post("/data-exports", json={"password": PASSWORD}).status_code == 202
+        # A failed export also counts: one export in 24 hours (#253).
+        resp = client.post("/data-exports", json={"password": PASSWORD})
+        assert (resp.status_code, resp.json()["error"]["code"]) == (429, "export_rate_limited")
 
 
 def test_a_second_attempt_can_succeed(database):
@@ -279,6 +281,42 @@ async def test_a_lost_lease_gives_the_job_to_the_next_claim(database):
             bora.id,
         )
         assert outbox["outcome"] == "failed"
+    finally:
+        await engine.dispose()
+
+
+async def test_a_file_at_its_expiry_is_expired_and_never_an_error(database):
+    ayse = user(database)
+    engine = create_engine(url(database))
+    try:
+        jobs = SqlExportJobs(session_factory(engine))
+        job = await jobs.start(ayse.id)
+        assert await jobs.complete(await jobs.claim(), "data.zip", b"zip")
+        [row] = jobs_of(database, ayse.id)
+        # One time for both: exactly 24 hours.
+        assert row["expires_at"] - row["finished_at"] == timedelta(hours=24)
+
+        query(
+            database,
+            "UPDATE data_export_jobs SET expires_at = clock_timestamp() + interval '300 ms' "
+            "WHERE id = $1",
+            job.id,
+        )
+        assert (await jobs.download(ayse.id, job.id)).state == "ready"
+        # Read again and again while the expiry passes: ready with its file, or expired.
+        for _ in range(40):
+            got = await jobs.download(ayse.id, job.id)
+            assert (got.state, got.content) in {("ready", b"zip"), ("expired", None)}
+            await asyncio.sleep(0.02)
+        assert (await jobs.download(ayse.id, job.id)).state == "expired"
+
+        # At its expiry exactly, the file is expired.
+        query(
+            database,
+            "UPDATE data_export_jobs SET expires_at = clock_timestamp() WHERE id = $1",
+            job.id,
+        )
+        assert (await jobs.download(ayse.id, job.id)).state == "expired"
     finally:
         await engine.dispose()
 

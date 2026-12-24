@@ -120,8 +120,17 @@ it("tells the user when the file has expired and shows the new state", async () 
   expect(saved).toEqual([]);
 });
 
-it("lets the user start again after a failed export", async () => {
-  server({ latest: [{ ...PREPARING, state: "failed", next_export_at: null }] });
+it("makes the user wait 24 hours also after a failed export", async () => {
+  server({ latest: [{ ...PREPARING, state: "failed" }] });
+  show();
+  expect(await screen.findByText(t.failed)).toBeTruthy();
+  expect(await screen.findByText(t.nextAt(formatDateTime(LATER, "en")))).toBeTruthy();
+  expect(screen.queryByLabelText(new RegExp(t.password))).toBeNull();
+});
+
+it("lets the user start again 24 hours after a failed export", async () => {
+  const past = new Date(Date.now() - 1000).toISOString();
+  server({ latest: [{ ...PREPARING, state: "failed", next_export_at: past }] });
   show();
   expect(await screen.findByText(t.failed)).toBeTruthy();
   expect(await passwordField()).toBeTruthy();
@@ -146,7 +155,7 @@ it("knows when a new export can start", () => {
   const now = new Date();
   expect(canStart(null, now)).toBe(true);
   expect(canStart(PREPARING, now)).toBe(false);
-  expect(canStart({ ...PREPARING, next_export_at: null }, now)).toBe(true);
+  expect(canStart({ ...PREPARING, state: "failed" }, now)).toBe(false);
   expect(canStart({ ...PREPARING, next_export_at: new Date(now.getTime() - 1).toISOString() }, now)).toBe(true);
 });
 

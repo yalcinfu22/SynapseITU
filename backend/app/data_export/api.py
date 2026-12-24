@@ -34,19 +34,18 @@ class ExportJobOut(BaseModel):
     finished_at: datetime | None
     # Until when the file can be downloaded (a ready export).
     expires_at: datetime | None
-    # When the user can start the next export; a failed export does not wait.
-    next_export_at: datetime | None
+    # When the user can start the next export: 24 hours after this one, also a failed one.
+    next_export_at: datetime
 
     @classmethod
     def of(cls, job: ExportJob) -> "ExportJobOut":
-        waits = job.state != "failed"
         return cls(
             id=job.id,
             state=job.state,
             created_at=job.created_at,
             finished_at=job.finished_at,
             expires_at=job.expires_at if job.state == "ready" else None,
-            next_export_at=job.created_at + EXPORT_INTERVAL if waits else None,
+            next_export_at=job.created_at + EXPORT_INTERVAL,
         )
 
 
@@ -75,8 +74,8 @@ async def start_my_data_export(
     service: Annotated[DataExportService, Depends(get_data_export_service)],
 ) -> ExportJobOut:
     """Every logged-in role exports its own data. A wrong password is 422 ``invalid_password``;
-    a second export within 24 hours is 429 ``export_rate_limited`` (a failed one does not
-    count). The user is notified when the zip is ready."""
+    a second export within 24 hours is 429 ``export_rate_limited``, also after a failed
+    one. The user is notified when the zip is ready."""
     job = await service.start(user, body.password.get_secret_value())
     response.headers["Cache-Control"] = "no-store"
     return ExportJobOut.of(job)

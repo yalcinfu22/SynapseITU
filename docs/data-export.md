@@ -31,8 +31,8 @@ file is ready and downloads it from the account page for 24 hours.
 | | 401 `not_authenticated` | No login, or the account no longer exists. |
 | | 403 `account_suspended` | A suspended account (the shared rule of every route). |
 | | 422 `invalid_password` | Wrong password; field `password`. A missing password is `validation_failed`. |
-| | 429 `export_rate_limited` | The user started an export in the last 24 hours that did not fail. Checked before the password. |
-| `GET /data-exports/latest` | 200 | The user's last job, or `null`. `expires_at`: until when a ready file can be downloaded. `next_export_at`: when the next export can start (`null` after a failure). |
+| | 429 `export_rate_limited` | The user started an export in the last 24 hours, also one that failed. Checked before the password. |
+| `GET /data-exports/latest` | 200 | The user's last job, or `null`. `expires_at`: until when a ready file can be downloaded. `next_export_at`: when the next export can start, 24 hours after the last one. |
 | `GET /data-exports/{id}/file` | 200 | The zip. |
 | | 404 `export_not_found` | Another user's job, or no such job. An anonymous request is 401. |
 | | 409 `export_not_ready` | The job is in preparation, or it failed. |
@@ -46,9 +46,10 @@ No AI provider is called and no AI allowance is used.
 `data_export_jobs` (migration `data_export_jobs`): `preparing` → `ready` → `expired`, or
 `preparing` → `failed`.
 
-- **One export per user per 24 hours.** A job of the last 24 hours that did not fail stops a new
-  start. The start locks the user's row, so two starts at the same moment give one job, also
-  with several backend processes.
+- **One export per user per 24 hours.** A job of the last 24 hours stops a new start, also a
+  failed one (#253): a failing export is not built again and again. The start locks the
+  user's row, so two starts at the same moment give one job, also with several backend
+  processes.
 - **Lease and retries (NFR-18).** A claim takes one job with `FOR UPDATE SKIP LOCKED`, counts an
   attempt and holds the job for 10 minutes, the rule of the outbox. A worker that stops in the
   middle gives the job back when the lease ends; a result that comes after the lease ended is
@@ -60,7 +61,9 @@ No AI provider is called and no AI allowance is used.
   user can read it, through the download route. This keeps one rule with several backend
   processes and needs no shared volume.
 - **Expiry.** Each pass of the worker removes the files that were ready 24 hours ago (the job
-  stays, as `expired`); the download also answers 410 before the cleanup has run.
+  stays, as `expired`); the download also answers 410 before the cleanup has run. One time
+  decides each read and each finish: `expires_at` is exactly 24 hours after `finished_at`, and
+  a file at its expiry is expired, never an error.
 - **Account deletion.** The jobs belong to the user (`ON DELETE CASCADE`), so deleting the
   account removes its jobs and files. A job that is built during the deletion cannot keep its
   file: its row is gone, so the result is dropped.

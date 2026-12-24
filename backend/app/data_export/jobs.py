@@ -29,7 +29,7 @@ MAX_ATTEMPTS = 3
 LEASE = timedelta(minutes=10)
 # Waits after the first and the second failed attempt.
 RETRY_DELAYS = (timedelta(seconds=30), timedelta(minutes=2))
-# One export for each user in this time; a failed one does not count.
+# One export for each user in this time, also when it failed (#253).
 EXPORT_INTERVAL = timedelta(hours=24)
 # The file of a finished export is removed this long after it is ready.
 FILE_LIFETIME = timedelta(hours=24)
@@ -104,7 +104,7 @@ class SqlExportJobs:
         return None if row is None else _job(row)
 
     async def blocking(self, user_id: UUID) -> ExportJob | None:
-        """The export of the last 24 hours that stops a new one: any but a failed one."""
+        """The export of the last 24 hours that stops a new one, in any state."""
         async with self._sessions() as db:
             return await self._blocking(db, user_id)
 
@@ -115,7 +115,7 @@ class SqlExportJobs:
                 await db.execute(
                     text(f"""
                     SELECT {_COLUMNS} FROM data_export_jobs
-                    WHERE user_id = :uid AND state <> 'failed'
+                    WHERE user_id = :uid
                       AND created_at > clock_timestamp() - CAST(:interval AS interval)
                     ORDER BY created_at DESC, id DESC LIMIT 1
                 """),
@@ -197,12 +197,15 @@ class SqlExportJobs:
         another claim owns the job, or the account was deleted with its jobs."""
         async with self._sessions.begin() as db:
             user_id = await db.scalar(
+                # One time for the lease check, finished_at and expires_at.
                 text("""
+                    WITH n AS (SELECT clock_timestamp() AS at)
                     UPDATE data_export_jobs SET state = 'ready', filename = :filename,
-                        content = :content, claim_id = NULL, finished_at = clock_timestamp(),
-                        expires_at = clock_timestamp() + CAST(:lifetime AS interval)
+                        content = :content, claim_id = NULL, finished_at = n.at,
+                        expires_at = n.at + CAST(:lifetime AS interval)
+                    FROM n
                     WHERE id = :id AND claim_id = :token AND state = 'preparing'
-                      AND available_at > clock_timestamp()
+                      AND available_at > n.at
                     RETURNING user_id
                 """),
                 {
@@ -259,16 +262,19 @@ class SqlExportJobs:
 
     async def download(self, user_id: UUID, job_id: UUID) -> StoredFile | None:
         """The file of the user's own job; None for a job of another user or none at all.
-        A ready file past its time counts as expired, also before the cleanup has run."""
+        A ready file past its time counts as expired, also before the cleanup has run. One
+        time decides both the state and the content, and a ready row without content (which
+        the table does not allow) also counts as expired, never as an error."""
         async with self._sessions() as db:
             row = (
                 (
                     await db.execute(
                         text("""
-                        SELECT state, filename, expires_at <= clock_timestamp() AS past,
-                            CASE WHEN state = 'ready' AND expires_at > clock_timestamp()
+                        WITH n AS (SELECT clock_timestamp() AS at)
+                        SELECT state, filename,
+                            CASE WHEN state = 'ready' AND expires_at > n.at
                                 THEN content END AS content
-                        FROM data_export_jobs WHERE id = :id AND user_id = :uid
+                        FROM data_export_jobs, n WHERE id = :id AND user_id = :uid
                     """),
                         {"id": job_id, "uid": user_id},
                     )
@@ -278,7 +284,7 @@ class SqlExportJobs:
             )
         if row is None:
             return None
-        if row["state"] == "ready" and row["past"]:
+        if row["state"] == "ready" and row["content"] is None:
             return StoredFile("expired")
         if row["state"] != "ready":
             return StoredFile(row["state"])

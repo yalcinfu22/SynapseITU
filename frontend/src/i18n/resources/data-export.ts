@@ -19,7 +19,7 @@ export const texts = {
     download: "Zip dosyasını indir",
     downloading: "İndiriliyor…",
     downloaded: "Dosyanız indirildi.",
-    failed: "Son dışa aktarımınız hazırlanamadı. Yeniden başlatabilirsiniz.",
+    failed: "Son dışa aktarımınız hazırlanamadı.",
     expired: "Son dışa aktarımınızın süresi doldu.",
     nextAt: (when: string) => `Yeni bir dışa aktarımı ${when} sonrasında başlatabilirsiniz.`,
     errors: {
@@ -50,7 +50,7 @@ export const texts = {
     download: "Download the zip file",
     downloading: "Downloading…",
     downloaded: "Your file was downloaded.",
-    failed: "Your last export could not be prepared. You can start it again.",
+    failed: "Your last export could not be prepared.",
     expired: "Your last export has expired.",
     nextAt: (when: string) => `You can start a new export after ${when}.`,
     errors: {

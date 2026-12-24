@@ -153,7 +153,7 @@ export function DataExport({ pollMs = POLL_MS }: { pollMs?: number }) {
           </Button>
         </form>
       ) : (
-        loaded && job?.next_export_at && (
+        loaded && job && (
           <p className="text-sm text-[var(--muted)]">{t.nextAt(when(job.next_export_at))}</p>
         )
       )}

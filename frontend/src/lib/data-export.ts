@@ -14,7 +14,7 @@ export interface ExportJob {
   /** Until when a ready file can be downloaded. */
   expires_at: string | null;
   /** When the next export can start; null when it can start now (after a failure). */
-  next_export_at: string | null;
+  next_export_at: string; // 24 hours after this export, also a failed one
 }
 
 export interface DataExport {
@@ -39,7 +39,7 @@ export function downloadDataExport(request: Request, id: string): Promise<DataEx
 
 /** Whether a new export can start at ``now``. */
 export function canStart(job: ExportJob | null, now: Date): boolean {
-  return job === null || job.next_export_at === null || new Date(job.next_export_at) <= now;
+  return job === null || new Date(job.next_export_at) <= now;
 }
 
 export function exportBlob(data: DataExport): Blob {

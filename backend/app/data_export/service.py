@@ -98,9 +98,9 @@ class DataExportService:
         return self._jobs
 
     async def start(self, user: CurrentUser, password: str) -> ExportJob:
-        """429 ``export_rate_limited`` when an export of the last 24 hours exists (a failed
-        one does not count). The check comes before the password: Argon2id is the costly
-        part. The job store checks again under a lock, so two starts give one job."""
+        """429 ``export_rate_limited`` when an export of the last 24 hours exists, also a
+        failed one. The check comes before the password: Argon2id is the costly part.
+        The job store checks again under a lock, so two starts give one job."""
         jobs = self._job_store()
         if await jobs.blocking(user.id) is not None:
             raise _rate_limited()
