@@ -8,6 +8,8 @@ from postgres import add_user, drop_database, new_database, query, requires_post
 
 from app.auth.current_user import CurrentUser, authenticate
 from app.boards.service import NoBoardEvents
+from app.credits.ledger import CreditError, InactiveRewardIdentity
+from app.credits.service import PostgresCredits
 from app.main import create_app
 
 pytestmark = requires_postgres
@@ -148,3 +150,88 @@ def test_failed_downstream_event_rolls_back_post_and_credit(database):
     assert query(database, "SELECT count(*) FROM posts WHERE author_id=$1", user.id)[0][0] == 0
     assert query(database, "SELECT count(*) FROM credit_reward_events")[0][0] == 0
     assert query(database, "SELECT count(*) FROM credit_transactions")[0][0] == 0
+
+
+@pytest.mark.parametrize(
+    "failure,status,code",
+    [
+        (
+            InactiveRewardIdentity("Reward recipient is no longer active"),
+            409,
+            "vote_reward_unavailable",
+        ),
+        (
+            InactiveRewardIdentity("Reward voter is no longer active"),
+            409,
+            "vote_reward_unavailable",
+        ),
+        (
+            CreditError("Unrelated ledger failure"),
+            500,
+            "internal_error",
+        ),
+    ],
+)
+def test_failed_upvote_reward_rolls_back(database, monkeypatch, failure, status, code):
+    asker, answerer = student(database), student(database)
+    set_rewards(database)
+    current = {"user": asker}
+    app = create_app(database_url=url(database))
+    app.dependency_overrides[authenticate] = lambda: current["user"]
+
+    original = PostgresCredits.reward_upvote
+
+    async def reject_reward(self, *args, **kwargs):
+        await original(self, *args, **kwargs)
+        raise failure
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        question = create_question(client)
+        current["user"] = answerer
+        response = client.post(f"/posts/{question}/replies", json={"body": "An answer"})
+        assert response.status_code == 201, response.text
+        answer = response.json()["id"]
+        assert balance(client) == 3
+
+        current["user"] = asker
+        with monkeypatch.context() as patch:
+            patch.setattr(PostgresCredits, "reward_upvote", reject_reward)
+            response = client.post(f"/posts/{answer}/votes", json={"value": 1})
+
+        assert response.status_code == status, response.text
+        assert response.json()["error"]["code"] == code
+
+        assert (
+            query(
+                database,
+                "SELECT count(*) FROM post_votes WHERE post_id=$1",
+                UUID(answer),
+            )[0][0]
+            == 0
+        )
+
+        assert (
+            query(
+                database,
+                "SELECT count(*) FROM credit_reward_events WHERE kind='upvote'",
+            )[0][0]
+            == 0
+        )
+
+        assert (
+            query(
+                database,
+                "SELECT count(*) FROM credit_transactions WHERE kind='upvote'",
+            )[0][0]
+            == 0
+        )
+
+        current["user"] = answerer
+        assert balance(client) == 3
+
+        current["user"] = asker
+        response = client.post(f"/posts/{answer}/votes", json={"value": 1})
+        assert response.status_code == 200, response.text
+
+        current["user"] = answerer
+        assert balance(client) == 7

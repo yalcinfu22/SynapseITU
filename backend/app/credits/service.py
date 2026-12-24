@@ -10,7 +10,14 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.credits.allowance import AllowancePolicy
-from app.credits.ledger import CreditError, Transfer, escrow_account, post_transfer, user_account
+from app.credits.ledger import (
+    CreditError,
+    InactiveRewardIdentity,
+    Transfer,
+    escrow_account,
+    post_transfer,
+    user_account,
+)
 
 Reward = Literal["upvote", "acceptance", "profile", "verified_post"]
 
@@ -60,6 +67,10 @@ async def _credit_savepoint(connection) -> AsyncIterator[None]:
 async def _reward(
     connection, user_id: UUID, event_key: str, kind: Reward, policy: CreditSettings
 ) -> int:
+    # Fence deletion even for an existing account and a zero-value reward, where
+    # neither account creation nor a ledger transfer would lock the user row.
+    if not await connection.fetchval("SELECT true FROM users WHERE id=$1 FOR KEY SHARE", user_id):
+        raise InactiveRewardIdentity("Reward recipient is no longer active")
     account = await user_account(connection, user_id)
     amount = {
         "upvote": policy.answer_upvote_reward,
@@ -122,6 +133,12 @@ class PostgresCredits:
         if voter_id == author_id:
             raise CreditError("Users cannot vote for their own answer")
         async with _credit_savepoint(connection):
+            # The upvote key retains the voter ID even though the author receives
+            # the credit. Hold both identities through the caller's transaction.
+            if not await connection.fetchval(
+                "SELECT true FROM users WHERE id=$1 FOR KEY SHARE", voter_id
+            ):
+                raise InactiveRewardIdentity("Reward voter is no longer active")
             return await _reward(
                 connection, author_id, f"upvote:{answer_id}:{voter_id}", "upvote", policy
             )

@@ -114,7 +114,7 @@ async def reply(post_id: UUID, data: ReplyCreate, user: User, service: Service) 
 # --- Votes, best answers and reports (FR-48, FR-49, FR-51) ---
 
 
-@router.post("/posts/{post_id}/votes", responses=error_responses(401, 403, 404, 422, 503))
+@router.post("/posts/{post_id}/votes", responses=error_responses(401, 403, 404, 409, 422, 503))
 async def vote(post_id: UUID, data: VoteCreate, user: User, service: Service) -> VoteOut:
     """Vote +1 or -1. The same value again withdraws the vote; not on one's own post."""
     result = await service.vote(user, post_id, data)
