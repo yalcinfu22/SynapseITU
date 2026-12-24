@@ -80,7 +80,12 @@ class CvExporter:
                 json_file(
                     "cv_summary.json",
                     row["summary"],
-                    Description("Güncel CV özetiniz.", "Your current CV summary."),
+                    Description(
+                        "Güncel CV özetiniz. Varsa paragrafı (highlights) ve çıkarılan ilgi "
+                        "alanlarını (inferred_interests) yapay zekâ üretti.",
+                        "Your current CV summary. Its paragraph (highlights) and inferred "
+                        "interests (inferred_interests), if any, are AI-generated.",
+                    ),
                 )
             )
         return files

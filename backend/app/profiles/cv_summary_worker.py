@@ -6,14 +6,16 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from app.ai_search.ports import FeatureSwitch
-from app.cv_summary.models import CvSummaryResult
+from app.cv_summary.models import CvSummary, CvSummaryResult, MatchingAnswer
 from app.profiles.cv_consent import CvConsentPolicy
 from app.profiles.cv_pdf import CvPdfError, PdfTextExtractor
 from app.profiles.cv_storage import PrivateCvStorage
 from app.profiles.cv_summary_evidence import (
     restrict_summary_to_evidence,
     select_summary_evidence,
+    summary_document_denied,
 )
+from app.profiles.cv_summary_matching import prepare_matching_text, with_matching
 from app.profiles.cv_summary_repository import (
     MAX_SUMMARY_ATTEMPTS,
     CvSummaryGenerator,
@@ -210,7 +212,12 @@ class CvSummaryWorker:
             return await self._release_unused_claim(claim)
 
         evidence = select_summary_evidence(cv_text)
-        if not evidence:
+        # The second call makes the paragraph and the inferred interests. It does not need
+        # the lists, but a denied document gets no call at all. A generator that does not
+        # have the call gives the lists alone.
+        generate_matching = getattr(self._generator, "generate_matching", None)
+        wants_matching = callable(generate_matching) and not summary_document_denied(cv_text)
+        if not evidence and not wants_matching:
             # The immutable document failed local evidence selection. Retrying
             # the identical text cannot help and must never dispatch it.
             return await self._finish(claim, CvSummaryResult(status="unsupported"))
@@ -224,11 +231,12 @@ class CvSummaryWorker:
             return "stale"
 
         admitted = False
+        admissions = 0
         active_dispatch: UUID | None = None
         denial: Literal["disabled", "not_configured", "stale"] | None = None
 
         async def before_attempt() -> bool:
-            nonlocal admitted, denial, active_dispatch
+            nonlocal admitted, admissions, denial, active_dispatch
             if not await self._switches.is_on(SUMMARY_FEATURE):
                 denial = "disabled"
                 return False
@@ -255,6 +263,7 @@ class CvSummaryWorker:
             # Only an admitted attempt may enter the backend. Keep the
             # durable attempt charge if any request has been admitted.
             admitted = True
+            admissions += 1
             return True
 
         async def after_attempt() -> None:
@@ -266,21 +275,64 @@ class CvSummaryWorker:
                     raise RuntimeError("CV summary dispatch receipt is missing.")
             active_dispatch = None
 
-        # The trusted adapter must invoke the guard before each attempt and
-        # settle only after known completion. Exceptions leave receipts intact.
-        result = await self._generator.generate(
-            evidence, before_attempt=before_attempt, after_attempt=after_attempt
-        )
-        if denial == "stale" or not self._policy_matches(claim):
-            return "stale"
-        if denial is not None:
-            if not admitted:
-                return await self._release_unused_claim(claim, outcome=denial)
-            result = CvSummaryResult(status="pending")
-        elif not admitted:
-            # Fail closed if a trusted adapter violates its admission contract.
-            result = CvSummaryResult(status="pending")
-        result = restrict_summary_to_evidence(result, evidence)
+        if evidence:
+            # The trusted adapter must invoke the guard before each attempt and
+            # settle only after known completion. Exceptions leave receipts intact.
+            result = await self._generator.generate(
+                evidence, before_attempt=before_attempt, after_attempt=after_attempt
+            )
+            if denial == "stale" or not self._policy_matches(claim):
+                return "stale"
+            if denial is not None:
+                if not admitted:
+                    return await self._release_unused_claim(claim, outcome=denial)
+                result = CvSummaryResult(status="pending")
+            elif not admitted:
+                # Fail closed if a trusted adapter violates its admission contract.
+                result = CvSummaryResult(status="pending")
+            result = restrict_summary_to_evidence(result, evidence)
+        else:
+            # The person's own CV with no supported list: the lists are empty.
+            result = CvSummaryResult(status="ready", summary=CvSummary(skills=[], interests=[]))
+
+        # The second call: the CV text without contact data and names. It has the same
+        # admission as the first call: the recipient, the switch, the policy and a receipt
+        # before each attempt.
+        if result.summary is not None and wants_matching:
+            source = prepare_matching_text(cv_text, claim.account_name)
+            before_call = admissions
+            answer = await generate_matching(
+                source, before_attempt=before_attempt, after_attempt=after_attempt
+            )
+            if denial == "stale" or not self._policy_matches(claim):
+                return "stale"
+            if denial is not None:
+                if not admitted:
+                    return await self._release_unused_claim(claim, outcome=denial)
+                result = CvSummaryResult(status="pending")
+            elif answer is not None:
+                if admissions == before_call:
+                    # No attempt was admitted, so nothing here came through the guard: a
+                    # text with too little to read, or an adapter that broke its contract.
+                    answer = MatchingAnswer(highlights="", interests=[])
+                result = CvSummaryResult(
+                    status="ready",
+                    summary=with_matching(result.summary, answer, source, claim.account_name),
+                )
+            elif claim.attempt_count < MAX_SUMMARY_ATTEMPTS or not evidence:
+                # The call failed and a later attempt can help. The last attempt keeps the
+                # lists, so a failure of the model does not take them from the student. With
+                # no list there is nothing to keep: the attempts end as exhausted.
+                result = CvSummaryResult(status="pending")
+
+        if (
+            not evidence
+            and result.summary is not None
+            and not (result.summary.highlights or result.summary.inferred_interests)
+        ):
+            # No list, and nothing of the answer passed the checks. The same text gives the
+            # same answer, so there is no next attempt.
+            result = CvSummaryResult(status="unsupported")
 
         # Do not publish an in-flight result if the feature was
         # disabled while generation was running.

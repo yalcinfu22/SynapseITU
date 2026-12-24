@@ -12,7 +12,7 @@ import re
 import unicodedata
 from collections.abc import Iterator
 
-from app.catalogue import Kind, find
+from app.catalogue import ENTRIES, Kind, find
 from app.cv_summary.models import CvSummary, CvSummaryResult
 
 MAX_SOURCE_CHARS = 100_000
@@ -55,6 +55,35 @@ _HEADINGS = {
             "teknik yetkinlikler",
             "teknolojiler",
             "araçlar",
+            "computer skills",
+            "software skills",
+            "programming skills",
+            "it skills",
+            "digital skills",
+            "professional skills",
+            "key skills",
+            "hard skills",
+            "laboratory skills",
+            "engineering skills",
+            "skills summary",
+            "software",
+            "software knowledge",
+            "computer proficiency",
+            "core competencies",
+            "competencies",
+            "areas of expertise",
+            "bilgisayar becerileri",
+            "bilgisayar bilgisi",
+            "bilgisayar programları",
+            "yazılım becerileri",
+            "yazılım bilgisi",
+            "mesleki beceriler",
+            "laboratuvar becerileri",
+            "kullandığım programlar",
+            "programlar",
+            "bilgi ve beceriler",
+            "beceri ve yetenekler",
+            "bilgisayar yetkinlikleri",
         ),
         "Skills",
     ),
@@ -68,6 +97,11 @@ _HEADINGS = {
             "ilgi alanlarım",
             "araştırma alanları",
             "araştırma ilgi alanları",
+            "academic interests",
+            "araştırma ilgileri",
+            "akademik ilgi alanları",
+            "hobbies and interests",
+            "interests and hobbies",
         ),
         "Interests",
     ),
@@ -120,14 +154,32 @@ _HEADINGS = {
             "hobiler",
             "etkinlikler",
             "gönüllülük",
+            "language skills",
+            "yabancı dil becerileri",
+            "dil becerileri",
+            "yabancı dil",
+            "soft skills",
+            "kişisel özellikler",
         ),
         _OTHER,
     ),
 }
 _HEADINGS = {_fold(name): section for name, section in _HEADINGS.items()}
-# In a skills section, "Languages: Python, Java" is a sub-label, not the heading of the spoken
-# languages. The heading of the spoken languages stands alone, with no colon.
-_SUB_LABELS = frozenset(_fold(name) for name in ("languages", "diller"))
+# In a skills section, "Languages: Python, Java" and "Soft skills: teamwork" are sub-labels: the
+# section goes on after them. As a heading they stand alone, with no colon.
+_SUB_LABELS = frozenset(
+    _fold(name)
+    for name in (
+        "languages",
+        "diller",
+        "language skills",
+        "yabancı dil becerileri",
+        "dil becerileri",
+        "yabancı dil",
+        "soft skills",
+        "kişisel özellikler",
+    )
+)
 
 # The document is not the person's own CV, or it carries an instruction for the model.
 # One match anywhere denies the whole document.
@@ -263,6 +315,12 @@ _ITEM_BREAK = re.compile(r"[,;|•·()]")
 _PART_BREAK = re.compile(r"\s*(?:/|&|\band\b|\bve\b)\s*")
 _ENDS_SENTENCE = re.compile(r"[.!?…]['\")\]]?\s*$")
 _VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*\+?$")
+_LIST_SEPARATOR = re.compile(r"[,;|•·]")
+# Single capital letters with a space between them: "S K I L L S".
+_SPACED_LETTERS = re.compile(r"[A-ZÇĞİÖŞÜ&](?:\s+[A-ZÇĞİÖŞÜ&]){2,}")
+_JOINED_HEADINGS = {name.replace(" ", ""): name for name in _HEADINGS}
+_MAX_HEADING_WORDS = max(len(name.split()) for name in _HEADINGS)
+_MAX_SPELLING_WORDS = max(len(s.split()) for term in ENTRIES for s in term.spellings)
 
 
 def _fold_lines(text: str) -> str:
@@ -383,6 +441,12 @@ def _heading(line: str) -> tuple[str | None, str]:
     return section, values
 
 
+def has_doubt(line: str) -> bool:
+    """A word of doubt is in this line, or its label names another person ("Friend: ..."): the
+    rule that takes a sentence of evidence away."""
+    return _DOUBT.search(_fold_lines(line)) is not None or names_another_person(line)
+
+
 def heading_section(line: str) -> str | None:
     """The section that a heading alone on its line opens: "Skills", "Interests" or "other".
     None for a line that is not a known heading, or that carries its list on the line."""
@@ -404,8 +468,69 @@ def _looks_like_heading(line: str) -> bool:
     )
 
 
+def tag_texts(kind: Kind, line: str) -> list[str]:
+    """The items of a line of tags with only spaces between them ("Python Java React"), as the
+    line writes them.
+
+    Every word must be a part of an entry, the longest spelling first. One other word and the
+    line gives nothing: so a sentence never counts.
+    """
+    words = line.split()
+    tags: list[str] = []
+    start = 0
+    while start < len(words):
+        for size in range(min(_MAX_SPELLING_WORDS, len(words) - start), 0, -1):
+            tag = " ".join(words[start : start + size])
+            if find(kind, tag) is not None:
+                tags.append(tag)
+                start += size
+                break
+        else:
+            return []
+    return tags
+
+
+def _tags(kind: Kind, line: str) -> list[str]:
+    """The catalogue names of the items of a line of tags."""
+    return [term.name for tag in tag_texts(kind, line) if (term := find(kind, tag)) is not None]
+
+
+def with_heading_form(line: str, doubt: bool) -> str:
+    """The line in a form that ``_heading`` reads, for two layouts of a PDF:
+
+    - a heading with a space between its letters ("S K I L L S");
+    - a row of a table: a known heading in capital letters and its text on one line ("SKILLS
+      Python, Java"). A skills or interests row must be a list with an entry of the catalogue,
+      and have no doubt. A row of another section ("EXPERIENCE Intern ...") ends a section.
+
+    All other lines stay as they are.
+    """
+    if _SPACED_LETTERS.fullmatch(line):
+        joined = "".join(line.split())
+        return _JOINED_HEADINGS.get(_fold(joined), joined)
+    words = line.split()
+    for size in range(min(_MAX_HEADING_WORDS, len(words) - 1), 0, -1):
+        label = " ".join(words[:size])
+        section = _HEADINGS.get(_fold(label))
+        if section is None or not label.isupper():
+            continue
+        values = " ".join(words[size:]).strip(" -–—|")
+        if section == _OTHER:
+            is_row = ":" not in line and not _looks_like_heading(line)
+        else:
+            is_row = (
+                not doubt
+                and _LIST_SEPARATOR.search(values) is not None
+                and bool(_entries(_KINDS[section], values))
+            )
+        return f"{label}: {values}" if is_row else line
+    return line
+
+
 def _entries(kind: Kind, line: str) -> list[str]:
     """The catalogue names of the items of one list line. Text that is no entry gives nothing."""
+    if ":" not in line and not _ITEM_BREAK.search(line) and (tags := _tags(kind, line)):
+        return tags
     _, separator, values = line.partition(":")
     text = values if separator else line  # "Languages: Python, Java": the sub-label is not read
     names: list[str] = []
@@ -428,13 +553,17 @@ def _entries(kind: Kind, line: str) -> list[str]:
     return names
 
 
-def select_summary_evidence(cv_text: str) -> str:
-    """Return canonical catalogue evidence, or an empty string to deny dispatch.
+def _select(cv_text: str, left_out: set[int] | None = None) -> str | None:
+    """The canonical catalogue evidence; None when the whole document is denied.
+
+    ``left_out`` gets the numbers of the lines from a heading such as "Colleague:" in a section
+    to the next known heading.
 
     A skills or interests heading opens a section, with or without a colon, alone on its line
     or with its list on the same line. The lists of the section count until the next
-    heading: one item on a line, items with commas, and lines with a sub-label
-    ("Languages: Python, Java"). Prose and text outside these sections are never read.
+    heading: one item on a line, items with commas, lines with a sub-label
+    ("Languages: Python, Java"), and a line of tags with only spaces between them. Prose and
+    text outside these sections are never read.
 
     For a list ending in a separate denial of a named skill, _explicit_skills can
     retain the affirmative items. Otherwise a doubt in a section takes its sentence
@@ -450,23 +579,23 @@ def select_summary_evidence(cv_text: str) -> str:
     strings.
     """
     if len(cv_text) > MAX_SOURCE_CHARS:
-        return ""
+        return None
     if any(
         unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} and char not in "\r\n\t"
         for char in cv_text
     ):
-        return ""
+        return None
     normalized = unicodedata.normalize("NFKC", cv_text)
     if len(normalized) > MAX_SOURCE_CHARS:
-        return ""
+        return None
     lines = normalized.splitlines()
     if len(lines) > MAX_SOURCE_LINES:
-        return ""
+        return None
     folded_lines = [_fold(line) for line in lines]
     context = "\n".join("" if line in _NEUTRAL_METADATA else line for line in folded_lines)
     context = context.replace("’", "'").replace("‘", "'")
     if _NOT_OWN_DOCUMENT.search(context) or denies_ownership(normalized):
-        return ""
+        return None
 
     # (section, its lines)
     sections: list[tuple[str, list[str]]] = []
@@ -475,12 +604,13 @@ def select_summary_evidence(cv_text: str) -> str:
     one_block = False  # the section came with its list on the heading line ("Skills: a, b")
     open_doubt = False  # a sentence of doubt goes on in the next line
     blocked: Kind | None = None  # the kind of a section with a heading like "Colleague:" in it
-    for raw, folded in zip(lines, folded_lines, strict=True):
+    for number, (raw, folded) in enumerate(zip(lines, folded_lines, strict=True)):
         line = _BULLET.sub("", raw).strip()
         prior, previous = previous, ""
         bullet = line != raw.strip()
-        doubt = _DOUBT.search(folded.replace("’", "'").replace("‘", "'")) is not None
-        doubt = doubt or names_another_person(line)
+        doubt = has_doubt(line)
+        if not bullet:
+            line = with_heading_form(line, doubt)
         if current is not None and one_block and not line:
             # A list that started on its heading line ends at the first empty line. The text
             # after it is not a part of the list.
@@ -501,17 +631,23 @@ def select_summary_evidence(cv_text: str) -> str:
             # Only a known heading of another kind, or one with no colon, ends the block. A
             # sub-label of the section ("Tools:", "Languages: Java") does not.
             if section is None or (":" in line and _KINDS.get(section) == blocked):
+                if left_out is not None:
+                    left_out.add(number)
                 continue
             blocked = None
         excludes = doubt and not bullet and _excludes_skills(line, folded)
         if kind is not None and section is None and doubt and (line.endswith(":") or excludes):
             blocked = kind
             current = None
+            if left_out is not None:
+                left_out.add(number)
             continue
         unknown_heading = section is None and (
             ((line.endswith(":") or excludes) and current is None)
-            # An item in capital letters alone on its line ("SQL") is an item, not a heading.
-            or (not bullet and _looks_like_heading(line) and (kind is None or not find(kind, line)))
+            # Items in capital letters on their line ("SQL", "SQL CSS") are not a heading.
+            or (
+                not bullet and _looks_like_heading(line) and (kind is None or not _tags(kind, line))
+            )
         )
         if section == "Skills" and doubt and (positive := _explicit_skills(values)):
             values = positive
@@ -519,7 +655,7 @@ def select_summary_evidence(cv_text: str) -> str:
         if section is not None or unknown_heading:
             if doubt and (unknown_heading or section != _OTHER):
                 # "Skills I do not have:" says something about the lists below it.
-                return ""
+                return None
             current = None
             open_doubt = False
             if section in _KINDS:
@@ -540,7 +676,7 @@ def select_summary_evidence(cv_text: str) -> str:
             # A doubt takes away its sentence, not its section: this line, and the lines
             # after it until the sentence ends ("I have no experience / with Kubernetes.").
             if len(line) > MAX_QUALIFICATION_LINE_CHARS:
-                return ""
+                return None
             open_doubt = _ENDS_SENTENCE.search(line) is None
             continue
         if prior and not bullet and kind and (wrapped := _wrapped_term(kind, prior, line)):
@@ -552,7 +688,7 @@ def select_summary_evidence(cv_text: str) -> str:
     for section, body in sections:
         for line in body:
             if len(line) > MAX_QUALIFICATION_LINE_CHARS:
-                return ""
+                return None
             for name in _entries(_KINDS[section], line):
                 if name not in selected[section]:
                     selected[section].append(name)
@@ -560,6 +696,37 @@ def select_summary_evidence(cv_text: str) -> str:
     return "\n".join(
         f"{category}: {', '.join(terms)}" for category, terms in selected.items() if terms
     )
+
+
+def select_summary_evidence(cv_text: str) -> str:
+    """Return canonical catalogue evidence, or an empty string to deny dispatch.
+
+    The empty string has two causes: the document is denied, or it is the person's own CV
+    with no supported list. ``summary_document_denied`` tells them apart.
+    """
+    return _select(cv_text) or ""
+
+
+def summary_document_denied(cv_text: str) -> bool:
+    """The whole document is denied: nothing of it goes to a model.
+
+    It is not the person's own CV, it has an instruction for the model, a heading with a
+    doubt, a line of a section that is too long, a control character, or it is too large.
+    A CV with no skills or interests section is not denied: it only has no list.
+    """
+    return _select(cv_text) is None
+
+
+def without_blocked_lines(cv_text: str) -> str:
+    """The text without the lines that a heading in a skills or interests section gives to
+    another person or takes away ("Colleague:", "Skills I do not have:"). For a text that is
+    not denied."""
+    left_out: set[int] = set()
+    _select(cv_text, left_out)
+    if not left_out:
+        return cv_text
+    lines = unicodedata.normalize("NFKC", cv_text).splitlines()
+    return "\n".join(line for number, line in enumerate(lines) if number not in left_out)
 
 
 def restrict_summary_to_evidence(

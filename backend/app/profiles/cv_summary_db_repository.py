@@ -53,7 +53,8 @@ _CLAIM_NEXT = text(
             summary.cv_document_id,
             document.user_id,
             document.storage_key,
-            document.consent_version
+            document.consent_version,
+            account.name AS account_name
         FROM cv_summaries AS summary
         JOIN cv_documents AS document
           ON document.id = summary.cv_document_id
@@ -94,7 +95,8 @@ _CLAIM_NEXT = text(
         candidate.consent_version,
         summary.claim_token AS token,
         summary.attempt_count,
-        summary.lease_until
+        summary.lease_until,
+        candidate.account_name
     """
 )
 
@@ -404,7 +406,13 @@ class SqlCvSummaryRepository:
         if not await self._profiles.lock_student(claim.user_id):
             return False
 
-        payload = result.summary.model_dump_json() if result.summary is not None else None
+        # A summary with no paragraph and no inferred interest is stored with the two list
+        # keys only, as before the migration cv_summary_highlights.
+        payload = (
+            result.summary.model_dump_json(exclude_defaults=True)
+            if result.summary is not None
+            else None
+        )
 
         updated = await self._session.execute(
             _FINISH,

@@ -65,7 +65,7 @@ def student(db):
     return CurrentUser(user_id, "student", True)
 
 
-def add_cv(db, config, user, skill, *, version=POLICY.version, ready=True):
+def add_cv(db, config, user, skill, *, version=POLICY.version, ready=True, **more):
     writer = PdfWriter()
     writer.add_blank_page(width=300, height=400)
     writer.add_metadata({"/Title": skill})
@@ -91,7 +91,7 @@ def add_cv(db, config, user, skill, *, version=POLICY.version, ready=True):
         "INSERT INTO cv_summaries (cv_document_id, status, summary) VALUES ($1, $2, $3)",
         doc,
         "ready" if ready else "pending",
-        json.dumps({"skills": [skill], "interests": []}) if ready else None,
+        json.dumps({"skills": [skill], "interests": [], **more}) if ready else None,
     )
     return key, pdf
 
@@ -115,15 +115,29 @@ def unpack(response):
 
 def test_only_the_current_students_original_and_summary_are_exported(database, config):
     first, second = student(database), student(database)
-    key, pdf = add_cv(database, config, first, "Python")
-    other, _ = add_cv(database, config, second, "OtherPrivateSkill")
+    # The paragraph and the inferred interests are data of the student too.
+    more = {"highlights": "Python ile bir araç geliştirdi.", "inferred_interests": ["Robotics"]}
+    key, pdf = add_cv(database, config, first, "Python", **more)
+    other, _ = add_cv(
+        database, config, second, "OtherPrivateSkill", highlights="OtherPrivateParagraph"
+    )
     files = unpack(download(database, first, config))
     assert files["cv.pdf"] == pdf
-    assert json.loads(files["cv_summary.json"]) == {"skills": ["Python"], "interests": []}
+    assert json.loads(files["cv_summary.json"]) == {"skills": ["Python"], "interests": [], **more}
     assert files["README.txt"].count(b"cv.pdf") == 2
     assert files["README.txt"].count(b"cv_summary.json") == 2
     assert b"WBS-3.1" not in files["README.txt"]
-    for private in ("OtherPrivateSkill", str(key), key.hex, str(other), other.hex, str(second.id)):
+    readme = files["README.txt"].decode()
+    assert "are AI-generated" in readme and "yapay zekâ üretti" in readme
+    for private in (
+        "OtherPrivateSkill",
+        "OtherPrivateParagraph",
+        str(key),
+        key.hex,
+        str(other),
+        other.hex,
+        str(second.id),
+    ):
         assert private.encode() not in b"".join(files.values())
 
 
